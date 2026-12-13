@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed — GitHub CI parity (run #2 failure, ADR 0008, 2026-12-13)
+- `.github/workflows/ci.yml`: every job now provisions uv (pinned `0.13.15`) and Node 24 before running the same `Makefile` entry points as local `make ci`. Previously `test-frontend` lacked `setup-uv` (`make setup` → nonexistent gitignored `.tools/bin/uv`, exit 127 — reproduced in a clean clone) and `test-backend` lacked `setup-node` (runner-default Node 22 vs `engines >=24`). PostgreSQL/Redis services declare `health-cmd`; workflow declares `permissions: contents: read`.
+- `Makefile`: tool resolution no longer fabricates a `.tools/bin/uv` path — PATH first, then documented `.tools/` provisioning, otherwise parse-time error; new `make doctor` (prerequisite of `setup`) verifies uv/node/npm executables and versions.
+- Verified locally: bare `make ci` exit 0 (backend 70, frontend 14, infra 2), PG-backed pytest 70 passed, clean-env `make ci` exit 0. Push pending user credentials (see `docs/PROGRESS.md`).
+
 ### Fixed — Phase 1 verification defects D1–D5 (2026-12-13)
 - D1 (`scripts/e2e.sh`): teardown failure no longer masked — cleanup always attempts `docker compose down`, prints a loud error and exits non-zero if teardown fails, otherwise preserves the test run's exit status. (root cause was twofold: failure masked by `|| true`, and cleanup ran from `frontend/` where the relative compose paths do not exist, so `down` always failed) Verified with `make e2e` PASS + project-scoped `docker ps` empty afterwards.
 - D2 (`SessionTimeoutMiddleware`): authenticated sessions missing `login_at`/`last_activity`/`session_epoch` markers are now reject-and-flushed (401 envelope) instead of silently initialised with fresh markers. Only the login service/MFA verify set markers; tests use the real login endpoint or `tests.helpers.force_login_with_markers`. Documented in ADR 0007 (Sessions).

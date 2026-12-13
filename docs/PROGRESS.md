@@ -92,5 +92,11 @@ Resume point: read this file + `AGENTS.md`, continue from first unfinished phase
 - D5: `test_mfa_disable_and_regenerate_reject_recovery_codes` — correct password + valid unused recovery code rejected (400 on `code`) for both disable and regenerate, code not consumed, MFA still enabled; genuine TOTP control still works.
 - `make ci`: PASS — backend 70 passed (was 63; +7), frontend 14 passed, infra 2 passed, schema-check clean. `make e2e`: PASS, no containers left.
 
+## GitHub CI parity fix (run #2 failure) — 2026-12-13
+- Diagnosis (no `gh` CLI / no credentials in sandbox; unauthenticated API 404, `git ls-remote` username prompt — fell back to static diff + local CI simulation): `test-frontend` job lacked `setup-uv`, so `make setup` resolved `UV` to the gitignored `.tools/bin/uv` (absent on runners) → exit 127. Reproduced in a clean clone (`Error 127` at `Makefile:10`). Mirror gap: `test-backend` lacked `setup-node` (runner-default Node 22 vs `engines >=24`; locally harmless — Node 22 vitest 14/14 — but a contract defect). Ruled out by simulation: backend 70/70 against real PG17/Redis with CI env vars; both CI `docker build` commands pass; `setup-uv@v6` tag valid.
+- Fix (ADR 0008): every job provisions uv pinned `0.13.15` + Node 24 and runs the same `Makefile` entry points as local `make ci`; PG/Redis services declare `health-cmd`; workflow `permissions: contents: read`; `Makefile` no longer fabricates `.tools/bin/uv` — PATH, then documented `.tools/` provisioning, else parse-time error; new `make doctor` verifies uv/node/npm.
+- Verification: bare `make ci` exit 0 (backend 70, frontend 14, infra 2); PG-backed `pytest` exit 0 (70 passed); `env -i PATH=/usr/bin:/bin HOME=$HOME make ci` exit 0 (70/14/2); clean-clone `make doctor` fails loudly (exit 2, actionable message). E2E not in CI (deferred echo job, ADR 0004), so `make e2e` not required for parity.
+- Push blocked: no GitHub credentials in sandbox (`git ls-remote` → `could not read Username`). Fix committed locally; `phase-1` tag moved to the fix commit. User must run: `git push origin main && git push origin phase-1 --force-with-lease` (tag is lightweight; force needed to move it), then confirm the new run is green.
+
 ## Next
 Phase 2 — Projects, members, invitations, audit (plan section 15). Do not skip ahead.

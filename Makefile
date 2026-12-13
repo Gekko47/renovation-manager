@@ -1,11 +1,30 @@
-.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra e2e schema schema-check security compose-check layers ci preflight
+.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra e2e schema schema-check security compose-check layers ci preflight doctor
 
 ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
-UV := $(shell command -v uv 2>/dev/null || echo $(ROOT).tools/bin/uv)
-NODE_BIN := $(shell if command -v node >/dev/null 2>&1; then dirname $$(command -v node); elif [ -x $(ROOT).tools/node/bin/node ]; then echo $(ROOT).tools/node/bin; fi)
+# Tool resolution (ADR 0008): PATH first (CI provisions uv + Node 24 via setup
+# actions), then the documented gitignored local .tools/ provisioning. If
+# neither provides a tool, resolution is empty and `doctor` fails loudly
+# instead of fabricating a path that only fails later with exit 127.
+UV := $(shell command -v uv 2>/dev/null || { [ -x "$(ROOT).tools/bin/uv" ] && echo "$(ROOT).tools/bin/uv"; })
+NODE_BIN := $(shell if command -v node >/dev/null 2>&1; then dirname $$(command -v node); elif [ -x $(ROOT).tools/node/bin/node ]; then echo $(ROOT).tools/node/bin; elif command -v npm >/dev/null 2>&1; then dirname $$(command -v npm); fi)
+ifeq ($(UV),)
+  $(error uv not found: install uv (https://docs.astral.sh/uv/getting-started/installation/) or provision into .tools/bin/uv — see docs/decisions/0008-ci-local-parity.md)
+endif
+ifeq ($(NODE_BIN),)
+  $(error node/npm not found: install Node 24 or provision into .tools/node — see docs/decisions/0008-ci-local-parity.md)
+endif
 export PATH := $(NODE_BIN):$(dir $(UV)):$(PATH)
 
-setup:
+doctor:
+	@command -v $(UV) >/dev/null 2>&1 || { echo "doctor: uv not executable: $(UV)" >&2; exit 1; }
+	@$(UV) --version
+	@command -v node >/dev/null 2>&1 || { echo "doctor: node not found on PATH ($(NODE_BIN))" >&2; exit 1; }
+	@node --version
+	@command -v npm >/dev/null 2>&1 || { echo "doctor: npm not found on PATH ($(NODE_BIN))" >&2; exit 1; }
+	@npm --version
+	@echo "doctor: uv=$(UV) node_bin=$(NODE_BIN) OK"
+
+setup: doctor
 	@test -f .env || { cp .env.example .env; echo 'Copied .env.example to .env (edit secrets locally; never commit)'; }
 	cd backend && $(UV) sync --python 3.13
 	cd frontend && npm ci --no-audit --no-fund || npm install --no-audit --no-fund

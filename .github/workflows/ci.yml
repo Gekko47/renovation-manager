@@ -1,13 +1,21 @@
 name: CI
 on: [push, pull_request]
-# Phase 0 scoped (ADR 0004): jobs that can pass now. e2e/security/integration/coverage
-# deferred with explicit notes; targets exist in Makefile and skip-with-message locally.
+# Phase 1 CI parity (ADR 0008): every job runs the same Makefile entry points as
+# local `make ci`; only environment provisioning differs. Previously the
+# test-frontend job lacked setup-uv and the test-backend job lacked
+# setup-node 24, so `make setup` failed on the runner (exit 127) while passing
+# locally via the gitignored .tools/ fallback. e2e/security/integration/coverage
+# remain deferred with explicit notes (ADR 0004); targets exist in Makefile
+# and run via `make e2e` / are planned per phase.
+permissions:
+  contents: read
 jobs:
   lint-typecheck-layers:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+        with: { version: "0.13.15" }
       - uses: actions/setup-node@v4
         with: { node-version: "24" }
       - run: make setup
@@ -17,14 +25,28 @@ jobs:
   test-backend:
     runs-on: ubuntu-latest
     services:
-      postgres: { image: postgres:17.4-alpine, env: { POSTGRES_PASSWORD: ci }, ports: ["5432:5432"] }
-      redis: { image: redis:7.4.2-alpine, ports: ["6379:6379"] }
+      postgres:
+        image: postgres:17.4-alpine
+        env: { POSTGRES_PASSWORD: ci }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+      redis:
+        image: redis:7.4.2-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
     env:
       DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
       REDIS_URL: redis://localhost:6379/0
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+        with: { version: "0.13.15" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "24" }
       - run: make setup
       - run: make test-backend
       # coverage gate deferred Phase 0 (ADR 0004)
@@ -32,6 +54,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.13.15" }
       - uses: actions/setup-node@v4
         with: { node-version: "24" }
       - run: make setup
@@ -41,6 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+        with: { version: "0.13.15" }
       - uses: actions/setup-node@v4
         with: { node-version: "24" }
       - run: make setup
@@ -51,6 +76,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+        with: { version: "0.13.15" }
       - uses: actions/setup-node@v4
         with: { node-version: "24" }
       - run: make setup
@@ -61,7 +87,7 @@ jobs:
   e2e:
     runs-on: ubuntu-latest
     steps:
-      - run: echo "e2e deferred in Phase 0 (ADR 0004); Playwright journeys from Phase 1"
+      - run: echo "e2e deferred in Phase 0 (ADR 0004); Playwright journeys run locally via make e2e from Phase 1"
   security:
     runs-on: ubuntu-latest
     steps:
