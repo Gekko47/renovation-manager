@@ -19,3 +19,18 @@
 - **Concurrency:** ordinary edits are last-write-wins. Operations with invariants (approval, order placement, revision issue, receiving deliveries) are transactional with row locks.
 
 ---
+
+
+## Phase 1: accounts and authentication (ADR 0007)
+
+All under `/api/v1/`. Public: `GET auth/csrf/` (204, sets the CSRF cookie),
+`POST auth/login/`, `POST auth/mfa/verify/`,
+`POST auth/password/reset/request/` (always 204),
+`POST auth/password/reset/confirm/`. Authenticated: `POST auth/logout/`,
+`GET auth/me/`, `POST auth/password/change/`,
+`POST auth/sessions/revoke-all/`, `POST auth/mfa/totp/setup/`,
+`POST auth/mfa/totp/confirm/`, `POST auth/mfa/totp/disable/`,
+`POST auth/mfa/totp/recovery-codes/regenerate/`. Login returns either the me
+payload (`id,email,display_name,can_create_projects,mfa_enabled,features{}`)
+or `{"mfa_required": true}`. Errors use the envelope above; throttled
+responses are 429 `throttled` with `Retry-After`.

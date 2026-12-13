@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added — Phase 1 Accounts and authentication (ADR 0007)
+- Backend `accounts` app (layer 1): custom email `User` (entire-email lower-casing, `can_create_projects`, `session_epoch`, `anonymised_at`), `SecurityEvent`, hashed `PasswordResetToken`; session idle/absolute/epoch middleware; explicit CSRF on public POSTs; generic login errors; TOTP MFA lifecycle + recovery codes (django-otp); cache throttling with HMAC keys; password change/reset with email task + operator fallback; purge task/beat; `create_user`/`set_password`/`revoke_sessions` commands; production checks E007-E009. Deps: `django-otp`.
+- Frontend: typed `openapi-fetch` client (CSRF header, envelope errors, 401 redirect), login/MFA/account/reset pages, auth guard, nonce CSP via Next 16 proxy, `trailingSlash` fix for the Next/Django redirect loop. Deps: `openapi-fetch`, `@tanstack/react-query`, `react-hook-form`, `zod`, `@hookform/resolvers`, `qrcode.react`, `@axe-core/playwright` (dev).
+- Real `make e2e` (test compose stack + Playwright journey + axe) via `scripts/e2e.sh` and `compose.e2e.yaml`.
+
+
 ### Fixed — Phase 0 Docker verification retry (2026-12-13, PASS)
 - `compose.dev.yaml`: dev-only `networks.private.internal: false` so published localhost ports actually bind (base `compose.yaml` stays `internal: true`, no published ports); db host port `127.0.0.1:5433` (host PostgreSQL occupies 5432 on the dev host; container-internal 5432 unchanged); frontend builds the new `dev` target and runs as host uid 1000 so bind-mounted source is writable.
 - `frontend/Dockerfile`: new `dev` stage with full `node_modules` so `next dev` exists in dev (production standalone runtime unchanged).

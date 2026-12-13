@@ -2,13 +2,254 @@ openapi: 3.0.3
 info:
   title: Renovation Manager API
   version: 0.1.0
-  description: Phase 0 health-only API. Domain endpoints arrive in later phases.
+  description: 'Renovation Manager API: health and accounts/authentication (Phase
+    1). Domain endpoints arrive in later phases.'
 paths:
+  /api/v1/auth/csrf/:
+    get:
+      operationId: auth_csrf_retrieve
+      tags:
+      - auth
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/login/:
+    post:
+      operationId: auth_login_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Login'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Login'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Login'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+          description: ''
+  /api/v1/auth/logout/:
+    post:
+      operationId: auth_logout_create
+      tags:
+      - auth
+      security:
+      - sessionAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/me/:
+    get:
+      operationId: auth_me_retrieve
+      tags:
+      - auth
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+          description: ''
+  /api/v1/auth/mfa/totp/confirm/:
+    post:
+      operationId: auth_mfa_totp_confirm_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpConfirm'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TotpConfirm'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TotpConfirm'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodes'
+          description: ''
+  /api/v1/auth/mfa/totp/disable/:
+    post:
+      operationId: auth_mfa_totp_disable_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpDisable'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TotpDisable'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TotpDisable'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/mfa/totp/recovery-codes/regenerate/:
+    post:
+      operationId: auth_mfa_totp_recovery_codes_regenerate_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpDisable'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TotpDisable'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TotpDisable'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodes'
+          description: ''
+  /api/v1/auth/mfa/totp/setup/:
+    post:
+      operationId: auth_mfa_totp_setup_create
+      tags:
+      - auth
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpSetup'
+          description: ''
+  /api/v1/auth/mfa/verify/:
+    post:
+      operationId: auth_mfa_verify_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MfaVerify'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/MfaVerify'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MfaVerify'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Me'
+          description: ''
+  /api/v1/auth/password/change/:
+    post:
+      operationId: auth_password_change_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChange'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PasswordChange'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PasswordChange'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/password/reset/confirm/:
+    post:
+      operationId: auth_password_reset_confirm_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetConfirm'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PasswordResetConfirm'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PasswordResetConfirm'
+        required: true
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/password/reset/request/:
+    post:
+      operationId: auth_password_reset_request_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PasswordResetRequest'
+        required: true
+      responses:
+        '204':
+          description: No response body
+  /api/v1/auth/sessions/revoke-all/:
+    post:
+      operationId: auth_sessions_revoke_all_create
+      tags:
+      - auth
+      security:
+      - sessionAuth: []
+      responses:
+        '204':
+          description: No response body
   /api/v1/health/live:
     get:
-      operationId: live_retrieve
+      operationId: health_live_retrieve
       tags:
-      - live
+      - health
       responses:
         '200':
           content:
@@ -18,9 +259,9 @@ paths:
           description: ''
   /api/v1/health/ready:
     get:
-      operationId: ready_retrieve
+      operationId: health_ready_retrieve
       tags:
-      - ready
+      - health
       responses:
         '200':
           content:
@@ -43,3 +284,125 @@ components:
           type: string
       required:
       - status
+    Login:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          writeOnly: true
+      required:
+      - email
+      - password
+    Me:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        display_name:
+          type: string
+        can_create_projects:
+          type: boolean
+        mfa_enabled:
+          type: boolean
+        features:
+          type: object
+          additionalProperties:
+            type: boolean
+      required:
+      - can_create_projects
+      - display_name
+      - email
+      - features
+      - id
+      - mfa_enabled
+    MfaVerify:
+      type: object
+      properties:
+        code:
+          type: string
+          maxLength: 64
+      required:
+      - code
+    PasswordChange:
+      type: object
+      properties:
+        current_password:
+          type: string
+          writeOnly: true
+        new_password:
+          type: string
+          writeOnly: true
+      required:
+      - current_password
+      - new_password
+    PasswordResetConfirm:
+      type: object
+      properties:
+        token:
+          type: string
+        new_password:
+          type: string
+          writeOnly: true
+      required:
+      - new_password
+      - token
+    PasswordResetRequest:
+      type: object
+      properties:
+        email:
+          type: string
+          format: email
+      required:
+      - email
+    RecoveryCodes:
+      type: object
+      properties:
+        recovery_codes:
+          type: array
+          items:
+            type: string
+      required:
+      - recovery_codes
+    TotpConfirm:
+      type: object
+      properties:
+        code:
+          type: string
+          maxLength: 16
+      required:
+      - code
+    TotpDisable:
+      type: object
+      properties:
+        password:
+          type: string
+          writeOnly: true
+        code:
+          type: string
+          maxLength: 16
+      required:
+      - code
+      - password
+    TotpSetup:
+      type: object
+      properties:
+        secret:
+          type: string
+        provisioning_uri:
+          type: string
+      required:
+      - provisioning_uri
+      - secret
+  securitySchemes:
+    sessionAuth:
+      type: apiKey
+      in: cookie
+      name: sessionid
+      description: Django session cookie

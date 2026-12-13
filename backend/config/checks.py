@@ -33,4 +33,14 @@ def production_checks(app_configs=None, **kwargs):  # type: ignore[no-untyped-de
         errors.append(Error("DATABASE_URL missing in production.", id="core.E005"))
     if not getattr(settings, "REDIS_URL", ""):
         errors.append(Error("REDIS_URL missing in production.", id="core.E006"))
+    # Phase 1 additions (ADR 0007 #14); E001-E006 unchanged.
+    origins = getattr(settings, "CSRF_TRUSTED_ORIGINS", []) or []
+    if not origins or any(not str(o).startswith("https://") for o in origins):
+        errors.append(
+            Error("CSRF_TRUSTED_ORIGINS must be non-empty https:// in production.", id="core.E007")
+        )
+    if not getattr(settings, "SESSION_COOKIE_SECURE", False):
+        errors.append(Error("SESSION_COOKIE_SECURE must be True in production.", id="core.E008"))
+    if not getattr(settings, "CSRF_COOKIE_SECURE", False):
+        errors.append(Error("CSRF_COOKIE_SECURE must be True in production.", id="core.E009"))
     return errors

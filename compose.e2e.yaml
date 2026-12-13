@@ -1,0 +1,13 @@
+# E2E override (Phase 1): production frontend (standalone) on localhost:3000
+# against the test-settings backend from compose.test.yaml. Base compose.yaml
+# stays internal:true with no published ports.
+services:
+  frontend:
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8000
+      PUBLIC_APP_URL: http://localhost:3000
+      NODE_ENV: production
+networks:
+  private:
+    internal: false

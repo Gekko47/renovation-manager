@@ -27,8 +27,19 @@ INSTALLED_APPS = [
     "rest_framework",
     "drf_spectacular",
     "django_filters",
+    "django_otp",
+    "django_otp.plugins.otp_totp",
+    "django_otp.plugins.otp_static",
     "apps.core",
+    "apps.accounts",
 ]
+
+AUTH_USER_MODEL = "accounts.User"
+SESSION_ENGINE = "django.contrib.sessions.backends.db"
+# django-otp internal throttling for static (recovery) devices disabled: the
+# accounts service enforces its own MFA-verify throttle (5/5min, ADR 0007 #7),
+# and recovery codes are high-entropy. TOTP device throttling stays enabled.
+OTP_STATIC_THROTTLE_FACTOR = 0
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -36,6 +47,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "apps.accounts.middleware.SessionTimeoutMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "apps.core.middleware.RequestIdMiddleware",
     "apps.core.middleware.SecurityHeadersMiddleware",
@@ -98,6 +110,27 @@ SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_HTTPONLY = False
 CSRF_COOKIE_SAMESITE = "Lax"
 
+# Email wiring (ADR 0007 #10): SMTP when EMAIL_HOST set, console in
+# development, locmem in test, disabled no-op otherwise (operator fallback).
+EMAIL_HOST = env_str("EMAIL_HOST", "")
+EMAIL_PORT = env_int("EMAIL_PORT", 587)
+EMAIL_HOST_USER = env_str("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = env_str("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+DEFAULT_FROM_EMAIL = env_str("DEFAULT_FROM_EMAIL", "") or "webmaster@localhost"
+if EMAIL_HOST:
+    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+    EMAIL_CONFIGURED = True
+elif APP_ENV == "test":
+    EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    EMAIL_CONFIGURED = True
+elif APP_ENV == "development":
+    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+    EMAIL_CONFIGURED = True
+else:
+    EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    EMAIL_CONFIGURED = False
+
 PASSWORD_HASHERS = [
     "django.contrib.auth.hashers.Argon2PasswordHasher",
     "django.contrib.auth.hashers.PBKDF2PasswordHasher",
@@ -140,7 +173,10 @@ REST_FRAMEWORK = {
 
 SPECTACULAR_SETTINGS = {
     "TITLE": "Renovation Manager API",
-    "DESCRIPTION": "Phase 0 health-only API. Domain endpoints arrive in later phases.",
+    "DESCRIPTION": (
+        "Renovation Manager API: health and accounts/authentication (Phase 1). "
+        "Domain endpoints arrive in later phases."
+    ),
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
 }
@@ -155,7 +191,11 @@ CELERY_BEAT_SCHEDULE = {
     "core-health": {
         "task": "apps.core.tasks.health_task",
         "schedule": 300.0,
-    }
+    },
+    "purge-security-events": {
+        "task": "apps.accounts.tasks.purge_security_events",
+        "schedule": 86400.0,
+    },
 }
 
 LOG_LEVEL = env_str("LOG_LEVEL", "INFO")

@@ -34,19 +34,41 @@ def _redis_ok() -> bool:
         return False
 
 
+def _live_response() -> Response:
+    return Response({"status": "ok"}, status=status.HTTP_200_OK)
+
+
 @extend_schema(responses={200: HealthSerializer}, auth=[])
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def health_live(request: Request) -> Response:
-    return Response({"status": "ok"}, status=status.HTTP_200_OK)
+    return _live_response()
+
+
+@extend_schema(exclude=True, responses={200: HealthSerializer}, auth=[])
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def health_live_slash(request: Request) -> Response:
+    return _live_response()
+
+
+def _ready_response() -> Response:
+    ok = _db_ok() and _redis_ok()
+    return Response(
+        {"status": "ok" if ok else "unavailable"},
+        status=status.HTTP_200_OK if ok else status.HTTP_503_SERVICE_UNAVAILABLE,
+    )
 
 
 @extend_schema(responses={200: HealthSerializer, 503: HealthSerializer}, auth=[])
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def health_ready(request: Request) -> Response:
-    ok = _db_ok() and _redis_ok()
-    return Response(
-        {"status": "ok" if ok else "unavailable"},
-        status=status.HTTP_200_OK if ok else status.HTTP_503_SERVICE_UNAVAILABLE,
-    )
+    return _ready_response()
+
+
+@extend_schema(exclude=True, responses={200: HealthSerializer, 503: HealthSerializer}, auth=[])
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def health_ready_slash(request: Request) -> Response:
+    return _ready_response()

@@ -1,0 +1,301 @@
+import logging
+import time
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from django.core.cache import cache
+from django.urls import resolve
+from rest_framework.permissions import AllowAny
+from rest_framework.test import APIClient
+
+from apps.accounts.models import SecurityEvent, User
+from apps.accounts.tests.helpers import NEW_PASSWORD, PASSWORD, csrf_client, login, post
+
+
+@pytest.fixture(autouse=True)
+def _clear_cache() -> Iterator[None]:
+    cache.clear()
+    yield
+    cache.clear()
+
+
+@pytest.fixture
+def user(db: Any) -> User:
+    return User.objects.create_user(
+        email="Alice@Example.COM", display_name="Alice", password=PASSWORD
+    )
+
+
+def test_s01_public_endpoint_set_exact() -> None:
+    public = {
+        "/api/v1/auth/csrf/",
+        "/api/v1/auth/login/",
+        "/api/v1/auth/mfa/verify/",
+        "/api/v1/auth/password/reset/request/",
+        "/api/v1/auth/password/reset/confirm/",
+        "/api/v1/health/live",
+        "/api/v1/health/ready",
+    }
+    non_public = {
+        "/api/v1/auth/logout/",
+        "/api/v1/auth/me/",
+        "/api/v1/auth/password/change/",
+        "/api/v1/auth/sessions/revoke-all/",
+        "/api/v1/auth/mfa/totp/setup/",
+        "/api/v1/auth/mfa/totp/confirm/",
+        "/api/v1/auth/mfa/totp/disable/",
+        "/api/v1/auth/mfa/totp/recovery-codes/regenerate/",
+    }
+    for path in public:
+        match = resolve(path)
+        perms = match.func.cls.permission_classes  # type: ignore[attr-defined]
+        assert AllowAny in perms, path
+    for path in non_public:
+        match = resolve(path)
+        perms = match.func.cls.permission_classes  # type: ignore[attr-defined]
+        assert AllowAny not in perms, path
+
+
+@pytest.mark.django_db
+def test_s01_anon_401_envelope_on_non_public(user: User) -> None:
+    client = APIClient(enforce_csrf_checks=True)
+    for method, path in [
+        ("get", "/api/v1/auth/me/"),
+        ("post", "/api/v1/auth/logout/"),
+        ("post", "/api/v1/auth/password/change/"),
+        ("post", "/api/v1/auth/mfa/totp/setup/"),
+        ("post", "/api/v1/auth/sessions/revoke-all/"),
+    ]:
+        resp = (
+            getattr(client, method)(path, {}, format="json")
+            if method == "post"
+            else getattr(client, method)(path)
+        )
+        assert resp.status_code == 401, path
+        body = resp.json()
+        assert body["error"]["code"] == "unauthenticated"
+        assert body["error"]["request_id"] is not None
+
+
+@pytest.mark.django_db
+def test_user_manager_lowercases_and_defaults(user: User) -> None:
+    assert user.email == "alice@example.com"
+    assert user.can_create_projects is True
+    assert user.is_superuser is False
+    assert user.is_staff is False
+    assert user.session_epoch == 0
+    with pytest.raises(ValueError):
+        User.objects.create_user(email="x@example.com", display_name="  ", password=PASSWORD)
+
+
+@pytest.mark.django_db
+def test_login_success_me_payload_exact(user: User) -> None:
+    client = csrf_client()
+    resp = login(client, "ALICE@EXAMPLE.COM")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert set(body.keys()) == {
+        "id",
+        "email",
+        "display_name",
+        "can_create_projects",
+        "mfa_enabled",
+        "features",
+    }
+    assert body["email"] == "alice@example.com"
+    assert body["display_name"] == "Alice"
+    assert body["can_create_projects"] is True
+    assert body["mfa_enabled"] is False
+    assert body["features"] == {}
+    assert "session_epoch" not in body and "is_superuser" not in body
+    me = client.get("/api/v1/auth/me/")
+    assert me.status_code == 200
+    assert SecurityEvent.objects.filter(event_type="login_success", user=user).exists()
+
+
+@pytest.mark.django_db
+def test_login_generic_error_unknown_inactive_anonymised(user: User) -> None:
+    client = csrf_client()
+    r1 = login(client, "nobody@example.com", "whatever-password-1")
+    assert r1.status_code == 401
+    assert r1.json()["error"]["message"] == "Invalid email or password"
+    r2 = login(client, "alice@example.com", "wrong-password-123")
+    assert r2.status_code == 401
+    assert r2.json()["error"]["message"] == "Invalid email or password"
+    user.is_active = False
+    user.save()
+    r3 = login(client, "alice@example.com", PASSWORD)
+    assert r3.status_code == 401
+    assert r3.json()["error"]["message"] == "Invalid email or password"
+    # Unknown-email failure event: null user + HMAC hash, never raw email.
+    ev = SecurityEvent.objects.filter(event_type="login_failure", user__isnull=True).first()
+    assert ev is not None
+    assert ev.email_hash and "nobody" not in ev.email_hash
+
+
+@pytest.mark.django_db
+def test_s06_csrf_forged_login_rejected(user: User) -> None:
+    client = APIClient(enforce_csrf_checks=True)
+    # No CSRF cookie/token at all.
+    resp = client.post(
+        "/api/v1/auth/login/", {"email": "alice@example.com", "password": PASSWORD}, format="json"
+    )
+    assert resp.status_code == 403
+    assert resp.json()["error"]["code"] == "permission_denied"
+    # Forged token.
+    client.get("/api/v1/auth/csrf/")
+    resp2 = client.post(
+        "/api/v1/auth/login/",
+        {"email": "alice@example.com", "password": PASSWORD},
+        HTTP_X_CSRFTOKEN="forged-token-value",
+        format="json",
+    )
+    assert resp2.status_code == 403
+    assert resp2.json()["error"]["code"] == "permission_denied"
+
+
+@pytest.mark.django_db
+def test_s06_csrf_forged_reset_and_mfa_rejected(user: User) -> None:
+    client = csrf_client()
+    for path, data in [
+        ("/api/v1/auth/password/reset/request/", {"email": "alice@example.com"}),
+        ("/api/v1/auth/password/reset/confirm/", {"token": "x", "new_password": NEW_PASSWORD}),
+        ("/api/v1/auth/mfa/verify/", {"code": "123456"}),
+    ]:
+        resp = client.post(path, data, HTTP_X_CSRFTOKEN="forged", format="json")
+        assert resp.status_code == 403, path
+        assert resp.json()["error"]["code"] == "permission_denied"
+
+
+@pytest.mark.django_db
+def test_s07_logout_invalidates(user: User) -> None:
+    client = csrf_client()
+    assert login(client, "alice@example.com").status_code == 200
+    resp = post(client, "/api/v1/auth/logout/", {})
+    assert resp.status_code == 204
+    assert client.get("/api/v1/auth/me/").status_code == 401
+    assert SecurityEvent.objects.filter(event_type="logout", user=user).exists()
+
+
+@pytest.mark.django_db
+def test_s07_password_change_epoch_semantics(user: User) -> None:
+    c1 = csrf_client()
+    assert login(c1, "alice@example.com").status_code == 200
+    c2 = csrf_client()
+    assert login(c2, "alice@example.com").status_code == 200
+    # Wrong current -> 400 field detail only on current_password.
+    bad = post(
+        c1,
+        "/api/v1/auth/password/change/",
+        {"current_password": "nope-nope-nope", "new_password": NEW_PASSWORD},
+    )
+    assert bad.status_code == 400
+    assert set(bad.json()["error"]["details"].keys()) == {"current_password"}
+    ok = post(
+        c1,
+        "/api/v1/auth/password/change/",
+        {"current_password": PASSWORD, "new_password": NEW_PASSWORD},
+    )
+    assert ok.status_code == 204
+    # Current survives, other dies.
+    assert c1.get("/api/v1/auth/me/").status_code == 200
+    assert c2.get("/api/v1/auth/me/").status_code == 401
+    user.refresh_from_db()
+    assert user.session_epoch == 1
+    assert SecurityEvent.objects.filter(event_type="password_changed", user=user).exists()
+    # Old password no longer works, new does.
+    c3 = csrf_client()
+    assert login(c3, "alice@example.com", PASSWORD).status_code == 401
+    assert login(c3, "alice@example.com", NEW_PASSWORD).status_code == 200
+
+
+@pytest.mark.django_db
+def test_s07_revoke_all_logs_caller_out(user: User) -> None:
+    c1 = csrf_client()
+    assert login(c1, "alice@example.com").status_code == 200
+    c2 = csrf_client()
+    assert login(c2, "alice@example.com").status_code == 200
+    resp = post(c1, "/api/v1/auth/sessions/revoke-all/", {})
+    assert resp.status_code == 204
+    assert c1.get("/api/v1/auth/me/").status_code == 401
+    assert c2.get("/api/v1/auth/me/").status_code == 401
+    assert SecurityEvent.objects.filter(event_type="sessions_revoked", user=user).exists()
+
+
+@pytest.mark.django_db
+def test_s07_idle_and_absolute_expiry(user: User) -> None:
+    client = csrf_client()
+    assert login(client, "alice@example.com").status_code == 200
+    session = client.session
+    session["last_activity"] = int(time.time()) - 13 * 3600  # idle default 12h
+    session.save()
+    assert client.get("/api/v1/auth/me/").status_code == 401
+    # Absolute: fresh login, backdate login_at beyond 30d but keep activity fresh.
+    client2 = csrf_client()
+    assert login(client2, "alice@example.com").status_code == 200
+    s2 = client2.session
+    s2["login_at"] = int(time.time()) - 31 * 86400
+    s2["last_activity"] = int(time.time())
+    s2.save()
+    assert client2.get("/api/v1/auth/me/").status_code == 401
+
+
+@pytest.mark.django_db
+def test_s08_login_throttle_parity_known_unknown(user: User) -> None:
+    for email in ["alice@example.com", "ghost@example.com"]:
+        cache.clear()
+        client = csrf_client()
+        for _ in range(10):
+            r = login(client, email, "wrong-password-123")
+            assert r.status_code == 401
+        r = login(client, email, PASSWORD if email.startswith("alice") else "whatever-123456")
+        assert r.status_code == 429, email
+        assert r.json()["error"]["code"] == "throttled"
+        assert "Retry-After" in r.headers
+
+
+@pytest.mark.django_db
+def test_s21_no_secrets_in_logs_or_errors(user: User, caplog: pytest.LogCaptureFixture) -> None:
+    secret_pw = "super-secret-wrong-password-99"
+    client = csrf_client()
+    with caplog.at_level(logging.DEBUG):
+        resp = login(client, "alice@example.com", secret_pw)
+    assert resp.status_code == 401
+    assert secret_pw not in resp.content.decode()
+    assert secret_pw not in caplog.text
+    assert PASSWORD not in caplog.text
+
+
+def test_s23_settings_portion_and_prod_checks() -> None:
+    # Argon2 ordering asserted against BASE settings explicitly (test overrides PBKDF2).
+    import importlib
+
+    import config.settings.base as base
+
+    importlib.reload(base)
+    assert base.PASSWORD_HASHERS[0].endswith("Argon2PasswordHasher")
+    assert base.SESSION_ENGINE == "django.contrib.sessions.backends.db"
+    assert base.AUTH_USER_MODEL == "accounts.User"
+    # Production checks: Phase 1 items E007-E009 appended, E001-E006 intact.
+    from django.test import override_settings
+
+    from config.checks import production_checks
+
+    with override_settings(
+        APP_ENV="production",
+        DEBUG=False,
+        SECRET_KEY="x" * 60,
+        ALLOWED_HOSTS=["example.com"],
+        PUBLIC_APP_URL="https://example.com",
+        DATABASE_URL="postgres://x",
+        REDIS_URL="redis://x",
+        CSRF_TRUSTED_ORIGINS=["http://insecure.example.com"],
+        SESSION_COOKIE_SECURE=False,
+        CSRF_COOKIE_SECURE=False,
+    ):
+        ids = {e.id for e in production_checks()}
+    assert {"core.E007", "core.E008", "core.E009"} <= ids
+    assert not (
+        {"core.E001", "core.E002", "core.E003", "core.E004", "core.E005", "core.E006"} & ids
+    )

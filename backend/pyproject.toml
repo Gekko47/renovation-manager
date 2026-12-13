@@ -16,6 +16,7 @@ dependencies = [
   "argon2-cffi>=25.1",
   "Pillow>=11.3",
   "ReportLab>=4.4",
+  "django-otp>=1.5,<1.6",
 ]
 
 [dependency-groups]
@@ -58,7 +59,7 @@ module = "config.settings.*"
 ignore_errors = true
 
 [[tool.mypy.overrides]]
-module = ["celery", "celery.*", "apps.core.spectacular", "apps.core.tasks"]
+module = ["celery", "celery.*", "apps.core.spectacular", "apps.core.tasks", "apps.accounts.tasks", "django_otp", "django_otp.*"]
 ignore_missing_imports = true
 disable_error_code = ["import-untyped", "untyped-decorator", "no-untyped-call"]
 

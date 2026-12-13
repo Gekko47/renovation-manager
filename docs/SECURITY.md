@@ -1,6 +1,6 @@
 # Security
 
-> Phase 0 skeleton: plan section 11 verbatim. Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render); other register rows land in their phases.
+> Phase 0 skeleton: plan section 11 verbatim. Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render). Phase 1 (ADR 0007) implements S01 (adjusted public set), S06 (login/MFA/reset parts), S07, S08 (login/MFA/reset parts), S21 (login paths), S23 (settings portion: E007-E009).
 
 ## 11.1 Threats and controls (starting threat table)
 
@@ -56,3 +56,20 @@ Tests live in `backend/tests/security/` (backend), `backend/tests/infra/` (Compo
 | S26 | Imported data is only a suggestion and never overwrites saved fields without an explicit user action | 14 |
 
 ---
+
+
+## Phase 1 implementation notes (ADR 0007)
+
+- Public endpoint set is exactly: `GET auth/csrf/`, `POST auth/login/`,
+  `POST auth/mfa/verify/`, `POST auth/password/reset/request/`,
+  `POST auth/password/reset/confirm/`, `GET health/live`, `GET health/ready`
+  (invitation endpoints join in Phase 2). A registry test asserts this set.
+- Public POSTs enforce Django CSRF explicitly and return the 403
+  `permission_denied` envelope on failure. Session idle/absolute timeouts and
+  the session-epoch revocation are enforced by accounts middleware.
+- Throttling is cache-backed with HMAC-hashed keys (never raw emails);
+  limits and `Retry-After` behaviour are in ADR 0007. Unknown and known
+  emails behave identically on login and reset-request paths.
+- Frontend CSP is nonce-based via the Next 16 proxy (`src/proxy.ts`);
+  `object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'none'`, and
+  `form-action 'self'` are retained.

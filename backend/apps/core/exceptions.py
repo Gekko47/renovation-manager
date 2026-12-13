@@ -51,6 +51,10 @@ def exception_handler(exc: Exception, context: dict[str, Any]) -> Response:
         code = str(detail["code"])
         message = str(detail["message"])
         details = detail.get("details", {}) if isinstance(detail.get("details", {}), dict) else {}
+    elif isinstance(detail, dict) and "detail" in detail and response.status_code != 400:
+        raw = detail["detail"]
+        message = str(raw[0]) if isinstance(raw, list) and raw else str(raw)
+        details = {}
     elif isinstance(detail, dict):
         details = {k: v if isinstance(v, list) else [str(v)] for k, v in detail.items()}
         if response.status_code == 400:
@@ -69,4 +73,5 @@ def exception_handler(exc: Exception, context: dict[str, Any]) -> Response:
             }
         },
         status=response.status_code,
+        headers={k: v for k, v in response.headers.items() if k.lower() == "retry-after"},
     )

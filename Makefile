@@ -41,7 +41,7 @@ test-infra:
 	cd backend && $(UV) run pytest tests/infra -q
 
 e2e:
-	@echo 'e2e: deferred in Phase 0 (ADR 0004) - Playwright config present, journeys from Phase 1'
+	./scripts/e2e.sh
 
 schema:
 	cd backend && $(UV) run python manage.py spectacular --file openapi.yaml --validate
@@ -65,4 +65,4 @@ preflight:
 	./scripts/preflight.sh
 
 ci: lint typecheck layers test-backend test-frontend schema-check compose-check test-infra
-	@echo 'ci: Phase 0 scoped gate passed (e2e/security/integration/coverage deferred per ADR 0004)'
+	@echo 'ci: scoped gate passed (security/integration/coverage deferred; e2e runs via make e2e)'

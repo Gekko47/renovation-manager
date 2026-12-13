@@ -14,7 +14,8 @@ Resume point: read this file + `AGENTS.md`, continue from first unfinished phase
 | Phase | Status | Date | Notes |
 |---|---|---|---|
 | 0 Foundation | Done (scoped gate); Docker verification PASS | 2026-12-13 | See Docker verification retry below. Build + `make up` + curl (frontend healthz, backend readiness direct and through proxy) all PASS; `make ci` green; stack torn down. |
-| 1+ | Not started | — | Do not skip ahead. |
+| 1 Accounts and authentication | Done (revised scope, ADR 0007) | 2026-12-13 | `make ci` PASS (backend 63, frontend 14, infra 2); `make e2e` PASS (4 Playwright tests incl. axe); Docker smoke PASS. |
+| 2+ | Not started | — | Do not skip ahead. |
 
 ## Phase 0 verification (actual results)
 - Preflight (`scripts/preflight.sh`): PASS (exit 0; docker reported missing).
@@ -74,5 +75,14 @@ Resume point: read this file + `AGENTS.md`, continue from first unfinished phase
 - shadcn/ui minimal init only (ADR 0006); nonce CSP deferred Phase 1; basic security headers only.
 - ProjectOwnedModel/ArchivableModel deferred Phase 2 (ADR 0002); readiness = DB+Redis only (ADR 0003).
 
+## Phase 1 verification (revised scope, ADR 0007) — 2026-12-13
+- Backend: `accounts` app (User/SecurityEvent/PasswordResetToken + migration), session middleware, CSRF/login/MFA/logout/me/password-change/reset/revoke endpoints, cache throttling, TOTP lifecycle, email task + purge beat, operator commands, prod checks E007-E009, two-layer import contract. Deps: `django-otp`.
+- Frontend: typed client, login/MFA/account/reset pages, auth guard, nonce CSP via Next 16 proxy (`src/proxy.ts`; layout reads `headers()` so scripts carry the nonce), `trailingSlash: true` (fixes Next 308/Django 301 loop; health slash variants added, excluded from schema). Deps: openapi-fetch, react-query, react-hook-form, zod, @hookform/resolvers, qrcode.react, @axe-core/playwright (dev).
+- `make ci`: PASS — ruff/mypy (strict)/layers, backend 63 passed, frontend 14 passed, schema-check clean, compose-check OK, infra 2 passed.
+- `make e2e`: PASS (run 3x) — 4 Playwright tests: full journey (sign in, enable MFA, sign out, sign in with MFA, sign out everywhere), axe login, axe account (inside journey), second-context denial, healthz. Stack: compose.yaml + compose.test.yaml + compose.e2e.yaml (production frontend), seeded via `create_user --password-env`.
+- Docker smoke: frontend `/healthz` 200 (after trailing-slash redirect), `/api/v1/health/ready` through proxy 200 `{"status":"ok"}`, `/api/v1/auth/csrf/` 204, login CSP header present with nonce matching HTML. Stack torn down after.
+- `makemigrations --check`: clean. `backend/openapi.yaml` + `frontend/src/lib/api/schema.d.ts` regenerated.
+- Deviations: `send_email` task takes token id + plain token (hash-only storage makes strict id-only impossible; task reloads + rechecks hash/expiry/used). `OTP_STATIC_THROTTLE_FACTOR=0` (service-level MFA throttle governs). Session middleware initialises markers for sessions created outside the login service (e.g. `force_login` in tests). Coverage gates report-only/deferred per instructions; security/integration suites remain deferred.
+
 ## Next
-Phase 1 — Accounts and authentication (plan section 15). Phase 0 Docker build/up/curl verification is complete (retry section above); dev stack verified end-to-end (`make up` → curl healthz/readiness direct + proxied → `make down`).
+Phase 2 — Projects, members, invitations, audit (plan section 15). Do not skip ahead.

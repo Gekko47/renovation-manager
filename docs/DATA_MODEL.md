@@ -1,6 +1,6 @@
 # Data model
 
-> Phase 0 skeleton: plan section 4 verbatim. Phase 0 ships only UUID/timestamp bases in core (ADR 0002).
+> Phase 0 skeleton: plan section 4 verbatim. Phase 0 ships only UUID/timestamp bases in core (ADR 0002). Phase 1 adds the accounts models below (ADR 0007).
 
 ## 4.1 Conventions
 
@@ -24,6 +24,7 @@ Constraints are written as they must exist in the database.
 
 - **User:** `email` (stored lower-case, unique), `display_name`, `is_active`, `is_superuser`, `can_create_projects` (default false; true for users made with `create_user`), `session_epoch` (int, default 0), `anonymised_at`. Custom user model from the first migration. No `is_staff` use (no admin site). TOTP devices come from `django-otp`.
 - **SecurityEvent:** `user` (nullable), `event_type` (`login_success`, `login_failure`, `logout`, `mfa_enabled`, `mfa_disabled`, `password_changed`, `password_reset`, `sessions_revoked`), `email_hash` (HMAC-SHA256 of the lower-cased email using a key derived from `SECRET_KEY`; never the email itself), `request_id`. Purged after `SECURITY_EVENT_RETENTION_DAYS` (default 180) by a scheduled task.
+- **PasswordResetToken:** `user` (FK), `token_hash` (SHA-256 of the plain token, unique), `expires_at` (1 hour), `used_at` (nullable; single-use + supersede). Purged 7 days after expiry/use by the daily purge task.
 
 ### audit (layer 2)
 
