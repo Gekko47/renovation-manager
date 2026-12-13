@@ -1,7 +1,8 @@
 .PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra e2e schema schema-check security compose-check layers ci preflight
 
-UV := $(shell command -v uv 2>/dev/null || echo .tools/bin/uv)
-NODE_BIN := $(shell if [ -x .tools/node/bin/node ]; then echo $$PWD/.tools/node/bin; elif command -v node >/dev/null 2>&1; then dirname $$(command -v node); fi)
+ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
+UV := $(shell command -v uv 2>/dev/null || echo $(ROOT).tools/bin/uv)
+NODE_BIN := $(shell if command -v node >/dev/null 2>&1; then dirname $$(command -v node); elif [ -x $(ROOT).tools/node/bin/node ]; then echo $(ROOT).tools/node/bin; fi)
 export PATH := $(NODE_BIN):$(dir $(UV)):$(PATH)
 
 setup:
