@@ -8,12 +8,12 @@ Resume point: read this file + `AGENTS.md`, continue from first unfinished phase
 - uv 0.13.15 (standalone install to `~/.var/app/com.vscodium.codium/bin/uv`, copied to gitignored `.tools/bin/uv`)
 - Python 3.13.18 via uv (`uv python install 3.13`)
 - Node v24.11.0 + npm (tarball to gitignored `.tools/node/`)
-- Docker (host, via `host-spawn` from Flatpak sandbox): Engine 29.1.3 (`/usr/bin/docker`), daemon active; Compose v5.8.1 installed user-level to `~/.docker/cli-plugins/` 2026-12-13 (was missing). Daemon socket permission denied for user `gekko` (not in `docker` group) — see BLOCKERS.md. Sandbox `docker` shim in gitignored `.tools/bin/` delegates to `host-spawn docker`.
+- Docker (host, via `host-spawn` from Flatpak sandbox): Engine 29.1.3 (`/usr/bin/docker`), daemon active; Compose v5.8.1 installed user-level to `~/.docker/cli-plugins/` 2026-12-13 (was missing). Host `/etc/group` now lists `gekko` in `docker`, but the long-lived session predates it — sandbox shim in gitignored `.tools/bin/` delegates to `host-spawn sg docker` (see BLOCKERS.md resolved entry). Full build/up/curl verification PASS 2026-12-13.
 
 ## Phases
 | Phase | Status | Date | Notes |
 |---|---|---|---|
-| 0 Foundation | Done (scoped gate); Docker verification PARTIAL | 2026-12-13 | See Docker verification below. Config render + `make ci` PASS with Docker test running; image build / `make up` / curl blocked by daemon socket permission (BLOCKERS.md). |
+| 0 Foundation | Done (scoped gate); Docker verification PASS | 2026-12-13 | See Docker verification retry below. Build + `make up` + curl (frontend healthz, backend readiness direct and through proxy) all PASS; `make ci` green; stack torn down. |
 | 1+ | Not started | — | Do not skip ahead. |
 
 ## Phase 0 verification (actual results)
@@ -45,6 +45,16 @@ Resume point: read this file + `AGENTS.md`, continue from first unfinished phase
 - Bare `make ci`: **PASS exit 0** — backend **37 passed / 0 skipped** (was 36/1), frontend 7 passed, `compose-check: docker compose config OK` (real Docker path).
 - Teardown: `make down` exit 2 (same permission denied). No containers/volumes were created by this verification (build never reached the daemon), so nothing was left running and no volumes were removed.
 
+## Docker verification retry (2026-12-13) — PASS (supersedes PARTIAL above)
+- Daemon access: host `/etc/group` now has `docker:x:129:gekko`, but the host session predates it (plain `docker info` exit 1 permission denied; socket `srw-rw---- root:docker`). `host-spawn sg docker -c 'docker info'` exit 0 (29.1.3, Linux Mint 22.3). Gitignored shim `.tools/bin/docker` updated to `host-spawn sg docker -c "exec docker ..."` (not committed); `id` exit 0, `docker --version` 29.1.3 exit 0, `docker compose version` v5.8.1 exit 0, `docker info` exit 0 via shim.
+- Config: `docker compose -f compose.yaml -f compose.dev.yaml config` exit 0; base-only config exit 0 with NO published ports; dev ports all `127.0.0.1` (db host port now 5433, see below).
+- Build: `docker compose -f compose.yaml -f compose.dev.yaml build` exit 0 (backend + frontend images built; worker/beat reuse backend image).
+- Up: `docker compose -f compose.yaml -f compose.dev.yaml up -d` exit 0 (detached equivalent of foreground `make up`). `ps`: db/redis/backend/frontend/mailpit healthy, worker/beat up; published `127.0.0.1:8000/3000/5433/6379/8025/1025`. Logs clean for all six services (db ready, redis ready, gunicorn listening, celery worker ready, beat starting on `/tmp` schedule, frontend `GET /healthz 200`).
+- Curl: `http://127.0.0.1:3000/healthz` → HTTP 200 `{"status":"ok"}`; `http://127.0.0.1:8000/api/v1/health/ready` (direct) → HTTP 200 `{"status":"ok"}`; `http://127.0.0.1:3000/api/v1/health/ready` (through frontend proxy) → HTTP 200 `{"status":"ok"}`. Readiness = DB+Redis only (ADR 0003).
+- Bare `make ci`: PASS exit 0 — backend 37 passed, frontend 7 passed, infra 2 passed, `compose-check: docker compose config OK`.
+- Teardown: `make down` exit 0 (no `-v`; named volumes retained, containers/network removed); `docker ps` empty, no verification containers left. One mid-verification `down -v` was needed to drop stale anonymous frontend volumes from the pre-fix image.
+- Defects fixed (smallest coherent, each reproduced live before fixing): (1) published dev ports never bound under inherited `internal: true` network (`NetworkSettings.Ports` null, no host listeners) → dev-only `internal: false` override in `compose.dev.yaml`; (2) host PostgreSQL 16 occupies `127.0.0.1:5432` → dev db host port 5433; (3) frontend `next dev` against standalone prod image (`next: not found`, exit 127 loop) → `dev` stage in `frontend/Dockerfile` + `target: dev`, dev uid 1000 for bind-mount writability (`next-env.d.ts` EACCES otherwise); (4) beat `PermissionError: celerybeat-schedule` crash-loop → `--schedule=/tmp/celerybeat-schedule`; (5) gunicorn control socket `/home/app` EACCES → `HOME=/tmp` in `backend/Dockerfile`.
+
 ## Phase 0 self-review (plan 0.6, scoped)
 - [x] Every new endpoint authenticated/project-scoped/capability: N/A Phase 0 — only public health endpoints exist (AllowAny, listed in plan 5.3); DRF default-deny IsAuthenticated configured for all future endpoints.
 - [x] Foreign keys project-scoped: N/A (no domain models yet).
@@ -58,11 +68,11 @@ Resume point: read this file + `AGENTS.md`, continue from first unfinished phase
 - [x] Docs updated: ARCHITECTURE/DATA_MODEL/SECURITY/API/TESTING/EXTENDING skeletons, ADRs 0001–0006, BLOCKERS, this file.
 
 ## Known limitations / deviations
-- Docker daemon socket permission denied locally (BLOCKERS.md): `docker compose config` renders verified and `make ci` runs the Docker-render test, but image builds + `make up` + live curl through proxy remain unverified here; CI `compose-check` job builds both images. Host fix: add user to `docker` group (interactive sudo), re-login, re-run build/up/curl.
+- Docker verification complete 2026-12-13 (retry section above; BLOCKERS.md resolved). Caveat: sandbox access goes through the gitignored `.tools/bin/docker` shim (`host-spawn sg docker`) because the host session predates the `docker` group addition; a fresh host login makes plain `docker` work. Dev db host port is 5433 (host PostgreSQL owns 5432 here); frontend dev container runs as uid 1000 (host dev uid) — adjust locally if yours differs.
 - Backend tests use SQLite locally when DATABASE_URL unset (ADR 0005); CI/Docker use PostgreSQL 17. Plan's "real PostgreSQL in tests" applies in CI.
 - Coverage gates, e2e, security scanners, integration deferred (ADR 0004).
 - shadcn/ui minimal init only (ADR 0006); nonce CSP deferred Phase 1; basic security headers only.
 - ProjectOwnedModel/ArchivableModel deferred Phase 2 (ADR 0002); readiness = DB+Redis only (ADR 0003).
 
 ## Next
-Phase 1 — Accounts and authentication (plan section 15). Do not start until Phase 0 commit/tag confirmed. Before relying on the dev stack, complete the deferred Docker build/up/curl verification from a shell with daemon access (BLOCKERS.md: add user to `docker` group, re-login, build, `make up`, curl frontend + proxied readiness, `make down`).
+Phase 1 — Accounts and authentication (plan section 15). Phase 0 Docker build/up/curl verification is complete (retry section above); dev stack verified end-to-end (`make up` → curl healthz/readiness direct + proxied → `make down`).

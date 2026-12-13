@@ -83,7 +83,8 @@ services:
     <<: *app-hardening
     build: { context: ./backend }
     user: "10001:10001"
-    command: ["celery", "-A", "config", "beat", "--loglevel=INFO"]
+    # Schedule on tmpfs: rootfs is read-only and /app is not writable by uid 10001.
+    command: ["celery", "-A", "config", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
     environment: *backend-env
     networks: [private]
     depends_on:

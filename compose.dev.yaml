@@ -1,7 +1,9 @@
 # Dev override: localhost-only ports, source mounts, Mailpit (plan 12.1).
 services:
   db:
-    ports: ["127.0.0.1:5432:5432"]
+    # Host port 5433: 5432 is commonly taken by a host PostgreSQL (verified on
+    # the Phase 0 dev host). Container-internal port stays 5432 (DATABASE_URLs).
+    ports: ["127.0.0.1:5433:5432"]
   redis:
     ports: ["127.0.0.1:6379:6379"]
   backend:
@@ -41,6 +43,10 @@ services:
     volumes: ["./backend:/app", "/app/.venv"]
     read_only: false
   frontend:
+    build: { context: ./frontend, target: dev }
+    # Dev only: match host dev uid so bind-mounted source (next-env.d.ts,
+    # .next) is writable; adjust locally if your uid differs. Prod stays 10001.
+    user: "1000:1000"
     ports: ["127.0.0.1:3000:3000"]
     environment:
       BACKEND_INTERNAL_URL: http://backend:8000
@@ -52,3 +58,10 @@ services:
     image: axllent/mailpit:v1.27.1
     ports: ["127.0.0.1:8025:8025", "127.0.0.1:1025:1025"]
     networks: [private]
+
+# Dev only: published localhost ports do not bind while the sole network is
+# internal:true (verified Phase 0: PortBindings set but NetworkSettings.Ports
+# null, no host listeners). Base compose.yaml stays internal:true.
+networks:
+  private:
+    internal: false

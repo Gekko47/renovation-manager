@@ -14,7 +14,7 @@ COPY --from=builder /app/.venv /app/.venv
 COPY config ./config
 COPY apps ./apps
 COPY manage.py ./
-ENV PATH="/app/.venv/bin:$PATH"
+ENV PATH="/app/.venv/bin:$PATH" HOME=/tmp
 RUN mkdir -p /data/media && chown -R app:app /app /data/media
 USER app
 EXPOSE 8000

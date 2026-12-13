@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed — Phase 0 Docker verification retry (2026-12-13, PASS)
+- `compose.dev.yaml`: dev-only `networks.private.internal: false` so published localhost ports actually bind (base `compose.yaml` stays `internal: true`, no published ports); db host port `127.0.0.1:5433` (host PostgreSQL occupies 5432 on the dev host; container-internal 5432 unchanged); frontend builds the new `dev` target and runs as host uid 1000 so bind-mounted source is writable.
+- `frontend/Dockerfile`: new `dev` stage with full `node_modules` so `next dev` exists in dev (production standalone runtime unchanged).
+- `compose.yaml`: beat schedule moved to `--schedule=/tmp/celerybeat-schedule` (tmpfs; read-only rootfs caused `PermissionError` crash-loop).
+- `backend/Dockerfile`: `HOME=/tmp` so the gunicorn control socket no longer fails on `/home/app`.
+- Verification result: daemon access via gitignored `.tools/bin/docker` shim (`host-spawn sg docker`; host `/etc/group` now lists `gekko` in `docker`, session predates it) — `docker info` exit 0 (29.1.3); compose config renders (base no ports, dev localhost-only); build exit 0; all six services up/healthy with clean logs; curl frontend `/healthz`, backend `/api/v1/health/ready` direct and through the frontend proxy all HTTP 200 `{"status":"ok"}`; bare `make ci` PASS (backend 37, frontend 7, infra 2); `make down` clean, no containers left. See `docs/BLOCKERS.md` (resolved) and `docs/PROGRESS.md`.
+
 ### Fixed — Phase 0 Docker verification (2026-12-13, PARTIAL)
 - `.env.example`: added `POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB` placeholders required by `compose.yaml` (base `docker compose config` failed exit 1 without them; passes exit 0 after).
 - `compose.dev.yaml`: preserve image `/app/.venv` for backend/worker/beat via anonymous volumes so the `./backend:/app` bind-mount does not shadow it with the host venv (whose interpreter symlink target is absent in-container).

@@ -11,6 +11,17 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 
+# Dev stage (compose.dev.yaml only): full node_modules so `next dev` exists;
+# the runtime stage below is a production standalone image without `next`.
+FROM node:24.11.0-bookworm-slim AS dev
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+RUN mkdir -p /app/.next && chown -R 1000:1000 /app
+USER 1000:1000
+EXPOSE 3000
+CMD ["npm", "run", "dev", "--", "-H", "0.0.0.0"]
+
 FROM node:24.11.0-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
