@@ -1,0 +1,18 @@
+# Backend layering and services (always on, §3.3)
+Apps in backend/apps/ layered 0-11: 0 core, 1 accounts, 2 audit, 3 projects,
+4 media, 5 requirements/suppliers/imports, 6 products,
+7 decisions/comments/visits, 8 purchasing, 9 budgets, 10 exports, 11 dashboard.
+Higher may import lower; never reverse; same-layer apps never import each
+other. Enforced by make layers (import-linter); add new app to
+backend/.importlinter at its layer in same change.
+Inside an app: models.py data+constraints only; services.py ALL writes/business
+rules, one function per operation, multi-record writes in transaction.atomic(),
+audit.record() in same transaction (§4.5); selectors.py reads incl
+visible_to(member); views only call services/selectors. No signals for business
+logic. Cross-app FKs only downward; media via AssetLink target_type+target_id
+registry. State machines: one table in workflow.py, table-driven tests over
+every ordered pair, system-only targets rejected manually (409). Celery tasks:
+ids only, reload+recheck, re-runnable, time-limited; eager in unit tests, real
+Redis/ClamAV only integration-marked. ProjectOwnedModel/ArchivableModel land
+Phase 2 (ADR 0002); every project-owned model gets direct project FK +
+cross-project rejection test.
