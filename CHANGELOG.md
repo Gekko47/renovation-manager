@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed — GitHub CI checkout failure root cause: SHA-256 repo (ADR 0013, 2026-12-13)
+- GitHub MCP access restored (PAT fixed): run #4 (`49130380288`) re-verified — five real jobs failed at `Run actions/checkout@v4` with `fatal: couldn't find remote ref 6b215d2382d97bcf68100612412862ca1c8b8a6b891b4f22ce2c3e619f0ae88d` (exit 128); ADR 0012 confirmed accurate.
+- Root cause: repository uses SHA-256 object format; checkout v4/v5 initialise SHA-1 repos (`fatal: mismatched algorithms: client sha1; server sha256` reproduced locally). Fix: `actions/checkout@v4` → `@v6` in all five real jobs (v6.0.3+ fixes SHA-256 init, PR #2439). No fetch-depth change, no tests weakened. Bare `make ci` PASS (70/14/2); GitHub-green pending observed run.
+
 ### Fixed — GitHub CI run #4 retry with MCP configured (ADR 0011, 2026-12-13)
 - GitHub MCP tools are present (26) but the toolset has no Actions/workflow-runs tool and the configured PAT returns `Permission Denied: Resource not accessible by personal access token` for repo-scoped reads on this private repo (`list_commits`, `get_file_contents`); workspace `.roo/mcp.json` is empty. Run #4 logs still unobserved — no error lines fabricated.
 - Faithful clean-clone simulation of `7e8e999` (PATH-only uv 0.13.15 + Node 24.11.0, `TZ=UTC`, real PG 17.4/Redis 7.4.2): every job green — setup, lint/typecheck/layers, backend 70, frontend 14, schema-check, compose-check/infra 2, both Docker builds `--no-cache`. Bare `make ci` PASS (70/14/2).

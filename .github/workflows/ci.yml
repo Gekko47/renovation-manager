@@ -19,7 +19,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      # ADR 0013: this repo uses SHA-256 object format; checkout v6.0.3+
+      # inits the correct object format (v4/v5 init SHA-1 and the fetch
+      # fails with "couldn't find remote ref <sha>").
+      - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v6
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v4
@@ -49,7 +52,7 @@ jobs:
       DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
       REDIS_URL: redis://localhost:6379/0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v6
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v4
@@ -61,7 +64,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v6
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v4
@@ -72,7 +75,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v6
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v4
@@ -84,7 +87,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v6
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v4
