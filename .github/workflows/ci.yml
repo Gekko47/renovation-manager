@@ -1,5 +1,5 @@
 name: CI
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 # Phase 1 CI parity (ADR 0008): every job runs the same Makefile entry points as
 # local `make ci`; only environment provisioning differs. Previously the
 # test-frontend job lacked setup-uv and the test-backend job lacked
@@ -7,11 +7,17 @@ on: [push, pull_request]
 # locally via the gitignored .tools/ fallback. e2e/security/integration/coverage
 # remain deferred with explicit notes (ADR 0004); targets exist in Makefile
 # and run via `make e2e` / are planned per phase.
+# ADR 0009 (run #3 diagnosis): runner image pinned (ubuntu-24.04, not floating
+# ubuntu-latest), service health window widened to 20 retries, per-job timeouts
+# fail fast instead of hanging to the 6h default, and workflow_dispatch allows
+# a manual re-run without a new commit. `make setup` installs frozen lockfiles
+# (uv --frozen, npm ci without fallback) so runner and local resolve identically.
 permissions:
   contents: read
 jobs:
   lint-typecheck-layers:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -23,7 +29,8 @@ jobs:
       - run: make typecheck
       - run: make layers
   test-backend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17.4-alpine
@@ -31,13 +38,13 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres"
-          --health-interval 5s --health-timeout 3s --health-retries 10
+          --health-interval 5s --health-timeout 3s --health-retries 20
       redis:
         image: redis:7.4.2-alpine
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping"
-          --health-interval 5s --health-timeout 3s --health-retries 10
+          --health-interval 5s --health-timeout 3s --health-retries 20
     env:
       DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
       REDIS_URL: redis://localhost:6379/0
@@ -51,7 +58,8 @@ jobs:
       - run: make test-backend
       # coverage gate deferred Phase 0 (ADR 0004)
   test-frontend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -61,7 +69,8 @@ jobs:
       - run: make setup
       - run: make test-frontend
   schema-check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -72,7 +81,8 @@ jobs:
       - run: make schema-check
       - run: cd backend && uv run python manage.py makemigrations --check
   compose-check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -85,14 +95,14 @@ jobs:
       - run: docker build -t renovation-backend:ci ./backend
       - run: docker build -t renovation-frontend:ci ./frontend
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - run: echo "e2e deferred in Phase 0 (ADR 0004); Playwright journeys run locally via make e2e from Phase 1"
   security:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - run: echo "security scanners deferred to Phase 15 (ADR 0004); pip-audit via make security"
   integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - run: echo "integration deferred (ADR 0004); real ClamAV/Redis/Celery from Phase 4"

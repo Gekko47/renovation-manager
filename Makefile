@@ -26,8 +26,8 @@ doctor:
 
 setup: doctor
 	@test -f .env || { cp .env.example .env; echo 'Copied .env.example to .env (edit secrets locally; never commit)'; }
-	cd backend && $(UV) sync --python 3.13
-	cd frontend && npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+	cd backend && $(UV) sync --frozen --python 3.13
+	cd frontend && npm ci --no-audit --no-fund
 
 up:
 	docker compose -f compose.yaml -f compose.dev.yaml up --build

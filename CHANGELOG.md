@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed — GitHub CI run #3 diagnosis (ADR 0009, 2026-12-13)
+- Run #3 (push of `efce7a5`) reported failed; logs inaccessible from sandbox (no `gh`/credentials). Faithful clean-clone simulation of every workflow job passes (setup, lint/typecheck/layers, PG-backed backend 70, frontend 14, schema-check, compose-check/infra 2, cold Docker builds) and all external pins verify — no deterministic defect reproduces; failure consistent with transient runner infrastructure / runner-only variance.
+- Hardening: runner pinned `ubuntu-24.04`; PG/Redis health retries 10→20; per-job `timeout-minutes: 30`; `workflow_dispatch` trigger; `make setup` uses `uv sync --frozen` and strict `npm ci` (fallback removed). Verified: post-fix simulation PASS, bare `make ci` PASS (70/14/2). GitHub-green not claimed until a run is observed; recommendation is fix-CI-now before Phase 2 (see `docs/PROGRESS.md`).
+
 ### Fixed — GitHub CI parity (run #2 failure, ADR 0008, 2026-12-13)
 - `.github/workflows/ci.yml`: every job now provisions uv (pinned `0.13.15`) and Node 24 before running the same `Makefile` entry points as local `make ci`. Previously `test-frontend` lacked `setup-uv` (`make setup` → nonexistent gitignored `.tools/bin/uv`, exit 127 — reproduced in a clean clone) and `test-backend` lacked `setup-node` (runner-default Node 22 vs `engines >=24`). PostgreSQL/Redis services declare `health-cmd`; workflow declares `permissions: contents: read`.
 - `Makefile`: tool resolution no longer fabricates a `.tools/bin/uv` path — PATH first, then documented `.tools/` provisioning, otherwise parse-time error; new `make doctor` (prerequisite of `setup`) verifies uv/node/npm executables and versions.
