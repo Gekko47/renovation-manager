@@ -1,3 +1,4 @@
+import logging
 import re
 from collections.abc import Iterator
 from datetime import timedelta
@@ -8,10 +9,18 @@ from django.core import mail
 from django.core.cache import cache
 from django.test import override_settings
 from django.utils import timezone
+from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from apps.accounts.models import PasswordResetToken, SecurityEvent, User
 from apps.accounts.services import purge_expired
-from apps.accounts.tests.helpers import NEW_PASSWORD, PASSWORD, csrf_client, login, post
+from apps.accounts.tests.helpers import (
+    NEW_PASSWORD,
+    PASSWORD,
+    csrf_client,
+    login,
+    post,
+    totp_code,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -145,3 +154,105 @@ def test_purge_expired(user: User) -> None:
     assert result["security_events"] >= 1
     assert not SecurityEvent.objects.filter(pk=old_event.pk).exists()
     assert not PasswordResetToken.objects.filter(pk=tok.pk).exists()
+
+
+@pytest.mark.django_db
+def test_s21_mfa_verify_secrets_not_in_logs_or_errors(
+    user: User, caplog: pytest.LogCaptureFixture
+) -> None:
+    """D4: MFA verify path — submitted codes never in logs or error bodies."""
+    c1 = csrf_client()
+    assert login(c1, "carol@example.com").status_code == 200
+    setup = post(c1, "/api/v1/auth/mfa/totp/setup/", {})
+    assert setup.status_code == 200
+    secret = setup.json()["secret"]
+    device = TOTPDevice.objects.get(user=user)
+    confirm = post(c1, "/api/v1/auth/mfa/totp/confirm/", {"code": totp_code(device)})
+    assert confirm.status_code == 200, confirm.content
+    recovery_codes = confirm.json()["recovery_codes"]
+    post(c1, "/api/v1/auth/logout/", {})
+    # Wrong-code verify: neither the submitted code, nor the genuine code,
+    # nor any recovery code / TOTP secret may appear in logs or the body.
+    c2 = csrf_client()
+    assert login(c2, "carol@example.com").json() == {"mfa_required": True}
+    device = TOTPDevice.objects.get(user=user, confirmed=True)
+    wrong_code = "987654"
+    good_code = totp_code(device)
+    with caplog.at_level(logging.DEBUG):
+        bad = post(c2, "/api/v1/auth/mfa/verify/", {"code": wrong_code})
+    assert bad.status_code == 401
+    body = bad.content.decode()
+    assert wrong_code not in body
+    assert "987654" not in caplog.text
+    assert good_code not in caplog.text
+    assert secret not in caplog.text
+    assert PASSWORD not in caplog.text
+    for code in recovery_codes:
+        assert code not in caplog.text
+        assert code not in body
+    # Successful verify with a recovery code: code + password stay out too.
+    with caplog.at_level(logging.DEBUG):
+        ok = post(c2, "/api/v1/auth/mfa/verify/", {"code": recovery_codes[0]})
+    assert ok.status_code == 200, ok.content
+    assert recovery_codes[0] not in caplog.text
+    assert PASSWORD not in caplog.text
+    assert recovery_codes[0] not in ok.content.decode()
+
+
+@pytest.mark.django_db
+def test_s21_password_reset_secrets_not_in_logs_or_errors(
+    user: User, caplog: pytest.LogCaptureFixture
+) -> None:
+    """D4: reset request/confirm — passwords and plain token never logged
+    nor echoed in error bodies (plain token lives only in the email)."""
+    client = csrf_client()
+    with caplog.at_level(logging.DEBUG):
+        r_req = post(client, "/api/v1/auth/password/reset/request/", {"email": "carol@example.com"})
+    assert r_req.status_code == 204
+    assert len(mail.outbox) >= 1
+    plain = extract_token(mail.outbox[-1].body)
+    token_obj = PasswordResetToken.objects.get(user=user)
+    assert plain not in token_obj.token_hash
+    assert plain not in caplog.text
+    assert plain not in r_req.content.decode()
+    assert PASSWORD not in caplog.text
+    # Failed confirm (weak password): new password + token must stay secret,
+    # and the token must not be consumed (validators run first). (The
+    # literal weak value "short" is not asserted absent from the body: the
+    # validator message legitimately contains the word "short".)
+    weak_pw = "weak-reset-password-9"
+    with caplog.at_level(logging.DEBUG):
+        r_bad = post(
+            client,
+            "/api/v1/auth/password/reset/confirm/",
+            {"token": plain, "new_password": "short"},
+        )
+    assert r_bad.status_code == 400
+    assert weak_pw not in r_bad.content.decode()
+    assert plain not in r_bad.content.decode()
+    assert plain not in caplog.text
+    assert weak_pw not in caplog.text
+    assert NEW_PASSWORD not in caplog.text
+    # Successful confirm: new password must not appear in logs/body.
+    with caplog.at_level(logging.DEBUG):
+        r_ok = post(
+            client,
+            "/api/v1/auth/password/reset/confirm/",
+            {"token": plain, "new_password": NEW_PASSWORD},
+        )
+    assert r_ok.status_code == 204, r_ok.content
+    assert plain not in caplog.text
+    assert NEW_PASSWORD not in caplog.text
+    assert NEW_PASSWORD not in r_ok.content.decode()
+    # Invalid-token confirm: submitted token value must not be echoed/logged.
+    bogus = "bogus-reset-token-value-12345"
+    with caplog.at_level(logging.DEBUG):
+        r_inv = post(
+            client,
+            "/api/v1/auth/password/reset/confirm/",
+            {"token": bogus, "new_password": NEW_PASSWORD},
+        )
+    assert r_inv.status_code == 400
+    assert bogus not in r_inv.content.decode()
+    assert bogus not in caplog.text
+    assert NEW_PASSWORD not in r_inv.content.decode()

@@ -4,6 +4,11 @@ Placed after session + auth middleware. Stores login_at/last_activity/
 session_epoch in the session; idle sliding via last_activity updated per
 authenticated request, absolute via login_at never refreshed.
 Expiry/epoch mismatch -> flush session + 401 envelope.
+Authenticated-but-markerless session -> flush + 401 envelope (D2): the only
+supported login path is the login service/MFA verify, which always sets the
+markers; silently initialising them here would mask sessions created outside
+that path (e.g. a session-fixation or direct `_auth_user_id` plant) and reset
+idle/absolute clocks without re-authentication.
 """
 
 import time
@@ -35,12 +40,12 @@ class SessionTimeoutMiddleware:
             ):
                 invalid = True
             elif login_at is None or last_activity is None or epoch is None:
-                # Session created outside login service (e.g. force_login in
-                # tests / operator flows): initialise markers once.
-                session["login_at"] = now
-                session["last_activity"] = now
-                session["session_epoch"] = int(getattr(user, "session_epoch", 0))
-                session.modified = True
+                # Authenticated session without login-service markers: never
+                # silently initialised. Flush and require re-authentication.
+                # Tests must use the real login endpoint (helpers.login) or
+                # helpers.force_login_with_markers, which mimics the login
+                # service session setup.
+                invalid = True
             elif int(epoch) != int(getattr(user, "session_epoch", 0)):
                 invalid = True
             elif now - int(login_at) > absolute_limit:

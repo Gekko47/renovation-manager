@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Fixed — Phase 1 verification defects D1–D5 (2026-12-13)
+- D1 (`scripts/e2e.sh`): teardown failure no longer masked — cleanup always attempts `docker compose down`, prints a loud error and exits non-zero if teardown fails, otherwise preserves the test run's exit status. (root cause was twofold: failure masked by `|| true`, and cleanup ran from `frontend/` where the relative compose paths do not exist, so `down` always failed) Verified with `make e2e` PASS + project-scoped `docker ps` empty afterwards.
+- D2 (`SessionTimeoutMiddleware`): authenticated sessions missing `login_at`/`last_activity`/`session_epoch` markers are now reject-and-flushed (401 envelope) instead of silently initialised with fresh markers. Only the login service/MFA verify set markers; tests use the real login endpoint or `tests.helpers.force_login_with_markers`. Documented in ADR 0007 (Sessions).
+- D3: forged-CSRF regression tests for authenticated POSTs (password change, logout, TOTP setup, revoke-all): missing/wrong token → 403 envelope with no state mutation; valid token still works. Enforcement via `SessionAuthentication401`.
+- D4: S21 log-capture coverage extended to MFA verify and password-reset paths. Found and fixed a real leak in `apps.core.logging`: Celery task-trace string extras (`args`) interpolated the plain password-reset token into log messages; task-call extras are now scrubbed wholesale in the redaction filter/formatter.
+- D5: explicit test that MFA disable/regenerate reject recovery codes (only a current TOTP code is accepted); rejected attempts do not consume the recovery code.
+
 ### Added — Phase 1 Accounts and authentication (ADR 0007)
 - Backend `accounts` app (layer 1): custom email `User` (entire-email lower-casing, `can_create_projects`, `session_epoch`, `anonymised_at`), `SecurityEvent`, hashed `PasswordResetToken`; session idle/absolute/epoch middleware; explicit CSRF on public POSTs; generic login errors; TOTP MFA lifecycle + recovery codes (django-otp); cache throttling with HMAC keys; password change/reset with email task + operator fallback; purge task/beat; `create_user`/`set_password`/`revoke_sessions` commands; production checks E007-E009. Deps: `django-otp`.
 - Frontend: typed `openapi-fetch` client (CSRF header, envelope errors, 401 redirect), login/MFA/account/reset pages, auth guard, nonce CSP via Next 16 proxy, `trailingSlash` fix for the Next/Django redirect loop. Deps: `openapi-fetch`, `@tanstack/react-query`, `react-hook-form`, `zod`, `@hookform/resolvers`, `qrcode.react`, `@axe-core/playwright` (dev).

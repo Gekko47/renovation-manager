@@ -4,11 +4,26 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
 export PATH="$ROOT/.tools/node/bin:$ROOT/.tools/bin:$PATH"
-COMPOSE="docker compose -f compose.yaml -f compose.test.yaml -f compose.e2e.yaml"
+# Absolute compose paths: cleanup must work even though the script ends in frontend/.
+COMPOSE="docker compose -f $ROOT/compose.yaml -f $ROOT/compose.test.yaml -f $ROOT/compose.e2e.yaml"
 E2E_EMAIL="${E2E_EMAIL:-e2e@example.com}"
 E2E_PASSWORD="${E2E_PASSWORD:-e2e-password-12345}"
-cleanup() { $COMPOSE down >/dev/null 2>&1 || true; }
-trap cleanup EXIT INT TERM
+cleanup() {
+  _status=$?
+  cd "$ROOT" || exit 1
+  if ! $COMPOSE down; then
+    echo "e2e: cleanup failed: '$COMPOSE down' exited non-zero; e2e stack may still be running" >&2
+    if [ "$_status" -eq 0 ]; then
+      echo "e2e: teardown failure overrides successful test run" >&2
+      exit 1
+    fi
+    exit "$_status"
+  fi
+  exit "$_status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 $COMPOSE up -d --build
 echo "e2e: waiting for frontend..."
 i=0

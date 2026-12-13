@@ -46,6 +46,17 @@ where they conflict with the plan text, this ADR wins for Phase 1.
   current session (current survives, others die). Revoke-all increments the
   epoch and flushes the current session (caller is logged out). Logout
   flushes. The `revoke_sessions` command increments the epoch.
+- Marker-less sessions (Phase 1 verification D2, amended): an authenticated
+  session missing ANY of `login_at`/`last_activity`/`session_epoch` is
+  reject-and-flushed (401 envelope), never silently initialised. The only
+  supported login paths are the login service and MFA verify, both of which
+  set the markers via `_complete_login`; silently initialising them in
+  middleware would mask sessions created outside that path and reset
+  idle/absolute clocks without re-authentication. Tests that need an
+  authenticated session without password verification use
+  `tests.helpers.force_login_with_markers`, which mimics the login-service
+  session setup. Pinned by `test_s07_markerless_authenticated_session_rejected_and_flushed`
+  and `test_s07_partial_markers_rejected`.
 
 ### CSRF
 - `GET auth/csrf/` is public, calls Django's token getter, returns 204.
@@ -55,7 +66,10 @@ where they conflict with the plan text, this ADR wins for Phase 1.
   Django 403 page. Authenticated POSTs rely on DRF session CSRF via
   `SessionAuthentication401`. The frontend re-fetches the CSRF cookie after
   login and after MFA verification, and bootstraps it before the first
-  non-GET request if absent.
+  non-GET request if absent. Authenticated-endpoint forged-CSRF regressions
+  are pinned by `test_s06_csrf_missing_and_forged_on_authenticated_posts`
+  (password change, logout, TOTP setup, revoke-all; missing + forged token
+  → 403 envelope, no state mutation, valid token still works).
 
 ### Login and MFA
 - Login normalises the email and uses Django `authenticate` (dummy hash for
@@ -79,8 +93,9 @@ where they conflict with the plan text, this ADR wins for Phase 1.
   UNCONFIRMED device and returns the base32 secret + provisioning URI; a
   confirmed device makes setup return 409. Confirm activates with a valid
   code and returns exactly 10 recovery codes once. Disable and regenerate
-  require password + current TOTP (never recovery codes). Secrets/codes are
-  never logged and never persisted client-side.
+  require password + current TOTP (never recovery codes — pinned by
+  `test_mfa_disable_and_regenerate_reject_recovery_codes`, D5). Secrets/codes
+  are never logged and never persisted client-side.
 
 ### Throttling
 - Custom cache fixed-window counters in accounts services. Cache keys are
@@ -115,6 +130,14 @@ where they conflict with the plan text, this ADR wins for Phase 1.
   does not burn the token); consumption is an atomic conditional update on
   `used_at`; success increments the epoch, invalidates other tokens, and
   records `password_reset` (confirm only).
+- Log redaction (Phase 1 verification D4, amended): S21 coverage now extends
+  to MFA verify and password-reset paths (submitted codes, passwords, and
+  the plain reset token must never appear in logs or error bodies). This
+  uncovered a real leak fixed in `apps.core.logging`: Celery task-trace
+  records carry the raw task call as string extras (`args`/`kwargs`), which
+  interpolated the plain reset token into the log `message`. The redaction
+  filter/formatter now neutralise string `args` extras and scrub
+  task-call extras wholesale.
 
 ### Security events, me payload, commands, checks, URLs
 - Event mapping: `login_success` (including MFA completion),
@@ -194,4 +217,10 @@ test-settings backend), migrates, seeds the operator user via
 stale MFA devices for reruns, and runs Playwright: sign in → enable MFA →
 sign out → sign in with MFA → sign out everywhere, axe on login and
 account, and a second-context denial check. This supersedes the Phase 0
-scoped-gate note in ADR 0004 for the e2e target.
+scoped-gate note in ADR 0004 for the e2e target. Teardown failure is now
+surfaced, not masked (Phase 1 verification D1): `scripts/e2e.sh` always
+attempts `docker compose down` on exit (no output suppression; compose paths are absolute,
+so teardown works even though the script ends in `frontend/` where the
+relative paths previously made `down` always fail and get masked), prints a
+loud error and exits non-zero if teardown fails, and preserves the test
+run's exit status otherwise.

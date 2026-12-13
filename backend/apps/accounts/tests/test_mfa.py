@@ -150,3 +150,40 @@ def test_mfa_disable_and_regenerate_require_password_and_totp(user: User) -> Non
     assert not TOTPDevice.objects.filter(user=user).exists()
     assert SecurityEvent.objects.filter(event_type="mfa_disabled", user=user).exists()
     assert c3.get("/api/v1/auth/me/").json()["mfa_enabled"] is False
+
+
+@pytest.mark.django_db
+def test_mfa_disable_and_regenerate_reject_recovery_codes(user: User) -> None:
+    """D5: disable/regenerate accept ONLY a current TOTP code.
+
+    A valid (unused) recovery code with the correct password must be
+    rejected (400 on `code`) for both endpoints, must not consume the
+    recovery code, and must not disable MFA or rotate recovery codes.
+    Complements the wrong-password test above.
+    """
+    client = csrf_client()
+    assert login(client, "bob@example.com").status_code == 200
+    codes = enable_mfa(client, user)
+    recovery = codes[0]
+    # Correct password + recovery code (not TOTP) -> rejected everywhere.
+    for path in (
+        "/api/v1/auth/mfa/totp/recovery-codes/regenerate/",
+        "/api/v1/auth/mfa/totp/disable/",
+    ):
+        resp = post(client, path, {"password": PASSWORD, "code": recovery})
+        assert resp.status_code == 400, path
+        assert set(resp.json()["error"]["details"].keys()) == {"code"}
+    # MFA still enabled; recovery code not consumed by the rejections.
+    assert TOTPDevice.objects.filter(user=user, confirmed=True).exists()
+    assert client.get("/api/v1/auth/me/").json()["mfa_enabled"] is True
+    post(client, "/api/v1/auth/logout/", {})
+    c2 = csrf_client()
+    assert login(c2, "bob@example.com").json() == {"mfa_required": True}
+    assert post(c2, "/api/v1/auth/mfa/verify/", {"code": recovery}).status_code == 200
+    # And a genuine TOTP code still authorises disable (control).
+    device = TOTPDevice.objects.get(user=user, confirmed=True)
+    dis = post(
+        c2, "/api/v1/auth/mfa/totp/disable/", {"password": PASSWORD, "code": totp_code(device)}
+    )
+    assert dis.status_code == 204, dis.content
+    assert not TOTPDevice.objects.filter(user=user).exists()

@@ -4,13 +4,22 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from django.contrib.auth import SESSION_KEY
 from django.core.cache import cache
+from django.test import Client as DjangoClient
 from django.urls import resolve
 from rest_framework.permissions import AllowAny
 from rest_framework.test import APIClient
 
 from apps.accounts.models import SecurityEvent, User
-from apps.accounts.tests.helpers import NEW_PASSWORD, PASSWORD, csrf_client, login, post
+from apps.accounts.tests.helpers import (
+    NEW_PASSWORD,
+    PASSWORD,
+    csrf_client,
+    force_login_with_markers,
+    login,
+    post,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -41,7 +50,6 @@ def test_s01_public_endpoint_set_exact() -> None:
         "/api/v1/auth/logout/",
         "/api/v1/auth/me/",
         "/api/v1/auth/password/change/",
-        "/api/v1/auth/sessions/revoke-all/",
         "/api/v1/auth/mfa/totp/setup/",
         "/api/v1/auth/mfa/totp/confirm/",
         "/api/v1/auth/mfa/totp/disable/",
@@ -169,6 +177,54 @@ def test_s06_csrf_forged_reset_and_mfa_rejected(user: User) -> None:
 
 
 @pytest.mark.django_db
+def test_s06_csrf_missing_and_forged_on_authenticated_posts(user: User) -> None:
+    """D3: forged-CSRF regression for authenticated POSTs.
+
+    Enforcement is DRF session CSRF via
+    [`SessionAuthentication401`](backend/apps/core/authentication.py:4):
+    an authenticated session + missing/wrong token must yield the 403
+    envelope (not silently succeed), forged attempts must not mutate
+    state, and a valid token must still work for the same endpoints.
+    """
+    client = csrf_client()
+    assert login(client, "alice@example.com").status_code == 200
+    # Login rotates the session; re-establish a valid CSRF cookie.
+    client.get("/api/v1/auth/csrf/")
+    cases = [
+        (
+            "/api/v1/auth/password/change/",
+            {"current_password": PASSWORD, "new_password": NEW_PASSWORD},
+        ),
+        ("/api/v1/auth/logout/", {}),
+        ("/api/v1/auth/mfa/totp/setup/", {}),
+        ("/api/v1/auth/sessions/revoke-all/", {}),
+    ]
+    # Missing token.
+    for path, data in cases:
+        resp = client.post(path, data, format="json")
+        assert resp.status_code == 403, path
+        assert resp.json()["error"]["code"] == "permission_denied"
+    # Forged token.
+    for path, data in cases:
+        resp = client.post(path, data, HTTP_X_CSRFTOKEN="forged-token-value", format="json")
+        assert resp.status_code == 403, path
+        assert resp.json()["error"]["code"] == "permission_denied"
+    # Forged attempts did not mutate anything: still authenticated, epoch
+    # unchanged, and the original password still works below.
+    assert client.get("/api/v1/auth/me/").status_code == 200
+    user.refresh_from_db()
+    assert user.session_epoch == 0
+    # Valid token still works for the same endpoints.
+    assert post(client, "/api/v1/auth/mfa/totp/setup/", {}).status_code == 200
+    ok = post(
+        client,
+        "/api/v1/auth/password/change/",
+        {"current_password": PASSWORD, "new_password": NEW_PASSWORD},
+    )
+    assert ok.status_code == 204
+
+
+@pytest.mark.django_db
 def test_s07_logout_invalidates(user: User) -> None:
     client = csrf_client()
     assert login(client, "alice@example.com").status_code == 200
@@ -239,6 +295,51 @@ def test_s07_idle_and_absolute_expiry(user: User) -> None:
     s2["last_activity"] = int(time.time())
     s2.save()
     assert client2.get("/api/v1/auth/me/").status_code == 401
+
+
+@pytest.mark.django_db
+def test_s07_markerless_authenticated_session_rejected_and_flushed(user: User) -> None:
+    """D2: authenticated session without login-service markers is flushed.
+
+    Production middleware must never silently initialise
+    login_at/last_activity/session_epoch for a session created outside
+    the login service (bare `force_login` here stands in for any such
+    out-of-band session creation): the request gets the 401 envelope,
+    the session is flushed, and markers are not created as a side effect.
+    """
+    client = csrf_client()
+    DjangoClient.force_login(client, user)
+    session = client.session
+    assert SESSION_KEY in session
+    for marker in ("login_at", "last_activity", "session_epoch"):
+        session.pop(marker, None)
+    session.save()
+    resp = client.get("/api/v1/auth/me/")
+    assert resp.status_code == 401
+    assert resp.json()["error"]["code"] == "unauthenticated"
+    assert SESSION_KEY not in client.session
+    assert client.session.get("login_at") is None
+
+
+@pytest.mark.django_db
+def test_s07_partial_markers_rejected(user: User) -> None:
+    """D2: any missing marker (not just all three) rejects the session."""
+    client = csrf_client()
+    assert login(client, "alice@example.com").status_code == 200
+    session = client.session
+    session.pop("session_epoch", None)
+    session.save()
+    assert client.get("/api/v1/auth/me/").status_code == 401
+
+
+@pytest.mark.django_db
+def test_s07_force_login_with_markers_helper_works(user: User) -> None:
+    """D2 helper: mimics login-service session setup for tests that
+    cannot use the real login endpoint."""
+    client = csrf_client()
+    force_login_with_markers(client, user)
+    assert client.get("/api/v1/auth/me/").status_code == 200
+    assert post(client, "/api/v1/auth/logout/", {}).status_code == 204
 
 
 @pytest.mark.django_db

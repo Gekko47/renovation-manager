@@ -7,6 +7,34 @@ from typing import Any
 
 SENSITIVE_KEYS = ("password", "token", "secret", "authorization", "cookie", "csrf", "session")
 REDACTED = "***"
+# Celery trace records attach the raw task call as string extras (observed
+# keys: "args"/"kwargs" — the former collides with the standard LogRecord
+# attribute). They have no sensitive key names, so scrub them wholesale.
+TASK_CALL_KEYS = ("args", "kwargs", "task_args", "task_kwargs")
+_STANDARD_KEYS = {
+    "name",
+    "msg",
+    "args",
+    "levelname",
+    "levelno",
+    "pathname",
+    "filename",
+    "module",
+    "exc_info",
+    "exc_text",
+    "stack_info",
+    "lineno",
+    "funcName",
+    "created",
+    "msecs",
+    "relativeCreated",
+    "thread",
+    "threadName",
+    "processName",
+    "process",
+    "message",
+    "taskName",
+}
 
 
 def _is_sensitive(key: str) -> bool:
@@ -34,9 +62,17 @@ def redact_text(text: str) -> str:
 
 class RedactionFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
-        # Redact extra fields attached to the record.
+        # Normal LogRecord.args is tuple/dict/None (consumed by getMessage()).
+        # A *string* args value can only be a Celery trace extra carrying the
+        # raw task call — scrub it and neutralise it so getMessage() cannot
+        # interpolate secrets into the message. Tuple/dict args keep the
+        # existing per-key/text redaction below.
+        if isinstance(record.args, str):
+            record.args = ()
         for key in list(record.__dict__.keys()):
-            if _is_sensitive(key):
+            if key in _STANDARD_KEYS:
+                continue
+            if _is_sensitive(key) or key in TASK_CALL_KEYS:
                 record.__dict__[key] = REDACTED
         if isinstance(record.msg, str):
             record.msg = redact_text(record.msg)
@@ -59,37 +95,18 @@ class RequestIdFilter(logging.Filter):
 
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
+        # Defensive: same string-args neutralisation as the filter, so the
+        # guarantee holds even on handlers configured without the filter.
+        if isinstance(record.args, str):
+            record.args = ()
         payload: dict[str, Any] = {
             "level": record.levelname,
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": redact_text(record.getMessage()),
             "request_id": getattr(record, "request_id", ""),
         }
         for key, value in record.__dict__.items():
-            if key in {
-                "name",
-                "msg",
-                "args",
-                "levelname",
-                "levelno",
-                "pathname",
-                "filename",
-                "module",
-                "exc_info",
-                "exc_text",
-                "stack_info",
-                "lineno",
-                "funcName",
-                "created",
-                "msecs",
-                "relativeCreated",
-                "thread",
-                "threadName",
-                "processName",
-                "process",
-                "message",
-                "taskName",
-            }:
+            if key in _STANDARD_KEYS:
                 continue
-            payload[key] = redact_value(key, value)
+            payload[key] = REDACTED if key in TASK_CALL_KEYS else redact_value(key, value)
         return json.dumps(payload, default=str)
