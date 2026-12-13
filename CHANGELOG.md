@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed — GitHub CI run #4 diagnosis (ADR 0010, 2026-12-13)
+- MCP Integration mode has no GitHub MCP tools (no `use_mcp_tool`/`access_mcp_resource` exposed); fallbacks exhausted once each — `gh` absent, unauthenticated API HTTP 404 on the private repo, `git ls-remote`/push dry-run `could not read Username`. Run #4 logs remain unobserved; no error lines fabricated.
+- Clean-clone simulation of `6b215d2` clears the ADR 0009 changes: `uv lock --check`, frozen `make setup`, lint/typecheck/layers, frontend 14, schema-check and `makemigrations --check` all PASS; the one clone failure (`test_s22_compose_config_when_docker_available`, exit 127) is the host-spawn docker shim failing to chdir into the sandbox-private `/tmp` clone path. Bare `make ci` PASS (70/14/2) and both CI Docker builds PASS in the main repo; no containers left.
+- No code/workflow change made without the real log. GitHub-green not claimed; Phase 2 remains blocked pending `gh run view 4 --log-failed` (or a `workflow_dispatch` re-run) on a credentialed machine.
+
 ### Fixed — GitHub CI run #3 diagnosis (ADR 0009, 2026-12-13)
 - Run #3 (push of `efce7a5`) reported failed; logs inaccessible from sandbox (no `gh`/credentials). Faithful clean-clone simulation of every workflow job passes (setup, lint/typecheck/layers, PG-backed backend 70, frontend 14, schema-check, compose-check/infra 2, cold Docker builds) and all external pins verify — no deterministic defect reproduces; failure consistent with transient runner infrastructure / runner-only variance.
 - Hardening: runner pinned `ubuntu-24.04`; PG/Redis health retries 10→20; per-job `timeout-minutes: 30`; `workflow_dispatch` trigger; `make setup` uses `uv sync --frozen` and strict `npm ci` (fallback removed). Verified: post-fix simulation PASS, bare `make ci` PASS (70/14/2). GitHub-green not claimed until a run is observed; recommendation is fix-CI-now before Phase 2 (see `docs/PROGRESS.md`).
