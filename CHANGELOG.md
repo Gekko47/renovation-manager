@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed — GitHub CI run #5 failure: TOTP throttle consumed by recovery-code attempts (ADR 0014, 2026-12-13)
+- Run #5 (`49142133841`, head `d1002de6acc8b8aaa5213558f06de844361ac5beeb2aa6a907b56d1dee76a959`, `conclusion: failure`) observed via GitHub MCP: checkout@v6 fix verified (all five real jobs checked out successfully); 7/8 jobs succeeded, only `test-backend` failed — `test_mfa_disable_and_regenerate_reject_recovery_codes` control step got `400 {"code":["Invalid code."]}` instead of `204` (`1 failed, 69 passed in 21.43s`).
+- Root cause: recovery-code submissions reached django-otp `verify_token` and incremented its exponential throttle (1s backoff); on the faster runner the genuine-TOTP control landed inside the backoff window and was rejected unchecked. Fix: shape-guard TOTP input in `backend/apps/accounts/services.py` — only exactly-`digits` numeric codes reach `verify_token`; genuine 6-digit guesses remain throttled. No tests weakened. Bare `make ci` PASS (70/14/2); GitHub-green pending observed run #6.
+
 ### Fixed — GitHub CI checkout failure root cause: SHA-256 repo (ADR 0013, 2026-12-13)
 - GitHub MCP access restored (PAT fixed): run #4 (`49130380288`) re-verified — five real jobs failed at `Run actions/checkout@v4` with `fatal: couldn't find remote ref 6b215d2382d97bcf68100612412862ca1c8b8a6b891b4f22ce2c3e619f0ae88d` (exit 128); ADR 0012 confirmed accurate.
 - Root cause: repository uses SHA-256 object format; checkout v4/v5 initialise SHA-1 repos (`fatal: mismatched algorithms: client sha1; server sha256` reproduced locally). Fix: `actions/checkout@v4` → `@v6` in all five real jobs (v6.0.3+ fixes SHA-256 init, PR #2439). No fetch-depth change, no tests weakened. Bare `make ci` PASS (70/14/2); GitHub-green pending observed run.

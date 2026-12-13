@@ -301,7 +301,7 @@ def verify_mfa(request: Any, code: str) -> User:
     ok = False
 
     totp_device = confirmed_totp_device(user)
-    if totp_device is not None and code_clean.isdigit():
+    if totp_device is not None and code_clean.isdigit() and len(code_clean) == totp_device.digits:
         if totp_device.verify_token(code_clean):
             ok = True
             verified_device = totp_device
@@ -455,7 +455,13 @@ def setup_totp(user: User) -> dict[str, str]:
 
 def confirm_totp(request: Any, user: User, code: str) -> list[str]:
     device = TOTPDevice.objects.filter(user=user, confirmed=False).order_by("-created_at").first()
-    if device is None or not device.verify_token((code or "").strip()):
+    code_clean = (code or "").strip()
+    if (
+        device is None
+        or not code_clean.isdigit()
+        or len(code_clean) != device.digits
+        or not device.verify_token(code_clean)
+    ):
         raise ValidationError({"code": ["Invalid code."]})
     with transaction.atomic():
         device.confirmed = True
@@ -474,7 +480,22 @@ def _verify_password_and_totp(user: User, password: str, code: str) -> None:
     if not user.check_password(password or ""):
         raise ValidationError({"password": ["Password is incorrect."]})
     device = confirmed_totp_device(user)
-    if device is None or not device.verify_token((code or "").strip()):
+    code_clean = (code or "").strip()
+    # Only a well-shaped TOTP (exactly `digits` numeric chars) reaches
+    # django-otp verify_token. Recovery codes (8-char base32) and other
+    # malformed input are rejected here without consuming the device's
+    # exponential throttle (1s/2s/... backoff), which otherwise locks out
+    # a genuine TOTP entered immediately afterwards (CI run #5 failure:
+    # test_mfa_disable_and_regenerate_reject_recovery_codes control step
+    # got 400 "Invalid code." inside the backoff window on the faster
+    # runner). Genuine 6-digit guesses still go through verify_token
+    # and remain throttled.
+    if (
+        device is None
+        or not code_clean.isdigit()
+        or len(code_clean) != device.digits
+        or not device.verify_token(code_clean)
+    ):
         raise ValidationError({"code": ["Invalid code."]})
 
 
