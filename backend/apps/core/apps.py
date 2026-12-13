@@ -1,0 +1,11 @@
+from django.apps import AppConfig
+
+
+class CoreConfig(AppConfig):
+    default_auto_field = "django.db.models.BigAutoField"
+    name = "apps.core"
+    label = "core"
+
+    def ready(self) -> None:
+        import apps.core.spectacular  # noqa: F401
+        import config.checks  # noqa: F401

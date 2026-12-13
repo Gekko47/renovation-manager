@@ -1,0 +1,15 @@
+# EXAMPLE ONLY — operator-supplied media bind mount (plan 12.1).
+# create_host_path: false — app fails closed if the mount is absent.
+services:
+  backend:
+    volumes:
+      - type: bind
+        source: ${MEDIA_HOST_PATH:?set MEDIA_HOST_PATH}
+        target: /data/media
+        bind: { create_host_path: false }
+  worker:
+    volumes:
+      - type: bind
+        source: ${MEDIA_HOST_PATH:?set MEDIA_HOST_PATH}
+        target: /data/media
+        bind: { create_host_path: false }

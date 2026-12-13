@@ -1,0 +1,72 @@
+name: CI
+on: [push, pull_request]
+# Phase 0 scoped (ADR 0004): jobs that can pass now. e2e/security/integration/coverage
+# deferred with explicit notes; targets exist in Makefile and skip-with-message locally.
+jobs:
+  lint-typecheck-layers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with: { node-version: "24" }
+      - run: make setup
+      - run: make lint
+      - run: make typecheck
+      - run: make layers
+  test-backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres: { image: postgres:17.4-alpine, env: { POSTGRES_PASSWORD: ci }, ports: ["5432:5432"] }
+      redis: { image: redis:7.4.2-alpine, ports: ["6379:6379"] }
+    env:
+      DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
+      REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: make setup
+      - run: make test-backend
+      # coverage gate deferred Phase 0 (ADR 0004)
+  test-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "24" }
+      - run: make setup
+      - run: make test-frontend
+  schema-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with: { node-version: "24" }
+      - run: make setup
+      - run: make schema-check
+      - run: cd backend && uv run python manage.py makemigrations --check
+  compose-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with: { node-version: "24" }
+      - run: make setup
+      - run: make compose-check
+      - run: make test-infra
+      - run: docker build -t renovation-backend:ci ./backend
+      - run: docker build -t renovation-frontend:ci ./frontend
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "e2e deferred in Phase 0 (ADR 0004); Playwright journeys from Phase 1"
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "security scanners deferred to Phase 15 (ADR 0004); pip-audit via make security"
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "integration deferred (ADR 0004); real ClamAV/Redis/Celery from Phase 4"

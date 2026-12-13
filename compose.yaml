@@ -1,0 +1,116 @@
+# Production-shaped base: NO host ports, hardened, private network (plan 12.1, S22).
+# Phase 0: six services only (db, redis, backend, worker, beat, frontend).
+# clamav (scan profile) and worker-imports (imports profile) deferred.
+x-app-hardening: &app-hardening
+  read_only: true
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp"]
+  pids_limit: 256
+  mem_limit: 512m
+  cpus: "1.0"
+  restart: unless-stopped
+
+x-backend-env: &backend-env
+  APP_ENV: ${APP_ENV:-production}
+  DJANGO_SETTINGS_MODULE: config.settings.production
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY}
+  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-backend}
+  PUBLIC_APP_URL: ${PUBLIC_APP_URL:?set PUBLIC_APP_URL}
+  DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-app}
+  REDIS_URL: redis://redis:6379/0
+  MEDIA_ROOT: /data/media
+  SCAN_BACKEND: ${SCAN_BACKEND:-clamav}
+  BACKEND_INTERNAL_URL: http://backend:8000
+
+services:
+  db:
+    image: postgres:17.4-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-app}
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    networks: [private]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-app} -d $${POSTGRES_DB:-app}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7.4.2-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["redisdata:/data"]
+    networks: [private]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    <<: *app-hardening
+    build: { context: ./backend }
+    user: "10001:10001"
+    environment: *backend-env
+    volumes: ["media:/data/media"]
+    networks: [private]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/live')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    <<: *app-hardening
+    build: { context: ./backend }
+    user: "10001:10001"
+    command: ["celery", "-A", "config", "worker", "--loglevel=INFO"]
+    environment: *backend-env
+    volumes: ["media:/data/media"]
+    networks: [private]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  beat:
+    <<: *app-hardening
+    build: { context: ./backend }
+    user: "10001:10001"
+    command: ["celery", "-A", "config", "beat", "--loglevel=INFO"]
+    environment: *backend-env
+    networks: [private]
+    depends_on:
+      redis: { condition: service_healthy }
+
+  frontend:
+    <<: *app-hardening
+    build: { context: ./frontend }
+    user: "10001:10001"
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8000
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:?set PUBLIC_APP_URL}
+      UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-26214400}
+    networks: [private]
+    depends_on:
+      backend: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/healthz').then(r=>{if(!r.ok)process.exit(1)})"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+networks:
+  private:
+    internal: true
+
+volumes:
+  pgdata:
+  redisdata:
+  media:

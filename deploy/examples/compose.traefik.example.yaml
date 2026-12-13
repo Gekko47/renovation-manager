@@ -1,0 +1,19 @@
+# EXAMPLE ONLY — operator applies behind their own reverse proxy (plan 12.1).
+# Joins ONLY frontend to an external proxy network; names from env vars.
+services:
+  frontend:
+    networks:
+      private: {}
+      proxy:
+        aliases: ["${PROXY_ROUTER_NAME:-renovation-manager}"]
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.${PROXY_ROUTER_NAME:-renovation-manager}.rule=Host(`${PROXY_HOST}`)"
+      - "traefik.http.routers.${PROXY_ROUTER_NAME:-renovation-manager}.entrypoints=${PROXY_ENTRYPOINT:-websecure}"
+      - "traefik.http.routers.${PROXY_ROUTER_NAME:-renovation-manager}.tls.certresolver=${PROXY_CERT_RESOLVER:-letsencrypt}"
+      - "traefik.http.services.${PROXY_ROUTER_NAME:-renovation-manager}.loadbalancer.server.port=3000"
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-proxy}

@@ -1,0 +1,15 @@
+# CI/e2e override (plan 12.1): seeded data hook + stub scanner.
+services:
+  backend:
+    environment:
+      APP_ENV: test
+      DJANGO_SETTINGS_MODULE: config.settings.test
+      SCAN_BACKEND: eicar_stub
+  worker:
+    environment:
+      APP_ENV: test
+      DJANGO_SETTINGS_MODULE: config.settings.test
+      SCAN_BACKEND: eicar_stub
+  frontend:
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8000

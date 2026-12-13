@@ -1,0 +1,194 @@
+# Data model
+
+> Phase 0 skeleton: plan section 4 verbatim. Phase 0 ships only UUID/timestamp bases in core (ADR 0002).
+
+## 4.1 Conventions
+
+- **Primary keys** are UUIDv4 (`UUIDModel`). All models have `created_at` and `updated_at` (`TimestampedModel`).
+- **Project ownership.** Every project-owned model has a direct `project` foreign key (`ProjectOwnedModel`), even when reachable through a parent. A service function or `clean()` must verify that every referenced parent has the same `project_id`; a test per model proves cross-project references are rejected.
+- **Archive, do not delete.** Business records use `archived_at` / `archived_by` (`ArchivableModel`). There are **no hard-delete endpoints** except soft-delete of assets, removal of asset links, and removal of lines from **draft** purchase orders (audited). Archived records are hidden by default and can be restored. Guards: a requirement with an active order line cannot be archived; a supplier with an open order cannot be archived.
+- **Users are never hard-deleted.** Deactivation sets `is_active=False`; anonymisation (operator command `manage.py anonymise_user`) replaces email and name with placeholders and sets `anonymised_at`. Historical records keep pointing at the user row.
+- **Money.** `Decimal` only. Unit prices: `DecimalField(max_digits=12, decimal_places=4)`. Amounts and totals: `DecimalField(max_digits=14, decimal_places=2)`. Currency is an ISO 4217 code. The API sends decimals as strings. Never use `float`.
+- **Quantities:** `DecimalField(max_digits=12, decimal_places=3)`, must be `> 0`.
+- **Units of measure (`unit`):** `each, m, m2, m3, kg, l, box, pack, set, roll, sheet`.
+- **Dimension units:** `mm, cm, m, in`. Always stored beside the numbers. No implicit conversion.
+- **Enumerations** are Django `TextChoices` defined in the owning app and mirrored by the OpenAPI schema (never hard-code strings elsewhere).
+- **Internal-only text** fields are always named `internal_notes`. Shareable notes are `description`, `installation_notes`, `technical_notes`.
+- **Time:** timestamps are UTC; calendar dates (`visited_on`, `expected_on`, `captured_on`) are `DateField`; display uses the project's time zone.
+
+## 4.2 Entities by app
+
+Constraints are written as they must exist in the database.
+
+### accounts (layer 1)
+
+- **User:** `email` (stored lower-case, unique), `display_name`, `is_active`, `is_superuser`, `can_create_projects` (default false; true for users made with `create_user`), `session_epoch` (int, default 0), `anonymised_at`. Custom user model from the first migration. No `is_staff` use (no admin site). TOTP devices come from `django-otp`.
+- **SecurityEvent:** `user` (nullable), `event_type` (`login_success`, `login_failure`, `logout`, `mfa_enabled`, `mfa_disabled`, `password_changed`, `password_reset`, `sessions_revoked`), `email_hash` (HMAC-SHA256 of the lower-cased email using a key derived from `SECRET_KEY`; never the email itself), `request_id`. Purged after `SECURITY_EVENT_RETENTION_DAYS` (default 180) by a scheduled task.
+
+### audit (layer 2)
+
+- **AuditEvent:** `project_id` (UUID, indexed, **no foreign key**), `actor` (FK to User, `PROTECT`, nullable for system events), `event_type`, `target_type`, `target_id` (UUID, nullable), `metadata` (JSON, whitelisted keys only, never secrets or free-text bodies), `request_id`, `created_at`. **Append-only**, enforced by a PostgreSQL trigger created in a `RunSQL` migration that raises on `UPDATE` and `DELETE`. A test proves both raise.
+
+### projects (layer 3)
+
+- **Project:** `name`, `description`, `address` (text, may be blank), `currency` (default `DEFAULT_CURRENCY`), `price_basis` (`inclusive` | `exclusive`; default `inclusive`), `default_tax_rate` (`Decimal(5,2)`, default 20.00), `timezone`, `status` (`active` | `archived`), `created_by`. `currency` and `price_basis` become read-only once any price, allocation or order exists in the project.
+- **Membership:** `project`, `user`, `role` (`owner` | `editor` | `builder` | `viewer`), `can_approve` (bool; true for owners; may be granted only to editors), `can_view_prices`, `can_view_orders`, `can_view_budget` (bools, default false, apply to builder and viewer only), `expires_at` (nullable), `revoked_at`, `revoked_by`, `created_by`. Unique `(project, user)` where `revoked_at IS NULL`. A membership is **active** when `revoked_at IS NULL` and (`expires_at IS NULL` or `expires_at > now()`). Invariant: every project keeps at least one active owner (service-enforced; tested).
+- **Invitation:** `project`, `email`, `role`, the same flag fields as Membership, `membership_expires_at`, `token_hash` (SHA-256 of a 32-byte URL-safe random token; the token itself is shown once), `expires_at` (default 7 days), `accepted_at`, `revoked_at`, `invited_by`.
+
+### media (layer 4)
+
+- **MediaAsset:** `project`, `kind` (`photo`, `technical_sheet`, `quotation`, `receipt`, `business_card`, `schedule_export`, `other`), `label`, `caption`, `original_filename` (metadata only, never used in paths), `content_type` (from validated content, not from the client), `size_bytes`, `sha256`, `width`, `height`, `status` (`pending_scan`, `ready`, `rejected`, `deleted`), `reject_reason` (code), `storage_key`, `display_key`, `thumb_key`, `visibility` (`internal` | `shared`; default `internal`), `uploaded_by`, `deleted_at`, `purge_after`.
+- **AssetLink:** `project`, `asset`, `target_type` (`room`, `requirement`, `product_option`, `offer`, `supplier`, `supplier_visit`, `purchase_order`), `target_id` (UUID), `sort_order`, `is_cover`. Unique `(asset, target_type, target_id)`; partial unique `(project, target_type, target_id)` where `is_cover`. `media/targets.py` holds the registry mapping each `target_type` to its model, resolved lazily with `apps.get_model` so `media` has no import dependency on higher layers. The link service verifies the target exists **in the same project** and the actor may edit it. Targets are archived, never deleted, so links cannot dangle.
+
+### requirements (layer 5)
+
+- **Category:** `project`, `name`, `sort_order`, `archived_at`. Unique `(project, lower(name))` among non-archived. Seeded on project creation from Appendix B.
+- **Room:** `project`, `name`, `room_type` (`bedroom, bathroom, kitchen, living_room, dining_room, hallway, utility, office, garage, loft, basement, external, whole_house, other`), `level` (≤ 40 chars), `description`, `internal_notes`, `sort_order`, `archived_at`.
+- **Requirement:** `project`, `room` (nullable), `category` (required, `PROTECT`), `name`, `description`, `quantity`, `unit`, `priority` (`low, normal, high, critical`), `status` (4.3), `status_before_pause` (nullable), `estimated_unit_cost` (nullable, price field), `needed_by` (date, nullable), `allow_multiple_selections` (bool, default false; immutable once any decision exists), `installation_notes`, `technical_notes`, `internal_notes`, `archived_at`.
+- **RequirementStatusEvent:** `requirement`, `from_status`, `to_status`, `actor`, `reason`, `created_at`. Written by the status service only; never edited.
+
+### suppliers (layer 5)
+
+- **Supplier:** `project`, `name`, `supplier_type` (`retailer, manufacturer, trade_supplier, showroom, other`), `website`, `phone`, `email`, `internal_notes`, `archived_at`.
+- **SupplierBranch:** `project`, `supplier`, `name`, `address`, `phone`, `email`, `internal_notes`, `archived_at`.
+
+### products (layer 6)
+
+- **ProductOption:** `project`, `requirement` (nullable only while `is_draft`; CHECK `requirement_id IS NOT NULL OR is_draft`), `is_draft`, `name`, `description`, `manufacturer`, `model_number`, `sku`, `barcode`, `range_name`, `variant`, `style`, `colour`, `colour_code`, `finish`, `material`, `width`, `height`, `depth` (decimals, nullable), `dimension_unit`, `specifications` (JSON list of `{name, value, unit?}`; max 50 entries; strings ≤ 200 chars), `warranty_info`, `certifications`, `product_url`, `installation_notes`, `technical_notes`, `internal_notes`, `status` (`candidate | shortlisted | rejected | approved`), `rejection_reason`, `preferred_offer` (FK to Offer, nullable, same option), `archived_at`.
+  - **Barcode rule:** trimmed; if it is all digits with length 8, 12, 13 or 14 it must pass the GTIN check-digit test, otherwise any printable string up to 64 characters is accepted. A barcode is an identifier, not proof of identity: the UI always lets the user edit it.
+  - `product_url` must be `http` or `https`; it is stored and shown as a link with `rel="noopener noreferrer"` and never fetched in Phases 0–13.
+- **OptionStatusEvent:** `option`, `from_status`, `to_status`, `actor`, `reason`, `created_at`.
+- **Offer:** `project`, `option`, `supplier`, `branch` (nullable), `supplier_sku`, `availability` (`unknown, in_stock, to_order, discontinued`), `lead_time_days` (nullable), `internal_notes`, `archived_at`.
+- **OfferPrice** (append-only price history): `project`, `offer`, `amount` (unit price, 4 dp), `currency`, `tax_basis` (`inclusive | exclusive`), `tax_rate` (nullable; null means the project default), `captured_on`, `valid_until` (nullable), `source` (`manual, quote, website, in_store, other`), `source_reference` (text), `created_by`. The **current price** of an offer is the row with the latest `(captured_on, created_at)`.
+
+### visits (layer 7)
+
+- **SupplierVisit:** `project`, `supplier`, `branch` (nullable), `visited_on`, `visited_by`, `notes` (internal), many-to-many to Requirement and ProductOption (same project).
+- **VisitAction:** `project`, `visit`, `description`, `due_on`, `completed_at`, `completed_by`.
+
+### decisions (layer 7)
+
+- **Decision:** `project`, `requirement`, `option`, `quantity`, `state` (`proposed | approved | declined | superseded | revoked`), `is_exclusive` (copy of `NOT requirement.allow_multiple_selections` at creation), `proposed_by`, `proposed_at`, `decided_by`, `decided_at`, `note`, `supersedes` (self FK, nullable). Constraints: unique `(requirement)` where `state='approved' AND is_exclusive`; unique `(requirement, option)` where `state IN ('proposed','approved')`.
+- **Comment:** `project`, `requirement` (nullable), `option` (nullable) — exactly one set (CHECK) — `author`, `body` (≤ 4000 chars, plain text), `visibility` (`internal | shared`), `created_at`. Comments are not edited or deleted in v1.
+
+### purchasing (layer 8)
+
+- **PurchaseOrder:** `project`, `supplier`, `reference` (unique per project; auto-generated `PO-0001`… if blank), `status` (`draft, ordered, partially_delivered, delivered, cancelled`), `ordered_on`, `expected_on`, `delivery_charge` (amount, in the project's `price_basis`, default 0), `actual_total` (nullable; final invoiced total in the project's basis), `internal_notes`, `created_by`.
+- **PurchaseOrderLine:** `project`, `order`, `decision` (`PROTECT`), `requirement` (`PROTECT`), `offer` (nullable), `description`, `quantity`, `unit`, `unit_price` (4 dp), `tax_basis`, `tax_rate`, `product_snapshot` (JSON, `schema_version` 1: option name, manufacturer, model, sku, barcode, variant, colour, finish, dimensions, supplier name and branch), `position`.
+- **Delivery:** `project`, `order`, `expected_on`, `received_on` (nullable), `status` (`scheduled | received | cancelled`), `notes`.
+- **DeliveryLine:** `delivery`, `order_line`, `quantity_expected`, `quantity_received` (nullable until received). Rule: for each order line, the sum of `quantity_received` over received deliveries must not exceed the line quantity.
+
+### budgets (layer 9)
+
+- **BudgetAllocation:** `project`, `scope` (`project | category | room`), `category` / `room` (the one matching the scope; CHECK), `amount` (in the project's basis), `contingency_amount` (default 0; allowed on `scope='project'` only), `notes`, `updated_by`. Unique per `(project, scope, category, room)`.
+- Category and room allocations are **independent views of the same spending**. Never add them together.
+
+### exports (layer 10)
+
+- **ScheduleRevision:** `project`, `number` (sequential per project, unique together), `title`, `notes`, `scope_filter` (JSON: optional `room_ids`, `category_ids`), `include_prices`, `shared_with_external`, `status` (`generating | ready | failed`), `snapshot` (JSON, `schema_version` 1), `snapshot_sha256`, `pdf_asset`, `csv_asset` (FKs to MediaAsset, kind `schedule_export`), `generation_error`, `issued_by`, `issued_at`. A PostgreSQL trigger forbids updating `snapshot`, `snapshot_sha256`, `number`, `include_prices`, `issued_at` after insert; tests prove it.
+
+### core (layer 0)
+
+- **IdempotencyKey:** `user`, `key` (≤ 100 chars), `method`, `path`, `request_hash`, `response_status`, `response_body` (JSON), `created_at`. Unique `(user, key, method, path)`. Purged after 48 hours.
+
+## 4.3 State machines
+
+Each table lives in the owning app's `workflow.py` as a dictionary. A table-driven test enumerates **every** ordered pair of states and asserts allowed pairs succeed and all others raise `InvalidTransition` (HTTP 409, code `invalid_transition`).
+
+### Requirement status
+
+Statuses: `to_research, researching, options_available, shortlisted, awaiting_decision, approved, ready_to_purchase, ordered, partially_delivered, delivered, installed, on_hold, cancelled`.
+
+| From | Manual transitions (via `POST …/transition/`) | System-only transitions |
+|---|---|---|
+| `to_research`, `researching`, `options_available`, `shortlisted`, `awaiting_decision` | any other status in this same group; `on_hold`; `cancelled` | → `approved` (approval service); `awaiting_decision` is also set when an option is proposed |
+| `approved` | `ready_to_purchase`; `on_hold`; `cancelled` | → `awaiting_decision` (approval revoked); → `ordered` (order placed) |
+| `ready_to_purchase` | `approved`; `on_hold`; `cancelled` | → `ordered` |
+| `ordered` | `on_hold`, `cancelled` only if the requirement has no active order lines | → `partially_delivered`, `delivered` (delivery service) |
+| `partially_delivered` | none | → `delivered`, `ordered` (if a receipt is corrected) |
+| `delivered` | `installed` | → `partially_delivered` (if a receipt is corrected) |
+| `installed` | `delivered` | none |
+| `on_hold` | back to `status_before_pause` | none |
+| `cancelled` | back to `status_before_pause` | none |
+
+`on_hold` and `cancelled` store the previous status in `status_before_pause`. A manual transition into any system-only target is rejected. "Active order line" means a line whose order is `ordered` or `partially_delivered` (or `draft`, for archive and cancel guards).
+
+### Option status
+
+`candidate → shortlisted`, `shortlisted → candidate`, `candidate | shortlisted → rejected` (reason optional), `rejected → candidate` (restore). `approved` is set and cleared **only** by the decision service (`shortlisted → approved`, `approved → shortlisted`). An approved option cannot be rejected until its approval is revoked. Rejecting an option with a `proposed` decision automatically declines that decision. Every change writes an `OptionStatusEvent`.
+
+### Decision state
+
+`proposed → approved | declined`; `approved → superseded | revoked`. No other transitions.
+
+### Purchase order status
+
+`draft → ordered`; `draft → cancelled`; `ordered → cancelled` (only while no delivery has been received). `partially_delivered` and `delivered` are **derived** from received quantities and set by the delivery service. Order lines can be edited only while `draft`.
+
+## 4.4 Business rules
+
+### Approval (`decisions/services.py`)
+
+- `propose(requirement, option, quantity, note)`: needs `decisions.propose`; the option must belong to the requirement, be non-draft, not rejected, not archived; `quantity` defaults to the requirement's quantity. Creates a `proposed` decision. If the requirement is in the pre-decision group, set it to `awaiting_decision`.
+- `approve(decision)`: needs `decisions.approve` (owner, or editor with `can_approve`). In one transaction: lock the requirement row (`select_for_update`); if the requirement is exclusive and has a current `approved` decision, mark that one `superseded` (set `supersedes` on the new one) and set its option to `shortlisted`, **unless** a non-cancelled order line references the superseded decision (then fail with 409 `decision_in_use`); set this decision `approved`, its option `approved`, requirement status `approved` (if the requirement is in the pre-decision group or `ready_to_purchase`); write audit events.
+- `revoke(decision, reason)`: `approved → revoked`; option back to `shortlisted`; requirement back to `awaiting_decision`; blocked with `decision_in_use` if a non-cancelled order line references it.
+- `decline(decision, reason)`: `proposed → declined`; option stays as it was.
+- Concurrent approvals must leave a valid state; the partial unique indexes plus the row lock guarantee it, and a test with two threads proves it.
+
+### Money and tax
+
+Implement in `core/money.py` with unit tests covering rounding edge cases:
+
+- `quantize_money(x)` = `x.quantize(Decimal("0.01"), ROUND_HALF_UP)`.
+- `convert(amount, from_basis, to_basis, rate)`: same basis → unchanged; `inclusive → exclusive` = `amount / (1 + rate/100)`; `exclusive → inclusive` = `amount * (1 + rate/100)`.
+- A line total is computed as `quantize_money(convert(quantity × unit_amount, line_basis, target_basis, rate))`. Round **once**, at the line level, after multiplying and converting. `rate` is the line's `tax_rate`, or the project's `default_tax_rate` when null.
+- Everything displayed or budgeted uses the project's `price_basis`; the UI always labels amounts "inc. tax" or "ex. tax".
+- Only prices in the project currency are summed. A price in another currency is stored and shown but excluded from totals and counted in `foreign_currency_prices` on the budget summary. There is no currency conversion in v1.
+
+### Unit price used for an option
+
+The option's unit price is the **current price of its `preferred_offer`**, if that price's currency equals the project currency; otherwise the option is "unpriced". An option's first offer becomes the preferred offer automatically; the user can change it.
+
+### Budget calculation (`budgets/selectors.py`, server-side only)
+
+For each non-archived, non-cancelled requirement, count it in exactly one way per unit of quantity:
+
+- **Ordered portion:** lines on orders whose status is `ordered`, `partially_delivered` or `delivered`.
+- **Approved portion:** `max(0, approved_quantity − ordered_quantity) × unit price` (unpriced adds 0 and increments `unpriced_requirements`).
+- **Estimated portion:** only when the requirement has no approved decision and no ordered lines: `estimated_unit_cost × quantity` (null adds 0 and increments `unpriced_requirements`).
+
+Summary fields (all in the project's currency and basis):
+
+| Field | Definition |
+|---|---|
+| `planned` | Allocation `amount` for the scope |
+| `estimated` | Sum of estimated portions |
+| `approved` | Sum of approved portions |
+| `committed` | Sum of totals of orders in status `ordered`, `partially_delivered`, `delivered` (lines plus `delivery_charge`) |
+| `actual` | Sum of `actual_total` where set |
+| `forecast` | `estimated + approved + Σ over those orders (actual_total if set, else computed total)` |
+| `remaining` | `planned − forecast` |
+| `remaining_after_contingency` | `planned − contingency_amount − forecast` (project scope only) |
+| `unallocated` | (project scope only) delivery charges plus `actual_total − computed total` differences; included in project `forecast`, excluded from category and room figures |
+
+Category and room figures use order **lines** attributed to their requirement's category or room. Requirements with no room appear under "No room".
+
+### Purchase orders (`purchasing/services.py`)
+
+- Create from `approved` decisions. Each line's `quantity` must be `> 0`, and the sum of quantities on non-cancelled lines for a decision must not exceed the decision's quantity. Default `unit_price`, `tax_basis`, `tax_rate` come from the chosen offer's current price; the user may override. Take the `product_snapshot` at creation.
+- `place(order)`: `draft → ordered`; sets `ordered_on`; moves each line's requirement to `ordered`; audited. Requires at least one line.
+- `cancel(order)`: allowed as in 4.3; requirements return to `approved` (or `ready_to_purchase` if they were) when they have no other active lines.
+- Delivery receipt: `receive(delivery, quantities)` records `quantity_received`, recomputes each line's received total, sets the order to `partially_delivered` or `delivered`, and sets each requirement to `partially_delivered` or `delivered` when the received total across its active lines reaches part or all of the approved quantity. Over-receipt is rejected (409 `over_received`).
+- `PO create` and `place` require an `Idempotency-Key`.
+
+### Schedule revisions (`exports/services.py`)
+
+- `issue(project, title, notes, scope_filter, include_prices, shared_with_external)`: in one transaction, assign the next `number` (lock the project row), build the snapshot from current `approved` decisions of non-cancelled, non-archived requirements (filtered by room or category if given), compute `snapshot_sha256` over canonical JSON (sorted keys, no whitespace), save the revision with status `generating`, and enqueue `generate_revision_files(revision_id)`. Requires an `Idempotency-Key`.
+- The worker renders PDF and CSV **from the snapshot only** (never live data), stores them as `schedule_export` assets, sets `ready` or `failed`.
+- Assets referenced by an issued snapshot are never purged. Corrections are made by issuing a new revision.
+
+## 4.5 Audited events
+
+`audit.record(project_id, actor, event_type, target_type, target_id, metadata)` is called inside the same transaction as the change. Event types (constants in `audit/events.py`): `project.created|updated|archived|restored`, `membership.invited|accepted|role_changed|flags_changed|revoked|expired_noted`, `requirement.status_changed`, `option.status_changed`, `decision.proposed|approved|declined|revoked|superseded`, `budget.allocation_changed`, `order.created|placed|cancelled|line_changed`, `delivery.received`, `revision.issued`, `asset.uploaded|deleted|shared|unshared|purged`, `export.generated`, `import.requested` (Phase 14). Metadata holds ids, old and new enum values, and amounts; never free-text notes, tokens or file contents.
+
+---

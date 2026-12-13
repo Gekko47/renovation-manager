@@ -1,0 +1,52 @@
+# Dev override: localhost-only ports, source mounts, Mailpit (plan 12.1).
+services:
+  db:
+    ports: ["127.0.0.1:5432:5432"]
+  redis:
+    ports: ["127.0.0.1:6379:6379"]
+  backend:
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      APP_ENV: development
+      DJANGO_SETTINGS_MODULE: config.settings.development
+      DEBUG: "true"
+      DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-app}
+      REDIS_URL: redis://redis:6379/0
+      SCAN_BACKEND: eicar_stub
+      EMAIL_HOST: mailpit
+      EMAIL_PORT: "1025"
+    volumes:
+      - ./backend:/app
+      - media:/data/media
+    read_only: false
+  worker:
+    environment:
+      APP_ENV: development
+      DJANGO_SETTINGS_MODULE: config.settings.development
+      DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-app}
+      REDIS_URL: redis://redis:6379/0
+      SCAN_BACKEND: eicar_stub
+    volumes:
+      - ./backend:/app
+      - media:/data/media
+    read_only: false
+  beat:
+    environment:
+      APP_ENV: development
+      DJANGO_SETTINGS_MODULE: config.settings.development
+      DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-app}
+      REDIS_URL: redis://redis:6379/0
+    volumes: ["./backend:/app"]
+    read_only: false
+  frontend:
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8000
+      PUBLIC_APP_URL: http://localhost:3000
+    volumes: ["./frontend:/app", "/app/node_modules", "/app/.next"]
+    read_only: false
+    command: ["npm", "run", "dev"]
+  mailpit:
+    image: axllent/mailpit:v1.27.1
+    ports: ["127.0.0.1:8025:8025", "127.0.0.1:1025:1025"]
+    networks: [private]

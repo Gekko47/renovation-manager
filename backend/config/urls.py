@@ -1,0 +1,9 @@
+from django.urls import include, path
+
+from apps.core.handlers import handler404
+
+handler404 = handler404
+
+urlpatterns = [
+    path("api/v1/", include("apps.core.urls")),
+]

@@ -1,0 +1,8 @@
+[importlinter]
+root_package = apps
+
+[importlinter:contract:core-only]
+name = Phase 0 core layer only (grows per phase)
+type = layers
+layers =
+    apps.core

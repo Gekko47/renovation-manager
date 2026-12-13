@@ -1,0 +1,52 @@
+"""Health endpoints (Phase 0 scope, ADR 0003): readiness = DB + Redis only."""
+
+from django.conf import settings
+from django.db import connection
+from drf_spectacular.utils import extend_schema
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny
+from rest_framework.request import Request
+from rest_framework.response import Response
+
+from apps.core.serializers import HealthSerializer
+
+
+def _db_ok() -> bool:
+    try:
+        connection.ensure_connection()
+        return True
+    except Exception:
+        return False
+
+
+def _redis_ok() -> bool:
+    if not getattr(settings, "REDIS_HEALTH_REQUIRED", False):
+        return True
+    try:
+        import redis
+
+        client = redis.Redis.from_url(
+            settings.REDIS_URL, socket_connect_timeout=2, socket_timeout=2
+        )
+        return bool(client.ping())
+    except Exception:
+        return False
+
+
+@extend_schema(responses={200: HealthSerializer}, auth=[])
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def health_live(request: Request) -> Response:
+    return Response({"status": "ok"}, status=status.HTTP_200_OK)
+
+
+@extend_schema(responses={200: HealthSerializer, 503: HealthSerializer}, auth=[])
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def health_ready(request: Request) -> Response:
+    ok = _db_ok() and _redis_ok()
+    return Response(
+        {"status": "ok" if ok else "unavailable"},
+        status=status.HTTP_200_OK if ok else status.HTTP_503_SERVICE_UNAVAILABLE,
+    )

@@ -1,0 +1,78 @@
+# Architecture
+
+> Phase 0 skeleton: plan sections 3.1–3.3 verbatim. Full plan: IMPLEMENTATION_PLAN.md.
+
+## 3.1 Runtime components
+
+```text
+Browser ──HTTPS──> [operator's reverse proxy — outside this repository]
+                          │
+                          ▼
+                    frontend (Next.js :3000)
+                          │  same-origin /api/v1/* proxied to a fixed internal URL
+                          ▼
+                    backend (Django + gunicorn :8000) ──> db (PostgreSQL)
+                          │                          └─> redis
+                          │
+                    worker (Celery) ──> clamav (optional profile)
+                    beat   (Celery beat, scheduled cleanup)
+
+Private media volume: mounted into backend and worker only.
+```
+
+Only `frontend` may ever join an external proxy network. `backend`, `worker`, `beat`, `db`, `redis` and `clamav` stay on the private Compose network.
+
+## 3.2 Frontend-to-backend request flow
+
+The browser only talks to the frontend origin. The frontend forwards API calls using a Next.js Route Handler at `frontend/src/app/api/[...path]/route.ts` (not `rewrites`, because the backend URL must be read at runtime, not baked in at build time).
+
+The handler must:
+
+- Forward **only** paths that start with `/api/v1/`. Reject anything else (404), including paths containing `..`, encoded dots or encoded slashes.
+- Send requests to `BACKEND_INTERNAL_URL` (environment variable, validated at startup). Never build the destination from request data.
+- Support `GET`, `POST`, `PATCH`, `DELETE`. Stream request and response bodies (`duplex: "half"`), set `redirect: "manual"`.
+- **Allowlist request headers:** `accept`, `accept-language`, `content-type`, `content-length`, `cookie`, `x-csrftoken`, `idempotency-key`, `if-none-match`. Drop everything else, including `host`, `x-forwarded-*` and hop-by-hop headers.
+- Add `X-Request-ID` (generated), `X-Forwarded-Proto` and `X-Forwarded-Host` derived from `PUBLIC_APP_URL` (never from incoming headers), and append the caller's address to `X-Forwarded-For` from the incoming chain.
+- **Allowlist response headers:** `content-type`, `content-length`, `content-disposition`, `cache-control`, `etag`, `set-cookie`, `retry-after`, `x-request-id`. Drop the rest.
+- Reject request bodies larger than `UPLOAD_MAX_BYTES` + 1 MiB with 413 before forwarding. Use a 30 s timeout, or 120 s for upload and export paths.
+- Expose its own health route at `/healthz` (outside `/api`).
+
+The backend validates authentication, CSRF, permissions and input independently of the proxy. Django settings that make this work behind the proxy (all in section 12.3):
+
+- `CSRF_TRUSTED_ORIGINS` includes the origin of `PUBLIC_APP_URL`.
+- `SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")` in production only.
+- `ALLOWED_HOSTS` contains the public host and the internal backend service name.
+- DRF `NUM_PROXIES` comes from `TRUSTED_PROXY_COUNT` so throttling sees the client address.
+
+## 3.3 Backend layering rules
+
+Django apps live in `backend/apps/`. They are strictly layered. A higher layer may import a lower layer; **never the reverse**, and apps on the same layer do not import each other. This is enforced in CI by an `import-linter` `layers` contract.
+
+| Layer | Apps | Contains |
+|---|---|---|
+| 11 | `dashboard` | Read-only aggregation for the project dashboard |
+| 10 | `exports` | `ScheduleRevision`, CSV and PDF generation, CSV reports |
+| 9 | `budgets` | Budget allocations and budget calculations |
+| 8 | `purchasing` | Purchase orders, lines, deliveries |
+| 7 | `decisions`, `comments`, `visits` | Approvals, comments, supplier visits |
+| 6 | `products` | Product options, offers, prices, option status |
+| 5 | `requirements`, `suppliers`, `imports` | Categories, rooms, requirements; suppliers and branches; URL import (Phase 14) |
+| 4 | `media` | Assets, links, upload pipeline |
+| 3 | `projects` | Projects, memberships, invitations, capabilities, visibility rules |
+| 2 | `audit` | Append-only business audit log |
+| 1 | `accounts` | Users, authentication, MFA, security events |
+| 0 | `core` | Base models, money, units, idempotency, pagination, error format, logging, health |
+
+Inside each app use these modules (create only those needed):
+
+- `models.py` — data and database constraints only.
+- `services.py` — **all writes and business rules**, one function per operation, each wrapped in `transaction.atomic()` and calling `audit.record(...)` where section 4.5 requires. Views never contain business logic.
+- `selectors.py` — read queries, including `visible_to(member)` querysets.
+- `serializers.py`, `views.py`, `urls.py`, `permissions.py` (capability declarations), `tasks.py` (Celery), `workflow.py` (state tables), `tests/`.
+
+Rules:
+
+- Views call services and selectors. Services call other services in lower layers only.
+- Cross-app references to lower-layer models use normal foreign keys. Never create a foreign key from a lower layer to a higher one.
+- `media.AssetLink` uses a constrained `target_type` + `target_id` pair precisely so `media` can stay below the apps it serves (section 4.4).
+- No signals for business logic. Side effects are explicit service calls.
