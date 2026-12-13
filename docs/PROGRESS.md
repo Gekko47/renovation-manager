@@ -136,5 +136,11 @@ Resume point: read this file + `AGENTS.md`, continue from first unfinished phase
 - Fix (ADR 0014, smallest coherent, no test weakening): shape-guard TOTP input in `backend/apps/accounts/services.py` (`_verify_password_and_totp`, `verify_mfa`, `confirm_totp`) — only exactly-`digits` numeric codes reach `verify_token`; recovery codes (8-char base32) are rejected without consuming the throttle. Genuine 6-digit guesses remain throttled. Post-fix reproduction: `throttle_count=0` after recovery attempts, control `204` immediately; bare `make ci` PASS (backend 70, frontend 14, infra 2).
 - GitHub-green NOT claimed: requires pushed fix observed in run #6 via MCP Actions. Phase 2 still blocked. User action on a credentialed machine: `git push origin main && git push origin phase-1 --force-with-lease` (tag moved to the fix commit), then observe run #6.
 
+## GitHub CI green observed — runs #6 and #7 (2026-12-13)
+- Evidence (GitHub MCP `actions_list` `list_workflow_runs`/`list_workflow_jobs`): `total_count: 7`. Latest run #7 id `49148566881`, `run_number: 7`, `event: push`, `status: completed`, `conclusion: success`, head `b0ae9ca041005bbfe6a211eb9937098f05abd990e4b9afd7493ec6653f4c10cb`, created `2026-12-13T18:43:05Z`, updated `2026-12-13T18:44:40Z`. Run #6 id `49144728613`, `run_number: 6`, `conclusion: success`, head `347be856d179b0d6c88156910565286d28b5ef2486202fa317262e674ab6a105`, created `2026-12-13T18:07:01Z`, updated `2026-12-13T18:08:18Z`.
+- Per-job conclusions run #7 (8 jobs, all `success`): `lint-typecheck-layers`, `test-backend`, `test-frontend`, `schema-check`, `compose-check`, `integration`, `e2e`, `security`. Run #6 (8 jobs, all `success`): same eight names.
+- Local match: `git rev-parse HEAD` = `b0ae9ca041005bbfe6a211eb9937098f05abd990e4b9afd7493ec6653f4c10cb` (matches run #7 head); `git rev-parse phase-1` = `347be856d179b0d6c88156910565286d28b5ef2486202fa317262e674ab6a105` (matches run #6 head, the ADR 0014 fix). Remote is neither ahead nor behind local HEAD.
+- Decision: GitHub-green observed. Phase 2 is unblocked.
+
 ## Next
-Phase 2 — Projects, members, invitations, audit (plan section 15). Do not skip ahead. Blocked until a GitHub CI run is observed green (see run #5 observed failure, ADR 0014; fix committed locally, push + run #6 observation pending).
+Phase 2 — Projects, members, invitations, audit (plan section 15). Do not skip ahead. Unblocked: GitHub CI runs #6 (`347be85`) and #7 (`b0ae9ca`) observed green via MCP (see above).
