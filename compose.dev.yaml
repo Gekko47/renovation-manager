@@ -17,6 +17,7 @@ services:
       EMAIL_PORT: "1025"
     volumes:
       - ./backend:/app
+      - /app/.venv
       - media:/data/media
     read_only: false
   worker:
@@ -28,6 +29,7 @@ services:
       SCAN_BACKEND: eicar_stub
     volumes:
       - ./backend:/app
+      - /app/.venv
       - media:/data/media
     read_only: false
   beat:
@@ -36,7 +38,7 @@ services:
       DJANGO_SETTINGS_MODULE: config.settings.development
       DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-app}
       REDIS_URL: redis://redis:6379/0
-    volumes: ["./backend:/app"]
+    volumes: ["./backend:/app", "/app/.venv"]
     read_only: false
   frontend:
     ports: ["127.0.0.1:3000:3000"]

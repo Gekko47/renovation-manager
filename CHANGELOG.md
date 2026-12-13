@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed — Phase 0 Docker verification (2026-12-13, PARTIAL)
+- `.env.example`: added `POSTGRES_USER`/`POSTGRES_PASSWORD`/`POSTGRES_DB` placeholders required by `compose.yaml` (base `docker compose config` failed exit 1 without them; passes exit 0 after).
+- `compose.dev.yaml`: preserve image `/app/.venv` for backend/worker/beat via anonymous volumes so the `./backend:/app` bind-mount does not shadow it with the host venv (whose interpreter symlink target is absent in-container).
+- Docker verification result: host Docker 29.1.3 + Compose v5.8.1 (user-level plugin) render base/dev config PASS (base publishes no ports); bare `make ci` PASS with backend 37 passed / 0 skipped (S22 Docker-render test now runs). Image build / `make up` / live curl remain blocked by daemon socket permission (`permission denied ... /var/run/docker.sock`, user not in `docker` group) — see `docs/BLOCKERS.md`.
+
 ### Added — Phase 0 Foundation
 - Repository layout, `AGENTS.md`, README, `.env.example`, tailored `.gitignore`, `.dockerignore`, `.editorconfig`.
 - Docs skeleton (architecture, data model, security, API, testing, extending, progress) and ADRs 0001–0006.
