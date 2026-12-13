@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed — GitHub CI run #4 retry with MCP configured (ADR 0011, 2026-12-13)
+- GitHub MCP tools are present (26) but the toolset has no Actions/workflow-runs tool and the configured PAT returns `Permission Denied: Resource not accessible by personal access token` for repo-scoped reads on this private repo (`list_commits`, `get_file_contents`); workspace `.roo/mcp.json` is empty. Run #4 logs still unobserved — no error lines fabricated.
+- Faithful clean-clone simulation of `7e8e999` (PATH-only uv 0.13.15 + Node 24.11.0, `TZ=UTC`, real PG 17.4/Redis 7.4.2): every job green — setup, lint/typecheck/layers, backend 70, frontend 14, schema-check, compose-check/infra 2, both Docker builds `--no-cache`. Bare `make ci` PASS (70/14/2).
+- Parity hardening: per-context `backend/.dockerignore` + `frontend/.dockerignore` (host `node_modules`/`.venv` no longer leak into CI Docker contexts) and `setup-node` pinned exact `24.11.0` in all five jobs. No tests weakened, no jobs removed. GitHub-green not claimed; push + observed run still required from the user.
+
 ### Fixed — GitHub CI run #4 diagnosis (ADR 0010, 2026-12-13)
 - MCP Integration mode has no GitHub MCP tools (no `use_mcp_tool`/`access_mcp_resource` exposed); fallbacks exhausted once each — `gh` absent, unauthenticated API HTTP 404 on the private repo, `git ls-remote`/push dry-run `could not read Username`. Run #4 logs remain unobserved; no error lines fabricated.
 - Clean-clone simulation of `6b215d2` clears the ADR 0009 changes: `uv lock --check`, frozen `make setup`, lint/typecheck/layers, frontend 14, schema-check and `makemigrations --check` all PASS; the one clone failure (`test_s22_compose_config_when_docker_available`, exit 127) is the host-spawn docker shim failing to chdir into the sandbox-private `/tmp` clone path. Bare `make ci` PASS (70/14/2) and both CI Docker builds PASS in the main repo; no containers left.

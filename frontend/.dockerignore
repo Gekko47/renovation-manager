@@ -1,0 +1,13 @@
+# Build-context hygiene (ADR 0011): the root .dockerignore does not apply to
+# the ./frontend build context, so host-generated artifacts from `make setup`
+# (node_modules, .next) previously leaked into the image build and overwrote
+# the deps-stage node_modules. Exclude generated/host-only paths only.
+node_modules
+.next
+cache
+.turbo
+coverage
+test-results
+playwright-report
+*.tsbuildinfo
+next-env.d.ts

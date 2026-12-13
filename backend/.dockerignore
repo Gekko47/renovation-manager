@@ -1,0 +1,15 @@
+# Build-context hygiene (ADR 0011): the root .dockerignore does not apply to
+# the ./backend build context, so the host .venv from `make setup` was sent
+# to the daemon on every build. Exclude generated/host-only paths only.
+.venv
+__pycache__
+**/__pycache__
+*.py[cod]
+db.sqlite3
+db.sqlite3-journal
+staticfiles
+media
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.import_linter_cache
