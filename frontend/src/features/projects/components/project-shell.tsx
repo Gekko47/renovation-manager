@@ -20,6 +20,7 @@ export function ProjectNav({ project }: { project: ProjectDetail }) {
   const canManageProject = hasCapability(membership, "project.manage");
   const canViewAudit = hasCapability(membership, "audit.view");
   const canViewSuppliers = hasCapability(membership, "internal.view");
+  const canViewVisits = hasCapability(membership, "internal.view");
   return (
     <nav aria-label="Project" className="flex flex-wrap gap-1">
       <Link className={navLinkClass} href={`/projects/${project.id}`}>
@@ -37,6 +38,11 @@ export function ProjectNav({ project }: { project: ProjectDetail }) {
       {canViewSuppliers ? (
         <Link className={navLinkClass} href={`/projects/${project.id}/suppliers`}>
           Suppliers
+        </Link>
+      ) : null}
+      {canViewVisits ? (
+        <Link className={navLinkClass} href={`/projects/${project.id}/visits`}>
+          Visits
         </Link>
       ) : null}
       <Link className={navLinkClass} href={`/projects/${project.id}/files`}>

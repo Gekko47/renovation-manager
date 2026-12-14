@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "apps.suppliers",
     "apps.requirements",
     "apps.products",
+    "apps.visits",
     "apps.dashboard",
 ]
 

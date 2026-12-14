@@ -75,11 +75,11 @@ export function useRoom(projectId: string, roomId: string) {
   });
 }
 
-export function useRequirements(projectId: string, params: RequirementListParams = {}) {
+export function useRequirements(projectId: string, params: RequirementListParams = {}, enabled = true) {
   return useQuery({
     queryKey: requirementKeys.requirements(projectId, params),
     queryFn: () => listRequirements(projectId, params),
-    enabled: Boolean(projectId),
+    enabled: Boolean(projectId) && enabled,
   });
 }
 

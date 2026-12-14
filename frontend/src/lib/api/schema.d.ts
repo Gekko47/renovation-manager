@@ -1130,6 +1130,118 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/visits/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_visits_list"];
+        put?: never;
+        post: operations["projects_visits_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/visits/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_visits_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["projects_visits_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/visits/{id}/archive/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_visits_archive_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/visits/{id}/restore/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_visits_restore_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/visits/{visit_id}/actions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_visits_actions_list"];
+        put?: never;
+        post: operations["projects_visits_actions_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/visits/{visit_id}/actions/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_visits_actions_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["projects_visits_actions_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/visits/{visit_id}/actions/{id}/complete/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_visits_actions_complete_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1735,6 +1847,36 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["Supplier"][];
         };
+        PaginatedSupplierVisitList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["SupplierVisit"][];
+        };
+        PaginatedVisitActionList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["VisitAction"][];
+        };
         PasswordChange: {
             current_password: string;
             new_password: string;
@@ -2010,6 +2152,52 @@ export interface components {
             readonly archived_at?: string | null;
             /** Format: uuid */
             readonly archived_by?: string | null;
+            /** Format: date-time */
+            readonly created_at?: string;
+            /** Format: date-time */
+            readonly updated_at?: string;
+        };
+        PatchedSupplierVisit: {
+            /** Format: uuid */
+            readonly id?: string;
+            /** Format: uuid */
+            readonly project?: string;
+            /** Format: uuid */
+            supplier?: string;
+            readonly supplier_name?: string;
+            /** Format: uuid */
+            branch?: string | null;
+            readonly branch_name?: string | null;
+            /** Format: date */
+            visited_on?: string;
+            /** Format: uuid */
+            readonly visited_by?: string;
+            internal_notes?: string;
+            requirements?: string[];
+            options?: string[];
+            /** Format: date-time */
+            readonly archived_at?: string | null;
+            /** Format: uuid */
+            readonly archived_by?: string | null;
+            /** Format: date-time */
+            readonly created_at?: string;
+            /** Format: date-time */
+            readonly updated_at?: string;
+        };
+        PatchedVisitAction: {
+            /** Format: uuid */
+            readonly id?: string;
+            /** Format: uuid */
+            readonly project?: string;
+            /** Format: uuid */
+            readonly visit?: string;
+            description?: string;
+            /** Format: date */
+            due_on?: string;
+            /** Format: date-time */
+            readonly completed_at?: string | null;
+            /** Format: uuid */
+            readonly completed_by?: string;
             /** Format: date-time */
             readonly created_at?: string;
             /** Format: date-time */
@@ -2321,6 +2509,33 @@ export interface components {
          * @enum {string}
          */
         SupplierTypeEnum: "retailer" | "manufacturer" | "trade_supplier" | "showroom" | "other";
+        SupplierVisit: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly project: string;
+            /** Format: uuid */
+            supplier: string;
+            readonly supplier_name: string;
+            /** Format: uuid */
+            branch?: string | null;
+            readonly branch_name: string | null;
+            /** Format: date */
+            visited_on: string;
+            /** Format: uuid */
+            readonly visited_by: string;
+            internal_notes?: string;
+            requirements?: string[];
+            options?: string[];
+            /** Format: date-time */
+            readonly archived_at: string | null;
+            /** Format: uuid */
+            readonly archived_by: string | null;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
         /**
          * @description * `room` - Room
          *     * `requirement` - Requirement
@@ -2401,6 +2616,25 @@ export interface components {
          * @enum {string}
          */
         VisibilityEnum: "internal" | "shared";
+        VisitAction: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly project: string;
+            /** Format: uuid */
+            readonly visit: string;
+            description: string;
+            /** Format: date */
+            due_on: string;
+            /** Format: date-time */
+            readonly completed_at: string | null;
+            /** Format: uuid */
+            readonly completed_by: string;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -4821,6 +5055,297 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SupplierBranch"];
+                };
+            };
+        };
+    };
+    projects_visits_list: {
+        parameters: {
+            query?: {
+                archived?: boolean;
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                option?: string;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                requirement?: string;
+                /** @description A search term. */
+                search?: string;
+                supplier?: string;
+                visited_from?: string;
+                visited_to?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedSupplierVisitList"];
+                };
+            };
+        };
+    };
+    projects_visits_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierVisit"];
+                "application/x-www-form-urlencoded": components["schemas"]["SupplierVisit"];
+                "multipart/form-data": components["schemas"]["SupplierVisit"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierVisit"];
+                };
+            };
+        };
+    };
+    projects_visits_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierVisit"];
+                };
+            };
+        };
+    };
+    projects_visits_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedSupplierVisit"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedSupplierVisit"];
+                "multipart/form-data": components["schemas"]["PatchedSupplierVisit"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierVisit"];
+                };
+            };
+        };
+    };
+    projects_visits_archive_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierVisit"];
+                };
+            };
+        };
+    };
+    projects_visits_restore_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierVisit"];
+                };
+            };
+        };
+    };
+    projects_visits_actions_list: {
+        parameters: {
+            query?: {
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                visit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedVisitActionList"];
+                };
+            };
+        };
+    };
+    projects_visits_actions_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                visit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VisitAction"];
+                "application/x-www-form-urlencoded": components["schemas"]["VisitAction"];
+                "multipart/form-data": components["schemas"]["VisitAction"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitAction"];
+                };
+            };
+        };
+    };
+    projects_visits_actions_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+                visit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitAction"];
+                };
+            };
+        };
+    };
+    projects_visits_actions_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+                visit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedVisitAction"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedVisitAction"];
+                "multipart/form-data": components["schemas"]["PatchedVisitAction"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitAction"];
+                };
+            };
+        };
+    };
+    projects_visits_actions_complete_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+                visit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitAction"];
                 };
             };
         };

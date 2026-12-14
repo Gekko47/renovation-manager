@@ -48,6 +48,8 @@ from apps.requirements.models import Category, Requirement, Room
 from apps.requirements.views import CategoryViewSet, RequirementViewSet, RoomViewSet
 from apps.suppliers.models import Supplier, SupplierBranch
 from apps.suppliers.views import SupplierBranchViewSet, SupplierViewSet
+from apps.visits.models import SupplierVisit, VisitAction
+from apps.visits.views import SupplierVisitViewSet, VisitActionViewSet
 
 EXPECTED_TEMPLATES = {
     "/api/v1/projects/",
@@ -106,6 +108,13 @@ EXPECTED_TEMPLATES = {
     "/api/v1/projects/{id}/options/{option_id}/offers/{id}/restore/",
     "/api/v1/projects/{id}/options/{option_id}/offers/{offer_id}/prices/",
     "/api/v1/projects/{id}/requirements/{id}/comparison/",
+    "/api/v1/projects/{id}/visits/",
+    "/api/v1/projects/{id}/visits/{id}/",
+    "/api/v1/projects/{id}/visits/{id}/archive/",
+    "/api/v1/projects/{id}/visits/{id}/restore/",
+    "/api/v1/projects/{id}/visits/{visit_id}/actions/",
+    "/api/v1/projects/{id}/visits/{visit_id}/actions/{id}/",
+    "/api/v1/projects/{id}/visits/{visit_id}/actions/{id}/complete/",
 }
 
 PUBLIC_TEMPLATES = {
@@ -190,6 +199,17 @@ ROUTE_TEMPLATES: dict[str, str] = {
     "prices_list": "/api/v1/projects/{id}/options/{option_id}/offers/{offer_id}/prices/",
     "price_create": "/api/v1/projects/{id}/options/{option_id}/offers/{offer_id}/prices/",
     "comparison": "/api/v1/projects/{id}/requirements/{id}/comparison/",
+    "visits_list": "/api/v1/projects/{id}/visits/",
+    "visit_create": "/api/v1/projects/{id}/visits/",
+    "visit_detail": "/api/v1/projects/{id}/visits/{id}/",
+    "visit_patch": "/api/v1/projects/{id}/visits/{id}/",
+    "visit_archive": "/api/v1/projects/{id}/visits/{id}/archive/",
+    "visit_restore": "/api/v1/projects/{id}/visits/{id}/restore/",
+    "visit_actions_list": "/api/v1/projects/{id}/visits/{visit_id}/actions/",
+    "visit_action_create": "/api/v1/projects/{id}/visits/{visit_id}/actions/",
+    "visit_action_detail": "/api/v1/projects/{id}/visits/{visit_id}/actions/{id}/",
+    "visit_action_patch": "/api/v1/projects/{id}/visits/{visit_id}/actions/{id}/",
+    "visit_action_complete": "/api/v1/projects/{id}/visits/{visit_id}/actions/{id}/complete/",
 }
 
 # route_key -> (viewset class, action, success status) for capability linkage.
@@ -270,6 +290,17 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "prices_list": (OfferPriceViewSet, "list", 200),
     "price_create": (OfferPriceViewSet, "create", 201),
     "comparison": (RequirementComparisonViewSet, "retrieve", 200),
+    "visits_list": (SupplierVisitViewSet, "list", 200),
+    "visit_create": (SupplierVisitViewSet, "create", 201),
+    "visit_detail": (SupplierVisitViewSet, "retrieve", 200),
+    "visit_patch": (SupplierVisitViewSet, "partial_update", 200),
+    "visit_archive": (SupplierVisitViewSet, "archive", 200),
+    "visit_restore": (SupplierVisitViewSet, "restore", 200),
+    "visit_actions_list": (VisitActionViewSet, "list", 200),
+    "visit_action_create": (VisitActionViewSet, "create", 201),
+    "visit_action_detail": (VisitActionViewSet, "retrieve", 200),
+    "visit_action_patch": (VisitActionViewSet, "partial_update", 200),
+    "visit_action_complete": (VisitActionViewSet, "complete", 200),
 }
 
 
@@ -390,7 +421,15 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
         captured_on="2026-01-01",
         created_by=owner,
     )
+    visit = SupplierVisit.objects.create(
+        project=project, supplier=supplier, branch=branch, visited_on="2026-01-15", visited_by=owner
+    )
+    visit_action = VisitAction.objects.create(
+        project=project, visit=visit, description="Matrix follow-up", due_on="2026-02-01"
+    )
     return {
+        "visit": visit,
+        "visit_action": visit_action,
         "supplier": supplier,
         "branch": branch,
         "option": option,
@@ -1474,6 +1513,161 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
             "revoked": 404,
             "expired": 404,
         },
+    ),  # Phase 7 visits (ADR 0020): internal.view reads, catalog.write writes;
+    # external builder/viewer -> 403 capability-first on every route.
+    (
+        "visits_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "visit_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "visit_detail",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "visit_patch",
+        "PATCH",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "visit_archive",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "visit_restore",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "visit_actions_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "visit_action_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "visit_action_detail",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "visit_action_patch",
+        "PATCH",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "visit_action_complete",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
     ),
 ]
 
@@ -1800,6 +1994,55 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
     if route_key == "comparison":
         return client.get(
             f"/api/v1/projects/{pid}/requirements/{scenario['requirement'].id}/comparison/"
+        )
+    if route_key == "visits_list":
+        return client.get(f"/api/v1/projects/{pid}/visits/")
+    if route_key == "visit_create":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/visits/",
+            {"supplier": str(scenario["supplier"].id), "visited_on": "2026-01-20"},
+        )
+    if route_key == "visit_detail":
+        return client.get(f"/api/v1/projects/{pid}/visits/{scenario['visit'].id}/")
+    if route_key == "visit_patch":
+        return patch(
+            client,
+            f"/api/v1/projects/{pid}/visits/{scenario['visit'].id}/",
+            {"internal_notes": "Matrix note"},
+            format="json",
+        )
+    if route_key == "visit_archive":
+        return post(client, f"/api/v1/projects/{pid}/visits/{scenario['visit'].id}/archive/", {})
+    if route_key == "visit_restore":
+        SupplierVisit.objects.filter(id=scenario["visit"].id).update(
+            archived_at=scenario["project"].created_at
+        )
+        return post(client, f"/api/v1/projects/{pid}/visits/{scenario['visit'].id}/restore/", {})
+    if route_key == "visit_actions_list":
+        return client.get(f"/api/v1/projects/{pid}/visits/{scenario['visit'].id}/actions/")
+    if route_key == "visit_action_create":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/visits/{scenario['visit'].id}/actions/",
+            {"description": "Matrix new action", "due_on": "2026-03-01"},
+        )
+    if route_key == "visit_action_detail":
+        return client.get(
+            f"/api/v1/projects/{pid}/visits/{scenario['visit'].id}/actions/{scenario['visit_action'].id}/"
+        )
+    if route_key == "visit_action_patch":
+        return patch(
+            client,
+            f"/api/v1/projects/{pid}/visits/{scenario['visit'].id}/actions/{scenario['visit_action'].id}/",
+            {"description": "Matrix edited action"},
+            format="json",
+        )
+    if route_key == "visit_action_complete":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/visits/{scenario['visit'].id}/actions/{scenario['visit_action'].id}/complete/",
+            {},
         )
     raise AssertionError(route_key)
 

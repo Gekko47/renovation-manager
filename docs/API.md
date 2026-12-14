@@ -21,6 +21,19 @@
 ---
 
 
+## Phase 7: supplier visits (ADR 0020)
+
+All under `/api/v1/projects/{pid}/visits/`; reads `internal.view`, writes `catalog.write` (external members 403 capability-first). No PUT, no DELETE. Pagination default (limit/offset 50/200).
+
+- `GET/POST /visits/` — list (filters: `supplier`, `requirement`, `option`, `visited_from`, `visited_to`, `archived`; default excludes archived) / create (`supplier`, optional `branch`, `visited_on`, `internal_notes`, `requirements[]`, `options[]`; `visited_by` from actor).
+- `GET/PATCH /visits/{id}/` — retrieve (archived reachable internally) / partial update (archived -> 404 over HTTP via the list-path queryset; service raises 409).
+- `POST /visits/{id}/archive/` and `POST /visits/{id}/restore/` — double-archive / restore-of-active are 409.
+- `GET/POST /visits/{visit_id}/actions/` — list / create (`description`, `due_on` required; 409 when the visit is archived).
+- `GET/PATCH /visits/{visit_id}/actions/{id}/` — retrieve / partial update (409 when completed or visit archived).
+- `POST /visits/{visit_id}/actions/{id}/complete/` — sets `completed_at`/`completed_by` under a row lock; double-complete 409; no reopen.
+
+Error policy: anonymous 401; no active membership / wrong project / foreign visit 404; visible but lacking capability 403. Cross-project or archived supplier/branch/requirement/option links and branch↔supplier mismatches are 400.
+
 ## Phase 6: products, offers and prices (ADR 0019)
 
 All under `/api/v1/projects/{pid}/`. Reads (`project.view`) are filtered by `visible_to`; writes require `catalog.write`; price-history list requires `prices.view`; price create requires `catalog.write`. No `PUT`/`DELETE`. Decimals are strings; `preferred_offer` is nullable (`string | null`).

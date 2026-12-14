@@ -58,6 +58,15 @@ Tests live in `backend/tests/security/` (backend), `backend/tests/infra/` (Compo
 ---
 
 
+## Phase 7 implementation notes (ADR 0020)
+
+- Visits are internal-only (§5.2): reads require `internal.view`, writes `catalog.write`; external builder/viewer members get 403 capability-first on every visit/action route and no visit data (S05). `internal_notes` was already classified in `INTERNAL_ONLY_FIELDS`; the S05 guard passes unchanged.
+- S03: supplier/branch FKs and requirement/option M2M links are service-validated same-project + non-archived inside `transaction.atomic()` (serializer scoping alone is never trusted); branch must belong to the visit's supplier; cross-project and archived-parent links rejected by test.
+- S04: permission matrix extended with every visit/action route (11 routes × owner/editor/builder/viewer/anonymous/non-member/revoked/expired).
+- S15: visit notes and action descriptions are stored as inert text (JSON responses, never HTML); audit metadata carries ids only — never notes/descriptions.
+- Completion: `complete` sets `completed_at`/`completed_by` under a `select_for_update` row lock; double-complete 409; actions immutable once the visit is archived; completed actions cannot be edited.
+- Media: `supplier_visit` target hook is internal-member AND non-archived (fail-closed for externals, suppliers precedent).
+
 ## Phase 6 implementation notes (ADR 0019)
 
 - **Capability map (B1):** options/offers/comparison list+retrieve = `project.view` with `visible_to` filtering; all writes/status/preferred/archive/restore = `catalog.write`; price-history list = `prices.view`; price create = `catalog.write`. Capability is checked before queryset visibility, so an external member without `prices.view` gets 403 on the price list, while one with `prices.view` on a hidden option gets 404. An external member WITH `prices.view` still gets 403 on price CREATE (S05 assertion, review MINOR 8).

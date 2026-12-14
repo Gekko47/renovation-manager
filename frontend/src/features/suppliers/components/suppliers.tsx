@@ -409,6 +409,16 @@ export function SupplierDetail({ projectId, supplierId }: { projectId: string; s
   return (
     <div className="space-y-4">
       <h2 className="text-xl font-semibold">{supplier.name}</h2>
+      {canWrite && !archived ? (
+        <p>
+          <Link
+            className="underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
+            href={`/projects/${projectId}/visits?supplier=${supplierId}`}
+          >
+            Log a visit
+          </Link>
+        </p>
+      ) : null}
       <Card>
         <dl className="space-y-1 text-sm">
           <div>
