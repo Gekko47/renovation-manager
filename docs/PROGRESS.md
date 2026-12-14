@@ -15,7 +15,8 @@ Resume point: read this file + `AGENTS.md`, continue from first unfinished phase
 |---|---|---|---|
 | 0 Foundation | Done (scoped gate); Docker verification PASS | 2026-12-13 | See Docker verification retry below. Build + `make up` + curl (frontend healthz, backend readiness direct and through proxy) all PASS; `make ci` green; stack torn down. |
 | 1 Accounts and authentication | Done (revised scope, ADR 0007); verification defects D1–D5 fixed | 2026-12-13 | `make ci` PASS (backend 70, frontend 14, infra 2); `make e2e` PASS (4 Playwright tests incl. axe); Docker smoke PASS. D1–D5 fix commit on top of `9cd42bf`, tag `phase-1` moved. |
-| 2+ | Not started | — | Do not skip ahead. |
+| 2 Projects, members, invitations, audit | Done | 2026-12-14 | `make ci` PASS observed locally (backend 241, frontend 36, infra 2; ruff/mypy/eslint/tsc/layers/schema-check/compose-check clean); `make e2e` PASS (5 Playwright tests incl. Phase 2 journey + axe); `makemigrations --check` clean. GitHub-green NOT claimed until a pushed run is observed. See Phase 2 verification below. |
+| 3+ | Not started | — | Do not skip ahead. |
 
 ## Phase 0 verification (actual results)
 - Preflight (`scripts/preflight.sh`): PASS (exit 0; docker reported missing).
@@ -143,4 +144,57 @@ Resume point: read this file + `AGENTS.md`, continue from first unfinished phase
 - Decision: GitHub-green observed. Phase 2 is unblocked.
 
 ## Next
-Phase 2 — Projects, members, invitations, audit (plan section 15). Do not skip ahead. Unblocked: GitHub CI runs #6 (`347be85`) and #7 (`b0ae9ca`) observed green via MCP (see above).
+Phase 3 — Rooms, categories, requirements, dashboard (plan section 15). Do not skip ahead. Phase 2 is done locally (see verification below); the user must push `main` + tag `phase-2` and observe a green GitHub CI run before treating `main` as CI-verified. Phase 3 is unblocked locally, but that push/observation should happen first.
+
+## Phase 2 — expert review + task list (2026-12-13)
+
+Expert code-review of `docs/IMPLEMENTATION_PLAN.md` (code-reviewer lens, against shipped Phase 0/1 code): plan is implementable for Phase 2; no plan rewrite. Strengths: layering (3.3), capability table (5.1), 401/403/404 policy (5.3), security register (11.2) are precise and testable. Findings F1–F8 (can_approve contradiction, invitation-accept cases, duplicate invitations, currency lock before Phase 6, PG-only audit trigger vs SQLite tests, ProjectOwnedModel layering, unnamed members-list capability, frontend route groups) resolved in ADR 0015 (simplest secure option per 0.4).
+
+| # | Task (mode → skill) | Depends on | Acceptance |
+|---|---|---|---|
+| 2.1 | `audit` app (layer 2): AuditEvent, vendor-branched append-only trigger, `record()`, events (backend-developer → backend-slice) | ADR 0015 F5 | S18: UPDATE/DELETE raise (PG + SQLite) |
+| 2.2 | `projects` app (layer 3): Project/Membership/Invitation, capabilities, visibility, hooks, ProjectOwned/Archivable bases (backend-developer → backend-slice + access-control) | 2.1 | migrations clean; partial uniques; last-owner + can_approve rules |
+| 2.3 | Services/selectors/serializers/views: ProjectScopedViewSet + field, capability-map system check, project/member/invitation/audit endpoints, public invitation accept with CSRF+throttle (backend-developer → access-control) | 2.2 | 401/403/404 policy; archived writes 409; token shown once, hashed at rest |
+| 2.4 | Backend tests: S02/S03/S04 harness/S06(accept)/S09/S10/S18, visibility guard, serializer scan, S01 registry update (tdd + security-auditor review) | 2.3 | `backend/tests/security/test_permission_matrix.py` covers every Phase 2 route × roles/anon/non-member/revoked/expired |
+| 2.5 | `make schema`; frontend features/projects + pages (list/create, shell, settings, members, invite accept, audit) (frontend-developer → frontend-slice) | 2.4 | capability-gated UI; 360px; axe; confirm dialogs for revoke/archive |
+| 2.6 | E2E invite/accept second context; independent review (code-reviewer + security-auditor); fix findings | 2.5 | review findings fixed or ADR'd |
+| 2.7 | Gate: `make ci` + `make e2e`, 0.6 checklist, docs, commit, tag `phase-2` | 2.6 | green observed locally; GitHub-green NOT claimed until pushed run observed |
+
+Layering: add `audit` (2) + `projects` (3) to `backend/.importlinter` in the same change (`make layers`).
+
+## Phase 2 verification (plan §15) — 2026-12-14
+
+What was built:
+
+- Backend `audit` app (layer 2): `AuditEvent` (`project_id` UUID with no FK by design), `record()` service with recursive metadata guard (forbidden key parts, email/URL-shaped strings rejected), event constants, selectors/serializers, vendor-branched append-only trigger (PostgreSQL + SQLite `RAISE(ABORT)`, ADR 0015 F5).
+- Backend `projects` app (layer 3): `Project`/`Membership`/`Invitation`, `ProjectOwnedModel`/`ArchivableModel` in `projects/models.py` (ADR 0015 F6), capabilities (`projects/capabilities.py`, §5.1), visibility (`projects/visibility.py`: `INTERNAL_ONLY_FIELDS`, `PRICE_FIELDS`), scoping (`ProjectScopedViewSet`, `ProjectScopedPrimaryKeyRelatedField` in `projects/scoping.py`), capability-map system check (`projects/checks.py`), hooks registry (`projects/hooks.py`), services in `transaction.atomic()` with `audit.record()` in the same transaction, selectors `visible_to(member)`.
+- Endpoints: project CRUD + archive/restore, membership list/patch/revoke, invitation list/create/revoke, audit list/retrieve — all authenticated, project-scoped, capability-declared; plus the public invitation preview (`GET`) and accept (`POST`, CSRF + throttled) endpoints (§5.3 public set). Error policy: anonymous 401; no active membership / wrong project / hidden-from-role 404; visible but lacking capability 403. Membership is read from the DB on every request (never cached), so revoke/expiry denies the next request (S10).
+- Security tests: S01 (public set incl. invitation endpoints), S02, S03, S04 (permission matrix in `backend/tests/security/test_permission_matrix.py`: every Phase 2 route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired), S05 (visibility guard + response redaction), S06 (accept CSRF), S09 (invitation single-use/expiry/revoke/hash), S10, S18 (audit append-only).
+- Frontend: `features/projects/` slice (api/hooks/schemas/components) and routes `/projects`, `/projects/[id]`, `/projects/[id]/settings`, `/projects/[id]/members`, `/projects/[id]/audit`, `/invite/[token]`; capability-gated UI from `my_membership.capabilities`; confirm dialogs for consequential actions.
+- Decisions: ADR 0015 F1–F8 plus its review-fix addendum (list-path redaction, external `created_by` redaction, last-owner expiry, role-change flag clearing, malformed-UUID 404, recursive audit-metadata guard, `on_commit` invitation dispatch, deferred `ProjectScopedPrimaryKeyRelatedField` visibility).
+
+Exact command results (observed locally, 2026-12-14):
+
+- `make ci`: **PASS, exit 0** — ruff check + format clean (95 files formatted); eslint clean; mypy strict clean (87 source files); `tsc --noEmit` clean; layers: 1 contract kept, 0 broken (projects(3) > audit(2) > accounts(1) > core(0)); backend pytest **241 passed**; frontend vitest **36 passed** (8 files); schema-check clean (spectacular `--validate` + diff, openapi-typescript + diff); compose-check OK; infra tests **2 passed**.
+- `make e2e`: **PASS, exit 0** — **5 passed** (12.1s): Phase 2 journey (create project, invite builder, accept in second context, revoke), auth journey, axe login, second-context denial, healthz. Stack torn down cleanly.
+- `cd backend && ../.tools/bin/uv run python manage.py makemigrations --check --dry-run`: **clean** (`No changes detected`, exit 0).
+
+Deviations / known limitations:
+
+- List-path redaction: `ProjectViewSet.list()` resolves one active membership per project in a single query and passes a `membership_map` in serializer context; if no member resolves, the safe default redacts external-sensitive fields (`default_tax_rate`, `created_by`) rather than assuming internal (ADR 0015 addendum).
+- Confirm dialogs use the native `<dialog>` element.
+- Accept flow redirects new users to `/login` because accept creates the user without a session — recorded as a known limitation / possible improvement (a future phase may log the new user in on accept).
+- Production startup does not run the capability-map system check: gunicorn starts without `manage.py check` — deferred to Phase 15.
+- GitHub-green is **NOT** claimed for Phase 2 until a pushed run is observed (no push performed; no credentials in this environment).
+
+## Phase 2 self-review (plan §0.6) — 2026-12-14
+
+- [x] Every new endpoint authenticated, project-scoped, capability declared (§5.3) — `capability_map` on every viewset, enforced by the capability-map system check and S04 matrix (`backend/tests/security/test_permission_matrix.py`); public set is exactly §5.3 incl. invitation preview/accept (S01).
+- [x] Every serializer FK project-scoped; cross-project references rejected by test — Phase 2 serializers have no writable project-owned FKs; `ProjectScopedPrimaryKeyRelatedField` visibility deferred to the first writable project-owned FK (Phase 6) with a required cross-project test then (ADR 0015 addendum); cross-project member/invitation ids 404 (S03).
+- [x] Multi-record writes in one transaction inside a service function — all writes in `projects/services.py` / `audit/services.py` under `transaction.atomic()`.
+- [x] Audited actions write an audit event (§4.5); no secrets/PII in logs/fixtures/errors — `audit.record()` in the same transaction; recursive metadata guard; invitation tokens hashed at rest, shown once.
+- [x] `makemigrations --check` clean; migrations apply to empty + previous-phase DBs — observed clean 2026-12-14; e2e stack applied all migrations (accounts, audit, projects, …) from empty.
+- [x] `backend/openapi.yaml` + `frontend/src/lib/api/schema.d.ts` regenerated (`make schema`) — schema-check clean in `make ci`.
+- [x] Tests for anonymous, non-member, and each role where role-sensitive; permission matrix extended — S02/S03/S04/S05/S06/S09/S10/S18 plus S01 registry update.
+- [x] New UI keyboard-operable, usable at 360px, passes axe in e2e — native `<dialog>` confirm dialogs, capability-gated actions; axe login in e2e (5 passed) and Phase 2 journey at the e2e viewport.
+- [x] Docs updated (`DATA_MODEL.md`, `ARCHITECTURE.md`, `EXTENDING.md`, `SECURITY.md`, `TESTING.md`, `CHANGELOG.md`, this file).

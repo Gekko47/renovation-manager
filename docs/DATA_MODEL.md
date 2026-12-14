@@ -1,6 +1,6 @@
 # Data model
 
-> Phase 0 skeleton: plan section 4 verbatim. Phase 0 ships only UUID/timestamp bases in core (ADR 0002). Phase 1 adds the accounts models below (ADR 0007).
+> Phase 0 skeleton: plan section 4 verbatim. Phase 0 ships only UUID/timestamp bases in core (ADR 0002). Phase 1 adds the accounts models below (ADR 0007). Phase 2 adds the audit and projects models below as implemented (ADR 0015).
 
 ## 4.1 Conventions
 
@@ -26,15 +26,17 @@ Constraints are written as they must exist in the database.
 - **SecurityEvent:** `user` (nullable), `event_type` (`login_success`, `login_failure`, `logout`, `mfa_enabled`, `mfa_disabled`, `password_changed`, `password_reset`, `sessions_revoked`), `email_hash` (HMAC-SHA256 of the lower-cased email using a key derived from `SECRET_KEY`; never the email itself), `request_id`. Purged after `SECURITY_EVENT_RETENTION_DAYS` (default 180) by a scheduled task.
 - **PasswordResetToken:** `user` (FK), `token_hash` (SHA-256 of the plain token, unique), `expires_at` (1 hour), `used_at` (nullable; single-use + supersede). Purged 7 days after expiry/use by the daily purge task.
 
-### audit (layer 2)
+### audit (layer 2) — implemented Phase 2
 
-- **AuditEvent:** `project_id` (UUID, indexed, **no foreign key**), `actor` (FK to User, `PROTECT`, nullable for system events), `event_type`, `target_type`, `target_id` (UUID, nullable), `metadata` (JSON, whitelisted keys only, never secrets or free-text bodies), `request_id`, `created_at`. **Append-only**, enforced by a PostgreSQL trigger created in a `RunSQL` migration that raises on `UPDATE` and `DELETE`. A test proves both raise.
+- **AuditEvent:** `project_id` (UUID, indexed, **no foreign key** by design — the audit app sits below `projects`), `actor` (FK to User, `PROTECT`, nullable for system events), `event_type` (max 64), `target_type` (max 64, blank default `""`), `target_id` (UUID, nullable), `metadata` (JSON, default `{}`; recursive guard rejects forbidden key parts and email/URL-shaped string values — ids/enums/amounts only, never secrets or free-text bodies), `request_id` (max 64, blank default), `created_at`/`updated_at` (from `TimestampedModel`). Indexes: `(project_id, created_at)`, `(project_id, event_type)`. **Append-only**, enforced by a vendor-branched trigger created in the `RunSQL` migration (PostgreSQL trigger + SQLite `RAISE(ABORT)`; reverse SQL drops it, ADR 0015 F5) that raises on `UPDATE` and `DELETE`. S18 proves both raise on both vendors.
 
-### projects (layer 3)
+### projects (layer 3) — implemented Phase 2
 
-- **Project:** `name`, `description`, `address` (text, may be blank), `currency` (default `DEFAULT_CURRENCY`), `price_basis` (`inclusive` | `exclusive`; default `inclusive`), `default_tax_rate` (`Decimal(5,2)`, default 20.00), `timezone`, `status` (`active` | `archived`), `created_by`. `currency` and `price_basis` become read-only once any price, allocation or order exists in the project.
-- **Membership:** `project`, `user`, `role` (`owner` | `editor` | `builder` | `viewer`), `can_approve` (bool; true for owners; may be granted only to editors), `can_view_prices`, `can_view_orders`, `can_view_budget` (bools, default false, apply to builder and viewer only), `expires_at` (nullable), `revoked_at`, `revoked_by`, `created_by`. Unique `(project, user)` where `revoked_at IS NULL`. A membership is **active** when `revoked_at IS NULL` and (`expires_at IS NULL` or `expires_at > now()`). Invariant: every project keeps at least one active owner (service-enforced; tested).
-- **Invitation:** `project`, `email`, `role`, the same flag fields as Membership, `membership_expires_at`, `token_hash` (SHA-256 of a 32-byte URL-safe random token; the token itself is shown once), `expires_at` (default 7 days), `accepted_at`, `revoked_at`, `invited_by`.
+`ProjectOwnedModel` (direct `project` FK, `related_name="%(app_label)s_%(class)s_set"`) and `ArchivableModel` (`archived_at`/`archived_by`, `is_archived`) are defined in `projects/models.py` (ADR 0015 F6); `core` keeps only the UUID/timestamp bases.
+
+- **Project:** `name` (max 150), `description`, `address` (text, may be blank), `currency` (max 3, default `DEFAULT_CURRENCY`), `price_basis` (`inclusive` | `exclusive`; default `inclusive`), `default_tax_rate` (`Decimal(5,2)`, default 20.00), `timezone` (max 64, default `TIME_ZONE`), `status` (`active` | `archived`; default `active`), `created_by` (FK to User, `PROTECT`). `currency` and `price_basis` become read-only once any price, allocation or order exists in the project (service checks those models via the app registry when installed, ADR 0015 F4; PATCH when locked → 409 `conflict`).
+- **Membership** (`ProjectOwnedModel`): `project` (FK, `related_name="memberships"`), `user` (FK, `related_name="memberships"`), `role` (`owner` | `editor` | `builder` | `viewer`), `can_approve` (bool, default false; stored flag meaningful only for editors — owners derive `decisions.approve` from role, ADR 0015 F1), `can_view_prices`, `can_view_budget`, `can_view_orders` (bools, default false, apply to builder and viewer only), `expires_at` (nullable), `revoked_at` (nullable), `revoked_by` (FK, `SET_NULL`, nullable), `created_by` (FK, `PROTECT`). Partial unique `(project, user)` where `revoked_at IS NULL` (`uniq_active_membership_per_project_user`); index `(project, user)`. A membership is **active** when `revoked_at IS NULL` and (`expires_at IS NULL` or `expires_at > now()`). Invariant: every project keeps at least one active owner (service-enforced on demote/revoke/expiry; tested).
+- **Invitation** (`ProjectOwnedModel`): `project` (FK, `related_name="invitations"`), `email`, `role`, the same flag fields as Membership (`can_approve`, `can_view_prices`, `can_view_budget`, `can_view_orders`), `membership_expires_at` (nullable), `token_hash` (max 64, unique, indexed; SHA-256 of a 32-byte URL-safe random token — the plain token is shown once and never stored), `expires_at` (default 7 days), `accepted_at` (nullable), `revoked_at` (nullable), `invited_by` (FK, `PROTECT`). Index `(project, email)`. Creating an invitation revokes prior pending invitations for the same project+email in the same transaction (ADR 0015 F3).
 
 ### media (layer 4)
 

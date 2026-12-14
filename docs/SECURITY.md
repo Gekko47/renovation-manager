@@ -1,6 +1,6 @@
 # Security
 
-> Phase 0 skeleton: plan section 11 verbatim. Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render). Phase 1 (ADR 0007) implements S01 (adjusted public set), S06 (login/MFA/reset parts), S07, S08 (login/MFA/reset parts), S21 (login paths), S23 (settings portion: E007-E009).
+> Phase 0 skeleton: plan section 11 verbatim. Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render). Phase 1 (ADR 0007) implements S01 (adjusted public set), S06 (login/MFA/reset parts), S07, S08 (login/MFA/reset parts), S21 (login paths), S23 (settings portion: E007-E009). Phase 2 (ADR 0015) implements S01–S05, S06 (invitation accept), S09, S10, S18 — see Phase 2 implementation notes below.
 
 ## 11.1 Threats and controls (starting threat table)
 
@@ -57,6 +57,23 @@ Tests live in `backend/tests/security/` (backend), `backend/tests/infra/` (Compo
 
 ---
 
+
+## Phase 2 implementation notes (ADR 0015)
+
+- **Error policy (§5.3):** anonymous → 401 `unauthenticated`; no active membership, wrong project, or hidden-from-role → 404 `not_found`; visible but lacking the declared capability → 403 `permission_denied`. Malformed UUIDs → 404 envelope, never 500.
+- **Membership is read from the DB on every request** (never cached in the session), so revoke/expiry denies the very next request (S10).
+- **Public set (§5.3)** now also includes the invitation endpoints: `GET /api/v1/invitations/{token}/` (masked preview) and `POST /api/v1/invitations/{token}/accept/` (CSRF-enforced, throttled). Everything else requires authentication.
+- Implemented register items and their tests:
+  - S01 — `test_s01_public_endpoint_set_exact`, `test_s01_anon_401_envelope_on_non_public` (`backend/apps/accounts/tests/test_auth_flow.py`).
+  - S02 — `test_s02_nonmember_cannot_read_or_change_project` (`backend/apps/projects/tests/test_projects.py`).
+  - S03 — `test_s03_cross_project_member_and_invitation_ids_404` (`test_projects.py`); `test_s03_no_plain_pk_field_on_project_owned_relation` (`backend/tests/security/test_visibility_guard.py`).
+  - S04 — `test_s04_permission_matrix` and companions (`backend/tests/security/test_permission_matrix.py`): every Phase 2 route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired.
+  - S05 — `test_s05_every_price_or_notes_field_is_classified` (`test_visibility_guard.py`); `test_s05_project_list_redacts_external`, `test_s05_project_list_owner_sees_tax_rate` (`backend/tests/security/test_s05_response_redaction.py`). External members never receive `internal_notes`, `default_tax_rate`, or `created_by`.
+  - S06 (accept) — `test_s06_accept_requires_csrf` (`backend/apps/projects/tests/test_invitations.py`).
+  - S09 — `test_s09_preview_masked_and_single_use_accept_new_user`, `test_s09_expired_and_revoked_tokens_fail` (`test_invitations.py`): tokens single-use, expiring, SHA-256 hashed at rest, shown once.
+  - S10 — `test_s10_revoke_and_expiry_deny_next_request` (`test_projects.py`).
+  - S18 — `test_s18_audit_rows_cannot_be_updated_or_deleted` (`test_projects.py`): append-only trigger raises on UPDATE/DELETE (PostgreSQL + SQLite).
+- Audit metadata guard: recursive validation rejects forbidden key parts and email/URL-shaped string values; metadata holds ids/enums/amounts only.
 
 ## Phase 1 implementation notes (ADR 0007)
 

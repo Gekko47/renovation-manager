@@ -50,7 +50,9 @@ export const PUBLIC_401_PATHS = [
 ] as const;
 
 export function isPublic401Path(pathname: string): boolean {
-  return (PUBLIC_401_PATHS as readonly string[]).includes(pathname);
+  if ((PUBLIC_401_PATHS as readonly string[]).includes(pathname)) return true;
+  // Public invitation accept (Phase 2): 401 must surface in the form, not redirect.
+  return /^\/api\/v1\/invitations\/[^/]+\/accept\/$/.test(pathname);
 }
 
 export function getCsrfTokenFromCookie(cookie: string): string | null {
@@ -89,7 +91,11 @@ export async function authFetch(input: RequestInfo | URL, init?: RequestInit): P
     } catch {
       pathname = "";
     }
-    if (!isPublic401Path(pathname) && !window.location.pathname.startsWith("/login")) {
+    if (
+      !isPublic401Path(pathname) &&
+      !window.location.pathname.startsWith("/login") &&
+      !window.location.pathname.startsWith("/invite/")
+    ) {
       queryClient.clear();
       const next = window.location.pathname + window.location.search;
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- global fetch interceptor outside React

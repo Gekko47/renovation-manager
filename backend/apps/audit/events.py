@@ -1,0 +1,12 @@
+"""Audit event type constants (plan 4.5)."""
+
+PROJECT_CREATED = "project.created"
+PROJECT_UPDATED = "project.updated"
+PROJECT_ARCHIVED = "project.archived"
+PROJECT_RESTORED = "project.restored"
+MEMBERSHIP_INVITED = "membership.invited"
+MEMBERSHIP_ACCEPTED = "membership.accepted"
+MEMBERSHIP_ROLE_CHANGED = "membership.role_changed"
+MEMBERSHIP_FLAGS_CHANGED = "membership.flags_changed"
+MEMBERSHIP_REVOKED = "membership.revoked"
+MEMBERSHIP_EXPIRED_NOTED = "membership.expired_noted"

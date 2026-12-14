@@ -1,9 +1,11 @@
 [importlinter]
 root_package = apps
 
-[importlinter:contract:accounts-core-layers]
-name = Phase 1 layers: accounts (layer 1) above core (layer 0)
+[importlinter:contract:phase2-layers]
+name = Phase 2 layers: projects (3) > audit (2) > accounts (1) > core (0)
 type = layers
 layers =
+    apps.projects
+    apps.audit
     apps.accounts
     apps.core

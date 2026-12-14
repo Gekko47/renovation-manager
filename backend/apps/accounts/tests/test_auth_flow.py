@@ -37,7 +37,11 @@ def user(db: Any) -> User:
 
 
 def test_s01_public_endpoint_set_exact() -> None:
-    public = {
+    import re
+
+    from django.urls import get_resolver
+
+    declared_public = {
         "/api/v1/auth/csrf/",
         "/api/v1/auth/login/",
         "/api/v1/auth/mfa/verify/",
@@ -45,6 +49,8 @@ def test_s01_public_endpoint_set_exact() -> None:
         "/api/v1/auth/password/reset/confirm/",
         "/api/v1/health/live",
         "/api/v1/health/ready",
+        "/api/v1/invitations/{token}/",
+        "/api/v1/invitations/{token}/accept/",
     }
     non_public = {
         "/api/v1/auth/logout/",
@@ -55,7 +61,64 @@ def test_s01_public_endpoint_set_exact() -> None:
         "/api/v1/auth/mfa/totp/disable/",
         "/api/v1/auth/mfa/totp/recovery-codes/regenerate/",
     }
-    for path in public:
+
+    def _perms(callback: Any) -> list[Any]:
+        found: list[Any] = []
+        cls = getattr(callback, "cls", None) or getattr(callback, "view_class", None)
+        if cls is not None:
+            found.extend(getattr(cls, "permission_classes", []) or [])
+        for source in (
+            getattr(callback, "initkwargs", None),
+            getattr(callback, "extra", None),
+            getattr(callback, "kwargs", None),
+        ):
+            if isinstance(source, dict) and "permission_classes" in source:
+                found.extend(source["permission_classes"] or [])
+        direct = getattr(callback, "permission_classes", None)
+        if direct:
+            found.extend(direct)
+        return found
+
+    def _normalize(raw: str) -> str:
+        route = raw.strip()
+        route = re.sub(r"\(\?P<(\w+)>[^)]+\)", r"{\1}", route)
+        route = re.sub(r"<(?:\w+:)?(\w+)>", r"{\1}", route)
+        route = route.strip("^$")
+        route = route.replace("{pk}", "{id}").replace("{project_id}", "{id}")
+        path = "/" + route.lstrip("/")
+        # Collapse health slash duplicates to the declared no-slash form.
+        if path in ("/api/v1/health/live/", "/api/v1/health/ready/"):
+            path = path.rstrip("/")
+        return path
+
+    discovered: set[str] = set()
+
+    def walk(patterns: Any, prefix: str = "") -> None:
+        for pattern in patterns:
+            route = str(getattr(pattern, "pattern", ""))
+            if hasattr(pattern, "url_patterns"):
+                walk(pattern.url_patterns, prefix + route)
+                continue
+            callback = getattr(pattern, "callback", None)
+            if callback is None:
+                continue
+            if AllowAny in _perms(callback):
+                discovered.add(_normalize(prefix + route))
+
+    walk(get_resolver().url_patterns)
+    extras = discovered - declared_public
+    missing = declared_public - discovered
+    assert not extras, f"undeclared public (AllowAny) endpoints: {sorted(extras)}"
+    assert not missing, f"declared public endpoints not AllowAny/discovered: {sorted(missing)}"
+    assert discovered == declared_public
+    # Concrete-path spot checks retained.
+    for path in [
+        "/api/v1/auth/csrf/",
+        "/api/v1/auth/login/",
+        "/api/v1/health/live",
+        "/api/v1/invitations/test-token-value/",
+        "/api/v1/invitations/test-token-value/accept/",
+    ]:
         match = resolve(path)
         perms = match.func.cls.permission_classes  # type: ignore[attr-defined]
         assert AllowAny in perms, path

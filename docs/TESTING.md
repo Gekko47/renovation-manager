@@ -1,6 +1,6 @@
 # Testing
 
-> Phase 0 skeleton: plan section 13 verbatim. Coverage gates deferred in Phase 0 (ADR 0004).
+> Phase 0 skeleton: plan section 13 verbatim. Coverage gates deferred in Phase 0 (ADR 0004). Phase 2 counts and suite commands below (observed 2026-12-14).
 
 # 13. Testing strategy
 
@@ -20,5 +20,27 @@ Standards:
 - Every service function has tests for success, validation failure, permission failure and (where relevant) concurrency.
 - Coverage gates: backend ≥ 85 % overall and ≥ 95 % for `services.py`, `selectors.py` and permission code; frontend ≥ 70 %. Do not lower a gate to pass.
 - Playwright journeys: (1) sign in, create project, rooms, requirements; (2) add options, compare, reject and restore; (3) upload a photo and see it processed; (4) propose, approve, see budget change; (5) create, place and receive an order; (6) issue a revision, invite a builder, builder accepts and sees only shared content, owner revokes, builder is denied; (7) mobile draft capture. Journeys are added as their phase lands.
+
+## Current counts (observed 2026-12-14, Phase 2)
+
+- `make ci`: **PASS** — backend pytest **241 passed**; frontend vitest **36 passed** (8 files); infra **2 passed**; ruff, mypy (87 files), eslint, tsc, layers (1 kept), schema-check and compose-check all clean.
+- `make e2e`: **PASS** — **5 passed** (Phase 2 journey, auth journey, axe login, second-context denial, healthz).
+- `makemigrations --check --dry-run`: clean.
+
+## Running the Phase 2 suites
+
+```bash
+make ci        # full scoped gate (lint, types, layers, backend+frontend+infra tests, schema-check, compose-check)
+make e2e       # Docker stack + Playwright (5 tests)
+
+# Targeted backend suites (from repo root; uv resolves via .tools/bin/uv per ADR 0008)
+cd backend && ../.tools/bin/uv run pytest tests/security/test_permission_matrix.py -q   # S04
+cd backend && ../.tools/bin/uv run pytest tests/security/test_visibility_guard.py tests/security/test_s05_response_redaction.py -q  # S03/S05
+cd backend && ../.tools/bin/uv run pytest apps/projects/tests apps/audit/tests -q        # S02/S03/S06/S09/S10/S18 + services
+cd backend && ../.tools/bin/uv run pytest -k "s01 or s02 or s03 or s04 or s05 or s06 or s09 or s10 or s18" -q
+
+# Frontend unit tests
+cd frontend && npx vitest run   # 36 tests incl. projects schemas/capabilities/redaction/accept-form/confirm-dialog
+```
 
 ---

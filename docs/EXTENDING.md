@@ -1,6 +1,6 @@
 # Extending
 
-> Phase 0 skeleton: plan section 3.6 verbatim.
+> Phase 0 skeleton: plan section 3.6 verbatim. The project-owned-resource pattern below is the implemented Phase 2 pattern (`projects` app).
 
 ## 3.6 Extension guide (build `docs/EXTENDING.md` from this)
 
@@ -15,5 +15,18 @@
 | An external integration | Add a provider interface and a disabled-by-default feature flag (`FEATURE_<NAME>`). Run it only in a worker, through the SSRF-safe HTTP client (Phase 14). |
 | A feature flag | Add `FEATURE_<NAME>` to `config/env.py`; expose the enabled set to the UI in `GET /api/v1/auth/me/`. |
 | A Django or Next.js major upgrade | Upgrade on a branch, run `make ci`, fix, record an ADR. Layering and generated types make breakages visible. |
+
+## Implemented pattern: a new project-owned resource (Phase 2)
+
+The `projects` app is the reference implementation. To add a project-owned resource:
+
+1. **Model:** inherit `ProjectOwnedModel` from `backend/apps/projects/models.py` (direct `project` FK; ADR 0015 F6 — it cannot live in `core`). Add constraints/indexes in `Meta`; migration via `makemigrations`.
+2. **Service:** one function per operation in `services.py`, all writes inside `transaction.atomic()`, calling `audit.record()` in the same transaction; verify same-project parents in the service.
+3. **Selector:** read querysets in `selectors.py`, including `visible_to(member)` scoping by the caller's active membership.
+4. **View:** inherit `ProjectScopedViewSet` (`projects/scoping.py`), declare `capability_map` for every action (missing = system-check error), capabilities only in `projects/capabilities.py`. Views only call services/selectors.
+5. **Serializers:** explicit fields (never `__all__`); project-owned FKs use `ProjectScopedPrimaryKeyRelatedField`; classify every new field in `projects/visibility.py` (`INTERNAL_ONLY_FIELDS` / `PRICE_FIELDS`) in the same change — the guard test fails otherwise.
+6. **Tests:** extend `backend/tests/security/test_permission_matrix.py` (every route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired) plus service success/validation/permission tests and a cross-project rejection test.
+7. **Contract:** run `make schema` and commit `backend/openapi.yaml` + `frontend/src/lib/api/schema.d.ts`.
+8. **Frontend:** add a `features/<name>/` folder (`api.ts`, `hooks.ts`, `schemas.ts`, `components/`, `index.ts` public surface) and thin `app/` routes; gate UI on `my_membership.capabilities` (backend remains the authority).
 
 ---

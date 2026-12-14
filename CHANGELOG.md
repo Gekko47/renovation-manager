@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added — Phase 2 Projects, members, invitations, audit (ADR 0015, 2026-12-14)
+- Backend `audit` app (layer 2): append-only `AuditEvent` log (`project_id` with no FK by design), `record()` service with recursive metadata guard, vendor-branched append-only trigger (PostgreSQL + SQLite).
+- Backend `projects` app (layer 3): `Project`/`Membership`/`Invitation` with partial unique active membership and hashed invitation tokens; capability model (§5.1), external visibility/redaction (§5.2), `ProjectScopedViewSet` scoping, capability-map system check, hooks registry; project/member/invitation/audit endpoints plus public invitation preview/accept (CSRF + throttled, token shown once).
+- Frontend projects slice (`features/projects/`): `/projects`, `/projects/[id]`, settings, members, audit, and `/invite/[token]` routes; capability-gated UI, confirm dialogs.
+- Security tests S01–S05, S06 (accept), S09, S10, S18 and the permission matrix (every Phase 2 route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired).
+- Gate observed locally 2026-12-14: `make ci` PASS (backend 241, frontend 36, infra 2), `make e2e` PASS (5 tests), `makemigrations --check` clean. GitHub-green not claimed until a pushed run is observed.
+
 ### Fixed — GitHub CI green observed: runs #6 and #7 success (2026-12-13)
 - GitHub MCP `actions_list`: `total_count: 7`; latest run #7 id `49148566881`, head `b0ae9ca041005bbfe6a211eb9937098f05abd990e4b9afd7493ec6653f4c10cb`, `status: completed`, `conclusion: success`, created `2026-12-13T18:43:05Z`, updated `2026-12-13T18:44:40Z`; all 8 jobs `success` (`lint-typecheck-layers`, `test-backend`, `test-frontend`, `schema-check`, `compose-check`, `integration`, `e2e`, `security`). Run #6 id `49144728613`, head `347be856d179b0d6c88156910565286d28b5ef2486202fa317262e674ab6a105` (the `phase-1` tag target / ADR 0014 fix), also 8/8 `success`. Local HEAD matches run #7; `phase-1` matches run #6. Phase 2 unblocked.
 

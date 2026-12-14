@@ -1,0 +1,496 @@
+"""S04 permission-matrix harness (plan 5.3): every Phase 2 route x every actor.
+
+Discovery test fails if a project route has no declared expectation.
+Extend EXPECTED_TEMPLATES + CASES every phase.
+"""
+
+import re
+from typing import Any
+
+import pytest
+from django.core.cache import cache
+from django.urls import get_resolver
+
+from apps.accounts.tests.helpers import post
+from apps.audit.models import AuditEvent
+from apps.projects import capabilities as caps_module
+from apps.projects.models import Invitation, Membership, Project, Role
+from apps.projects.tests.helpers import (
+    add_member,
+    anon_client,
+    client_for,
+    make_project,
+    make_user,
+    patch,
+    set_expired,
+    set_revoked,
+)
+from apps.projects.views import (
+    AuditEventViewSet,
+    InvitationViewSet,
+    MembershipViewSet,
+    ProjectViewSet,
+)
+
+EXPECTED_TEMPLATES = {
+    "/api/v1/projects/",
+    "/api/v1/projects/{id}/",
+    "/api/v1/projects/{id}/archive/",
+    "/api/v1/projects/{id}/restore/",
+    "/api/v1/projects/{id}/members/",
+    "/api/v1/projects/{id}/members/{id}/",
+    "/api/v1/projects/{id}/members/{id}/revoke/",
+    "/api/v1/projects/{id}/invitations/",
+    "/api/v1/projects/{id}/invitations/{id}/",
+    "/api/v1/projects/{id}/invitations/{id}/revoke/",
+    "/api/v1/projects/{id}/audit-events/",
+    "/api/v1/projects/{id}/audit-events/{id}/",
+    "/api/v1/invitations/{token}/",
+    "/api/v1/invitations/{token}/accept/",
+}
+
+PUBLIC_TEMPLATES = {
+    "/api/v1/invitations/{token}/",
+    "/api/v1/invitations/{token}/accept/",
+}
+
+# route_key -> URL template (values must cover every non-public template)
+ROUTE_TEMPLATES: dict[str, str] = {
+    "project_list": "/api/v1/projects/",
+    "project_create": "/api/v1/projects/",
+    "project_detail": "/api/v1/projects/{id}/",
+    "project_patch": "/api/v1/projects/{id}/",
+    "project_archive": "/api/v1/projects/{id}/archive/",
+    "project_restore": "/api/v1/projects/{id}/restore/",
+    "members_list": "/api/v1/projects/{id}/members/",
+    "member_patch": "/api/v1/projects/{id}/members/{id}/",
+    "member_revoke": "/api/v1/projects/{id}/members/{id}/revoke/",
+    "invitations_list": "/api/v1/projects/{id}/invitations/",
+    "invitation_create": "/api/v1/projects/{id}/invitations/",
+    "invitation_detail": "/api/v1/projects/{id}/invitations/{id}/",
+    "invitation_revoke": "/api/v1/projects/{id}/invitations/{id}/revoke/",
+    "audit_list": "/api/v1/projects/{id}/audit-events/",
+    "audit_detail": "/api/v1/projects/{id}/audit-events/{id}/",
+}
+
+# route_key -> (viewset class, action, success status) for capability linkage.
+# project_create is excluded from derivation: it is gated by
+# user.can_create_projects in the service, not only by capability_map.
+ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
+    "project_list": (ProjectViewSet, "list", 200),
+    "project_detail": (ProjectViewSet, "retrieve", 200),
+    "project_patch": (ProjectViewSet, "partial_update", 200),
+    "project_archive": (ProjectViewSet, "archive", 200),
+    "project_restore": (ProjectViewSet, "restore", 200),
+    "members_list": (MembershipViewSet, "list", 200),
+    "member_patch": (MembershipViewSet, "partial_update", 200),
+    "member_revoke": (MembershipViewSet, "revoke", 200),
+    "invitations_list": (InvitationViewSet, "list", 200),
+    "invitation_create": (InvitationViewSet, "create", 201),
+    "invitation_detail": (InvitationViewSet, "retrieve", 200),
+    "invitation_revoke": (InvitationViewSet, "revoke", 200),
+    "audit_list": (AuditEventViewSet, "list", 200),
+    "audit_detail": (AuditEventViewSet, "retrieve", 200),
+}
+
+
+def _normalize(route: str) -> str:
+    # Router regex patterns: ^projects/(?P<pk>[^/.]+)/archive/$
+    route = route.strip()
+    route = re.sub(r"\(\?P<(\w+)>[^)]+\)", r"{\1}", route)
+    route = re.sub(r"<(?:\w+:)?(\w+)>", r"{\1}", route)
+    route = route.strip("^$")
+    route = route.replace("{pk}", "{id}").replace("{project_id}", "{id}")
+    return route
+
+
+def _templates() -> set[str]:
+    found: set[str] = set()
+
+    def walk(patterns: Any, prefix: str = "") -> None:
+        for pattern in patterns:
+            route = _normalize(str(getattr(pattern, "pattern", "")))
+            if hasattr(pattern, "url_patterns"):
+                walk(pattern.url_patterns, prefix + route)
+                continue
+            full = prefix + route
+            if "projects/" not in full and "invitations/" not in full:
+                continue
+            found.add("/" + full.lstrip("/").rstrip("/") + "/")
+
+    walk(get_resolver().url_patterns)
+    return found
+
+
+def test_s04_all_project_routes_have_declared_expectations() -> None:
+    found = _templates()
+    missing = EXPECTED_TEMPLATES - found
+    extra = found - EXPECTED_TEMPLATES
+    assert not missing, f"missing routes: {missing}"
+    assert not extra, f"undeclared routes (add matrix expectations): {extra}"
+
+
+def _scenario(actor_kind: str) -> dict[str, Any]:
+    """Fresh project per case so mutating routes stay isolated."""
+    cache.clear()
+    owner = make_user(f"owner-{actor_kind}@example.com")
+    project = make_project(owner)
+    dummy = make_user(f"dummy-{actor_kind}@example.com")
+    dummy_membership = add_member(project, dummy, Role.EDITOR)
+    invitation = Invitation.objects.create(
+        project=project,
+        email=f"inv-{actor_kind}@example.com",
+        role=Role.VIEWER,
+        token_hash="x" * 64,
+        expires_at=project.created_at,
+        invited_by=owner,
+    )
+    actors: dict[str, Any] = {"owner": owner}
+    memberships: dict[str, Any] = {}
+    for role in ("editor", "builder", "viewer"):
+        user = make_user(f"{role}-{actor_kind}@example.com", can_create=False)
+        memberships[role] = add_member(project, user, role)
+        actors[role] = user
+    revoked_user = make_user(f"revoked-{actor_kind}@example.com", can_create=False)
+    revoked_m = add_member(project, revoked_user, Role.EDITOR)
+    set_revoked(revoked_m, owner)
+    actors["revoked"] = revoked_user
+    expired_user = make_user(f"expired-{actor_kind}@example.com", can_create=False)
+    expired_m = add_member(project, expired_user, Role.EDITOR)
+    set_expired(expired_m)
+    actors["expired"] = expired_user
+    actors["nonmember"] = make_user(f"nonmember-{actor_kind}@example.com", can_create=False)
+    audit_event = AuditEvent.objects.filter(project_id=project.id).first()
+    return {
+        "project": project,
+        "owner": owner,
+        "actors": actors,
+        "dummy_membership": dummy_membership,
+        "invitation": invitation,
+        "audit_event": audit_event,
+    }
+
+
+def _client_for(scenario: dict[str, Any], actor: str) -> Any:
+    if actor == "anonymous":
+        return anon_client()
+    return client_for(scenario["actors"][actor])
+
+
+# (route_key, method, expected by actor)
+# actors: owner/editor/builder/viewer/anon/nonmember/revoked/expired
+CASES: list[tuple[str, str, dict[str, int]]] = [
+    (
+        "project_detail",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "project_patch",
+        "PATCH",
+        {
+            "owner": 200,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "project_archive",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "members_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "member_patch",
+        "PATCH",
+        {
+            "owner": 200,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "member_revoke",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "invitations_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "invitation_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "invitation_revoke",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "audit_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "project_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 200,
+            "revoked": 200,
+            "expired": 200,
+        },
+    ),
+    (
+        "project_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 403,
+            "revoked": 403,
+            "expired": 403,
+        },
+    ),
+    (
+        "project_restore",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "invitation_detail",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "audit_detail",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+]
+
+ACTORS = ["owner", "editor", "builder", "viewer", "anonymous", "nonmember", "revoked", "expired"]
+
+
+def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) -> Any:
+    pid = scenario["project"].id
+    dummy_id = scenario["dummy_membership"].id
+    inv_id = scenario["invitation"].id
+    if route_key == "project_detail":
+        return client.get(f"/api/v1/projects/{pid}/")
+    if route_key == "project_patch":
+        return patch(client, f"/api/v1/projects/{pid}/", {"name": "Renamed"}, format="json")
+    if route_key == "project_archive":
+        return post(client, f"/api/v1/projects/{pid}/archive/", {})
+    if route_key == "members_list":
+        return client.get(f"/api/v1/projects/{pid}/members/")
+    if route_key == "member_patch":
+        return patch(
+            client,
+            f"/api/v1/projects/{pid}/members/{dummy_id}/",
+            {"can_approve": True},
+            format="json",
+        )
+    if route_key == "member_revoke":
+        return post(client, f"/api/v1/projects/{pid}/members/{dummy_id}/revoke/", {})
+    if route_key == "invitations_list":
+        return client.get(f"/api/v1/projects/{pid}/invitations/")
+    if route_key == "invitation_create":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/invitations/",
+            {"email": "new@example.com", "role": "viewer"},
+        )
+    if route_key == "invitation_revoke":
+        return post(client, f"/api/v1/projects/{pid}/invitations/{inv_id}/revoke/", {})
+    if route_key == "audit_list":
+        return client.get(f"/api/v1/projects/{pid}/audit-events/")
+    if route_key == "project_list":
+        return client.get("/api/v1/projects/")
+    if route_key == "project_create":
+        return post(client, "/api/v1/projects/", {"name": "MatrixNew"})
+    if route_key == "project_restore":
+        Project.objects.filter(id=pid).update(status="archived")
+        return post(client, f"/api/v1/projects/{pid}/restore/", {})
+    if route_key == "invitation_detail":
+        return client.get(f"/api/v1/projects/{pid}/invitations/{inv_id}/")
+    if route_key == "audit_detail":
+        event_id = scenario["audit_event"].id
+        return client.get(f"/api/v1/projects/{pid}/audit-events/{event_id}/")
+    raise AssertionError(route_key)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("actor", ACTORS)
+@pytest.mark.parametrize(("route_key", "method", "expected"), CASES)
+def test_s04_permission_matrix(
+    actor: str, route_key: str, method: str, expected: dict[str, int]
+) -> None:
+    scenario = _scenario(f"{route_key}-{actor}")
+    client = _client_for(scenario, actor)
+    resp = _call(scenario, route_key, method, client)
+    assert resp.status_code == expected[actor], (
+        f"{route_key} as {actor}: got {resp.status_code} {resp.content!r}"
+    )
+
+
+def test_s04_every_template_covered_by_cases_or_public() -> None:
+    found = _templates()
+    covered = set(ROUTE_TEMPLATES.values()) | PUBLIC_TEMPLATES
+    uncovered = found - covered
+    assert not uncovered, (
+        f"uncovered templates (add CASES or PUBLIC_TEMPLATES): {sorted(uncovered)}"
+    )
+    stale = covered - found
+    assert not stale, f"declared templates not discovered: {sorted(stale)}"
+    case_keys = {key for key, _method, _exp in CASES}
+    assert set(ROUTE_TEMPLATES) <= case_keys, (
+        f"ROUTE_TEMPLATES without CASES: {sorted(set(ROUTE_TEMPLATES) - case_keys)}"
+    )
+
+
+def test_s04_expected_codes_match_capability_map() -> None:
+    cases_by_key = {key: exp for key, _m, exp in CASES}
+    # project_create capability is declared but service-gated by can_create_projects.
+    assert ProjectViewSet.capability_map["create"]
+    assert cases_by_key["project_create"]["owner"] == 201
+    assert cases_by_key["project_create"]["editor"] == 403
+    for route_key, (cls, action, success) in ROUTE_CAPABILITY.items():
+        capability = cls.capability_map[action]
+        expected = cases_by_key[route_key]
+        for role in ("owner", "editor", "builder", "viewer"):
+            member = Membership(
+                role=role,
+                can_approve=False,
+                can_view_prices=False,
+                can_view_budget=False,
+                can_view_orders=False,
+            )
+            derived = success if caps_module.has_capability(member, capability) else 403
+            assert expected[role] == derived, (
+                f"{route_key} ({cls.__name__}.{action}={capability}) as {role}: "
+                f"expected {expected[role]} != derived {derived}"
+            )

@@ -32,6 +32,8 @@ INSTALLED_APPS = [
     "django_otp.plugins.otp_static",
     "apps.core",
     "apps.accounts",
+    "apps.audit",
+    "apps.projects",
 ]
 
 AUTH_USER_MODEL = "accounts.User"

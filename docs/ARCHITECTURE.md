@@ -1,6 +1,6 @@
 # Architecture
 
-> Phase 0 skeleton: plan sections 3.1–3.3 verbatim. Full plan: IMPLEMENTATION_PLAN.md.
+> Phase 0 skeleton: plan sections 3.1–3.3 verbatim. Full plan: IMPLEMENTATION_PLAN.md. Phase 2 implements layers 2 (`audit`) and 3 (`projects`) as described below.
 
 ## 3.1 Runtime components
 
@@ -76,3 +76,11 @@ Rules:
 - Cross-app references to lower-layer models use normal foreign keys. Never create a foreign key from a lower layer to a higher one.
 - `media.AssetLink` uses a constrained `target_type` + `target_id` pair precisely so `media` can stay below the apps it serves (section 4.4).
 - No signals for business logic. Side effects are explicit service calls.
+
+## Implemented layers (Phase 2)
+
+- Layer 2 `audit` and layer 3 `projects` are implemented and registered in `backend/.importlinter` (`projects (3) > audit (2) > accounts (1) > core (0)`, 1 contract kept). Layers 4–11 remain as planned above.
+- Request flow for project-owned resources: URL `/api/v1/projects/{pid}/…` → `ProjectScopedViewSet` (`projects/scoping.py`) resolves the project and the caller's active `Membership` from the DB on every request → the viewset's declared `capability_map` (action → capability in `projects/capabilities.py`; a missing entry is a system-check error via `projects/checks.py`) gates the action → querysets come from `selectors.visible_to(member)` → views call services only; services perform writes in `transaction.atomic()` and call `audit.record()` in the same transaction.
+- Error policy (§5.3): anonymous → 401; no active membership / wrong project / hidden-from-role → 404; visible but lacking the capability → 403. Malformed UUIDs return the 404 `not_found` envelope, never 500.
+- External visibility (§5.2) is status/role-based via `projects/visibility.py` (`INTERNAL_ONLY_FIELDS`, `PRICE_FIELDS`) and the redacting serializer mixin; the guard test introspects every serializer.
+- Hooks: `projects/hooks.py` is the registry for cross-app side effects that must not create upward imports (higher layers register; `projects` never imports them).
