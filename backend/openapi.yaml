@@ -2,8 +2,9 @@ openapi: 3.0.3
 info:
   title: Renovation Manager API
   version: 0.1.0
-  description: 'Renovation Manager API: health and accounts/authentication (Phase
-    1). Domain endpoints arrive in later phases.'
+  description: 'Renovation Manager API: health, accounts/authentication (Phase 1),
+    projects/members/audit (Phase 2), rooms/categories/requirements/dashboard (Phase
+    3) and media assets (Phase 4).'
 paths:
   /api/v1/auth/csrf/:
     get:
@@ -489,6 +490,334 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProjectDetail'
+          description: ''
+  /api/v1/projects/{project_id}/assets/:
+    get:
+      operationId: projects_assets_list
+      parameters:
+      - in: query
+        name: kind
+        schema:
+          type: string
+          enum:
+          - business_card
+          - other
+          - photo
+          - quotation
+          - receipt
+          - schedule_export
+          - technical_sheet
+        description: |-
+          * `photo` - Photo
+          * `technical_sheet` - Technical sheet
+          * `quotation` - Quotation
+          * `receipt` - Receipt
+          * `business_card` - Business card
+          * `schedule_export` - Schedule export
+          * `other` - Other
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - deleted
+          - pending_scan
+          - ready
+          - rejected
+        description: |-
+          * `pending_scan` - Pending scan
+          * `ready` - Ready
+          * `rejected` - Rejected
+          * `deleted` - Deleted
+      - in: query
+        name: visibility
+        schema:
+          type: string
+          enum:
+          - internal
+          - shared
+        description: |-
+          * `internal` - Internal
+          * `shared` - Shared
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedMediaAssetList'
+          description: ''
+    post:
+      operationId: projects_assets_create
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaAsset'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/MediaAsset'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/MediaAsset'
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaAsset'
+          description: ''
+  /api/v1/projects/{project_id}/assets/{id}/:
+    get:
+      operationId: projects_assets_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaAsset'
+          description: ''
+    patch:
+      operationId: projects_assets_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedMediaAsset'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedMediaAsset'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedMediaAsset'
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaAsset'
+          description: ''
+    delete:
+      operationId: projects_assets_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/projects/{project_id}/assets/{id}/links/:
+    post:
+      operationId: projects_assets_links_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetLinkCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AssetLinkCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AssetLinkCreate'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetLink'
+          description: ''
+  /api/v1/projects/{project_id}/assets/{id}/links/{link_id}/:
+    delete:
+      operationId: projects_assets_links_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: link_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/projects/{project_id}/assets/{id}/share/:
+    post:
+      operationId: projects_assets_share_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaAsset'
+          description: ''
+  /api/v1/projects/{project_id}/assets/{id}/unshare/:
+    post:
+      operationId: projects_assets_unshare_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaAsset'
           description: ''
   /api/v1/projects/{project_id}/audit-events/:
     get:
@@ -1697,6 +2026,71 @@ components:
           type: string
           writeOnly: true
           default: ''
+    AssetLink:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        asset:
+          type: string
+          format: uuid
+          readOnly: true
+        target_type:
+          allOf:
+          - $ref: '#/components/schemas/TargetTypeEnum'
+          readOnly: true
+        target_id:
+          type: string
+          format: uuid
+          readOnly: true
+        sort_order:
+          type: integer
+          readOnly: true
+        is_cover:
+          type: boolean
+          readOnly: true
+          default: false
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - asset
+      - created_at
+      - id
+      - is_cover
+      - project
+      - sort_order
+      - target_id
+      - target_type
+      - updated_at
+    AssetLinkCreate:
+      type: object
+      properties:
+        target_type:
+          $ref: '#/components/schemas/TargetTypeEnum'
+        target_id:
+          type: string
+          format: uuid
+        sort_order:
+          type: integer
+          default: 0
+        is_cover:
+          type: boolean
+          default: false
+      required:
+      - target_id
+      - target_type
     AuditEvent:
       type: object
       properties:
@@ -1968,6 +2362,24 @@ components:
       - masked_email
       - project_name
       - role
+    KindEnum:
+      enum:
+      - photo
+      - technical_sheet
+      - quotation
+      - receipt
+      - business_card
+      - schedule_export
+      - other
+      type: string
+      description: |-
+        * `photo` - Photo
+        * `technical_sheet` - Technical sheet
+        * `quotation` - Quotation
+        * `receipt` - Receipt
+        * `business_card` - Business card
+        * `schedule_export` - Schedule export
+        * `other` - Other
     Login:
       type: object
       properties:
@@ -2006,6 +2418,108 @@ components:
       - features
       - id
       - mfa_enabled
+    MediaAsset:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/KindEnum'
+          readOnly: true
+        label:
+          type: string
+          maxLength: 200
+        caption:
+          type: string
+        content_type:
+          type: string
+          readOnly: true
+        size_bytes:
+          type: integer
+          readOnly: true
+        width:
+          type: integer
+          readOnly: true
+          nullable: true
+        height:
+          type: integer
+          readOnly: true
+          nullable: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/MediaAssetStatusEnum'
+          readOnly: true
+        reject_reason:
+          allOf:
+          - $ref: '#/components/schemas/RejectReasonEnum'
+          readOnly: true
+        visibility:
+          allOf:
+          - $ref: '#/components/schemas/VisibilityEnum'
+          readOnly: true
+        uploaded_by:
+          type: string
+          format: uuid
+          readOnly: true
+        deleted_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        purge_after:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssetLink'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - content_type
+      - created_at
+      - deleted_at
+      - height
+      - id
+      - kind
+      - links
+      - project
+      - purge_after
+      - reject_reason
+      - size_bytes
+      - status
+      - updated_at
+      - uploaded_by
+      - visibility
+      - width
+    MediaAssetStatusEnum:
+      enum:
+      - pending_scan
+      - ready
+      - rejected
+      - deleted
+      type: string
+      description: |-
+        * `pending_scan` - Pending scan
+        * `ready` - Ready
+        * `rejected` - Rejected
+        * `deleted` - Deleted
     Membership:
       type: object
       properties:
@@ -2203,6 +2717,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Invitation'
+    PaginatedMediaAssetList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/MediaAsset'
     PaginatedMembershipList:
       type: object
       required:
@@ -2378,6 +2915,79 @@ components:
           format: uuid
           readOnly: true
           nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedMediaAsset:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/KindEnum'
+          readOnly: true
+        label:
+          type: string
+          maxLength: 200
+        caption:
+          type: string
+        content_type:
+          type: string
+          readOnly: true
+        size_bytes:
+          type: integer
+          readOnly: true
+        width:
+          type: integer
+          readOnly: true
+          nullable: true
+        height:
+          type: integer
+          readOnly: true
+          nullable: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/MediaAssetStatusEnum'
+          readOnly: true
+        reject_reason:
+          allOf:
+          - $ref: '#/components/schemas/RejectReasonEnum'
+          readOnly: true
+        visibility:
+          allOf:
+          - $ref: '#/components/schemas/VisibilityEnum'
+          readOnly: true
+        uploaded_by:
+          type: string
+          format: uuid
+          readOnly: true
+        deleted_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        purge_after:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/AssetLink'
+          readOnly: true
         created_at:
           type: string
           format: date-time
@@ -2735,6 +3345,18 @@ components:
             type: string
       required:
       - recovery_codes
+    RejectReasonEnum:
+      enum:
+      - malware
+      - scan_unavailable
+      - invalid_image
+      - stale_pending
+      type: string
+      description: |-
+        * `malware` - Malware
+        * `scan_unavailable` - Scan unavailable
+        * `invalid_image` - Invalid image
+        * `stale_pending` - Stale pending
     Requirement:
       type: object
       properties:
@@ -2978,6 +3600,24 @@ components:
       description: |-
         * `active` - Active
         * `archived` - Archived
+    TargetTypeEnum:
+      enum:
+      - room
+      - requirement
+      - product_option
+      - offer
+      - supplier
+      - supplier_visit
+      - purchase_order
+      type: string
+      description: |-
+        * `room` - Room
+        * `requirement` - Requirement
+        * `product_option` - Product option
+        * `offer` - Offer
+        * `supplier` - Supplier
+        * `supplier_visit` - Supplier visit
+        * `purchase_order` - Purchase order
     ToEnum:
       enum:
       - to_research
@@ -3077,6 +3717,14 @@ components:
         * `box` - Box
         * `pack` - Pack
         * `other` - Other
+    VisibilityEnum:
+      enum:
+      - internal
+      - shared
+      type: string
+      description: |-
+        * `internal` - Internal
+        * `shared` - Shared
   securitySchemes:
     sessionAuth:
       type: apiKey

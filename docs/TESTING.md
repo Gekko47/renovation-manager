@@ -25,13 +25,14 @@ Standards:
 
 - Phase 2 baseline: `make ci` **PASS** — backend pytest **241 passed**; frontend vitest **36 passed** (8 files); infra **2 passed**; ruff, mypy (87 files), eslint, tsc, layers (1 kept), schema-check and compose-check all clean. `make e2e` **PASS** — **5 passed** (Phase 2 journey, auth journey, axe login, second-context denial, healthz).
 - Phase 3 adds: 169-pair transition table test (independent literal oracle, F2), seeding/backfill migration test (F4), archive-guard registry, query-count bounds (requirements list + dashboard, F3), archived retrieve/restore regression tests (F1), restore archived-project guard (F5), category race 409 tests (F6), S03/S05/S15 Phase 3 security tests, extended S04 matrix (291 cases), frontend zod/money/capability tests, and e2e journey-1 with axe (desktop + 360px list/detail/room-detail) incl. archive→restore journeys. Test settings use the fast MD5 hasher (test-only; production hashers unchanged) so the enlarged matrix stays runnable.
+- Phase 4 adds: media pipeline tests (upload/process/serve/share/link/purge/stale/quota, `backend/tests/media/`), S05/S10/S11–S15/S21/S23 security tests (`backend/tests/security/test_phase4_media_security.py`, real-ClamAV test `integration`-marked and skipped without a scanner), S04 matrix extension (10 asset routes × 8 actors = 80 cases), frontend media unit tests (6) + S20 proxy header/timeout tests, e2e journey 3 (upload → processed on room/requirement/files + axe desktop/360px). Observed 2026-12-14: `make ci` PASS (backend 550 passed + 1 integration skipped of 551 collected, frontend 48 passed, infra 2 passed); `make e2e` PASS (7 Playwright tests). Real ClamAV was not available locally — unit/e2e used the stub; the integration test was skipped, not claimed.
 - `makemigrations --check --dry-run`: clean.
 
 ## Running the Phase 2 suites
 
 ```bash
 make ci        # full scoped gate (lint, types, layers, backend+frontend+infra tests, schema-check, compose-check)
-make e2e       # Docker stack + Playwright (6 tests; Phase 2 baseline was 5)
+make e2e       # Docker stack + Playwright (7 tests; Phase 3 baseline was 6)
 
 # Targeted backend suites (from repo root; uv resolves via .tools/bin/uv per ADR 0008)
 cd backend && ../.tools/bin/uv run pytest tests/security/test_permission_matrix.py -q   # S04

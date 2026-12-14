@@ -17,7 +17,7 @@ Resume point: read this file + `AGENTS.md`, continue from first unfinished phase
 | 1 Accounts and authentication | Done (revised scope, ADR 0007); verification defects D1–D5 fixed | 2026-12-13 | `make ci` PASS (backend 70, frontend 14, infra 2); `make e2e` PASS (4 Playwright tests incl. axe); Docker smoke PASS. D1–D5 fix commit on top of `9cd42bf`, tag `phase-1` moved. |
 | 2 Projects, members, invitations, audit | Done | 2026-12-14 | `make ci` PASS observed locally (backend 241, frontend 36, infra 2; ruff/mypy/eslint/tsc/layers/schema-check/compose-check clean); `make e2e` PASS (5 Playwright tests incl. Phase 2 journey + axe); `makemigrations --check` clean. GitHub-green NOT claimed until a pushed run is observed. See Phase 2 verification below. |
 | 3 Rooms, categories, requirements, dashboard | Done (committed and tagged `phase-3` locally; push/GitHub observation pending operator) | 2026-12-14 | Independent review APPROVE-WITH-FIXES F1–F8 fixed (see Phase 3 verification). `make ci` PASS (backend 437, frontend 41, infra 2); `make e2e` PASS (6 tests incl. Phase 3 journey + archive→restore + axe desktop/360px list/detail/room-detail); `makemigrations --check` clean. See Phase 3 verification below. |
-| 4+ | Not started | — | Do not skip ahead. |
+| 4 Media and documents | Done (committed and tagged `phase-4` locally; push/GitHub observation pending operator) | 2026-12-14 | ADR 0017 + review-fix addendum. Final fix-and-gate pass observed locally: `make ci` PASS exit 0 (backend 551 passed + 1 integration skipped, frontend 48, infra 2); `make e2e` PASS exit 0 (7 tests incl. journey 3 + axe); `makemigrations --check` clean. Real ClamAV unavailable locally — integration test skipped, not claimed (see BLOCKERS.md). See Phase 4 verification below. |
 
 ## Phase 0 verification (actual results)
 - Preflight (`scripts/preflight.sh`): PASS (exit 0; docker reported missing).
@@ -222,3 +222,56 @@ Deviations / known limitations:
 - Independent review fixes F1–F8 (APPROVE-WITH-FIXES, 2026-12-14): **F1** archived retrieve/history no longer excluded in `_archived_filter()` — `visible_to()` governs (external archived → 404; internal `project.view` may retrieve + restore with `catalog.write`); backend API tests (requirement/room/category archived retrieve+restore, external 404) + e2e archive→restore journeys for room and requirement; permission matrix unchanged (detail routes use non-archived objects). **F2** 169-pair test now uses an independent literal oracle transcribed from plan §4.3 (42 allowed pairs asserted; no derivation from `workflow.py`). **F3** dashboard claim corrected to two grouped aggregate queries + bounded query-count test. **F4** backfill migration test (migrate to 0001, create legacy project without hook, forward → 16 Appendix B categories in order, reverse no-op, forward again idempotent) + reverse made a safe no-op with justification comment. **F5** restore_category/room/requirement call `_ensure_project_not_archived()` + test. **F6** category update/restore map `IntegrityError` (functional `Lower(name)` unique) to 409 `Conflict` + race-simulation tests. **F7** speculative purchasing `apps.get_model` lookup removed (incl. wrong `draft`-as-active); transitions governed purely by `workflow.py` in Phase 3; Phase 8 guard registered in `docs/IDEAS.md`, decision in ADR 0016 addendum. **F8** `docs/TESTING.md` Phase 2/3 counts header fixed; unbounded history list noted in `docs/IDEAS.md`. Plus 360px axe for requirement detail and room detail in e2e.
 - §0.6 checklist: endpoints authenticated/project-scoped/capability-declared (S04 matrix extended, discovery passes); FKs project-scoped via `ProjectScopedPrimaryKeyRelatedField` (S03 scan + cross-project tests); writes in `transaction.atomic()` services with audit in the same transaction (transition reason on the status event only, never audit metadata); schema regenerated (`make schema` run; `backend/openapi.yaml` + `frontend/src/lib/api/schema.d.ts` in working tree, schema-check clean in `make ci`); anonymous/non-member/each-role covered; UI keyboard-operable, 360px cards, axe-clean in e2e; docs updated (DATA_MODEL field-for-field vs migrations, ARCHITECTURE layers 5+11, SECURITY S03/S05/S15, TESTING, CHANGELOG, ADR 0016 addendum, IDEAS).
 - Committed on `main` and tagged `phase-3` (lightweight, matching prior phase tags) in the final Phase 3 pass. GitHub-green NOT claimed — push and CI observation pending operator.
+
+## Phase 4 — task list (2026-12-14, ADR 0017)
+
+| # | Task | Acceptance |
+|---|---|---|
+| 4.1 | `media` app (layer 4): `MediaAsset`/`AssetLink`, `targets.py` registry (room+requirement registered from `requirements.ready()`), migrations, `.importlinter` layer 4, `INSTALLED_APPS`, urls | migrations clean; partial uniques (asset+target, cover per project+target) |
+| 4.2 | Storage + scanning: `PrivateFileSystemStorage` (storage API only, `url()` raises), signature detection, ClamAV INSTREAM (stdlib socket) + `eicar_stub`, fail-closed | S11/S12/S13/S23 backend behaviour |
+| 4.3 | Services/selectors/serializers/views: streaming upload (413/quota under project lock, 415 signature, 400 kind mismatch, pixel check), `process_asset` pipeline (scan → verify/re-encode/thumbs → final keys), share/unshare, link/unlink, soft-delete, content serving (ETag/CSP/nosniff), purge + stale tasks, beat | 202 upload; ready-only content; external shared-only (S05); capability_map per ADR-1 |
+| 4.4 | Production checks + health: marker + `SCAN_BACKEND=clamav` checks, `/health/ready` marker in production only; commands `init_media_marker`/`storage_check`/`media_audit`/`verify_media`; audit events `asset.uploaded|deleted|shared|unshared|purged` | S23; dev/test/e2e stub stays green |
+| 4.5 | Compose `clamav` profile (hardened, private, no ports); proxy response-header allowlist (CSP + nosniff) and assets-path 120s timeout | S20/S22 |
+| 4.6 | Backend tests: S11–S14, S23, S05, S02/S03/S04 matrix extension (every asset/link/content route × roles/anon/non-member/revoked/expired), S10, S15, S21, service/task/quota/purge/stale/link-cover/cross-project; integration-marked real-ClamAV test | all pass, no weakening |
+| 4.7 | `make schema`; frontend `features/media/` + `/projects/[id]/files` route, `PhotoGallery`/`AssetUploader`, photos on room+requirement pages, pending polling, capability-gated | schema-check clean; WCAG/360px |
+| 4.8 | Frontend unit tests + e2e journey 3 (upload → processed) + axe desktop/360px on files/room/requirement | `make e2e` green or explicit blocker |
+| 4.9 | Docs (DATA_MODEL/ARCHITECTURE/SECURITY/TESTING/PROGRESS/CHANGELOG), `make ci` + `make e2e` gates; commit/tag deferred to orchestrator review | exact observed results reported; no unobserved green claimed |
+
+## Phase 4 verification (2026-12-14, final fix-and-gate pass)
+
+Reviews: plan review findings C1–C5/H1–H5/M1–M7/L1–L4 resolved in ADR 0017. Expert implementation review returned **APPROVE WITH FIXES** (no critical defect, no re-review needed for the fixes); must-fixes applied in this pass: vacuous S12 assertion replaced with a no-files-under-media-root check that fails if infected bytes remain (`backend/tests/media/test_media_pipeline.py`); **M2** external members no longer see assets of archived projects (`backend/apps/media/selectors.py` `visible_to()` + content path via the same queryset; regression test `test_m2_external_cannot_see_assets_of_archived_project`); **M4** `targets.is_target_visible_to()` fails closed for external members when no hook is registered; **L1** `media_audit` guards a missing `assets/` directory and labels deleted-but-unpurged files `deleted-pending-purge` (also fixed its directory walk to the real `storage.listdir` (dirs, files) contract); **L4** room/requirement uploaders with a link now also require `catalog.write`. ADR 0017 addendum records M2/M4/L1/L4.
+
+Exact observed results (this pass, local; GitHub CI NOT claimed — no push performed):
+
+- Targeted: `cd backend && ../.tools/bin/uv run pytest tests/media/test_media_pipeline.py -k "s12_eicar or m2_external or s05_external" -q` → **3 passed, 20 deselected**, exit 0.
+- `cd backend && ../.tools/bin/uv run python manage.py makemigrations --check --dry-run` → `No changes detected`, exit 0.
+- `make schema` → exit 0 (spectacular `--validate` 0 errors; `backend/openapi.yaml` + `frontend/src/lib/api/schema.d.ts` regenerated; schema-check clean inside `make ci`).
+- `make ci` → **PASS, exit 0** — ruff check clean + 144 files formatted; eslint clean; mypy strict clean (132 source files; first run caught a type error in the new `media_audit` guard, fixed properly, re-run green); `tsc --noEmit` clean; layers **1 contract KEPT, 0 broken**; backend pytest **551 passed, 1 skipped** (the pre-existing real-ClamAV integration self-skip); frontend vitest **48 passed** (10 files); schema-check clean; compose-check OK; infra tests **2 passed**.
+- `make e2e` → **PASS, exit 0** — **7 passed** (25.9s): Phase 2 journey, Phase 3 journey, Phase 4 journey 3 (upload → processed) + axe, auth journey, axe login, second-context denial, healthz; Docker stack torn down cleanly.
+
+§0.6 checklist audit:
+
+- [x] Every new endpoint authenticated, project-scoped, capability declared — `capability_map` on `MediaAssetViewSet` (reads/content `project.view`, writes `media.upload`, link/unlink additionally `catalog.write` in view/service); enforced by capability-map system check + S04 matrix.
+- [x] Service-verified same-project targets — link creation resolves the target in the same project and rejects archived/cross-project targets (400); cross-project tests pass.
+- [x] Multi-record writes in one `transaction.atomic()` service — upload/share/link/delete/purge services; quota counted under project row lock.
+- [x] Audited actions write an audit event — `asset.uploaded|shared|unshared|deleted|purged` via `audit.record()` in the same transaction.
+- [x] No secrets/PII in logs/fixtures/errors (S21) — media security tests assert no storage keys/tokens leak; audit metadata ids/enums only.
+- [x] `makemigrations --check` clean — observed above; migrations apply on the empty e2e stack.
+- [x] `backend/openapi.yaml` + `frontend/src/lib/api/schema.d.ts` regenerated (`make schema`) — schema-check clean in `make ci`.
+- [x] Anonymous/non-member/each-role tests; permission matrix extended — 80 asset cases (every asset/link/content route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired) pass within the 551.
+- [x] New UI keyboard-operable, usable at 360px, passes axe in e2e — journey 3 + axe desktop/360px on files/room/requirement within the 7 e2e tests.
+- [x] Docs updated — DATA_MODEL/ARCHITECTURE/SECURITY/TESTING/CHANGELOG, ADR 0017 (+addendum), BLOCKERS (real ClamAV), IDEAS (200-asset limit, L6), this file.
+
+Honest deviations / accepted limitations:
+
+- Real ClamAV unexercised: INSTREAM client + compose healthcheck never run against live `clamd`; integration test self-skips; S23 ClamAV half is code-reviewed, not exercised (see `docs/BLOCKERS.md`). Fail-closed: worst case is stuck `pending_scan`, never unscanned serving.
+- 200-asset UI limit (accepted v1): `useAssetsForTarget` fetches `limit=200` and filters client-side (`frontend/src/features/media/hooks.ts`, `files-library.tsx`); older linked assets beyond the first 200 may not appear in room/requirement galleries. Proper fix (server-side target filter/pagination UI) recorded in `docs/IDEAS.md`.
+- Animated WebP is flattened to its first frame during re-encode (ADR 0017 ADR-4).
+- Shared-upload audit choice: uploading with `visibility=shared` audits `asset.uploaded` only — no separate share event (ADR 0017 M2).
+- M3: quota basis (`size_bytes`) is the re-encoded size, so quota accounting drifts slightly post-processing vs the streamed quarantine size; no concurrency test for simultaneous uploads against the quota lock.
+- L2: scan/processing reads whole files into memory, bounded by the 25 MiB `UPLOAD_MAX_BYTES` cap (26,214,400 bytes).
+- L3: purge deletes bytes inside the purge transaction (a storage failure rolls back the DB state; bytes already deleted cannot be restored by the rollback).
+- L6: concurrent duplicate-link creation can surface 500 instead of 409 (future hardening; see `docs/IDEAS.md`).
+- L5: the binary content endpoint is excluded from OpenAPI (`@extend_schema(exclude=True)`); its contract is documented in ADR 0017/`docs/API.md` instead.
+
+Committed on `main` and tagged `phase-4` (lightweight, matching `phase-0`..`phase-3`) in this final pass. GitHub-green NOT claimed — push and CI observation pending operator.

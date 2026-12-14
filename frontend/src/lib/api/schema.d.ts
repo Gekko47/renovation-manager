@@ -346,6 +346,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/assets/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_assets_list"];
+        put?: never;
+        post: operations["projects_assets_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/assets/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_assets_retrieve"];
+        put?: never;
+        post?: never;
+        delete: operations["projects_assets_destroy"];
+        options?: never;
+        head?: never;
+        patch: operations["projects_assets_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/assets/{id}/links/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_assets_links_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/assets/{id}/links/{link_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["projects_assets_links_destroy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/assets/{id}/share/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_assets_share_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/assets/{id}/unshare/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_assets_unshare_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/audit-events/": {
         parameters: {
             query?: never;
@@ -724,6 +820,33 @@ export interface components {
             /** @default  */
             password: string;
         };
+        AssetLink: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly project: string;
+            /** Format: uuid */
+            readonly asset: string;
+            readonly target_type: components["schemas"]["TargetTypeEnum"];
+            /** Format: uuid */
+            readonly target_id: string;
+            readonly sort_order: number;
+            /** @default false */
+            readonly is_cover: boolean;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
+        AssetLinkCreate: {
+            target_type: components["schemas"]["TargetTypeEnum"];
+            /** Format: uuid */
+            target_id: string;
+            /** @default 0 */
+            sort_order: number;
+            /** @default false */
+            is_cover: boolean;
+        };
         AuditEvent: {
             /** Format: uuid */
             readonly id: string;
@@ -831,6 +954,17 @@ export interface components {
             /** Format: date-time */
             readonly expires_at: string;
         };
+        /**
+         * @description * `photo` - Photo
+         *     * `technical_sheet` - Technical sheet
+         *     * `quotation` - Quotation
+         *     * `receipt` - Receipt
+         *     * `business_card` - Business card
+         *     * `schedule_export` - Schedule export
+         *     * `other` - Other
+         * @enum {string}
+         */
+        KindEnum: "photo" | "technical_sheet" | "quotation" | "receipt" | "business_card" | "schedule_export" | "other";
         Login: {
             /** Format: email */
             email: string;
@@ -848,6 +982,41 @@ export interface components {
                 [key: string]: boolean;
             };
         };
+        MediaAsset: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly project: string;
+            readonly kind: components["schemas"]["KindEnum"];
+            label?: string;
+            caption?: string;
+            readonly content_type: string;
+            readonly size_bytes: number;
+            readonly width: number | null;
+            readonly height: number | null;
+            readonly status: components["schemas"]["MediaAssetStatusEnum"];
+            readonly reject_reason: components["schemas"]["RejectReasonEnum"];
+            readonly visibility: components["schemas"]["VisibilityEnum"];
+            /** Format: uuid */
+            readonly uploaded_by: string;
+            /** Format: date-time */
+            readonly deleted_at: string | null;
+            /** Format: date-time */
+            readonly purge_after: string | null;
+            readonly links: components["schemas"]["AssetLink"][];
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
+        /**
+         * @description * `pending_scan` - Pending scan
+         *     * `ready` - Ready
+         *     * `rejected` - Rejected
+         *     * `deleted` - Deleted
+         * @enum {string}
+         */
+        MediaAssetStatusEnum: "pending_scan" | "ready" | "rejected" | "deleted";
         Membership: {
             /** Format: uuid */
             readonly id: string;
@@ -946,6 +1115,21 @@ export interface components {
              */
             previous?: string | null;
             results: components["schemas"]["Invitation"][];
+        };
+        PaginatedMediaAssetList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["MediaAsset"][];
         };
         PaginatedMembershipList: {
             /** @example 123 */
@@ -1046,6 +1230,33 @@ export interface components {
             readonly archived_at?: string | null;
             /** Format: uuid */
             readonly archived_by?: string | null;
+            /** Format: date-time */
+            readonly created_at?: string;
+            /** Format: date-time */
+            readonly updated_at?: string;
+        };
+        PatchedMediaAsset: {
+            /** Format: uuid */
+            readonly id?: string;
+            /** Format: uuid */
+            readonly project?: string;
+            readonly kind?: components["schemas"]["KindEnum"];
+            label?: string;
+            caption?: string;
+            readonly content_type?: string;
+            readonly size_bytes?: number;
+            readonly width?: number | null;
+            readonly height?: number | null;
+            readonly status?: components["schemas"]["MediaAssetStatusEnum"];
+            readonly reject_reason?: components["schemas"]["RejectReasonEnum"];
+            readonly visibility?: components["schemas"]["VisibilityEnum"];
+            /** Format: uuid */
+            readonly uploaded_by?: string;
+            /** Format: date-time */
+            readonly deleted_at?: string | null;
+            /** Format: date-time */
+            readonly purge_after?: string | null;
+            readonly links?: components["schemas"]["AssetLink"][];
             /** Format: date-time */
             readonly created_at?: string;
             /** Format: date-time */
@@ -1207,6 +1418,14 @@ export interface components {
         RecoveryCodes: {
             recovery_codes: string[];
         };
+        /**
+         * @description * `malware` - Malware
+         *     * `scan_unavailable` - Scan unavailable
+         *     * `invalid_image` - Invalid image
+         *     * `stale_pending` - Stale pending
+         * @enum {string}
+         */
+        RejectReasonEnum: "malware" | "scan_unavailable" | "invalid_image" | "stale_pending";
         Requirement: {
             /** Format: uuid */
             readonly id: string;
@@ -1311,6 +1530,17 @@ export interface components {
          */
         Status244Enum: "active" | "archived";
         /**
+         * @description * `room` - Room
+         *     * `requirement` - Requirement
+         *     * `product_option` - Product option
+         *     * `offer` - Offer
+         *     * `supplier` - Supplier
+         *     * `supplier_visit` - Supplier visit
+         *     * `purchase_order` - Purchase order
+         * @enum {string}
+         */
+        TargetTypeEnum: "room" | "requirement" | "product_option" | "offer" | "supplier" | "supplier_visit" | "purchase_order";
+        /**
          * @description * `to_research` - To research
          *     * `researching` - Researching
          *     * `options_available` - Options available
@@ -1359,6 +1589,12 @@ export interface components {
          * @enum {string}
          */
         UnitEnum: "each" | "metre" | "square_metre" | "cubic_metre" | "litre" | "kilogram" | "hour" | "day" | "set" | "box" | "pack" | "other";
+        /**
+         * @description * `internal` - Internal
+         *     * `shared` - Shared
+         * @enum {string}
+         */
+        VisibilityEnum: "internal" | "shared";
     };
     responses: never;
     parameters: never;
@@ -1893,6 +2129,250 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+        };
+    };
+    projects_assets_list: {
+        parameters: {
+            query?: {
+                /**
+                 * @description * `photo` - Photo
+                 *     * `technical_sheet` - Technical sheet
+                 *     * `quotation` - Quotation
+                 *     * `receipt` - Receipt
+                 *     * `business_card` - Business card
+                 *     * `schedule_export` - Schedule export
+                 *     * `other` - Other
+                 */
+                kind?: "business_card" | "other" | "photo" | "quotation" | "receipt" | "schedule_export" | "technical_sheet";
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+                /**
+                 * @description * `pending_scan` - Pending scan
+                 *     * `ready` - Ready
+                 *     * `rejected` - Rejected
+                 *     * `deleted` - Deleted
+                 */
+                status?: "deleted" | "pending_scan" | "ready" | "rejected";
+                /**
+                 * @description * `internal` - Internal
+                 *     * `shared` - Shared
+                 */
+                visibility?: "internal" | "shared";
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedMediaAssetList"];
+                };
+            };
+        };
+    };
+    projects_assets_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["MediaAsset"];
+                "multipart/form-data": components["schemas"]["MediaAsset"];
+                "application/x-www-form-urlencoded": components["schemas"]["MediaAsset"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaAsset"];
+                };
+            };
+        };
+    };
+    projects_assets_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaAsset"];
+                };
+            };
+        };
+    };
+    projects_assets_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    projects_assets_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedMediaAsset"];
+                "multipart/form-data": components["schemas"]["PatchedMediaAsset"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedMediaAsset"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaAsset"];
+                };
+            };
+        };
+    };
+    projects_assets_links_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetLinkCreate"];
+                "multipart/form-data": components["schemas"]["AssetLinkCreate"];
+                "application/x-www-form-urlencoded": components["schemas"]["AssetLinkCreate"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetLink"];
+                };
+            };
+        };
+    };
+    projects_assets_links_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                link_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    projects_assets_share_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaAsset"];
+                };
+            };
+        };
+    };
+    projects_assets_unshare_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaAsset"];
                 };
             };
         };

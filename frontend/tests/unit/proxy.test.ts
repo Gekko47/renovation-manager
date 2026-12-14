@@ -73,6 +73,23 @@ describe("S20 frontend proxy", () => {
     expect(isOversize(null, 1000)).toBe(false);
     expect(timeoutMsForPath("/api/v1/health/ready")).toBe(30_000);
     expect(timeoutMsForPath("/api/v1/projects/x/assets/upload")).toBe(120_000);
+    // Phase 4 (ADR 0017 H1): real asset upload/content paths get 120s.
+    expect(timeoutMsForPath("/api/v1/projects/x/assets/")).toBe(120_000);
+    expect(timeoutMsForPath("/api/v1/projects/x/assets/abc/content/")).toBe(120_000);
+    expect(timeoutMsForPath("/api/v1/projects/x/requirements/")).toBe(30_000);
+  });
+
+  it("forwards media security headers on content responses (Phase 4 C2)", () => {
+    const incoming = new Headers({
+      "content-type": "image/jpeg",
+      "content-security-policy": "sandbox; default-src 'none'",
+      "x-content-type-options": "nosniff",
+      "x-secret": "no",
+    });
+    const out = filterResponseHeaders(incoming);
+    expect(out.get("content-security-policy")).toBe("sandbox; default-src 'none'");
+    expect(out.get("x-content-type-options")).toBe("nosniff");
+    expect(out.get("x-secret")).toBeNull();
   });
 
   it("builds target from fixed backend URL only", () => {

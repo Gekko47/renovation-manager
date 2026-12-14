@@ -1,6 +1,6 @@
 # Production-shaped base: NO host ports, hardened, private network (plan 12.1, S22).
-# Phase 0: six services only (db, redis, backend, worker, beat, frontend).
-# clamav (scan profile) and worker-imports (imports profile) deferred.
+# Services: db, redis, backend, worker, beat, frontend + clamav (scan profile,
+# Phase 4). worker-imports (imports profile) deferred to Phase 14.
 x-app-hardening: &app-hardening
   read_only: true
   cap_drop: ["ALL"]
@@ -107,6 +107,21 @@ services:
       timeout: 5s
       retries: 5
 
+  clamav:
+    <<: *app-hardening
+    image: clamav/clamav:1.4.2
+    profiles: ["scan"]
+    # clamd needs a writable virus-db dir; rootfs stays read-only otherwise.
+    read_only: true
+    volumes: ["clamavdb:/var/lib/clamav"]
+    networks: [private]
+    healthcheck:
+      test: ["CMD-SHELL", "clamdscan --ping 127.0.0.1:3310 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
 networks:
   private:
     internal: true
@@ -115,3 +130,4 @@ volumes:
   pgdata:
   redisdata:
   media:
+  clamavdb:

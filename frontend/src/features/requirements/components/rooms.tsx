@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmDialog } from "@/features/projects/components/confirm-dialog";
 import { EmptyState, ErrorState, LoadingState } from "@/features/projects/components/states";
+import { AssetUploader, PhotoGallery, useAssetsForTarget } from "@/features/media";
 import { getMyMembership, hasCapability, useProject } from "@/features/projects";
 
 import { apiErrorMessage, type Room } from "../api";
@@ -191,6 +192,8 @@ export function RoomDetail({ projectId, roomId }: { projectId: string; roomId: s
   const { data: project } = useProject(projectId);
   const canWrite = hasCapability(getMyMembership(project), "catalog.write");
   const { data: room, isLoading, error } = useRoom(projectId, roomId);
+  const canUpload = hasCapability(getMyMembership(project), "media.upload");
+  const { assets: roomAssets } = useAssetsForTarget(projectId, "room", roomId);
   const archiveRoom = useArchiveRoom(projectId);
   const restoreRoom = useRestoreRoom(projectId);
   const [confirmArchive, setConfirmArchive] = useState(false);
@@ -249,6 +252,17 @@ export function RoomDetail({ projectId, roomId }: { projectId: string; roomId: s
           </p>
         ) : null}
       </Card>
+      <div className="space-y-3">
+        <h3 className="font-semibold">Photos and files</h3>
+        <PhotoGallery
+          projectId={projectId}
+          assets={roomAssets}
+          canUpload={canUpload}
+          canCatalog={canWrite}
+          emptyMessage="No files linked to this room yet."
+        />
+        {canUpload && canWrite && !archived ? <AssetUploader projectId={projectId} linkType="room" linkId={roomId} /> : null}
+      </div>
       {canWrite && !archived ? (
         <Card>
           <h3 className="font-semibold">Edit room</h3>

@@ -1,4 +1,13 @@
+import os
+import tempfile
+
 from config.settings.base import *  # noqa: F403
+
+# Isolated private media root for tests (Phase 4); individual tests may
+# override MEDIA_ROOT with tmp_path via override_settings. An explicit
+# MEDIA_ROOT env var (Docker/e2e shared volume) always wins, so backend and
+# worker containers share one root.
+MEDIA_ROOT = os.environ.get("MEDIA_ROOT") or tempfile.mkdtemp(prefix="renovation-test-media-")
 
 DEBUG = False
 # Local fallback (ADR 0005): SQLite when DATABASE_URL unset; CI/Docker set postgres URL.

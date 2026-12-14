@@ -1,8 +1,11 @@
-"""Production startup checks, Phase 0 scope (ADR 0003).
+"""Production startup checks (ADR 0003; media items added Phase 4, ADR 0017).
 
-Only secret/hosts/URL/debug/DB/Redis items, gated to production.
-Media marker / scanner checks deferred to Phase 4.
+Gated to production. Note: gunicorn does not run Django system checks at
+startup, so ``/health/ready`` is the runtime enforcement for the media
+marker/scanner items (ADR-0017 C4).
 """
+
+from pathlib import Path
 
 from django.conf import settings
 from django.core.checks import Error, register
@@ -43,4 +46,12 @@ def production_checks(app_configs=None, **kwargs):  # type: ignore[no-untyped-de
         errors.append(Error("SESSION_COOKIE_SECURE must be True in production.", id="core.E008"))
     if not getattr(settings, "CSRF_COOKIE_SECURE", False):
         errors.append(Error("CSRF_COOKIE_SECURE must be True in production.", id="core.E009"))
+    # Phase 4 media items (S23, ADR 0017 C4).
+    marker = Path(str(getattr(settings, "MEDIA_ROOT", ""))) / ".renovation-media-ok"
+    if not marker.is_file():
+        errors.append(
+            Error("Media marker missing in production (run init_media_marker).", id="core.E010")
+        )
+    if str(getattr(settings, "SCAN_BACKEND", "")) != "clamav":
+        errors.append(Error("SCAN_BACKEND must be clamav in production.", id="core.E011"))
     return errors

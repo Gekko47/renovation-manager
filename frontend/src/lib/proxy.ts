@@ -23,6 +23,10 @@ export const RESPONSE_HEADERS = [
   "set-cookie",
   "retry-after",
   "x-request-id",
+  // Phase 4 (ADR 0017 C2): authorised media content must keep its sandbox
+  // CSP and nosniff headers through the frontend origin.
+  "content-security-policy",
+  "x-content-type-options",
 ] as const;
 
 const VALID_REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -100,7 +104,11 @@ export function isOversize(contentLength: string | null, maxBytes: number): bool
 }
 
 export function timeoutMsForPath(pathname: string): number {
-  return pathname.includes("upload") || pathname.includes("export") ? 120_000 : 30_000;
+  // Phase 4 (ADR 0017 H1): asset uploads live under /assets/, not /upload/.
+  const isUploadPath = /\/assets(\/|$)/.test(pathname) || pathname.includes("/assets/");
+  return isUploadPath || pathname.includes("upload") || pathname.includes("export")
+    ? 120_000
+    : 30_000;
 }
 
 export function buildTargetUrl(backendInternalUrl: string, pathname: string, search: string): string {

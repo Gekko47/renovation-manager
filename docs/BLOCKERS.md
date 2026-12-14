@@ -15,5 +15,10 @@
 - Defects fixed during verification (see PROGRESS.md): `.env.example` lacked required `POSTGRES_PASSWORD` (base config exit 1 before fix, exit 0 after); `compose.dev.yaml` bind-mount hid the image `/app/.venv` behind the host venv whose interpreter symlink target does not exist in-container — added `/app/.venv` preservation volumes for backend/worker/beat. The `.venv` fix is static-evidence based; runtime proof still needs the daemon access above.
 - Provisioned versions: uv 0.13.15, Python 3.13.18 (uv-managed), Node v24.11.0, npm (bundled with Node 24.11.0), Docker Engine 29.1.3 (host, docker.io), Docker Compose v5.8.1 (user-level plugin).
 
+## Real ClamAV never exercised against live clamd (2026-12-14, Phase 4)
+- What: the INSTREAM client in `backend/apps/media/scan.py` and the `clamav` service healthcheck in `compose.yaml` (`clamdscan --ping`, `scan` profile) have never run against a live `clamd`. The integration-marked real-ClamAV test self-skips when no scanner is reachable; local/CI runs use the `eicar_stub` backend only.
+- Impact: the S23 ClamAV half is code-reviewed, not exercised. A misconfigured scanner endpoint, protocol mismatch, or broken healthcheck would only surface at operator bring-up. Fail-closed design bounds the worst case: an unreachable scanner leaves assets stuck in `pending_scan` (then `rejected(scan_unavailable)`), never served unscanned.
+- Workaround / operator action: before production, bring up the `scan` profile (`docker compose --profile scan up -d clamav`), confirm the healthcheck passes (`clamdscan --ping`) and that an INSTREAM scan of a clean and an EICAR file through the backend returns the expected verdicts; only then set `SCAN_BACKEND=clamav`. Until then, do not claim real-ClamAV verification.
+
 ## Git identity
 - See PROGRESS.md for commit/tag outcome in this environment.

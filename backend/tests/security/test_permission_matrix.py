@@ -9,11 +9,16 @@ from typing import Any
 
 import pytest
 from django.core.cache import cache
+from django.core.files.base import ContentFile
 from django.urls import get_resolver
 
-from apps.accounts.tests.helpers import post
+from apps.accounts.tests.helpers import csrf_token, post
 from apps.audit.models import AuditEvent
 from apps.dashboard.views import DashboardViewSet
+from apps.media.models import AssetLink, MediaAsset
+from apps.media.storage import get_media_storage
+from apps.media.tests.helpers import make_png_bytes
+from apps.media.views import MediaAssetViewSet
 from apps.projects import capabilities as caps_module
 from apps.projects.models import Invitation, Membership, Project, Role
 from apps.projects.tests.helpers import (
@@ -65,6 +70,13 @@ EXPECTED_TEMPLATES = {
     "/api/v1/projects/{id}/requirements/{id}/transition/",
     "/api/v1/projects/{id}/requirements/{id}/history/",
     "/api/v1/projects/{id}/dashboard/",
+    "/api/v1/projects/{id}/assets/",
+    "/api/v1/projects/{id}/assets/{id}/",
+    "/api/v1/projects/{id}/assets/{id}/share/",
+    "/api/v1/projects/{id}/assets/{id}/unshare/",
+    "/api/v1/projects/{id}/assets/{id}/links/",
+    "/api/v1/projects/{id}/assets/{id}/links/{link_id}/",
+    "/api/v1/projects/{id}/assets/{id}/content/",
 }
 
 PUBLIC_TEMPLATES = {
@@ -110,6 +122,16 @@ ROUTE_TEMPLATES: dict[str, str] = {
     "requirement_transition": "/api/v1/projects/{id}/requirements/{id}/transition/",
     "requirement_history": "/api/v1/projects/{id}/requirements/{id}/history/",
     "dashboard": "/api/v1/projects/{id}/dashboard/",
+    "assets_list": "/api/v1/projects/{id}/assets/",
+    "asset_create": "/api/v1/projects/{id}/assets/",
+    "asset_detail": "/api/v1/projects/{id}/assets/{id}/",
+    "asset_patch": "/api/v1/projects/{id}/assets/{id}/",
+    "asset_delete": "/api/v1/projects/{id}/assets/{id}/",
+    "asset_share": "/api/v1/projects/{id}/assets/{id}/share/",
+    "asset_unshare": "/api/v1/projects/{id}/assets/{id}/unshare/",
+    "asset_link_create": "/api/v1/projects/{id}/assets/{id}/links/",
+    "asset_link_delete": "/api/v1/projects/{id}/assets/{id}/links/{link_id}/",
+    "asset_content": "/api/v1/projects/{id}/assets/{id}/content/",
 }
 
 # route_key -> (viewset class, action, success status) for capability linkage.
@@ -151,6 +173,16 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "requirement_transition": (RequirementViewSet, "transition", 200),
     "requirement_history": (RequirementViewSet, "history", 200),
     "dashboard": (DashboardViewSet, "list", 200),
+    "assets_list": (MediaAssetViewSet, "list", 200),
+    "asset_create": (MediaAssetViewSet, "create", 202),
+    "asset_detail": (MediaAssetViewSet, "retrieve", 200),
+    "asset_patch": (MediaAssetViewSet, "partial_update", 200),
+    "asset_delete": (MediaAssetViewSet, "destroy", 204),
+    "asset_share": (MediaAssetViewSet, "share", 200),
+    "asset_unshare": (MediaAssetViewSet, "unshare", 200),
+    "asset_link_create": (MediaAssetViewSet, "create_link", 201),
+    "asset_link_delete": (MediaAssetViewSet, "unlink", 204),
+    "asset_content": (MediaAssetViewSet, "content", 200),
 }
 
 
@@ -231,7 +263,29 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
         quantity="1",
         status="approved",
     )
+    storage = get_media_storage()
+    storage.save(
+        "assets/matrix/original.png",
+        ContentFile(make_png_bytes()),
+    )
+    asset = MediaAsset.objects.create(
+        project=project,
+        kind="photo",
+        label="MatrixAsset",
+        content_type="image/png",
+        size_bytes=10,
+        sha256="a" * 64,
+        status="ready",
+        visibility="shared",
+        storage_key="assets/matrix/original.png",
+        uploaded_by=owner,
+    )
+    asset_link = AssetLink.objects.create(
+        project=project, asset=asset, target_type="room", target_id=room.id
+    )
     return {
+        "asset": asset,
+        "asset_link": asset_link,
         "project": project,
         "owner": owner,
         "actors": actors,
@@ -760,6 +814,146 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
             "expired": 404,
         },
     ),
+    (
+        "assets_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "asset_create",
+        "POST",
+        {
+            "owner": 202,
+            "editor": 202,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "asset_detail",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "asset_patch",
+        "PATCH",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "asset_delete",
+        "DELETE",
+        {
+            "owner": 204,
+            "editor": 204,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "asset_share",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "asset_unshare",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "asset_link_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "asset_link_delete",
+        "DELETE",
+        {
+            "owner": 204,
+            "editor": 204,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "asset_content",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
 ]
 
 ACTORS = ["owner", "editor", "builder", "viewer", "anonymous", "nonmember", "revoked", "expired"]
@@ -894,6 +1088,52 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
         return client.get(
             f"/api/v1/projects/{pid}/requirements/{scenario['requirement'].id}/history/"
         )
+    if route_key == "assets_list":
+        return client.get(f"/api/v1/projects/{pid}/assets/")
+    if route_key == "asset_create":
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        return client.post(
+            f"/api/v1/projects/{pid}/assets/",
+            {
+                "file": SimpleUploadedFile("m.png", make_png_bytes(), content_type="image/png"),
+                "kind": "photo",
+                "label": "MatrixUpload",
+            },
+            HTTP_X_CSRFTOKEN=csrf_token(client),
+            format="multipart",
+        )
+    if route_key == "asset_detail":
+        return client.get(f"/api/v1/projects/{pid}/assets/{scenario['asset'].id}/")
+    if route_key == "asset_patch":
+        return patch(
+            client,
+            f"/api/v1/projects/{pid}/assets/{scenario['asset'].id}/",
+            {"label": "RenamedAsset"},
+            format="json",
+        )
+    if route_key == "asset_delete":
+        return client.delete(
+            f"/api/v1/projects/{pid}/assets/{scenario['asset'].id}/",
+            HTTP_X_CSRFTOKEN=csrf_token(client),
+        )
+    if route_key == "asset_share":
+        return post(client, f"/api/v1/projects/{pid}/assets/{scenario['asset'].id}/share/", {})
+    if route_key == "asset_unshare":
+        return post(client, f"/api/v1/projects/{pid}/assets/{scenario['asset'].id}/unshare/", {})
+    if route_key == "asset_link_create":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/assets/{scenario['asset'].id}/links/",
+            {"target_type": "requirement", "target_id": str(scenario["requirement"].id)},
+        )
+    if route_key == "asset_link_delete":
+        return client.delete(
+            f"/api/v1/projects/{pid}/assets/{scenario['asset'].id}/links/{scenario['asset_link'].id}/",
+            HTTP_X_CSRFTOKEN=csrf_token(client),
+        )
+    if route_key == "asset_content":
+        return client.get(f"/api/v1/projects/{pid}/assets/{scenario['asset'].id}/content/")
     if route_key == "dashboard":
         return client.get(f"/api/v1/projects/{pid}/dashboard/")
     raise AssertionError(route_key)

@@ -52,8 +52,17 @@ def health_live_slash(request: Request) -> Response:
     return _live_response()
 
 
+def _media_marker_ok() -> bool:
+    # Production only (ADR 0017 C4): dev/test/e2e use the stub + temp root.
+    if getattr(settings, "APP_ENV", "") != "production":
+        return True
+    from pathlib import Path
+
+    return (Path(str(settings.MEDIA_ROOT)) / ".renovation-media-ok").is_file()
+
+
 def _ready_response() -> Response:
-    ok = _db_ok() and _redis_ok()
+    ok = _db_ok() and _redis_ok() and _media_marker_ok()
     return Response(
         {"status": "ok" if ok else "unavailable"},
         status=status.HTTP_200_OK if ok else status.HTTP_503_SERVICE_UNAVAILABLE,

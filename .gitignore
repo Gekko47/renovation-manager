@@ -34,9 +34,10 @@ next-env.d.ts
 !.env.example
 !.env.*.example
 
-# Backups & media (never commit)
+# Backups & media (never commit). Root-anchored: a bare `media/` pattern
+# would also ignore backend/apps/media/ (Phase 4 app) — found in Phase 4.
 backups/
-media/
+/media/
 backend/media/
 *.dump
 

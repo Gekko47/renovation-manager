@@ -34,6 +34,7 @@ INSTALLED_APPS = [
     "apps.accounts",
     "apps.audit",
     "apps.projects",
+    "apps.media",
     "apps.requirements",
     "apps.dashboard",
 ]
@@ -97,6 +98,15 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_ROOT = env_str("MEDIA_ROOT", str(BASE_DIR / "media"))
 MEDIA_URL = "/media/"
+STORAGES = {
+    "default": {
+        "BACKEND": "apps.media.storage.PrivateFileSystemStorage",
+        "OPTIONS": {"location": MEDIA_ROOT},
+    },
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+    },
+}
 
 UPLOAD_MAX_BYTES = env_int("UPLOAD_MAX_BYTES", 26214400)
 UPLOAD_MAX_PIXELS = env_int("UPLOAD_MAX_PIXELS", 50000000)
@@ -178,8 +188,9 @@ REST_FRAMEWORK = {
 SPECTACULAR_SETTINGS = {
     "TITLE": "Renovation Manager API",
     "DESCRIPTION": (
-        "Renovation Manager API: health and accounts/authentication (Phase 1). "
-        "Domain endpoints arrive in later phases."
+        "Renovation Manager API: health, accounts/authentication (Phase 1), "
+        "projects/members/audit (Phase 2), rooms/categories/requirements/"
+        "dashboard (Phase 3) and media assets (Phase 4)."
     ),
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
@@ -199,6 +210,14 @@ CELERY_BEAT_SCHEDULE = {
     "purge-security-events": {
         "task": "apps.accounts.tasks.purge_security_events",
         "schedule": 86400.0,
+    },
+    "purge-deleted-assets": {
+        "task": "apps.media.tasks.purge_deleted_assets",
+        "schedule": 86400.0,
+    },
+    "reject-stale-pending-assets": {
+        "task": "apps.media.tasks.reject_stale_pending_assets",
+        "schedule": 3600.0,
     },
 }
 

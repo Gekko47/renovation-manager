@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmDialog } from "@/features/projects/components/confirm-dialog";
 import { EmptyState, ErrorState, LoadingState } from "@/features/projects/components/states";
+import { AssetUploader, PhotoGallery, useAssetsForTarget } from "@/features/media";
 import { getMyMembership, hasCapability, useProject } from "@/features/projects";
 import { formatDecimalString, formatMoney } from "@/lib/money";
 
@@ -354,6 +355,8 @@ export function RequirementDetail({ projectId, reqId }: { projectId: string; req
   const canWrite = hasCapability(membership, "catalog.write");
   const canHistory = hasCapability(membership, "internal.view");
   const { data: req, isLoading, error } = useRequirement(projectId, reqId);
+  const canUpload = hasCapability(membership, "media.upload");
+  const { assets: reqAssets } = useAssetsForTarget(projectId, "requirement", reqId);
   const { data: history } = useRequirementHistory(projectId, reqId, canHistory);
   const transition = useTransitionRequirement(projectId);
   const archiveRequirement = useArchiveRequirement(projectId);
@@ -461,6 +464,18 @@ export function RequirementDetail({ projectId, reqId }: { projectId: string; req
           </p>
         ) : null}
       </Card>
+
+      <div className="space-y-3">
+        <h3 className="font-semibold">Photos and files</h3>
+        <PhotoGallery
+          projectId={projectId}
+          assets={reqAssets}
+          canUpload={canUpload}
+          canCatalog={canWrite}
+          emptyMessage="No files linked to this requirement yet."
+        />
+        {canUpload && canWrite && !archived ? <AssetUploader projectId={projectId} linkType="requirement" linkId={reqId} /> : null}
+      </div>
 
       {canWrite && !archived ? (
         <Card>

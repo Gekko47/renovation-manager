@@ -21,7 +21,15 @@ def _load(name: str) -> dict:
 def test_s22_compose_no_published_ports_and_hardened() -> None:
     compose = _load("compose.yaml")
     services = compose["services"]
-    assert set(services) == {"db", "redis", "backend", "worker", "beat", "frontend"}
+    assert set(services) == {"db", "redis", "backend", "worker", "beat", "frontend", "clamav"}
+    # Phase 4 (S22/S23): clamav is profile-gated, private, hardened, no ports.
+    clamav = services["clamav"]
+    assert clamav.get("profiles") == ["scan"]
+    assert "ports" not in clamav
+    assert clamav.get("cap_drop") == ["ALL"]
+    assert "no-new-privileges:true" in clamav.get("security_opt", [])
+    assert clamav.get("networks") == ["private"]
+    assert clamav.get("healthcheck"), "clamav needs a healthcheck"
     for name, svc in services.items():
         assert "ports" not in svc, f"{name} publishes ports"
         assert svc.get("privileged") is not True
