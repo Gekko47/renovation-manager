@@ -34,6 +34,8 @@ INSTALLED_APPS = [
     "apps.accounts",
     "apps.audit",
     "apps.projects",
+    "apps.requirements",
+    "apps.dashboard",
 ]
 
 AUTH_USER_MODEL = "accounts.User"

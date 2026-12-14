@@ -12,6 +12,7 @@ import {
   ProjectShell,
   useProject,
 } from "@/features/projects";
+import { CategoriesManager } from "@/features/requirements";
 import { ApiError } from "@/lib/api/client";
 
 export default function ProjectSettingsPage({ params }: { params: Promise<{ id: string }> }) {
@@ -35,5 +36,10 @@ function SettingsSection({ projectId }: { projectId: string }) {
     return <ErrorState message={apiErrorMessage(error, "Could not load project settings.")} />;
   }
   if (!project) return <NotFoundState />;
-  return <ProjectSettingsForm project={project} />;
+  return (
+    <div className="space-y-4">
+      <ProjectSettingsForm project={project} />
+      <CategoriesManager projectId={projectId} />
+    </div>
+  );
 }

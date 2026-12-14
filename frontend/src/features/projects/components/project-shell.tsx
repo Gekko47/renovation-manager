@@ -27,6 +27,12 @@ export function ProjectNav({ project }: { project: ProjectDetail }) {
       <Link className={navLinkClass} href={`/projects/${project.id}/members`}>
         Members
       </Link>
+      <Link className={navLinkClass} href={`/projects/${project.id}/rooms`}>
+        Rooms
+      </Link>
+      <Link className={navLinkClass} href={`/projects/${project.id}/requirements`}>
+        Requirements
+      </Link>
       {canManageProject ? (
         <Link className={navLinkClass} href={`/projects/${project.id}/settings`}>
           Settings

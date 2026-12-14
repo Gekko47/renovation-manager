@@ -6,4 +6,6 @@ DEBUG = False
 REDIS_HEALTH_REQUIRED = bool(__import__("os").environ.get("REDIS_URL"))
 CELERY_TASK_ALWAYS_EAGER = True
 CELERY_TASK_EAGER_PROPAGATES = True
-PASSWORD_HASHERS = ["django.contrib.auth.hashers.PBKDF2PasswordHasher"]
+# Test-only fast hasher (production base settings keep Argon2/PBKDF2);
+# the permission matrix creates many users per case.
+PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]

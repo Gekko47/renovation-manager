@@ -8,4 +8,6 @@ urlpatterns = [
     path("api/v1/", include("apps.core.urls")),
     path("api/v1/", include("apps.accounts.urls")),
     path("api/v1/", include("apps.projects.urls")),
+    path("api/v1/", include("apps.requirements.urls")),
+    path("api/v1/", include("apps.dashboard.urls")),
 ]

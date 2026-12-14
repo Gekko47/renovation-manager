@@ -21,17 +21,17 @@ Standards:
 - Coverage gates: backend ≥ 85 % overall and ≥ 95 % for `services.py`, `selectors.py` and permission code; frontend ≥ 70 %. Do not lower a gate to pass.
 - Playwright journeys: (1) sign in, create project, rooms, requirements; (2) add options, compare, reject and restore; (3) upload a photo and see it processed; (4) propose, approve, see budget change; (5) create, place and receive an order; (6) issue a revision, invite a builder, builder accepts and sees only shared content, owner revokes, builder is denied; (7) mobile draft capture. Journeys are added as their phase lands.
 
-## Current counts (observed 2026-12-14, Phase 2)
+## Current counts (observed 2026-12-14)
 
-- `make ci`: **PASS** — backend pytest **241 passed**; frontend vitest **36 passed** (8 files); infra **2 passed**; ruff, mypy (87 files), eslint, tsc, layers (1 kept), schema-check and compose-check all clean.
-- `make e2e`: **PASS** — **5 passed** (Phase 2 journey, auth journey, axe login, second-context denial, healthz).
+- Phase 2 baseline: `make ci` **PASS** — backend pytest **241 passed**; frontend vitest **36 passed** (8 files); infra **2 passed**; ruff, mypy (87 files), eslint, tsc, layers (1 kept), schema-check and compose-check all clean. `make e2e` **PASS** — **5 passed** (Phase 2 journey, auth journey, axe login, second-context denial, healthz).
+- Phase 3 adds: 169-pair transition table test (independent literal oracle, F2), seeding/backfill migration test (F4), archive-guard registry, query-count bounds (requirements list + dashboard, F3), archived retrieve/restore regression tests (F1), restore archived-project guard (F5), category race 409 tests (F6), S03/S05/S15 Phase 3 security tests, extended S04 matrix (291 cases), frontend zod/money/capability tests, and e2e journey-1 with axe (desktop + 360px list/detail/room-detail) incl. archive→restore journeys. Test settings use the fast MD5 hasher (test-only; production hashers unchanged) so the enlarged matrix stays runnable.
 - `makemigrations --check --dry-run`: clean.
 
 ## Running the Phase 2 suites
 
 ```bash
 make ci        # full scoped gate (lint, types, layers, backend+frontend+infra tests, schema-check, compose-check)
-make e2e       # Docker stack + Playwright (5 tests)
+make e2e       # Docker stack + Playwright (6 tests; Phase 2 baseline was 5)
 
 # Targeted backend suites (from repo root; uv resolves via .tools/bin/uv per ADR 0008)
 cd backend && ../.tools/bin/uv run pytest tests/security/test_permission_matrix.py -q   # S04

@@ -570,6 +570,250 @@ paths:
               schema:
                 $ref: '#/components/schemas/AuditEvent'
           description: ''
+  /api/v1/projects/{project_id}/categories/:
+    get:
+      operationId: projects_categories_list
+      parameters:
+      - in: query
+        name: archived
+        schema:
+          type: boolean
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedCategoryList'
+          description: ''
+    post:
+      operationId: projects_categories_create
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Category'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Category'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Category'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+          description: ''
+  /api/v1/projects/{project_id}/categories/{id}/:
+    get:
+      operationId: projects_categories_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+          description: ''
+    patch:
+      operationId: projects_categories_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedCategory'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedCategory'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedCategory'
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+          description: ''
+  /api/v1/projects/{project_id}/categories/{id}/archive/:
+    post:
+      operationId: projects_categories_archive_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+          description: ''
+  /api/v1/projects/{project_id}/categories/{id}/restore/:
+    post:
+      operationId: projects_categories_restore_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Category'
+          description: ''
+  /api/v1/projects/{project_id}/dashboard/:
+    get:
+      operationId: projects_dashboard_list
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedDashboardList'
+          description: ''
   /api/v1/projects/{project_id}/invitations/:
     get:
       operationId: projects_invitations_list
@@ -837,6 +1081,610 @@ paths:
               schema:
                 $ref: '#/components/schemas/Membership'
           description: ''
+  /api/v1/projects/{project_id}/requirements/:
+    get:
+      operationId: projects_requirements_list
+      parameters:
+      - in: query
+        name: archived
+        schema:
+          type: boolean
+      - in: query
+        name: category
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: query
+        name: priority
+        schema:
+          type: string
+          enum:
+          - critical
+          - high
+          - low
+          - normal
+        description: |-
+          * `low` - Low
+          * `normal` - Normal
+          * `high` - High
+          * `critical` - Critical
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: room
+        schema:
+          type: string
+          format: uuid
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - approved
+          - awaiting_decision
+          - cancelled
+          - delivered
+          - installed
+          - on_hold
+          - options_available
+          - ordered
+          - partially_delivered
+          - ready_to_purchase
+          - researching
+          - shortlisted
+          - to_research
+        description: |-
+          * `to_research` - To research
+          * `researching` - Researching
+          * `options_available` - Options available
+          * `shortlisted` - Shortlisted
+          * `awaiting_decision` - Awaiting decision
+          * `approved` - Approved
+          * `ready_to_purchase` - Ready to purchase
+          * `ordered` - Ordered
+          * `partially_delivered` - Partially delivered
+          * `delivered` - Delivered
+          * `installed` - Installed
+          * `on_hold` - On hold
+          * `cancelled` - Cancelled
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedRequirementList'
+          description: ''
+    post:
+      operationId: projects_requirements_create
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Requirement'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Requirement'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Requirement'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Requirement'
+          description: ''
+  /api/v1/projects/{project_id}/requirements/{id}/:
+    get:
+      operationId: projects_requirements_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Requirement'
+          description: ''
+    patch:
+      operationId: projects_requirements_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedRequirement'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedRequirement'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedRequirement'
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Requirement'
+          description: ''
+  /api/v1/projects/{project_id}/requirements/{id}/archive/:
+    post:
+      operationId: projects_requirements_archive_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Requirement'
+          description: ''
+  /api/v1/projects/{project_id}/requirements/{id}/history/:
+    get:
+      operationId: projects_requirements_history_list
+      parameters:
+      - in: query
+        name: archived
+        schema:
+          type: boolean
+      - in: query
+        name: category
+        schema:
+          type: string
+          format: uuid
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: query
+        name: priority
+        schema:
+          type: string
+          enum:
+          - critical
+          - high
+          - low
+          - normal
+        description: |-
+          * `low` - Low
+          * `normal` - Normal
+          * `high` - High
+          * `critical` - Critical
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: room
+        schema:
+          type: string
+          format: uuid
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - approved
+          - awaiting_decision
+          - cancelled
+          - delivered
+          - installed
+          - on_hold
+          - options_available
+          - ordered
+          - partially_delivered
+          - ready_to_purchase
+          - researching
+          - shortlisted
+          - to_research
+        description: |-
+          * `to_research` - To research
+          * `researching` - Researching
+          * `options_available` - Options available
+          * `shortlisted` - Shortlisted
+          * `awaiting_decision` - Awaiting decision
+          * `approved` - Approved
+          * `ready_to_purchase` - Ready to purchase
+          * `ordered` - Ordered
+          * `partially_delivered` - Partially delivered
+          * `delivered` - Delivered
+          * `installed` - Installed
+          * `on_hold` - On hold
+          * `cancelled` - Cancelled
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedRequirementStatusEventList'
+          description: ''
+  /api/v1/projects/{project_id}/requirements/{id}/restore/:
+    post:
+      operationId: projects_requirements_restore_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Requirement'
+          description: ''
+  /api/v1/projects/{project_id}/requirements/{id}/transition/:
+    post:
+      operationId: projects_requirements_transition_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Transition'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Transition'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Transition'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Requirement'
+          description: ''
+  /api/v1/projects/{project_id}/rooms/:
+    get:
+      operationId: projects_rooms_list
+      parameters:
+      - in: query
+        name: archived
+        schema:
+          type: boolean
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedRoomList'
+          description: ''
+    post:
+      operationId: projects_rooms_create
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Room'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Room'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Room'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+          description: ''
+  /api/v1/projects/{project_id}/rooms/{id}/:
+    get:
+      operationId: projects_rooms_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+          description: ''
+    patch:
+      operationId: projects_rooms_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedRoom'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedRoom'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedRoom'
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+          description: ''
+  /api/v1/projects/{project_id}/rooms/{id}/archive/:
+    post:
+      operationId: projects_rooms_archive_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+          description: ''
+  /api/v1/projects/{project_id}/rooms/{id}/restore/:
+    post:
+      operationId: projects_rooms_restore_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+          description: ''
 components:
   schemas:
     AcceptInvitation:
@@ -900,6 +1748,71 @@ components:
       - request_id
       - target_id
       - target_type
+    Category:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 150
+        sort_order:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
+        archived_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        archived_by:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - archived_at
+      - archived_by
+      - created_at
+      - id
+      - name
+      - project
+      - updated_at
+    Dashboard:
+      type: object
+      properties:
+        by_status:
+          type: object
+          additionalProperties:
+            type: integer
+        by_room:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        recent_audit_events:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+      required:
+      - by_room
+      - by_status
     Health:
       type: object
       properties:
@@ -1195,6 +2108,9 @@ components:
       - expires_at
       - id
       - role
+    NullEnum:
+      enum:
+      - null
     PaginatedAuditEventList:
       type: object
       required:
@@ -1218,6 +2134,52 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AuditEvent'
+    PaginatedCategoryList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Category'
+    PaginatedDashboardList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Dashboard'
     PaginatedInvitationList:
       type: object
       required:
@@ -1287,6 +2249,75 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Project'
+    PaginatedRequirementList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Requirement'
+    PaginatedRequirementStatusEventList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/RequirementStatusEvent'
+    PaginatedRoomList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Room'
     PasswordChange:
       type: object
       properties:
@@ -1318,6 +2349,43 @@ components:
           format: email
       required:
       - email
+    PatchedCategory:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 150
+        sort_order:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
+        archived_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        archived_by:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
     PatchedMembership:
       type: object
       properties:
@@ -1392,12 +2460,139 @@ components:
           maxLength: 64
         status:
           allOf:
-          - $ref: '#/components/schemas/StatusEnum'
+          - $ref: '#/components/schemas/Status244Enum'
           readOnly: true
         created_by:
           type: string
           format: uuid
           readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedRequirement:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        room:
+          type: string
+          format: uuid
+          nullable: true
+        category:
+          type: string
+          format: uuid
+        name:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        quantity:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+        unit:
+          $ref: '#/components/schemas/UnitEnum'
+        priority:
+          $ref: '#/components/schemas/PriorityEnum'
+        status:
+          allOf:
+          - $ref: '#/components/schemas/ToEnum'
+          readOnly: true
+        status_before_pause:
+          readOnly: true
+          nullable: true
+          oneOf:
+          - $ref: '#/components/schemas/ToEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        estimated_unit_cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,4})?$
+          nullable: true
+        needed_by:
+          type: string
+          format: date
+          nullable: true
+        allow_multiple_selections:
+          type: boolean
+        installation_notes:
+          type: string
+        technical_notes:
+          type: string
+        internal_notes:
+          type: string
+        archived_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        archived_by:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        allowed_transitions:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedRoom:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 150
+        room_type:
+          $ref: '#/components/schemas/RoomTypeEnum'
+        level:
+          type: string
+          maxLength: 40
+        description:
+          type: string
+        internal_notes:
+          type: string
+        sort_order:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
+        archived_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        archived_by:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
         created_at:
           type: string
           format: date-time
@@ -1414,6 +2609,18 @@ components:
       description: |-
         * `inclusive` - Inclusive
         * `exclusive` - Exclusive
+    PriorityEnum:
+      enum:
+      - low
+      - normal
+      - high
+      - critical
+      type: string
+      description: |-
+        * `low` - Low
+        * `normal` - Normal
+        * `high` - High
+        * `critical` - Critical
     Project:
       type: object
       description: Pop internal-only / price fields for external members lacking rights.
@@ -1443,7 +2650,7 @@ components:
           maxLength: 64
         status:
           allOf:
-          - $ref: '#/components/schemas/StatusEnum'
+          - $ref: '#/components/schemas/Status244Enum'
           readOnly: true
         created_by:
           type: string
@@ -1493,7 +2700,7 @@ components:
           maxLength: 64
         status:
           allOf:
-          - $ref: '#/components/schemas/StatusEnum'
+          - $ref: '#/components/schemas/Status244Enum'
           readOnly: true
         created_by:
           type: string
@@ -1528,6 +2735,143 @@ components:
             type: string
       required:
       - recovery_codes
+    Requirement:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        room:
+          type: string
+          format: uuid
+          nullable: true
+        category:
+          type: string
+          format: uuid
+        name:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        quantity:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+        unit:
+          $ref: '#/components/schemas/UnitEnum'
+        priority:
+          $ref: '#/components/schemas/PriorityEnum'
+        status:
+          allOf:
+          - $ref: '#/components/schemas/ToEnum'
+          readOnly: true
+        status_before_pause:
+          readOnly: true
+          nullable: true
+          oneOf:
+          - $ref: '#/components/schemas/ToEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        estimated_unit_cost:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,4})?$
+          nullable: true
+        needed_by:
+          type: string
+          format: date
+          nullable: true
+        allow_multiple_selections:
+          type: boolean
+        installation_notes:
+          type: string
+        technical_notes:
+          type: string
+        internal_notes:
+          type: string
+        archived_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        archived_by:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        allowed_transitions:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - allowed_transitions
+      - archived_at
+      - archived_by
+      - category
+      - created_at
+      - id
+      - name
+      - project
+      - quantity
+      - status
+      - status_before_pause
+      - updated_at
+    RequirementStatusEvent:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        requirement:
+          type: string
+          format: uuid
+          readOnly: true
+        from_status:
+          allOf:
+          - $ref: '#/components/schemas/ToEnum'
+          readOnly: true
+        to_status:
+          allOf:
+          - $ref: '#/components/schemas/ToEnum'
+          readOnly: true
+        actor:
+          type: string
+          format: uuid
+          readOnly: true
+        reason:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - actor
+      - created_at
+      - from_status
+      - id
+      - project
+      - reason
+      - requirement
+      - to_status
     RoleEnum:
       enum:
       - owner
@@ -1540,7 +2884,93 @@ components:
         * `editor` - Editor
         * `builder` - Builder
         * `viewer` - Viewer
-    StatusEnum:
+    Room:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          maxLength: 150
+        room_type:
+          $ref: '#/components/schemas/RoomTypeEnum'
+        level:
+          type: string
+          maxLength: 40
+        description:
+          type: string
+        internal_notes:
+          type: string
+        sort_order:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
+        archived_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        archived_by:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - archived_at
+      - archived_by
+      - created_at
+      - id
+      - name
+      - project
+      - updated_at
+    RoomTypeEnum:
+      enum:
+      - bedroom
+      - bathroom
+      - kitchen
+      - living_room
+      - dining_room
+      - hallway
+      - utility
+      - office
+      - garage
+      - loft
+      - basement
+      - external
+      - whole_house
+      - other
+      type: string
+      description: |-
+        * `bedroom` - Bedroom
+        * `bathroom` - Bathroom
+        * `kitchen` - Kitchen
+        * `living_room` - Living room
+        * `dining_room` - Dining room
+        * `hallway` - Hallway
+        * `utility` - Utility
+        * `office` - Office
+        * `garage` - Garage
+        * `loft` - Loft
+        * `basement` - Basement
+        * `external` - External
+        * `whole_house` - Whole house
+        * `other` - Other
+    Status244Enum:
       enum:
       - active
       - archived
@@ -1548,6 +2978,36 @@ components:
       description: |-
         * `active` - Active
         * `archived` - Archived
+    ToEnum:
+      enum:
+      - to_research
+      - researching
+      - options_available
+      - shortlisted
+      - awaiting_decision
+      - approved
+      - ready_to_purchase
+      - ordered
+      - partially_delivered
+      - delivered
+      - installed
+      - on_hold
+      - cancelled
+      type: string
+      description: |-
+        * `to_research` - To research
+        * `researching` - Researching
+        * `options_available` - Options available
+        * `shortlisted` - Shortlisted
+        * `awaiting_decision` - Awaiting decision
+        * `approved` - Approved
+        * `ready_to_purchase` - Ready to purchase
+        * `ordered` - Ordered
+        * `partially_delivered` - Partially delivered
+        * `delivered` - Delivered
+        * `installed` - Installed
+        * `on_hold` - On hold
+        * `cancelled` - Cancelled
     TotpConfirm:
       type: object
       properties:
@@ -1578,6 +3038,45 @@ components:
       required:
       - provisioning_uri
       - secret
+    Transition:
+      type: object
+      properties:
+        to:
+          $ref: '#/components/schemas/ToEnum'
+        reason:
+          type: string
+          default: ''
+          maxLength: 500
+      required:
+      - to
+    UnitEnum:
+      enum:
+      - each
+      - metre
+      - square_metre
+      - cubic_metre
+      - litre
+      - kilogram
+      - hour
+      - day
+      - set
+      - box
+      - pack
+      - other
+      type: string
+      description: |-
+        * `each` - Each
+        * `metre` - Metre
+        * `square_metre` - Square metre
+        * `cubic_metre` - Cubic metre
+        * `litre` - Litre
+        * `kilogram` - Kilogram
+        * `hour` - Hour
+        * `day` - Day
+        * `set` - Set
+        * `box` - Box
+        * `pack` - Pack
+        * `other` - Other
   securitySchemes:
     sessionAuth:
       type: apiKey

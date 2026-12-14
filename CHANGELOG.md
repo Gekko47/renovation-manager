@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+### Added — Phase 3 Rooms, categories, requirements, dashboard (ADR 0016, 2026-12-14)
+- Backend `requirements` app (layer 5): Category/Room/Requirement/RequirementStatusEvent, `workflow.py` (13-status manual transition table, `EXTERNAL_VISIBLE`, archive-guard registry), Appendix B seeding via project-created hook + backfill migration for pre-Phase-3 projects; project-scoped CRUD/archive/restore, transition with row lock + status event + audit (reason on event only), history; external visibility/redaction per §5.2.
+- Backend `dashboard` app (layer 11, no models): status/room counts from `visible_to(member)` plus recent audit events only with `audit.view`.
+- Frontend: dashboard on project overview, rooms list/detail, requirements list (filters/search/sort/pagination) + detail (transition from `allowed_transitions`, history), categories manager in settings; `lib/money.ts` display-only decimal formatting. Capability-gated UI (`catalog.write`, `internal.view`).
+- Tests: 169-pair transitions, seeding/guards/query-count, S03/S05/S15, extended S04 permission matrix, frontend unit tests, e2e journey-1 + axe. Committed and tagged `phase-3` locally; push/GitHub observation pending operator.
+- Independent review fixes F1–F8 (APPROVE-WITH-FIXES): archived retrieve/restore reachable for internal members (external still 404) with backend + e2e archive→restore regression tests; 169-pair test uses an independent literal oracle from plan §4.3; dashboard claim corrected to two grouped queries + query-count test; backfill migration test + safe no-op reverse; restore services honour archived-project guard; category rename/restore race → 409; speculative purchasing `apps.get_model` lookup removed (Phase 8 guard in IDEAS.md, ADR 0016 addendum); TESTING counts header fixed; 360px axe for requirement/room detail. Gate observed locally 2026-12-14: `make ci` PASS (backend 437, frontend 41, infra 2), `make e2e` PASS (6 tests). GitHub-green not claimed.
+
 ### Added — Phase 2 Projects, members, invitations, audit (ADR 0015, 2026-12-14)
 - Backend `audit` app (layer 2): append-only `AuditEvent` log (`project_id` with no FK by design), `record()` service with recursive metadata guard, vendor-branched append-only trigger (PostgreSQL + SQLite).
 - Backend `projects` app (layer 3): `Project`/`Membership`/`Invitation` with partial unique active membership and hashed invitation tokens; capability model (§5.1), external visibility/redaction (§5.2), `ProjectScopedViewSet` scoping, capability-map system check, hooks registry; project/member/invitation/audit endpoints plus public invitation preview/accept (CSRF + throttled, token shown once).

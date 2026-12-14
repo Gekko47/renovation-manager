@@ -13,6 +13,7 @@ from django.urls import get_resolver
 
 from apps.accounts.tests.helpers import post
 from apps.audit.models import AuditEvent
+from apps.dashboard.views import DashboardViewSet
 from apps.projects import capabilities as caps_module
 from apps.projects.models import Invitation, Membership, Project, Role
 from apps.projects.tests.helpers import (
@@ -31,6 +32,8 @@ from apps.projects.views import (
     MembershipViewSet,
     ProjectViewSet,
 )
+from apps.requirements.models import Category, Requirement, Room
+from apps.requirements.views import CategoryViewSet, RequirementViewSet, RoomViewSet
 
 EXPECTED_TEMPLATES = {
     "/api/v1/projects/",
@@ -47,6 +50,21 @@ EXPECTED_TEMPLATES = {
     "/api/v1/projects/{id}/audit-events/{id}/",
     "/api/v1/invitations/{token}/",
     "/api/v1/invitations/{token}/accept/",
+    "/api/v1/projects/{id}/categories/",
+    "/api/v1/projects/{id}/categories/{id}/",
+    "/api/v1/projects/{id}/categories/{id}/archive/",
+    "/api/v1/projects/{id}/categories/{id}/restore/",
+    "/api/v1/projects/{id}/rooms/",
+    "/api/v1/projects/{id}/rooms/{id}/",
+    "/api/v1/projects/{id}/rooms/{id}/archive/",
+    "/api/v1/projects/{id}/rooms/{id}/restore/",
+    "/api/v1/projects/{id}/requirements/",
+    "/api/v1/projects/{id}/requirements/{id}/",
+    "/api/v1/projects/{id}/requirements/{id}/archive/",
+    "/api/v1/projects/{id}/requirements/{id}/restore/",
+    "/api/v1/projects/{id}/requirements/{id}/transition/",
+    "/api/v1/projects/{id}/requirements/{id}/history/",
+    "/api/v1/projects/{id}/dashboard/",
 }
 
 PUBLIC_TEMPLATES = {
@@ -71,6 +89,27 @@ ROUTE_TEMPLATES: dict[str, str] = {
     "invitation_revoke": "/api/v1/projects/{id}/invitations/{id}/revoke/",
     "audit_list": "/api/v1/projects/{id}/audit-events/",
     "audit_detail": "/api/v1/projects/{id}/audit-events/{id}/",
+    "categories_list": "/api/v1/projects/{id}/categories/",
+    "category_create": "/api/v1/projects/{id}/categories/",
+    "category_detail": "/api/v1/projects/{id}/categories/{id}/",
+    "category_patch": "/api/v1/projects/{id}/categories/{id}/",
+    "category_archive": "/api/v1/projects/{id}/categories/{id}/archive/",
+    "category_restore": "/api/v1/projects/{id}/categories/{id}/restore/",
+    "rooms_list": "/api/v1/projects/{id}/rooms/",
+    "room_create": "/api/v1/projects/{id}/rooms/",
+    "room_detail": "/api/v1/projects/{id}/rooms/{id}/",
+    "room_patch": "/api/v1/projects/{id}/rooms/{id}/",
+    "room_archive": "/api/v1/projects/{id}/rooms/{id}/archive/",
+    "room_restore": "/api/v1/projects/{id}/rooms/{id}/restore/",
+    "requirements_list": "/api/v1/projects/{id}/requirements/",
+    "requirement_create": "/api/v1/projects/{id}/requirements/",
+    "requirement_detail": "/api/v1/projects/{id}/requirements/{id}/",
+    "requirement_patch": "/api/v1/projects/{id}/requirements/{id}/",
+    "requirement_archive": "/api/v1/projects/{id}/requirements/{id}/archive/",
+    "requirement_restore": "/api/v1/projects/{id}/requirements/{id}/restore/",
+    "requirement_transition": "/api/v1/projects/{id}/requirements/{id}/transition/",
+    "requirement_history": "/api/v1/projects/{id}/requirements/{id}/history/",
+    "dashboard": "/api/v1/projects/{id}/dashboard/",
 }
 
 # route_key -> (viewset class, action, success status) for capability linkage.
@@ -91,6 +130,27 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "invitation_revoke": (InvitationViewSet, "revoke", 200),
     "audit_list": (AuditEventViewSet, "list", 200),
     "audit_detail": (AuditEventViewSet, "retrieve", 200),
+    "categories_list": (CategoryViewSet, "list", 200),
+    "category_create": (CategoryViewSet, "create", 201),
+    "category_detail": (CategoryViewSet, "retrieve", 200),
+    "category_patch": (CategoryViewSet, "partial_update", 200),
+    "category_archive": (CategoryViewSet, "archive", 200),
+    "category_restore": (CategoryViewSet, "restore", 200),
+    "rooms_list": (RoomViewSet, "list", 200),
+    "room_create": (RoomViewSet, "create", 201),
+    "room_detail": (RoomViewSet, "retrieve", 200),
+    "room_patch": (RoomViewSet, "partial_update", 200),
+    "room_archive": (RoomViewSet, "archive", 200),
+    "room_restore": (RoomViewSet, "restore", 200),
+    "requirements_list": (RequirementViewSet, "list", 200),
+    "requirement_create": (RequirementViewSet, "create", 201),
+    "requirement_detail": (RequirementViewSet, "retrieve", 200),
+    "requirement_patch": (RequirementViewSet, "partial_update", 200),
+    "requirement_archive": (RequirementViewSet, "archive", 200),
+    "requirement_restore": (RequirementViewSet, "restore", 200),
+    "requirement_transition": (RequirementViewSet, "transition", 200),
+    "requirement_history": (RequirementViewSet, "history", 200),
+    "dashboard": (DashboardViewSet, "list", 200),
 }
 
 
@@ -161,6 +221,16 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
     actors["expired"] = expired_user
     actors["nonmember"] = make_user(f"nonmember-{actor_kind}@example.com", can_create=False)
     audit_event = AuditEvent.objects.filter(project_id=project.id).first()
+    category = Category.objects.filter(project=project).order_by("sort_order").first()
+    room = Room.objects.create(project=project, name="MatrixRoom", room_type="kitchen")
+    requirement = Requirement.objects.create(
+        project=project,
+        category=category,
+        room=room,
+        name="MatrixReq",
+        quantity="1",
+        status="approved",
+    )
     return {
         "project": project,
         "owner": owner,
@@ -168,6 +238,9 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
         "dummy_membership": dummy_membership,
         "invitation": invitation,
         "audit_event": audit_event,
+        "category": category,
+        "room": room,
+        "requirement": requirement,
     }
 
 
@@ -390,6 +463,303 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
             "expired": 404,
         },
     ),
+    # Phase 3 (ADR-2): capability checked before visibility, so writes by
+    # builder/viewer on visible objects are 403; reads of invisible are 404
+    # (covered in test_phase3_requirements_security.py).
+    (
+        "categories_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "category_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "category_detail",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "category_patch",
+        "PATCH",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "category_archive",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "category_restore",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "rooms_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "room_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "room_detail",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "room_patch",
+        "PATCH",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "room_archive",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "room_restore",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "requirements_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "requirement_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "requirement_detail",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "requirement_patch",
+        "PATCH",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "requirement_archive",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "requirement_restore",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "requirement_transition",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "requirement_history",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "dashboard",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
 ]
 
 ACTORS = ["owner", "editor", "builder", "viewer", "anonymous", "nonmember", "revoked", "expired"]
@@ -440,6 +810,92 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
     if route_key == "audit_detail":
         event_id = scenario["audit_event"].id
         return client.get(f"/api/v1/projects/{pid}/audit-events/{event_id}/")
+    if route_key == "categories_list":
+        return client.get(f"/api/v1/projects/{pid}/categories/")
+    if route_key == "category_create":
+        return post(client, f"/api/v1/projects/{pid}/categories/", {"name": "MatrixCat"})
+    if route_key == "category_detail":
+        return client.get(f"/api/v1/projects/{pid}/categories/{scenario['category'].id}/")
+    if route_key == "category_patch":
+        return patch(
+            client,
+            f"/api/v1/projects/{pid}/categories/{scenario['category'].id}/",
+            {"name": "RenamedCat"},
+            format="json",
+        )
+    if route_key == "category_archive":
+        return post(
+            client, f"/api/v1/projects/{pid}/categories/{scenario['category'].id}/archive/", {}
+        )
+    if route_key == "category_restore":
+        Category.objects.filter(id=scenario["category"].id).update(
+            archived_at=scenario["project"].created_at
+        )
+        return post(
+            client, f"/api/v1/projects/{pid}/categories/{scenario['category'].id}/restore/", {}
+        )
+    if route_key == "rooms_list":
+        return client.get(f"/api/v1/projects/{pid}/rooms/")
+    if route_key == "room_create":
+        return post(
+            client, f"/api/v1/projects/{pid}/rooms/", {"name": "NewRoom", "room_type": "office"}
+        )
+    if route_key == "room_detail":
+        return client.get(f"/api/v1/projects/{pid}/rooms/{scenario['room'].id}/")
+    if route_key == "room_patch":
+        return patch(
+            client,
+            f"/api/v1/projects/{pid}/rooms/{scenario['room'].id}/",
+            {"name": "RenamedRoom"},
+            format="json",
+        )
+    if route_key == "room_archive":
+        return post(client, f"/api/v1/projects/{pid}/rooms/{scenario['room'].id}/archive/", {})
+    if route_key == "room_restore":
+        Room.objects.filter(id=scenario["room"].id).update(
+            archived_at=scenario["project"].created_at
+        )
+        return post(client, f"/api/v1/projects/{pid}/rooms/{scenario['room'].id}/restore/", {})
+    if route_key == "requirements_list":
+        return client.get(f"/api/v1/projects/{pid}/requirements/")
+    if route_key == "requirement_create":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/requirements/",
+            {"category": str(scenario["category"].id), "name": "NewReq", "quantity": "1"},
+        )
+    if route_key == "requirement_detail":
+        return client.get(f"/api/v1/projects/{pid}/requirements/{scenario['requirement'].id}/")
+    if route_key == "requirement_patch":
+        return patch(
+            client,
+            f"/api/v1/projects/{pid}/requirements/{scenario['requirement'].id}/",
+            {"name": "RenamedReq"},
+            format="json",
+        )
+    if route_key == "requirement_archive":
+        return post(
+            client, f"/api/v1/projects/{pid}/requirements/{scenario['requirement'].id}/archive/", {}
+        )
+    if route_key == "requirement_restore":
+        Requirement.objects.filter(id=scenario["requirement"].id).update(
+            archived_at=scenario["project"].created_at
+        )
+        return post(
+            client, f"/api/v1/projects/{pid}/requirements/{scenario['requirement'].id}/restore/", {}
+        )
+    if route_key == "requirement_transition":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/requirements/{scenario['requirement'].id}/transition/",
+            {"to": "ready_to_purchase"},
+        )
+    if route_key == "requirement_history":
+        return client.get(
+            f"/api/v1/projects/{pid}/requirements/{scenario['requirement'].id}/history/"
+        )
+    if route_key == "dashboard":
+        return client.get(f"/api/v1/projects/{pid}/dashboard/")
     raise AssertionError(route_key)
 
 

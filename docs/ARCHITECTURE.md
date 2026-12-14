@@ -77,9 +77,10 @@ Rules:
 - `media.AssetLink` uses a constrained `target_type` + `target_id` pair precisely so `media` can stay below the apps it serves (section 4.4).
 - No signals for business logic. Side effects are explicit service calls.
 
-## Implemented layers (Phase 2)
+## Implemented layers (Phase 2, extended Phase 3)
 
 - Layer 2 `audit` and layer 3 `projects` are implemented and registered in `backend/.importlinter` (`projects (3) > audit (2) > accounts (1) > core (0)`, 1 contract kept). Layers 4–11 remain as planned above.
+- Phase 3 adds layer 5 `requirements` (Category/Room/Requirement/RequirementStatusEvent, `workflow.py` transition table + archive-guard registry, Appendix B seeding hook + backfill migration) and layer 11 `dashboard` (read-only, no models; imports requirements/projects/audit selectors only). Single contract now `dashboard (11) > requirements (5) > projects (3) > audit (2) > accounts (1) > core (0)`.
 - Request flow for project-owned resources: URL `/api/v1/projects/{pid}/…` → `ProjectScopedViewSet` (`projects/scoping.py`) resolves the project and the caller's active `Membership` from the DB on every request → the viewset's declared `capability_map` (action → capability in `projects/capabilities.py`; a missing entry is a system-check error via `projects/checks.py`) gates the action → querysets come from `selectors.visible_to(member)` → views call services only; services perform writes in `transaction.atomic()` and call `audit.record()` in the same transaction.
 - Error policy (§5.3): anonymous → 401; no active membership / wrong project / hidden-from-role → 404; visible but lacking the capability → 403. Malformed UUIDs return the 404 `not_found` envelope, never 500.
 - External visibility (§5.2) is status/role-based via `projects/visibility.py` (`INTERNAL_ONLY_FIELDS`, `PRICE_FIELDS`) and the redacting serializer mixin; the guard test introspects every serializer.

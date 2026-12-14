@@ -58,6 +58,13 @@ Tests live in `backend/tests/security/` (backend), `backend/tests/infra/` (Compo
 ---
 
 
+## Phase 3 implementation notes (ADR 0016)
+
+- S03 — cross-project room/category FKs rejected on create/PATCH (400), cross-project detail 404, archived FK targets rejected; plain-PK scan (`test_s03_no_plain_pk_field_on_project_owned_relation`) covers the new serializers (`ProjectScopedPrimaryKeyRelatedField` on requirement room/category and status-event requirement).
+- S05 — external builder/viewer (including `prices.view` holders) never receive `internal_notes` or `estimated_unit_cost` on requirements (list + detail, ADR-4) nor room `internal_notes`; invisible requirements are absent from lists and 404 on detail, with `on_hold` following `status_before_pause` ∈ `EXTERNAL_VISIBLE`; dashboard counts use the same visibility and omit recent audit events without `audit.view` (ADR-6). Guard test `test_s05_every_price_or_notes_field_is_classified` covers the new fields.
+- S15 — XSS payloads in room/requirement name, description, internal_notes, level and transition reason are stored and returned as inert JSON text (frontend renders user text as text, no raw HTML).
+- S04 — permission matrix extended to every Phase 3 route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired; capability-before-visibility (403 for writes lacking capability, 404 for reads of invisible objects) documented per ADR-2. S01 public set unchanged; S02 covered by the matrix anonymous cases.
+
 ## Phase 2 implementation notes (ADR 0015)
 
 - **Error policy (§5.3):** anonymous → 401 `unauthenticated`; no active membership, wrong project, or hidden-from-role → 404 `not_found`; visible but lacking the declared capability → 403 `permission_denied`. Malformed UUIDs → 404 envelope, never 500.

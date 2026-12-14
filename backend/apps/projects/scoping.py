@@ -73,6 +73,10 @@ class ProjectScopedPrimaryKeyRelatedField(serializers.PrimaryKeyRelatedField):  
         queryset = super().get_queryset()
         if queryset is None:
             return queryset
+        # Archived targets are never valid FK choices for new links (ADR-9).
+        model = getattr(queryset, "model", None)
+        if model is not None and any(f.name == "archived_at" for f in model._meta.get_fields()):
+            queryset = queryset.filter(archived_at__isnull=True)
         request = self.context.get("request")
         project = self.context.get("project")
         if project is None and request is not None:

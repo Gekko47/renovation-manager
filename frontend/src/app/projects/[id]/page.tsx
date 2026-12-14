@@ -6,6 +6,7 @@ import { use } from "react";
 import { AuthGuard } from "@/components/auth-guard";
 import { Card } from "@/components/ui/card";
 import { getMyMembership, hasCapability, ProjectShell, useProject } from "@/features/projects";
+import { DashboardSummary } from "@/features/requirements";
 
 export default function ProjectOverviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -13,6 +14,7 @@ export default function ProjectOverviewPage({ params }: { params: Promise<{ id: 
     <AuthGuard>
       <main className="mx-auto max-w-3xl p-4 sm:p-6">
         <ProjectShell projectId={id}>
+          <DashboardSummary projectId={id} />
           <OverviewLinks projectId={id} />
         </ProjectShell>
       </main>
