@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { CommentThread } from "@/features/comments";
 import { AssetUploader, PhotoGallery, useAssetsForTarget } from "@/features/media";
 import {
   ConfirmDialog,
@@ -1022,6 +1023,8 @@ export function OptionDetail({ projectId, optionId }: { projectId: string; optio
           </div>
         ) : null}
       </div>
+
+      <CommentThread projectId={projectId} optionId={optionId} />
 
       <section aria-labelledby="offers-heading" className="space-y-3">
         <h3 id="offers-heading" className="font-semibold">

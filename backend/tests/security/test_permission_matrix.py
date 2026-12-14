@@ -14,7 +14,15 @@ from django.urls import get_resolver
 
 from apps.accounts.tests.helpers import csrf_token, post
 from apps.audit.models import AuditEvent
+from apps.comments.models import Comment
+from apps.comments.views import CommentViewSet
 from apps.dashboard.views import DashboardViewSet
+from apps.decisions.models import Decision
+from apps.decisions.views import (
+    DecisionActionViewSet,
+    DecisionViewSet,
+    RequirementTimelineViewSet,
+)
 from apps.media.models import AssetLink, MediaAsset
 from apps.media.storage import get_media_storage
 from apps.media.tests.helpers import make_png_bytes
@@ -115,6 +123,11 @@ EXPECTED_TEMPLATES = {
     "/api/v1/projects/{id}/visits/{visit_id}/actions/",
     "/api/v1/projects/{id}/visits/{visit_id}/actions/{id}/",
     "/api/v1/projects/{id}/visits/{visit_id}/actions/{id}/complete/",
+    "/api/v1/projects/{id}/requirements/{requirement_id}/decisions/",
+    "/api/v1/projects/{id}/decisions/{id}/approve/",
+    "/api/v1/projects/{id}/decisions/{id}/decline/",
+    "/api/v1/projects/{id}/decisions/{id}/revoke/",
+    "/api/v1/projects/{id}/comments/",
 }
 
 PUBLIC_TEMPLATES = {
@@ -210,6 +223,13 @@ ROUTE_TEMPLATES: dict[str, str] = {
     "visit_action_detail": "/api/v1/projects/{id}/visits/{visit_id}/actions/{id}/",
     "visit_action_patch": "/api/v1/projects/{id}/visits/{visit_id}/actions/{id}/",
     "visit_action_complete": "/api/v1/projects/{id}/visits/{visit_id}/actions/{id}/complete/",
+    "decisions_list": "/api/v1/projects/{id}/requirements/{requirement_id}/decisions/",
+    "decision_create": "/api/v1/projects/{id}/requirements/{requirement_id}/decisions/",
+    "decision_approve": "/api/v1/projects/{id}/decisions/{id}/approve/",
+    "decision_decline": "/api/v1/projects/{id}/decisions/{id}/decline/",
+    "decision_revoke": "/api/v1/projects/{id}/decisions/{id}/revoke/",
+    "comments_list": "/api/v1/projects/{id}/comments/",
+    "comment_create": "/api/v1/projects/{id}/comments/",
 }
 
 # route_key -> (viewset class, action, success status) for capability linkage.
@@ -249,7 +269,7 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "requirement_archive": (RequirementViewSet, "archive", 200),
     "requirement_restore": (RequirementViewSet, "restore", 200),
     "requirement_transition": (RequirementViewSet, "transition", 200),
-    "requirement_history": (RequirementViewSet, "history", 200),
+    "requirement_history": (RequirementTimelineViewSet, "history", 200),
     "dashboard": (DashboardViewSet, "list", 200),
     "assets_list": (MediaAssetViewSet, "list", 200),
     "asset_create": (MediaAssetViewSet, "create", 202),
@@ -301,6 +321,13 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "visit_action_detail": (VisitActionViewSet, "retrieve", 200),
     "visit_action_patch": (VisitActionViewSet, "partial_update", 200),
     "visit_action_complete": (VisitActionViewSet, "complete", 200),
+    "decisions_list": (DecisionViewSet, "list", 200),
+    "decision_create": (DecisionViewSet, "create", 201),
+    "decision_approve": (DecisionActionViewSet, "approve", 200),
+    "decision_decline": (DecisionActionViewSet, "decline", 200),
+    "decision_revoke": (DecisionActionViewSet, "revoke", 200),
+    "comments_list": (CommentViewSet, "list", 200),
+    "comment_create": (CommentViewSet, "create", 201),
 }
 
 
@@ -427,9 +454,31 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
     visit_action = VisitAction.objects.create(
         project=project, visit=visit, description="Matrix follow-up", due_on="2026-02-01"
     )
+    option2 = ProductOption.objects.create(
+        project=project, requirement=requirement, name="MatrixOption2", status="candidate"
+    )
+    decision = Decision.objects.create(
+        project=project,
+        requirement=requirement,
+        option=option2,
+        quantity="1",
+        state="proposed",
+        is_exclusive=True,
+        proposed_by=owner,
+    )
+    comment = Comment.objects.create(
+        project=project,
+        requirement=requirement,
+        author=owner,
+        body="Matrix comment",
+        visibility="shared",
+    )
     return {
         "visit": visit,
         "visit_action": visit_action,
+        "option2": option2,
+        "decision": decision,
+        "comment": comment,
         "supplier": supplier,
         "branch": branch,
         "option": option,
@@ -1669,6 +1718,104 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
             "expired": 404,
         },
     ),
+    (
+        "decisions_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "decision_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "decision_approve",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "decision_decline",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "decision_revoke",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "comments_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "comment_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 201,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
 ]
 
 ACTORS = ["owner", "editor", "builder", "viewer", "anonymous", "nonmember", "revoked", "expired"]
@@ -1783,6 +1930,9 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
             format="json",
         )
     if route_key == "requirement_archive":
+        # ADR 0021 M7: archive is vetoed while a proposed/approved decision
+        # exists; decline the scenario decision so the success path is tested.
+        Decision.objects.filter(id=scenario["decision"].id).update(state="declined")
         return post(
             client, f"/api/v1/projects/{pid}/requirements/{scenario['requirement'].id}/archive/", {}
         )
@@ -2043,6 +2193,57 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
             client,
             f"/api/v1/projects/{pid}/visits/{scenario['visit'].id}/actions/{scenario['visit_action'].id}/complete/",
             {},
+        )
+    if route_key == "decisions_list":
+        return client.get(
+            f"/api/v1/projects/{pid}/requirements/{scenario['requirement'].id}/decisions/"
+        )
+    if route_key == "decision_create":
+        fresh = ProductOption.objects.create(
+            project=scenario["project"],
+            requirement=scenario["requirement"],
+            name="MatrixFresh",
+            status="candidate",
+        )
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/requirements/{scenario['requirement'].id}/decisions/",
+            {"option": str(fresh.id), "quantity": "1"},
+        )
+    if route_key == "decision_approve":
+        Decision.objects.filter(id=scenario["decision"].id).update(state="proposed")
+        ProductOption.objects.filter(id=scenario["option2"].id).update(status="candidate")
+        Requirement.objects.filter(id=scenario["requirement"].id).update(status="awaiting_decision")
+        return post(
+            client, f"/api/v1/projects/{pid}/decisions/{scenario['decision'].id}/approve/", {}
+        )
+    if route_key == "decision_decline":
+        Decision.objects.filter(id=scenario["decision"].id).update(state="proposed")
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/decisions/{scenario['decision'].id}/decline/",
+            {"reason": "no"},
+        )
+    if route_key == "decision_revoke":
+        Decision.objects.filter(id=scenario["decision"].id).update(state="approved")
+        ProductOption.objects.filter(id=scenario["option2"].id).update(status="approved")
+        Requirement.objects.filter(id=scenario["requirement"].id).update(status="approved")
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/decisions/{scenario['decision'].id}/revoke/",
+            {"reason": "changed"},
+        )
+    if route_key == "comments_list":
+        return client.get(f"/api/v1/projects/{pid}/comments/")
+    if route_key == "comment_create":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/comments/",
+            {
+                "requirement": str(scenario["requirement"].id),
+                "body": "Matrix new comment",
+                "visibility": "shared",
+            },
         )
     raise AssertionError(route_key)
 

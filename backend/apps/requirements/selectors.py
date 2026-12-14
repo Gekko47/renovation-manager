@@ -67,11 +67,3 @@ def visible_to(member: Any, model: type[Any] | None = None) -> QuerySet[Any]:
             | Q(status="on_hold", status_before_pause__in=list(workflow.EXTERNAL_VISIBLE))
         )
     return _annotate_option_counts(qs.select_related("room", "category"), member)
-
-
-def history_for(member: Any, requirement: Requirement) -> QuerySet[RequirementStatusEvent]:
-    return (
-        RequirementStatusEvent.objects.filter(project_id=member.project_id, requirement=requirement)
-        .select_related("actor")
-        .order_by("created_at")
-    )

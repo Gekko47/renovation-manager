@@ -312,6 +312,9 @@ def update_requirement(
         raise ValidationError({"project": ["Requirement belongs to another project."]})
     if target.is_archived:
         raise Conflict("Requirement is archived.")
+    veto = workflow.requirement_update_veto(target, data)
+    if veto:
+        raise ValidationError({"allow_multiple_selections": [veto]})
     _validate_requirement_parents(project, data, current=target)
     for field in (
         "room",
@@ -425,6 +428,51 @@ def transition_requirement(
     if to_status in workflow.PAUSE_STATUSES:
         locked.status_before_pause = from_status
     elif from_status in workflow.PAUSE_STATUSES:
+        locked.status_before_pause = None
+    locked.status = to_status
+    locked.save(update_fields=["status", "status_before_pause", "updated_at"])
+    RequirementStatusEvent.objects.create(
+        project=project,
+        requirement=locked,
+        from_status=from_status,
+        to_status=to_status,
+        actor=actor,
+        reason=(reason or "")[:500],
+    )
+    audit_services.record(
+        project.id,
+        actor,
+        audit_events.REQUIREMENT_STATUS_CHANGED,
+        "requirement",
+        locked.id,
+        {"from_status": from_status, "to_status": to_status},
+        request_id,
+    )
+    return locked
+
+
+@transaction.atomic
+def set_requirement_status_system(
+    actor: User,
+    project: Project,
+    target: Requirement,
+    to_status: str,
+    reason: str = "",
+    request_id: str = "",
+) -> Requirement:
+    """System-only requirement transition (ADR 0021 B2): decision service only.
+
+    Validates SYSTEM_TRANSITIONS, writes the status-event row + audit event
+    exactly once. Never exposed as an endpoint.
+    """
+    _ensure_project_not_archived(project)
+    locked = Requirement.objects.select_for_update().get(id=target.id)
+    if locked.project_id != project.id:
+        raise ValidationError({"project": ["Requirement belongs to another project."]})
+    from_status = str(locked.status)
+    if not workflow.is_system_transition_allowed(locked, to_status):
+        raise workflow.InvalidTransition(f"Cannot transition from {from_status} to {to_status}.")
+    if from_status in workflow.PAUSE_STATUSES:
         locked.status_before_pause = None
     locked.status = to_status
     locked.save(update_fields=["status", "status_before_pause", "updated_at"])

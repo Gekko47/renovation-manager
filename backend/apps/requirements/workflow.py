@@ -116,3 +116,58 @@ def archive_guard_veto(requirement: Any) -> str | None:
         if result is False:
             return "Requirement cannot be archived."
     return None
+
+
+# --- System transitions (ADR 0021 B2): decision service only ---
+SYSTEM_TRANSITIONS: dict[str, tuple[str, ...]] = {
+    # No self-loops: awaiting_decision -> awaiting_decision is excluded.
+    **{
+        s: tuple(t for t in ("awaiting_decision", "approved") if t != s) for s in PRE_DECISION_GROUP
+    },
+    "approved": ("awaiting_decision",),
+    "ready_to_purchase": ("approved", "awaiting_decision"),
+    "ordered": (),
+    "partially_delivered": (),
+    "delivered": (),
+    "installed": (),
+    "on_hold": (),
+    "cancelled": (),
+}
+
+
+def is_system_transition_allowed(requirement: Any, to_status: str) -> bool:
+    if getattr(requirement, "archived_at", None) is not None:
+        return False
+    return to_status in SYSTEM_TRANSITIONS.get(str(requirement.status), ())
+
+
+# --- Update guard registry (ADR 0021 M6) ---
+# Guard signature: fn(requirement, data) -> str | None (veto message).
+RequirementUpdateGuard = Callable[[Any, Any], Any]
+_requirement_update_guards: list[RequirementUpdateGuard] = []
+
+
+def register_requirement_update_guard(fn: RequirementUpdateGuard) -> RequirementUpdateGuard:
+    if fn not in _requirement_update_guards:
+        _requirement_update_guards.append(fn)
+    return fn
+
+
+def unregister_requirement_update_guard(fn: RequirementUpdateGuard) -> None:
+    if fn in _requirement_update_guards:
+        _requirement_update_guards.remove(fn)
+
+
+def registered_requirement_update_guards() -> list[RequirementUpdateGuard]:
+    return list(_requirement_update_guards)
+
+
+def requirement_update_veto(requirement: Any, data: Any) -> str | None:
+    """Return a veto message if any update guard blocks the change."""
+    for fn in list(_requirement_update_guards):
+        result = fn(requirement, data)
+        if isinstance(result, str) and result:
+            return result
+        if result is False:
+            return "Requirement cannot be updated."
+    return None

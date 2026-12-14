@@ -39,6 +39,8 @@ INSTALLED_APPS = [
     "apps.requirements",
     "apps.products",
     "apps.visits",
+    "apps.comments",
+    "apps.decisions",
     "apps.dashboard",
 ]
 

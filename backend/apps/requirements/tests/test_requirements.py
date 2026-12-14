@@ -308,6 +308,7 @@ def test_requirement_patch_and_history() -> None:
     hist = client.get(f"/api/v1/projects/{project.id}/requirements/{req.id}/history/")
     assert hist.status_code == 200
     assert len(hist.json()) == 1 and hist.json()[0]["to_status"] == "researching"
+    assert hist.json()[0]["kind"] == "requirement_status"  # ADR 0021 B1 unified timeline
 
 
 @pytest.mark.django_db

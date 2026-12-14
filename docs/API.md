@@ -74,3 +74,12 @@ All under `/api/v1/`. Public: `GET auth/csrf/` (204, sets the CSRF cookie),
 payload (`id,email,display_name,can_create_projects,mfa_enabled,features{}`)
 or `{"mfa_required": true}`. Errors use the envelope above; throttled
 responses are 429 `throttled` with `Retry-After`.
+
+## Phase 8: decisions and comments (ADR 0021)
+
+All under `/api/v1/projects/{pid}/`. No PUT, no DELETE. Decimals are strings.
+
+- `GET/POST /requirements/{requirement_id}/decisions/` — list (`internal.view`) / propose (`decisions.propose`; body `option`, optional `quantity` decimal string >0 defaulting to the requirement quantity, optional `note`; 409 for archived/blocked-status requirements and duplicate active decisions).
+- `POST /decisions/{id}/approve/` (`decisions.approve`), `POST /decisions/{id}/decline/` (`decisions.propose`, optional `reason` ≤500), `POST /decisions/{id}/revoke/` (`decisions.approve`, optional `reason` ≤500). Invalid state transitions → 409 `invalid_transition`; `decision_in_use` → 409 (Phase 9 seam, default off).
+- `GET/POST /comments/` — list (`project.view`; filters `?requirement=` or `?option=`, both → 400; external members see shared comments on visible targets only, hidden target → 404) / create (`comments.write_shared` capability gate, then per-visibility check: `internal` requires `internal.view`, `shared` requires `comments.write_shared`; exactly one of `requirement`/`option`, both/neither → 400; `body` ≤4000). No PATCH/DELETE.
+- `GET /requirements/{id}/history/` — unified timeline (`internal.view` only; external → 403): merged `created_at`-ordered items with `kind` discriminator (`requirement_status`, `option_status`, `decision`, `comment`), including option-comments of the requirement's options.

@@ -10,7 +10,7 @@ export type MediaAsset = components["schemas"]["MediaAsset"];
 export type PatchedMediaAsset = components["schemas"]["PatchedMediaAsset"];
 export type AssetLink = components["schemas"]["AssetLink"];
 export type AssetLinkCreate = components["schemas"]["AssetLinkCreate"];
-export type AssetKind = components["schemas"]["KindEnum"];
+export type AssetKind = components["schemas"]["MediaAssetKindEnum"];
 export type AssetVisibility = components["schemas"]["VisibilityEnum"];
 export type AssetTargetType = components["schemas"]["TargetTypeEnum"];
 

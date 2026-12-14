@@ -16,7 +16,6 @@ from apps.requirements.models import Category, Requirement, Room
 from apps.requirements.serializers import (
     CategorySerializer,
     RequirementSerializer,
-    RequirementStatusEventSerializer,
     RoomSerializer,
     TransitionSerializer,
 )
@@ -204,7 +203,6 @@ class RequirementViewSet(ProjectScopedViewSet):
         "archive": "catalog.write",
         "restore": "catalog.write",
         "transition": "catalog.write",
-        "history": "internal.view",
     }
     http_method_names = ["get", "post", "patch", "head", "options"]
     filterset_fields = ["room", "category", "status", "priority"]
@@ -270,10 +268,3 @@ class RequirementViewSet(ProjectScopedViewSet):
             _request_id(request),
         )
         return Response(self.get_serializer(obj).data)
-
-    @extend_schema(responses={200: RequirementStatusEventSerializer(many=True)})
-    @action(detail=True, methods=["get"])
-    def history(self, request: Request, pk: Any = None, **kwargs: Any) -> Response:
-        target = self.get_object()
-        events = selectors.history_for(self.member, target)
-        return Response(RequirementStatusEventSerializer(events, many=True).data)

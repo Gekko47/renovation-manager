@@ -1098,6 +1098,83 @@ paths:
               schema:
                 $ref: '#/components/schemas/Category'
           description: ''
+  /api/v1/projects/{project_id}/comments/:
+    get:
+      operationId: projects_comments_list
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedCommentList'
+          description: ''
+    post:
+      operationId: projects_comments_create
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Comment'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Comment'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Comment'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comment'
+          description: ''
   /api/v1/projects/{project_id}/dashboard/:
     get:
       operationId: projects_dashboard_list
@@ -1142,6 +1219,112 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PaginatedDashboardList'
+          description: ''
+  /api/v1/projects/{project_id}/decisions/{id}/approve/:
+    post:
+      operationId: projects_decisions_approve_create
+      description: Approve/decline/revoke verbs under /projects/{pid}/decisions/{id}/.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+          description: ''
+  /api/v1/projects/{project_id}/decisions/{id}/decline/:
+    post:
+      operationId: projects_decisions_decline_create
+      description: Approve/decline/revoke verbs under /projects/{pid}/decisions/{id}/.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionReason'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/DecisionReason'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DecisionReason'
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
+          description: ''
+  /api/v1/projects/{project_id}/decisions/{id}/revoke/:
+    post:
+      operationId: projects_decisions_revoke_create
+      description: Approve/decline/revoke verbs under /projects/{pid}/decisions/{id}/.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DecisionReason'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/DecisionReason'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DecisionReason'
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
           description: ''
   /api/v1/projects/{project_id}/invitations/:
     get:
@@ -2337,16 +2520,8 @@ paths:
   /api/v1/projects/{project_id}/requirements/{id}/history/:
     get:
       operationId: projects_requirements_history_list
+      description: 'Unified requirement timeline (ADR 0021 B1): internal.view only.'
       parameters:
-      - in: query
-        name: archived
-        schema:
-          type: boolean
-      - in: query
-        name: category
-        schema:
-          type: string
-          format: uuid
       - in: path
         name: id
         schema:
@@ -2371,69 +2546,18 @@ paths:
         description: Which field to use when ordering the results.
         schema:
           type: string
-      - in: query
-        name: priority
-        schema:
-          type: string
-          enum:
-          - critical
-          - high
-          - low
-          - normal
-        description: |-
-          * `low` - Low
-          * `normal` - Normal
-          * `high` - High
-          * `critical` - Critical
       - in: path
         name: project_id
         schema:
           type: string
           format: uuid
         required: true
-      - in: query
-        name: room
-        schema:
-          type: string
-          format: uuid
       - name: search
         required: false
         in: query
         description: A search term.
         schema:
           type: string
-      - in: query
-        name: status
-        schema:
-          type: string
-          enum:
-          - approved
-          - awaiting_decision
-          - cancelled
-          - delivered
-          - installed
-          - on_hold
-          - options_available
-          - ordered
-          - partially_delivered
-          - ready_to_purchase
-          - researching
-          - shortlisted
-          - to_research
-        description: |-
-          * `to_research` - To research
-          * `researching` - Researching
-          * `options_available` - Options available
-          * `shortlisted` - Shortlisted
-          * `awaiting_decision` - Awaiting decision
-          * `approved` - Approved
-          * `ready_to_purchase` - Ready to purchase
-          * `ordered` - Ordered
-          * `partially_delivered` - Partially delivered
-          * `delivered` - Delivered
-          * `installed` - Installed
-          * `on_hold` - On hold
-          * `cancelled` - Cancelled
       tags:
       - projects
       security:
@@ -2443,7 +2567,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PaginatedRequirementStatusEventList'
+                $ref: '#/components/schemas/PaginatedTimelineItemList'
           description: ''
   /api/v1/projects/{project_id}/requirements/{id}/restore/:
     post:
@@ -2510,6 +2634,97 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Requirement'
+          description: ''
+  /api/v1/projects/{project_id}/requirements/{requirement_id}/decisions/:
+    get:
+      operationId: projects_requirements_decisions_list
+      description: Nested list/create under a requirement (internal.view / decisions.propose).
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: requirement_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedDecisionList'
+          description: ''
+    post:
+      operationId: projects_requirements_decisions_create
+      description: Nested list/create under a requirement (internal.view / decisions.propose).
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: requirement_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Decision'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Decision'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Decision'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Decision'
           description: ''
   /api/v1/projects/{project_id}/rooms/:
     get:
@@ -3784,6 +3999,51 @@ components:
       - name
       - project
       - updated_at
+    Comment:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        requirement:
+          type: string
+          format: uuid
+          nullable: true
+        option:
+          type: string
+          format: uuid
+          nullable: true
+        author:
+          type: string
+          format: uuid
+          readOnly: true
+        body:
+          type: string
+          maxLength: 4000
+        visibility:
+          allOf:
+          - $ref: '#/components/schemas/VisibilityEnum'
+          default: internal
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - author
+      - body
+      - created_at
+      - id
+      - project
+      - updated_at
     Comparison:
       type: object
       properties:
@@ -3996,6 +4256,95 @@ components:
       required:
       - by_room
       - by_status
+    Decision:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        requirement:
+          type: string
+          format: uuid
+          readOnly: true
+        option:
+          type: string
+          format: uuid
+        quantity:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+        state:
+          allOf:
+          - $ref: '#/components/schemas/StateEnum'
+          readOnly: true
+          default: proposed
+        is_exclusive:
+          type: boolean
+          readOnly: true
+        proposed_by:
+          type: string
+          format: uuid
+          readOnly: true
+        proposed_at:
+          type: string
+          format: date-time
+          readOnly: true
+        decided_by:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        decided_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        note:
+          type: string
+        reason:
+          type: string
+          readOnly: true
+          nullable: true
+        supersedes:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - decided_at
+      - decided_by
+      - id
+      - is_exclusive
+      - option
+      - project
+      - proposed_at
+      - proposed_by
+      - reason
+      - requirement
+      - state
+      - supersedes
+      - updated_at
+    DecisionReason:
+      type: object
+      properties:
+        reason:
+          type: string
+          default: ''
+          maxLength: 500
     DimensionUnitEnum:
       enum:
       - mm
@@ -4163,24 +4512,6 @@ components:
       - masked_email
       - project_name
       - role
-    KindEnum:
-      enum:
-      - photo
-      - technical_sheet
-      - quotation
-      - receipt
-      - business_card
-      - schedule_export
-      - other
-      type: string
-      description: |-
-        * `photo` - Photo
-        * `technical_sheet` - Technical sheet
-        * `quotation` - Quotation
-        * `receipt` - Receipt
-        * `business_card` - Business card
-        * `schedule_export` - Schedule export
-        * `other` - Other
     Login:
       type: object
       properties:
@@ -4232,7 +4563,7 @@ components:
           readOnly: true
         kind:
           allOf:
-          - $ref: '#/components/schemas/KindEnum'
+          - $ref: '#/components/schemas/MediaAssetKindEnum'
           readOnly: true
         label:
           type: string
@@ -4309,6 +4640,24 @@ components:
       - uploaded_by
       - visibility
       - width
+    MediaAssetKindEnum:
+      enum:
+      - photo
+      - technical_sheet
+      - quotation
+      - receipt
+      - business_card
+      - schedule_export
+      - other
+      type: string
+      description: |-
+        * `photo` - Photo
+        * `technical_sheet` - Technical sheet
+        * `quotation` - Quotation
+        * `receipt` - Receipt
+        * `business_card` - Business card
+        * `schedule_export` - Schedule export
+        * `other` - Other
     MediaAssetStatusEnum:
       enum:
       - pending_scan
@@ -4620,6 +4969,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Category'
+    PaginatedCommentList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Comment'
     PaginatedDashboardList:
       type: object
       required:
@@ -4643,6 +5015,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Dashboard'
+    PaginatedDecisionList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Decision'
     PaginatedInvitationList:
       type: object
       required:
@@ -4827,29 +5222,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Requirement'
-    PaginatedRequirementStatusEventList:
-      type: object
-      required:
-      - count
-      - results
-      properties:
-        count:
-          type: integer
-          example: 123
-        next:
-          type: string
-          nullable: true
-          format: uri
-          example: http://api.example.org/accounts/?offset=400&limit=100
-        previous:
-          type: string
-          nullable: true
-          format: uri
-          example: http://api.example.org/accounts/?offset=200&limit=100
-        results:
-          type: array
-          items:
-            $ref: '#/components/schemas/RequirementStatusEvent'
     PaginatedRoomList:
       type: object
       required:
@@ -4942,6 +5314,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SupplierVisit'
+    PaginatedTimelineItemList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimelineItem'
     PaginatedVisitActionList:
       type: object
       required:
@@ -5046,7 +5441,7 @@ components:
           readOnly: true
         kind:
           allOf:
-          - $ref: '#/components/schemas/KindEnum'
+          - $ref: '#/components/schemas/MediaAssetKindEnum'
           readOnly: true
         label:
           type: string
@@ -5411,13 +5806,13 @@ components:
           $ref: '#/components/schemas/PriorityEnum'
         status:
           allOf:
-          - $ref: '#/components/schemas/ToStatusEnum'
+          - $ref: '#/components/schemas/StatusBeforePauseEnum'
           readOnly: true
         status_before_pause:
           readOnly: true
           nullable: true
           oneOf:
-          - $ref: '#/components/schemas/ToStatusEnum'
+          - $ref: '#/components/schemas/StatusBeforePauseEnum'
           - $ref: '#/components/schemas/NullEnum'
         estimated_unit_cost:
           type: string
@@ -6025,13 +6420,13 @@ components:
           $ref: '#/components/schemas/PriorityEnum'
         status:
           allOf:
-          - $ref: '#/components/schemas/ToStatusEnum'
+          - $ref: '#/components/schemas/StatusBeforePauseEnum'
           readOnly: true
         status_before_pause:
           readOnly: true
           nullable: true
           oneOf:
-          - $ref: '#/components/schemas/ToStatusEnum'
+          - $ref: '#/components/schemas/StatusBeforePauseEnum'
           - $ref: '#/components/schemas/NullEnum'
         estimated_unit_cost:
           type: string
@@ -6092,49 +6487,6 @@ components:
       - status
       - status_before_pause
       - updated_at
-    RequirementStatusEvent:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-          readOnly: true
-        project:
-          type: string
-          format: uuid
-          readOnly: true
-        requirement:
-          type: string
-          format: uuid
-          readOnly: true
-        from_status:
-          allOf:
-          - $ref: '#/components/schemas/ToStatusEnum'
-          readOnly: true
-        to_status:
-          allOf:
-          - $ref: '#/components/schemas/ToStatusEnum'
-          readOnly: true
-        actor:
-          type: string
-          format: uuid
-          readOnly: true
-        reason:
-          type: string
-          readOnly: true
-        created_at:
-          type: string
-          format: date-time
-          readOnly: true
-      required:
-      - actor
-      - created_at
-      - from_status
-      - id
-      - project
-      - reason
-      - requirement
-      - to_status
     RoleEnum:
       enum:
       - owner
@@ -6247,6 +6599,20 @@ components:
         * `website` - Website
         * `in_store` - In store
         * `other` - Other
+    StateEnum:
+      enum:
+      - proposed
+      - approved
+      - declined
+      - superseded
+      - revoked
+      type: string
+      description: |-
+        * `proposed` - Proposed
+        * `approved` - Approved
+        * `declined` - Declined
+        * `superseded` - Superseded
+        * `revoked` - Revoked
     Status244Enum:
       enum:
       - active
@@ -6255,6 +6621,36 @@ components:
       description: |-
         * `active` - Active
         * `archived` - Archived
+    StatusBeforePauseEnum:
+      enum:
+      - to_research
+      - researching
+      - options_available
+      - shortlisted
+      - awaiting_decision
+      - approved
+      - ready_to_purchase
+      - ordered
+      - partially_delivered
+      - delivered
+      - installed
+      - on_hold
+      - cancelled
+      type: string
+      description: |-
+        * `to_research` - To research
+        * `researching` - Researching
+        * `options_available` - Options available
+        * `shortlisted` - Shortlisted
+        * `awaiting_decision` - Awaiting decision
+        * `approved` - Approved
+        * `ready_to_purchase` - Ready to purchase
+        * `ordered` - Ordered
+        * `partially_delivered` - Partially delivered
+        * `delivered` - Delivered
+        * `installed` - Installed
+        * `on_hold` - On hold
+        * `cancelled` - Cancelled
     StatusD52Enum:
       enum:
       - candidate
@@ -6518,6 +6914,71 @@ components:
       description: |-
         * `inclusive` - Inclusive
         * `exclusive` - Exclusive
+    TimelineItem:
+      type: object
+      properties:
+        kind:
+          $ref: '#/components/schemas/TimelineItemKindEnum'
+        id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+        actor:
+          type: string
+          format: uuid
+          nullable: true
+        from_status:
+          type: string
+          nullable: true
+        to_status:
+          type: string
+          nullable: true
+        state:
+          type: string
+          nullable: true
+        requirement:
+          type: string
+          format: uuid
+          nullable: true
+        option:
+          type: string
+          format: uuid
+          nullable: true
+        visibility:
+          type: string
+          nullable: true
+        body:
+          type: string
+          nullable: true
+        reason:
+          type: string
+          nullable: true
+        decided_by:
+          type: string
+          format: uuid
+          nullable: true
+        decided_at:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - created_at
+      - id
+      - kind
+    TimelineItemKindEnum:
+      enum:
+      - requirement_status
+      - option_status
+      - decision
+      - comment
+      type: string
+      description: |-
+        * `requirement_status` - requirement_status
+        * `option_status` - option_status
+        * `decision` - decision
+        * `comment` - comment
     ToD52Enum:
       enum:
       - candidate
@@ -6530,36 +6991,6 @@ components:
         * `shortlisted` - Shortlisted
         * `rejected` - Rejected
         * `approved` - Approved
-    ToStatusEnum:
-      enum:
-      - to_research
-      - researching
-      - options_available
-      - shortlisted
-      - awaiting_decision
-      - approved
-      - ready_to_purchase
-      - ordered
-      - partially_delivered
-      - delivered
-      - installed
-      - on_hold
-      - cancelled
-      type: string
-      description: |-
-        * `to_research` - To research
-        * `researching` - Researching
-        * `options_available` - Options available
-        * `shortlisted` - Shortlisted
-        * `awaiting_decision` - Awaiting decision
-        * `approved` - Approved
-        * `ready_to_purchase` - Ready to purchase
-        * `ordered` - Ordered
-        * `partially_delivered` - Partially delivered
-        * `delivered` - Delivered
-        * `installed` - Installed
-        * `on_hold` - On hold
-        * `cancelled` - Cancelled
     TotpConfirm:
       type: object
       properties:
@@ -6594,7 +7025,7 @@ components:
       type: object
       properties:
         to:
-          $ref: '#/components/schemas/ToStatusEnum'
+          $ref: '#/components/schemas/StatusBeforePauseEnum'
         reason:
           type: string
           default: ''

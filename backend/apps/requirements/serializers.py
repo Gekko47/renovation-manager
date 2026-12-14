@@ -11,7 +11,6 @@ from apps.requirements.models import (
     Category,
     Requirement,
     RequirementStatus,
-    RequirementStatusEvent,
     Room,
 )
 
@@ -150,24 +149,6 @@ class RequirementSerializer(_ExternalRedactionMixin, serializers.ModelSerializer
             data.pop("internal_notes", None)
             data.pop("estimated_unit_cost", None)
         return data
-
-
-class RequirementStatusEventSerializer(serializers.ModelSerializer[Any]):
-    requirement = ProjectScopedPrimaryKeyRelatedField(read_only=True)
-
-    class Meta:
-        model = RequirementStatusEvent
-        fields = [
-            "id",
-            "project",
-            "requirement",
-            "from_status",
-            "to_status",
-            "actor",
-            "reason",
-            "created_at",
-        ]
-        read_only_fields = fields
 
 
 class TransitionSerializer(serializers.Serializer[Any]):

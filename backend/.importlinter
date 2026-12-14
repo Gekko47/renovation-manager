@@ -1,11 +1,13 @@
 [importlinter]
 root_package = apps
 
-[importlinter:contract:phase7-layers]
-name = Phase 7 layers: dashboard (11) > visits (7) > products (6) > requirements (5) > suppliers (5 sub-layer) > media (4) > projects (3) > audit (2) > accounts (1) > core (0)
+[importlinter:contract:phase8-layers]
+name = Phase 8 layers: dashboard (11) > decisions (7) > comments (7 sub-layer) > visits (7) > products (6) > requirements (5) > suppliers (5 sub-layer) > media (4) > projects (3) > audit (2) > accounts (1) > core (0)
 type = layers
 layers =
     apps.dashboard
+    apps.decisions
+    apps.comments
     apps.visits
     apps.products
     apps.requirements

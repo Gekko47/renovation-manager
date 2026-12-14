@@ -68,9 +68,4 @@ urlpatterns = [
         RequirementViewSet.as_view({"post": "transition"}),
         name="project-requirement-transition",
     ),
-    path(
-        "projects/<uuid:project_id>/requirements/<uuid:pk>/history/",
-        RequirementViewSet.as_view({"get": "history"}),
-        name="project-requirement-history",
-    ),
 ]

@@ -12,7 +12,9 @@ export type Room = components["schemas"]["Room"];
 export type PatchedRoom = components["schemas"]["PatchedRoom"];
 export type Requirement = components["schemas"]["Requirement"];
 export type PatchedRequirement = components["schemas"]["PatchedRequirement"];
-export type RequirementStatusEvent = components["schemas"]["RequirementStatusEvent"];
+export type TimelineItem = components["schemas"]["TimelineItem"];
+/** @deprecated Unified timeline item (ADR 0021 B1); kept as an alias. */
+export type RequirementStatusEvent = TimelineItem;
 export type TransitionBody = components["schemas"]["Transition"];
 export type Dashboard = components["schemas"]["Dashboard"];
 
@@ -166,7 +168,7 @@ export async function transitionRequirement(projectId: string, id: string, body:
   );
 }
 
-export async function getRequirementHistory(projectId: string, id: string): Promise<RequirementStatusEvent[]> {
+export async function getRequirementHistory(projectId: string, id: string): Promise<TimelineItem[]> {
   const data = await unwrap<unknown>(
     api.GET("/api/v1/projects/{project_id}/requirements/{id}/history/", { params: { path: { project_id: projectId, id } } }) as unknown as Promise<{
       data?: unknown;
@@ -175,6 +177,6 @@ export async function getRequirementHistory(projectId: string, id: string): Prom
     }>,
   );
   // Schema types history as paginated in some generators; accept both shapes.
-  const maybe = data as { results?: RequirementStatusEvent[] };
-  return Array.isArray(data) ? (data as RequirementStatusEvent[]) : (maybe.results ?? []);
+  const maybe = data as { results?: TimelineItem[] };
+  return Array.isArray(data) ? (data as TimelineItem[]) : (maybe.results ?? []);
 }

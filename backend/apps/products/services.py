@@ -26,6 +26,7 @@ from apps.products.models import (
 )
 from apps.projects.models import PriceBasis, Project
 from apps.projects.services import Conflict
+from apps.requirements.models import Requirement
 
 _TEXT_FIELDS = (
     "description",
@@ -397,6 +398,9 @@ def archive_option(
         raise ValidationError({"project": ["Option belongs to another project."]})
     if target.is_archived:
         raise Conflict("Option is already archived.")
+    veto = workflow.option_archive_veto(target)
+    if veto:
+        raise Conflict(veto)
     target.archived_at = timezone.now()
     target.archived_by = actor
     target.save(update_fields=["archived_at", "archived_by", "updated_at"])
@@ -435,6 +439,12 @@ def change_option_status(
     request_id: str = "",
 ) -> ProductOption:
     _ensure_project_not_archived(project)
+    if to_status == OptionStatus.REJECTED and target.requirement_id is not None:
+        # Lock order requirement -> decision -> option everywhere (ADR 0021
+        # M10; review M-1): the reject hook locks decision rows, while
+        # approve_decision locks requirement -> decision -> option. Locking
+        # the requirement first here prevents a reject/approve deadlock.
+        Requirement.objects.select_for_update().get(id=target.requirement_id)
     locked = _lock_option(target)
     if locked.project_id != project.id:
         raise ValidationError({"project": ["Option belongs to another project."]})
@@ -463,6 +473,58 @@ def change_option_status(
         reason=clean_reason,
     )
     # Reason lives ONLY on the event row, never in audit metadata (B8).
+    audit_services.record(
+        project.id,
+        actor,
+        audit_events.OPTION_STATUS_CHANGED,
+        "product_option",
+        locked.id,
+        {"from_status": from_status, "to_status": to_status},
+        request_id,
+    )
+    if to_status == OptionStatus.REJECTED:
+        # ADR 0021 B3: decisions hook auto-declines proposed decisions for
+        # this option inside this transaction.
+        workflow.run_option_reject_hooks(actor, project, locked, clean_reason, request_id)
+    return locked
+
+
+@transaction.atomic
+def set_option_status_system(
+    actor: User,
+    project: Project,
+    target: ProductOption,
+    to_status: str,
+    reason: str = "",
+    request_id: str = "",
+) -> ProductOption:
+    """System-only option transition (ADR 0021 B2): decision service only.
+
+    Validates SYSTEM_TRANSITIONS, writes the status-event row + audit event
+    exactly once. Never exposed as an endpoint.
+    """
+    _ensure_project_not_archived(project)
+    locked = _lock_option(target)
+    if locked.project_id != project.id:
+        raise ValidationError({"project": ["Option belongs to another project."]})
+    if to_status not in OptionStatus.values:
+        raise ValidationError({"to": ["Must be a valid option status."]})
+    from_status = str(locked.status)
+    if not workflow.is_system_transition_allowed(locked, to_status):
+        raise workflow.InvalidTransition(f"Cannot transition from {from_status} to {to_status}.")
+    clean_reason = str(reason or "")[:500]
+    locked.status = to_status
+    if to_status == OptionStatus.APPROVED:
+        locked.rejection_reason = ""
+    locked.save(update_fields=["status", "rejection_reason", "updated_at"])
+    OptionStatusEvent.objects.create(
+        project=project,
+        option=locked,
+        from_status=from_status,
+        to_status=to_status,
+        actor=actor,
+        reason=clean_reason,
+    )
     audit_services.record(
         project.id,
         actor,

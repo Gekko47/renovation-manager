@@ -538,6 +538,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/comments/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_comments_list"];
+        put?: never;
+        post: operations["projects_comments_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/dashboard/": {
         parameters: {
             query?: never;
@@ -548,6 +564,57 @@ export interface paths {
         get: operations["projects_dashboard_list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/decisions/{id}/approve/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Approve/decline/revoke verbs under /projects/{pid}/decisions/{id}/. */
+        post: operations["projects_decisions_approve_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/decisions/{id}/decline/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Approve/decline/revoke verbs under /projects/{pid}/decisions/{id}/. */
+        post: operations["projects_decisions_decline_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/decisions/{id}/revoke/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Approve/decline/revoke verbs under /projects/{pid}/decisions/{id}/. */
+        post: operations["projects_decisions_revoke_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -897,6 +964,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description Unified requirement timeline (ADR 0021 B1): internal.view only. */
         get: operations["projects_requirements_history_list"];
         put?: never;
         post?: never;
@@ -932,6 +1000,24 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["projects_requirements_transition_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/requirements/{requirement_id}/decisions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Nested list/create under a requirement (internal.view / decisions.propose). */
+        get: operations["projects_requirements_decisions_list"];
+        put?: never;
+        /** @description Nested list/create under a requirement (internal.view / decisions.propose). */
+        post: operations["projects_requirements_decisions_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1328,6 +1414,25 @@ export interface components {
             /** Format: date-time */
             readonly updated_at: string;
         };
+        Comment: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly project: string;
+            /** Format: uuid */
+            requirement?: string | null;
+            /** Format: uuid */
+            option?: string | null;
+            /** Format: uuid */
+            readonly author: string;
+            body: string;
+            /** @default internal */
+            visibility: components["schemas"]["VisibilityEnum"];
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
         Comparison: {
             /** Format: uuid */
             readonly requirement_id: string;
@@ -1392,6 +1497,41 @@ export interface components {
             recent_audit_events?: {
                 [key: string]: unknown;
             }[];
+        };
+        Decision: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly project: string;
+            /** Format: uuid */
+            readonly requirement: string;
+            /** Format: uuid */
+            option: string;
+            /** Format: decimal */
+            quantity?: string;
+            /** @default proposed */
+            readonly state: components["schemas"]["StateEnum"];
+            readonly is_exclusive: boolean;
+            /** Format: uuid */
+            readonly proposed_by: string;
+            /** Format: date-time */
+            readonly proposed_at: string;
+            /** Format: uuid */
+            readonly decided_by: string | null;
+            /** Format: date-time */
+            readonly decided_at: string | null;
+            note?: string;
+            readonly reason: string | null;
+            /** Format: uuid */
+            readonly supersedes: string | null;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
+        DecisionReason: {
+            /** @default  */
+            reason: string;
         };
         /**
          * @description * `mm` - Millimetres
@@ -1462,17 +1602,6 @@ export interface components {
             /** Format: date-time */
             readonly expires_at: string;
         };
-        /**
-         * @description * `photo` - Photo
-         *     * `technical_sheet` - Technical sheet
-         *     * `quotation` - Quotation
-         *     * `receipt` - Receipt
-         *     * `business_card` - Business card
-         *     * `schedule_export` - Schedule export
-         *     * `other` - Other
-         * @enum {string}
-         */
-        KindEnum: "photo" | "technical_sheet" | "quotation" | "receipt" | "business_card" | "schedule_export" | "other";
         Login: {
             /** Format: email */
             email: string;
@@ -1495,7 +1624,7 @@ export interface components {
             readonly id: string;
             /** Format: uuid */
             readonly project: string;
-            readonly kind: components["schemas"]["KindEnum"];
+            readonly kind: components["schemas"]["MediaAssetKindEnum"];
             label?: string;
             caption?: string;
             readonly content_type: string;
@@ -1517,6 +1646,17 @@ export interface components {
             /** Format: date-time */
             readonly updated_at: string;
         };
+        /**
+         * @description * `photo` - Photo
+         *     * `technical_sheet` - Technical sheet
+         *     * `quotation` - Quotation
+         *     * `receipt` - Receipt
+         *     * `business_card` - Business card
+         *     * `schedule_export` - Schedule export
+         *     * `other` - Other
+         * @enum {string}
+         */
+        MediaAssetKindEnum: "photo" | "technical_sheet" | "quotation" | "receipt" | "business_card" | "schedule_export" | "other";
         /**
          * @description * `pending_scan` - Pending scan
          *     * `ready` - Ready
@@ -1652,6 +1792,21 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["Category"][];
         };
+        PaginatedCommentList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["Comment"][];
+        };
         PaginatedDashboardList: {
             /** @example 123 */
             count: number;
@@ -1666,6 +1821,21 @@ export interface components {
              */
             previous?: string | null;
             results: components["schemas"]["Dashboard"][];
+        };
+        PaginatedDecisionList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["Decision"][];
         };
         PaginatedInvitationList: {
             /** @example 123 */
@@ -1787,21 +1957,6 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["Requirement"][];
         };
-        PaginatedRequirementStatusEventList: {
-            /** @example 123 */
-            count: number;
-            /**
-             * Format: uri
-             * @example http://api.example.org/accounts/?offset=400&limit=100
-             */
-            next?: string | null;
-            /**
-             * Format: uri
-             * @example http://api.example.org/accounts/?offset=200&limit=100
-             */
-            previous?: string | null;
-            results: components["schemas"]["RequirementStatusEvent"][];
-        };
         PaginatedRoomList: {
             /** @example 123 */
             count: number;
@@ -1862,6 +2017,21 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["SupplierVisit"][];
         };
+        PaginatedTimelineItemList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["TimelineItem"][];
+        };
         PaginatedVisitActionList: {
             /** @example 123 */
             count: number;
@@ -1911,7 +2081,7 @@ export interface components {
             readonly id?: string;
             /** Format: uuid */
             readonly project?: string;
-            readonly kind?: components["schemas"]["KindEnum"];
+            readonly kind?: components["schemas"]["MediaAssetKindEnum"];
             label?: string;
             caption?: string;
             readonly content_type?: string;
@@ -2066,8 +2236,8 @@ export interface components {
             quantity?: string;
             unit?: components["schemas"]["UnitEnum"];
             priority?: components["schemas"]["PriorityEnum"];
-            readonly status?: components["schemas"]["ToStatusEnum"];
-            readonly status_before_pause?: (components["schemas"]["ToStatusEnum"] | components["schemas"]["NullEnum"]) | null;
+            readonly status?: components["schemas"]["StatusBeforePauseEnum"];
+            readonly status_before_pause?: (components["schemas"]["StatusBeforePauseEnum"] | components["schemas"]["NullEnum"]) | null;
             /** Format: decimal */
             estimated_unit_cost?: string | null;
             /** Format: date */
@@ -2337,8 +2507,8 @@ export interface components {
             quantity: string;
             unit?: components["schemas"]["UnitEnum"];
             priority?: components["schemas"]["PriorityEnum"];
-            readonly status: components["schemas"]["ToStatusEnum"];
-            readonly status_before_pause: (components["schemas"]["ToStatusEnum"] | components["schemas"]["NullEnum"]) | null;
+            readonly status: components["schemas"]["StatusBeforePauseEnum"];
+            readonly status_before_pause: (components["schemas"]["StatusBeforePauseEnum"] | components["schemas"]["NullEnum"]) | null;
             /** Format: decimal */
             estimated_unit_cost?: string | null;
             /** Format: date */
@@ -2359,21 +2529,6 @@ export interface components {
             readonly created_at: string;
             /** Format: date-time */
             readonly updated_at: string;
-        };
-        RequirementStatusEvent: {
-            /** Format: uuid */
-            readonly id: string;
-            /** Format: uuid */
-            readonly project: string;
-            /** Format: uuid */
-            readonly requirement: string;
-            readonly from_status: components["schemas"]["ToStatusEnum"];
-            readonly to_status: components["schemas"]["ToStatusEnum"];
-            /** Format: uuid */
-            readonly actor: string;
-            readonly reason: string;
-            /** Format: date-time */
-            readonly created_at: string;
         };
         /**
          * @description * `owner` - Owner
@@ -2432,11 +2587,37 @@ export interface components {
          */
         SourceEnum: "manual" | "quote" | "website" | "in_store" | "other";
         /**
+         * @description * `proposed` - Proposed
+         *     * `approved` - Approved
+         *     * `declined` - Declined
+         *     * `superseded` - Superseded
+         *     * `revoked` - Revoked
+         * @enum {string}
+         */
+        StateEnum: "proposed" | "approved" | "declined" | "superseded" | "revoked";
+        /**
          * @description * `active` - Active
          *     * `archived` - Archived
          * @enum {string}
          */
         Status244Enum: "active" | "archived";
+        /**
+         * @description * `to_research` - To research
+         *     * `researching` - Researching
+         *     * `options_available` - Options available
+         *     * `shortlisted` - Shortlisted
+         *     * `awaiting_decision` - Awaiting decision
+         *     * `approved` - Approved
+         *     * `ready_to_purchase` - Ready to purchase
+         *     * `ordered` - Ordered
+         *     * `partially_delivered` - Partially delivered
+         *     * `delivered` - Delivered
+         *     * `installed` - Installed
+         *     * `on_hold` - On hold
+         *     * `cancelled` - Cancelled
+         * @enum {string}
+         */
+        StatusBeforePauseEnum: "to_research" | "researching" | "options_available" | "shortlisted" | "awaiting_decision" | "approved" | "ready_to_purchase" | "ordered" | "partially_delivered" | "delivered" | "installed" | "on_hold" | "cancelled";
         /**
          * @description * `candidate` - Candidate
          *     * `shortlisted` - Shortlisted
@@ -2553,6 +2734,37 @@ export interface components {
          * @enum {string}
          */
         TaxBasisEnum: "inclusive" | "exclusive";
+        TimelineItem: {
+            kind: components["schemas"]["TimelineItemKindEnum"];
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            actor?: string | null;
+            from_status?: string | null;
+            to_status?: string | null;
+            state?: string | null;
+            /** Format: uuid */
+            requirement?: string | null;
+            /** Format: uuid */
+            option?: string | null;
+            visibility?: string | null;
+            body?: string | null;
+            reason?: string | null;
+            /** Format: uuid */
+            decided_by?: string | null;
+            /** Format: date-time */
+            decided_at?: string | null;
+        };
+        /**
+         * @description * `requirement_status` - requirement_status
+         *     * `option_status` - option_status
+         *     * `decision` - decision
+         *     * `comment` - comment
+         * @enum {string}
+         */
+        TimelineItemKindEnum: "requirement_status" | "option_status" | "decision" | "comment";
         /**
          * @description * `candidate` - Candidate
          *     * `shortlisted` - Shortlisted
@@ -2561,23 +2773,6 @@ export interface components {
          * @enum {string}
          */
         ToD52Enum: "candidate" | "shortlisted" | "rejected" | "approved";
-        /**
-         * @description * `to_research` - To research
-         *     * `researching` - Researching
-         *     * `options_available` - Options available
-         *     * `shortlisted` - Shortlisted
-         *     * `awaiting_decision` - Awaiting decision
-         *     * `approved` - Approved
-         *     * `ready_to_purchase` - Ready to purchase
-         *     * `ordered` - Ordered
-         *     * `partially_delivered` - Partially delivered
-         *     * `delivered` - Delivered
-         *     * `installed` - Installed
-         *     * `on_hold` - On hold
-         *     * `cancelled` - Cancelled
-         * @enum {string}
-         */
-        ToStatusEnum: "to_research" | "researching" | "options_available" | "shortlisted" | "awaiting_decision" | "approved" | "ready_to_purchase" | "ordered" | "partially_delivered" | "delivered" | "installed" | "on_hold" | "cancelled";
         TotpConfirm: {
             code: string;
         };
@@ -2590,7 +2785,7 @@ export interface components {
             provisioning_uri: string;
         };
         Transition: {
-            to: components["schemas"]["ToStatusEnum"];
+            to: components["schemas"]["StatusBeforePauseEnum"];
             /** @default  */
             reason: string;
         };
@@ -3623,6 +3818,63 @@ export interface operations {
             };
         };
     };
+    projects_comments_list: {
+        parameters: {
+            query?: {
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedCommentList"];
+                };
+            };
+        };
+    };
+    projects_comments_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Comment"];
+                "application/x-www-form-urlencoded": components["schemas"]["Comment"];
+                "multipart/form-data": components["schemas"]["Comment"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comment"];
+                };
+            };
+        };
+    };
     projects_dashboard_list: {
         parameters: {
             query?: {
@@ -3649,6 +3901,84 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaginatedDashboardList"];
+                };
+            };
+        };
+    };
+    projects_decisions_approve_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Decision"];
+                };
+            };
+        };
+    };
+    projects_decisions_decline_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DecisionReason"];
+                "application/x-www-form-urlencoded": components["schemas"]["DecisionReason"];
+                "multipart/form-data": components["schemas"]["DecisionReason"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Decision"];
+                };
+            };
+        };
+    };
+    projects_decisions_revoke_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["DecisionReason"];
+                "application/x-www-form-urlencoded": components["schemas"]["DecisionReason"];
+                "multipart/form-data": components["schemas"]["DecisionReason"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Decision"];
                 };
             };
         };
@@ -4485,40 +4815,14 @@ export interface operations {
     projects_requirements_history_list: {
         parameters: {
             query?: {
-                archived?: boolean;
-                category?: string;
                 /** @description Number of results to return per page. */
                 limit?: number;
                 /** @description The initial index from which to return the results. */
                 offset?: number;
                 /** @description Which field to use when ordering the results. */
                 ordering?: string;
-                /**
-                 * @description * `low` - Low
-                 *     * `normal` - Normal
-                 *     * `high` - High
-                 *     * `critical` - Critical
-                 */
-                priority?: "critical" | "high" | "low" | "normal";
-                room?: string;
                 /** @description A search term. */
                 search?: string;
-                /**
-                 * @description * `to_research` - To research
-                 *     * `researching` - Researching
-                 *     * `options_available` - Options available
-                 *     * `shortlisted` - Shortlisted
-                 *     * `awaiting_decision` - Awaiting decision
-                 *     * `approved` - Approved
-                 *     * `ready_to_purchase` - Ready to purchase
-                 *     * `ordered` - Ordered
-                 *     * `partially_delivered` - Partially delivered
-                 *     * `delivered` - Delivered
-                 *     * `installed` - Installed
-                 *     * `on_hold` - On hold
-                 *     * `cancelled` - Cancelled
-                 */
-                status?: "approved" | "awaiting_decision" | "cancelled" | "delivered" | "installed" | "on_hold" | "options_available" | "ordered" | "partially_delivered" | "ready_to_purchase" | "researching" | "shortlisted" | "to_research";
             };
             header?: never;
             path: {
@@ -4534,7 +4838,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PaginatedRequirementStatusEventList"];
+                    "application/json": components["schemas"]["PaginatedTimelineItemList"];
                 };
             };
         };
@@ -4585,6 +4889,65 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Requirement"];
+                };
+            };
+        };
+    };
+    projects_requirements_decisions_list: {
+        parameters: {
+            query?: {
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                requirement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedDecisionList"];
+                };
+            };
+        };
+    };
+    projects_requirements_decisions_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                requirement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Decision"];
+                "application/x-www-form-urlencoded": components["schemas"]["Decision"];
+                "multipart/form-data": components["schemas"]["Decision"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Decision"];
                 };
             };
         };

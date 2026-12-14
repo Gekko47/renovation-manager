@@ -11,6 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ConfirmDialog } from "@/features/projects/components/confirm-dialog";
 import { EmptyState, ErrorState, LoadingState } from "@/features/projects/components/states";
+import { CommentThread } from "@/features/comments";
+import { DecisionSection } from "@/features/decisions";
 import { AssetUploader, PhotoGallery, useAssetsForTarget } from "@/features/media";
 import { RequirementOptionsSection } from "@/features/products";
 import { getMyMembership, hasCapability, useProject } from "@/features/projects";
@@ -480,6 +482,10 @@ export function RequirementDetail({ projectId, reqId }: { projectId: string; req
 
       <RequirementOptionsSection projectId={projectId} reqId={reqId} optionCounts={req.option_counts} />
 
+      <DecisionSection projectId={projectId} requirementId={reqId} defaultQuantity={req.quantity} />
+
+      <CommentThread projectId={projectId} requirementId={reqId} />
+
       {canWrite && !archived ? (
         <Card>
           <h3 className="font-semibold">Change status</h3>
@@ -536,14 +542,26 @@ export function RequirementDetail({ projectId, reqId }: { projectId: string; req
 
       {canHistory ? (
         <Card>
-          <h3 className="font-semibold">Status history</h3>
+          <h3 className="font-semibold">History</h3>
           {!history || history.length === 0 ? (
             <p className="mt-2 text-sm text-neutral-600">No status changes yet.</p>
           ) : (
             <ul className="mt-2 space-y-1 text-sm">
               {history.map((event) => (
-                <li key={event.id}>
-                  {String(event.from_status).replaceAll("_", " ")} → {String(event.to_status).replaceAll("_", " ")}
+                <li key={`${event.kind}-${event.id}`}>
+                  {event.kind === "decision" ? (
+                    <span>Decision: {String(event.state ?? "").replaceAll("_", " ")}</span>
+                  ) : event.kind === "comment" ? (
+                    <span>
+                      Comment ({event.visibility}): {event.body}
+                    </span>
+                  ) : (
+                    <span>
+                      {event.kind === "option_status" ? "Option" : "Requirement"}:{" "}
+                      {String(event.from_status ?? "").replaceAll("_", " ")} →{" "}
+                      {String(event.to_status ?? "").replaceAll("_", " ")}
+                    </span>
+                  )}
                   {event.reason ? <span> · {event.reason}</span> : null}
                   <span className="text-neutral-500"> · {event.created_at}</span>
                 </li>

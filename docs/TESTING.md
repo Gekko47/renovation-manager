@@ -49,3 +49,9 @@ cd frontend && npx vitest run   # 36 tests incl. projects schemas/capabilities/r
 ```
 
 ---
+
+## Phase 8 additions (ADR 0021)
+
+- Backend `apps/decisions/tests/test_decisions.py` + `apps/comments/tests/test_comments.py`: decision workflow all-pairs (independent oracle), system-transition tables for options and requirements (B2), propose/approve/decline/revoke success + validation (blocked statuses, duplicate 409, option draft/rejected/archived/wrong-requirement), supersede flow with original-approver audit metadata, multi-selection approve/revoke, editor-without-`can_approve` capability pin (M2), reject auto-decline + option/requirement archive guards + `allow_multiple_selections` immutability (B3/M6/M7), `decision_in_use` fake-guard stub (B4), S02/S03 cross-project, S05 external decisions/comments, S15 inert note/body/reason absent from audit, timeline kinds + query counts (timeline ≤4 selector queries), S16 concurrent approvals (`transaction=True`, barrier threads; same-decision race PostgreSQL/CI-backed, skipped on SQLite).
+- S04 permission matrix extended with 7 decision/comment routes × 8 actors (history route now owned by `RequirementTimelineViewSet`).
+- Frontend `decisions.test.tsx` (6 tests: quantity-string zod validation, owner approve-via-confirm-dialog, external no-decisions-query gating, builder shared-only comment visibility options) and e2e `a-decisions.spec.ts` (journey 4 first half: propose → approve → approved visible; builder sees approved + shared comment only, no Decisions section; axe desktop + 360px).

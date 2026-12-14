@@ -125,3 +125,11 @@ Tests live in `backend/tests/security/` (backend), `backend/tests/infra/` (Compo
 - Frontend CSP is nonce-based via the Next 16 proxy (`src/proxy.ts`);
   `object-src 'none'`, `base-uri 'self'`, `frame-ancestors 'none'`, and
   `form-action 'self'` are retained.
+
+## Phase 8 implementation notes (ADR 0021)
+
+- Decisions are internal-only: list/create/actions/timeline require `internal.view` / `decisions.propose` / `decisions.approve` (approve+revoke = `decisions.approve`, decline = `decisions.propose`); external members get 403 capability-first and the frontend fires no decisions query for them (S05 `test_s05_decisions_never_visible_to_external`).
+- Comments: POST `visibility=internal` requires `internal.view`, `visibility=shared` requires `comments.write_shared` (viewer has neither → 403); external reads return shared comments only on visible targets (hidden target → 404) (S05 `test_s05_shared_comments_only_for_external`).
+- Concurrency (S16): approve locks requirement → decision → option; partial uniques guarantee one approved per exclusive requirement and one active decision per (requirement, option). `test_s16_concurrent_approvals_leave_one_approved` (transaction=True, barrier threads) proves the invariant; the same-decision race is PostgreSQL/CI-backed (skipped on SQLite, which has no `select_for_update`).
+- Audit: `decision.proposed|approved|declined|revoked|superseded` and `comment.created` carry ids/enums only — never note/body/reason text (S15). The original approver of a superseded decision is preserved in the `decision.superseded` metadata (`original_decided_by`).
+- Archive guards: requirement archive 409 while a proposed/approved decision exists; option archive likewise; `allow_multiple_selections` immutable once any decision exists (400). `decision_in_use` is a registry seam defaulting False (Phase 9 registers the real order-line check); a fake guard in tests proves approve-supersede and revoke fail 409 `decision_in_use` with no state change.
