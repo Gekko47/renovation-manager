@@ -25,7 +25,7 @@ export const assetPatchSchema = z.object({
 export type AssetPatchValues = z.infer<typeof assetPatchSchema>;
 
 export const linkSchema = z.object({
-  target_type: z.enum(["room", "requirement"]),
-  target_id: z.string().min(1, "Choose a room or requirement."),
+  target_type: z.enum(["room", "requirement", "supplier"]),
+  target_id: z.string().min(1, "Choose a room, requirement or supplier."),
 });
 export type LinkValues = z.infer<typeof linkSchema>;

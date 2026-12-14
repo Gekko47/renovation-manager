@@ -21,6 +21,17 @@
 ---
 
 
+## Phase 5: suppliers and branches (ADR 0018)
+
+All under `/api/v1/projects/{pid}/`. Reads require `internal.view`; writes require `catalog.write`; external members get 403 on every supplier/branch route. No `PUT`/`DELETE`.
+
+- `GET|POST suppliers/` — list filters `supplier_type` (`retailer|manufacturer|trade_supplier|showroom|other`) + `archived`, `search` by name only, ordering `name`; create validates `name` ≤200, `website` blank-or-http(s) ≤500, `email` blank-or-valid, `phone` ≤40.
+- `GET|PATCH suppliers/{id}/`, `POST suppliers/{id}/archive/`, `POST suppliers/{id}/restore/`.
+- `GET|POST suppliers/{supplier_id}/branches/` — branch `supplier` comes from the URL (read-only in the body); list filters `archived`, searches by name, ordering `name`.
+- `GET|PATCH suppliers/{supplier_id}/branches/{id}/`, `POST …/branches/{id}/archive/`, `POST …/branches/{id}/restore/`.
+
+Frontend consumes these via generated types only (`features/suppliers/api.ts`); the browser talks only to the frontend origin through the existing `/api/v1/…` proxy.
+
 ## Phase 1: accounts and authentication (ADR 0007)
 
 All under `/api/v1/`. Public: `GET auth/csrf/` (204, sets the CSRF cookie),

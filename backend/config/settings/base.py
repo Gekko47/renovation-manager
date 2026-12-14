@@ -35,6 +35,7 @@ INSTALLED_APPS = [
     "apps.audit",
     "apps.projects",
     "apps.media",
+    "apps.suppliers",
     "apps.requirements",
     "apps.dashboard",
 ]
@@ -190,7 +191,8 @@ SPECTACULAR_SETTINGS = {
     "DESCRIPTION": (
         "Renovation Manager API: health, accounts/authentication (Phase 1), "
         "projects/members/audit (Phase 2), rooms/categories/requirements/"
-        "dashboard (Phase 3) and media assets (Phase 4)."
+        "dashboard (Phase 3), media assets (Phase 4) and suppliers/branches "
+        "(Phase 5)."
     ),
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,

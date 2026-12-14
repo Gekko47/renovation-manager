@@ -58,6 +58,13 @@ Tests live in `backend/tests/security/` (backend), `backend/tests/infra/` (Compo
 ---
 
 
+## Phase 5 implementation notes (ADR 0018)
+
+- Capability-first 403 (ADR-2): every supplier/branch route requires `internal.view` (reads) or `catalog.write` (writes); external members (builder/viewer) get 403 and never supplier data. The frontend mirrors this as usability only — the shell Suppliers link, directory and detail render only with `internal.view`, write actions only with `catalog.write`, and supplier queries are disabled without it — backend remains the authority.
+- S15/XSS: supplier/branch user text (names, contact details, notes) is rendered as text (no `dangerouslySetInnerHTML`); `website` is validated http(s)-only server-side and in the zod schema, and the UI renders it as a link only when `safeHttpUrl()` accepts http(s), always with `rel="noopener noreferrer"` — non-http(s) values stay plain text and are never an `href`.
+- Media: the `supplier` asset target visibility hook fails closed for external members and archived suppliers (ADR-7); the files library only offers supplier linking to `internal.view` holders.
+- S04 permission matrix covers every supplier/branch route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired (backend slice).
+
 ## Phase 3 implementation notes (ADR 0016)
 
 - S03 — cross-project room/category FKs rejected on create/PATCH (400), cross-project detail 404, archived FK targets rejected; plain-PK scan (`test_s03_no_plain_pk_field_on_project_owned_relation`) covers the new serializers (`ProjectScopedPrimaryKeyRelatedField` on requirement room/category and status-event requirement).

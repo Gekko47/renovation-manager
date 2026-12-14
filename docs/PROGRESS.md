@@ -15,9 +15,10 @@ Resume point: read this file + `AGENTS.md`, continue from first unfinished phase
 |---|---|---|---|
 | 0 Foundation | Done (scoped gate); Docker verification PASS | 2026-12-13 | See Docker verification retry below. Build + `make up` + curl (frontend healthz, backend readiness direct and through proxy) all PASS; `make ci` green; stack torn down. |
 | 1 Accounts and authentication | Done (revised scope, ADR 0007); verification defects D1–D5 fixed | 2026-12-13 | `make ci` PASS (backend 70, frontend 14, infra 2); `make e2e` PASS (4 Playwright tests incl. axe); Docker smoke PASS. D1–D5 fix commit on top of `9cd42bf`, tag `phase-1` moved. |
-| 2 Projects, members, invitations, audit | Done | 2026-12-14 | `make ci` PASS observed locally (backend 241, frontend 36, infra 2; ruff/mypy/eslint/tsc/layers/schema-check/compose-check clean); `make e2e` PASS (5 Playwright tests incl. Phase 2 journey + axe); `makemigrations --check` clean. GitHub-green NOT claimed until a pushed run is observed. See Phase 2 verification below. |
-| 3 Rooms, categories, requirements, dashboard | Done (committed and tagged `phase-3` locally; push/GitHub observation pending operator) | 2026-12-14 | Independent review APPROVE-WITH-FIXES F1–F8 fixed (see Phase 3 verification). `make ci` PASS (backend 437, frontend 41, infra 2); `make e2e` PASS (6 tests incl. Phase 3 journey + archive→restore + axe desktop/360px list/detail/room-detail); `makemigrations --check` clean. See Phase 3 verification below. |
-| 4 Media and documents | Done (committed and tagged `phase-4` locally; push/GitHub observation pending operator) | 2026-12-14 | ADR 0017 + review-fix addendum. Final fix-and-gate pass observed locally: `make ci` PASS exit 0 (backend 551 passed + 1 integration skipped, frontend 48, infra 2); `make e2e` PASS exit 0 (7 tests incl. journey 3 + axe); `makemigrations --check` clean. Real ClamAV unavailable locally — integration test skipped, not claimed (see BLOCKERS.md). See Phase 4 verification below. |
+| 2 Projects, members, invitations, audit | Done | 2026-12-14 | `make ci` PASS observed locally (backend 241, frontend 36, infra 2; ruff/mypy/eslint/tsc/layers/schema-check/compose-check clean); `make e2e` PASS (5 Playwright tests incl. Phase 2 journey + axe); `makemigrations --check` clean. GitHub CI run #10 green observed on HEAD `790ed13` (= `phase-4` tag commit; expert review 2026-12-14). Local tags `phase-0`..`phase-4` exist but are NOT pushed. See Phase 2 verification below. |
+| 3 Rooms, categories, requirements, dashboard | Done (committed and tagged `phase-3` locally; tag not pushed) | 2026-12-14 | Independent review APPROVE-WITH-FIXES F1–F8 fixed (see Phase 3 verification). `make ci` PASS (backend 437, frontend 41, infra 2); `make e2e` PASS (6 tests incl. Phase 3 journey + archive→restore + axe desktop/360px list/detail/room-detail); `makemigrations --check` clean. GitHub CI run #10 green on `790ed13` (see Phase 2 row). See Phase 3 verification below. |
+| 4 Media and documents | Done (committed and tagged `phase-4` locally; tag not pushed) | 2026-12-14 | ADR 0017 + review-fix addendum. Final fix-and-gate pass observed locally: `make ci` PASS exit 0 (backend 551 passed + 1 integration skipped, frontend 48, infra 2); `make e2e` PASS exit 0 (7 tests incl. journey 3 + axe); `makemigrations --check` clean. Real ClamAV unavailable locally — integration test skipped, not claimed (see BLOCKERS.md). GitHub CI run #10 green observed on HEAD `790ed13` (= `phase-4`); local tags `phase-0`..`phase-4` are NOT pushed. See Phase 4 verification below. |
+| 5 Suppliers and branches | Done (expert-review fix pass complete; commit/tag deferred to orchestrator) | 2026-12-14 | ADR 0018 + addendum. Backend + frontend slices complete; review findings M1–M2/L1–L11 fixed (see Phase 5 verification). `make ci` PASS (backend 661 passed + 1 skipped, frontend 60, infra 2); `make e2e` PASS (8 tests incl. extended Phase 5 journey); `makemigrations --check` clean. No commit/tag/push in fix subtask. |
 
 ## Phase 0 verification (actual results)
 - Preflight (`scripts/preflight.sh`): PASS (exit 0; docker reported missing).
@@ -221,7 +222,7 @@ Deviations / known limitations:
 - Test-only change: `config/settings/test.py` uses Django's fast MD5 hasher so the enlarged permission matrix (291 cases) runs in seconds; production hashers in base settings unchanged. No test, gate or security check weakened. Frontend dashboard/history casts remain documented debt (accepted deviation).
 - Independent review fixes F1–F8 (APPROVE-WITH-FIXES, 2026-12-14): **F1** archived retrieve/history no longer excluded in `_archived_filter()` — `visible_to()` governs (external archived → 404; internal `project.view` may retrieve + restore with `catalog.write`); backend API tests (requirement/room/category archived retrieve+restore, external 404) + e2e archive→restore journeys for room and requirement; permission matrix unchanged (detail routes use non-archived objects). **F2** 169-pair test now uses an independent literal oracle transcribed from plan §4.3 (42 allowed pairs asserted; no derivation from `workflow.py`). **F3** dashboard claim corrected to two grouped aggregate queries + bounded query-count test. **F4** backfill migration test (migrate to 0001, create legacy project without hook, forward → 16 Appendix B categories in order, reverse no-op, forward again idempotent) + reverse made a safe no-op with justification comment. **F5** restore_category/room/requirement call `_ensure_project_not_archived()` + test. **F6** category update/restore map `IntegrityError` (functional `Lower(name)` unique) to 409 `Conflict` + race-simulation tests. **F7** speculative purchasing `apps.get_model` lookup removed (incl. wrong `draft`-as-active); transitions governed purely by `workflow.py` in Phase 3; Phase 8 guard registered in `docs/IDEAS.md`, decision in ADR 0016 addendum. **F8** `docs/TESTING.md` Phase 2/3 counts header fixed; unbounded history list noted in `docs/IDEAS.md`. Plus 360px axe for requirement detail and room detail in e2e.
 - §0.6 checklist: endpoints authenticated/project-scoped/capability-declared (S04 matrix extended, discovery passes); FKs project-scoped via `ProjectScopedPrimaryKeyRelatedField` (S03 scan + cross-project tests); writes in `transaction.atomic()` services with audit in the same transaction (transition reason on the status event only, never audit metadata); schema regenerated (`make schema` run; `backend/openapi.yaml` + `frontend/src/lib/api/schema.d.ts` in working tree, schema-check clean in `make ci`); anonymous/non-member/each-role covered; UI keyboard-operable, 360px cards, axe-clean in e2e; docs updated (DATA_MODEL field-for-field vs migrations, ARCHITECTURE layers 5+11, SECURITY S03/S05/S15, TESTING, CHANGELOG, ADR 0016 addendum, IDEAS).
-- Committed on `main` and tagged `phase-3` (lightweight, matching prior phase tags) in the final Phase 3 pass. GitHub-green NOT claimed — push and CI observation pending operator.
+- Committed on `main` and tagged `phase-3` (lightweight, matching prior phase tags) in the final Phase 3 pass. GitHub CI run #10 green observed on HEAD `790ed13` (expert review 2026-12-14); local tag `phase-3` is NOT pushed.
 
 ## Phase 4 — task list (2026-12-14, ADR 0017)
 
@@ -274,4 +275,57 @@ Honest deviations / accepted limitations:
 - L6: concurrent duplicate-link creation can surface 500 instead of 409 (future hardening; see `docs/IDEAS.md`).
 - L5: the binary content endpoint is excluded from OpenAPI (`@extend_schema(exclude=True)`); its contract is documented in ADR 0017/`docs/API.md` instead.
 
-Committed on `main` and tagged `phase-4` (lightweight, matching `phase-0`..`phase-3`) in this final pass. GitHub-green NOT claimed — push and CI observation pending operator.
+Committed on `main` and tagged `phase-4` (lightweight, matching `phase-0`..`phase-3`) in this final pass. GitHub CI run #10 green observed on HEAD `790ed13` (= `phase-4`, expert review 2026-12-14); local tags `phase-0`..`phase-4` are NOT pushed.
+
+## Phase 5 — task list (2026-12-14, ADR 0018)
+
+Backend + frontend subtasks complete; expert-review fix pass (M1–M2, L1–L11) applied 2026-12-14; no commit/tag in fix subtask (orchestrator gate).
+
+| # | Task | Acceptance |
+|---|---|---|
+| 5.1 | `suppliers` app (strict sub-layer between requirements and media): `Supplier`/`SupplierBranch`, `workflow.py` archive-guard registry (stub veto `None`), migrations, `.importlinter`, `INSTALLED_APPS`, urls | migrations clean; `make layers` KEPT |
+| 5.2 | Services/selectors/serializers/views: nested supplier + branch CRUD (PATCH only), archive/restore verbs, `visible_to()` (branch excludes archived-supplier branches), capability_map (`internal.view` reads, `catalog.write` writes; external → 403 capability-first) | 401/403/404 policy; archived-project writes 409; audit ids-only in same transaction |
+| 5.3 | Media registration: `AssetTargetType.SUPPLIER` from `suppliers.AppConfig.ready()` via `register_target()`, hook = internal AND not archived (external fail-closed) | supplier-linked assets invisible to external members |
+| 5.4 | Backend tests: service success/validation/permission; API; S02 cross-project, S03 branch→supplier FK, S04 permission-matrix extension (every supplier/branch route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired), S05 external redaction, S15 XSS/injection inert + non-http(s) website rejected; archive/restore no-cascade + guard-stub veto 409; query-count list test | all pass, no weakening |
+| 5.5 | `make schema` (openapi + frontend types, commit-ready, not hand-edited); targeted tests + `make layers` + `makemigrations --check`; full `make ci` if feasible with exact observed result | exact results reported |
+| 5.6 | Docs: DATA_MODEL suppliers field-for-field vs migration; note frontend-subtask doc debt | reported to orchestrator |
+| 5.7 | Frontend: supplier directory/detail/branches/forms, capability-gated UI, unit tests + e2e + axe | Done — `features/suppliers/`, routes, 12 unit tests, e2e journey incl. supplier photo upload + builder denial (fix pass) |
+
+## Phase 5 verification (2026-12-14, expert-review fix pass)
+
+Expert review verdict was SHIP-AFTER-FIXES (no HIGH; 2 MEDIUM + 11 LOW). Fix dispositions:
+
+- **M1 fixed:** `useAssets()`/`useAssetsForTarget()` gained an `enabled` parameter (`frontend/src/features/media/hooks.ts`); `SupplierDetail` passes `canView` (`internal.view`), mirroring the files-library pattern. External members no longer fire the assets query; the `docs/SECURITY.md` Phase 5 claim is now true. Regression coverage: L6 unit assertions.
+- **M2 fixed:** this section + phase-row/task-5.7 updates, written after re-running the gates below with exact observed counts.
+- **L1 fixed (preferred 409 route taken):** archive/restore querysets include both archived states, so double-archive / restore-of-active return 409 `Conflict` over HTTP for suppliers and branches (ADR 0018 addendum). Permission matrix passes unchanged (its cases use correct-state archive/restore); new API tests assert 409s.
+- **L2 fixed:** `select_for_update()` row lock on the target row in update/archive/restore services (suppliers + branches) inside the existing `transaction.atomic()`.
+- **L3 fixed:** services validate with serializer limits (name ≤200 required, phone ≤40 rejected not truncated, website http(s) ≤500, email valid, type enum); silent `[:40]` truncation removed; HTTP behaviour unchanged (serializer rejects first).
+- **L4 fixed:** `safeHttpUrl()` returns normalized `url.href`.
+- **L5 fixed:** query-count fixture enlarged to 25 rows; observed **9 queries**; bound tightened ≤12 → **≤10**.
+- **L6 fixed:** external-member unit tests assert no `/suppliers/` or `/assets/` GET is fired (list + detail).
+- **L7 fixed:** e2e extended — supplier photo upload on the detail page (supplier media link) and a second-context builder denial (no Suppliers nav link; forbidden state + no supplier/branch/photo data on directory and detail routes).
+- **L8 fixed:** supplier mutations also invalidate the `["projects", projectId, "assets"]` query prefix.
+- **L9 fixed:** `as unknown as Supplier/SupplierBranch` casts removed (create bodies typed with generated `Patched*` partial types; single boundary cast remains in `features/suppliers/api.ts`); `internal_notes` is a textarea (supplier + branch forms); branches empty-state text is conditional on archived/supplier-archived state.
+- **L10 fixed:** strict sub-layer insertion note added to `docs/EXTENDING.md`.
+- **L11 documented (accepted, no refactor):** media↔suppliers frontend import cycle explicitly accepted in ADR 0018 addendum + `docs/ARCHITECTURE.md`, mirroring media↔requirements.
+
+Exact observed results (fix pass, local; GitHub CI NOT claimed — no push performed):
+
+- Targeted: `pytest apps/suppliers/tests/test_suppliers.py tests/security/test_permission_matrix.py -q` → **481 passed**; `vitest run tests/unit/suppliers.test.tsx tests/unit/media.test.tsx` → **18 passed**; `tsc --noEmit` clean.
+- `makemigrations --check --dry-run` → `No changes detected`, exit 0. No serializer/view signature change affecting the contract, so `make schema` was not re-run; schema-check inside `make ci` is clean.
+- `make ci` → **PASS, exit 0** — ruff/mypy strict/eslint/tsc clean, layers KEPT, backend **661 passed, 1 skipped** (pre-existing real-ClamAV integration self-skip; +2 vs the 659 pre-fix count from the new L1/L3 tests), frontend **60 passed** (11 files; assertions added inside existing cases, no new cases), schema-check clean, compose-check OK, infra **2 passed**.
+- `make e2e` → **PASS, exit 0** — **8 passed** (39.2s): Phase 4 journey, Phase 2 journey, Phase 3 journey, extended Phase 5 journey (supplier photo upload + builder denial + axe desktop/360px), auth journey, axe login, second-context denial, healthz; Docker stack torn down cleanly.
+
+§0.6 checklist audit:
+
+- [x] Every new endpoint authenticated, project-scoped, capability declared — `capability_map` on both viewsets (`internal.view` reads, `catalog.write` writes; external → 403 capability-first); enforced by capability-map system check + S04 matrix.
+- [x] Every serializer FK project-scoped; cross-project references rejected by test — branch supplier from URL + service same-project checks (S03 tests); no writable project-owned FK in bodies.
+- [x] Multi-record writes in one `transaction.atomic()` service — all writes in `suppliers/services.py`; target row locked with `select_for_update()` (L2).
+- [x] Audited actions write an audit event; no secrets/PII in logs/fixtures/errors — `supplier.*`/`supplier_branch.*` events with ids-only metadata in the same transaction (asserted in tests).
+- [x] `makemigrations --check` clean — observed above. Migrations apply to empty DB: evidenced by pytest test-DB creation (all migrations incl. `suppliers` applied from empty on every run) and the e2e stack listing/applying `suppliers` among applied migrations; **not** a separate manual migrate run against empty + Phase-4 DBs in this pass (honest evidence statement per reviewer note).
+- [x] `backend/openapi.yaml` + `frontend/src/lib/api/schema.d.ts` regenerated — schema-check clean in `make ci` (no contract change in fix pass).
+- [x] Tests for anonymous, non-member, and each role where role-sensitive; permission matrix extended — S02/S03/S04/S05/S15 + service validation (L3), 409 semantics (L1), query-count (L5), frontend gating/no-fetch (M1/L6), e2e builder denial (L7).
+- [x] New UI keyboard-operable, usable at 360px, passes axe in e2e — native controls + confirmation dialogs; axe desktop/360px on directory/detail + builder forbidden page within the 8 e2e tests.
+- [x] Docs updated — DATA_MODEL/ARCHITECTURE (incl. L11 cycle)/SECURITY/TESTING/EXTENDING (L10)/CHANGELOG, ADR 0018 addendum, this file.
+
+No commit/tag/push performed in the fix subtask (orchestrator gate). GitHub-green NOT claimed.

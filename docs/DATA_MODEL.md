@@ -53,10 +53,11 @@ Phase 4 implementation (ADR 0017): `MediaAsset` adds `uploaded_by` (PROTECT), `d
 - **Requirement:** `project`, `room` (nullable), `category` (required, `PROTECT`), `name`, `description`, `quantity`, `unit`, `priority` (`low, normal, high, critical`), `status` (4.3), `status_before_pause` (nullable), `estimated_unit_cost` (nullable, price field), `needed_by` (date, nullable), `allow_multiple_selections` (bool, default false; immutable once any decision exists), `installation_notes`, `technical_notes`, `internal_notes`, `archived_at`.
 - **RequirementStatusEvent:** `project` (direct FK, ADR-3), `requirement`, `from_status`, `to_status`, `actor` (PROTECT), `reason` (≤500, event only), `created_at`. Written by the status service only; never edited. Verified field-for-field against `apps/requirements/migrations/0001_initial.py` + `0002_backfill_default_categories.py` (2026-12-14): Category/Room/Requirement also carry `archived_by` + timestamps from `ArchivableModel`/`ProjectOwnedModel`; `quantity` Decimal(12,3)>0, `estimated_unit_cost` Decimal(12,4)≥0 nullable, `unit` enum (`each, metre, square_metre, cubic_metre, litre, kilogram, hour, day, set, box, pack, other`, ADR-10).
 
-### suppliers (layer 5)
+### suppliers (layer 5 sub-layer between requirements and media) — implemented Phase 5 (ADR 0018)
 
-- **Supplier:** `project`, `name`, `supplier_type` (`retailer, manufacturer, trade_supplier, showroom, other`), `website`, `phone`, `email`, `internal_notes`, `archived_at`.
-- **SupplierBranch:** `project`, `supplier`, `name`, `address`, `phone`, `email`, `internal_notes`, `archived_at`.
+- **Supplier:** `project`, `name` (≤200, required, no unique), `supplier_type` (`retailer, manufacturer, trade_supplier, showroom, other`; default `other`), `website` (blank or http(s) URL ≤500, server-validated, never fetched), `phone` (blank, ≤40), `email` (blank-or-valid), `internal_notes`, `archived_at`.
+- **SupplierBranch:** `project`, `supplier` (`PROTECT`), `name` (≤200, required, no unique), `address`, `phone` (blank, ≤40), `email` (blank-or-valid), `internal_notes`, `archived_at`.
+- Verified field-for-field against `apps/suppliers/migrations/0001_initial.py` (2026-12-14): both models also carry `archived_by` + `created_at`/`updated_at` from `ArchivableModel`/`ProjectOwnedModel`; ordering by `name`. Archiving a supplier does not cascade to branches; branch visibility excludes branches of archived suppliers (ADR 0018 ADR-3).
 
 ### products (layer 6)
 

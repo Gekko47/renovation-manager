@@ -54,7 +54,8 @@ describe("media schemas", () => {
     expect(uploadSchema.safeParse({ label: "X", kind: "schedule_export" }).success).toBe(false);
     expect(assetPatchSchema.safeParse({ label: "Y" }).success).toBe(true);
     expect(linkSchema.safeParse({ target_type: "room", target_id: "r1" }).success).toBe(true);
-    expect(linkSchema.safeParse({ target_type: "supplier", target_id: "r1" }).success).toBe(false);
+    expect(linkSchema.safeParse({ target_type: "supplier", target_id: "s1" }).success).toBe(true);
+    expect(linkSchema.safeParse({ target_type: "bogus", target_id: "r1" }).success).toBe(false);
   });
 });
 

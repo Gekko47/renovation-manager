@@ -39,6 +39,8 @@ from apps.projects.views import (
 )
 from apps.requirements.models import Category, Requirement, Room
 from apps.requirements.views import CategoryViewSet, RequirementViewSet, RoomViewSet
+from apps.suppliers.models import Supplier, SupplierBranch
+from apps.suppliers.views import SupplierBranchViewSet, SupplierViewSet
 
 EXPECTED_TEMPLATES = {
     "/api/v1/projects/",
@@ -77,6 +79,14 @@ EXPECTED_TEMPLATES = {
     "/api/v1/projects/{id}/assets/{id}/links/",
     "/api/v1/projects/{id}/assets/{id}/links/{link_id}/",
     "/api/v1/projects/{id}/assets/{id}/content/",
+    "/api/v1/projects/{id}/suppliers/",
+    "/api/v1/projects/{id}/suppliers/{id}/",
+    "/api/v1/projects/{id}/suppliers/{id}/archive/",
+    "/api/v1/projects/{id}/suppliers/{id}/restore/",
+    "/api/v1/projects/{id}/suppliers/{supplier_id}/branches/",
+    "/api/v1/projects/{id}/suppliers/{supplier_id}/branches/{id}/",
+    "/api/v1/projects/{id}/suppliers/{supplier_id}/branches/{id}/archive/",
+    "/api/v1/projects/{id}/suppliers/{supplier_id}/branches/{id}/restore/",
 }
 
 PUBLIC_TEMPLATES = {
@@ -132,6 +142,18 @@ ROUTE_TEMPLATES: dict[str, str] = {
     "asset_link_create": "/api/v1/projects/{id}/assets/{id}/links/",
     "asset_link_delete": "/api/v1/projects/{id}/assets/{id}/links/{link_id}/",
     "asset_content": "/api/v1/projects/{id}/assets/{id}/content/",
+    "suppliers_list": "/api/v1/projects/{id}/suppliers/",
+    "supplier_create": "/api/v1/projects/{id}/suppliers/",
+    "supplier_detail": "/api/v1/projects/{id}/suppliers/{id}/",
+    "supplier_patch": "/api/v1/projects/{id}/suppliers/{id}/",
+    "supplier_archive": "/api/v1/projects/{id}/suppliers/{id}/archive/",
+    "supplier_restore": "/api/v1/projects/{id}/suppliers/{id}/restore/",
+    "branches_list": "/api/v1/projects/{id}/suppliers/{supplier_id}/branches/",
+    "branch_create": "/api/v1/projects/{id}/suppliers/{supplier_id}/branches/",
+    "branch_detail": "/api/v1/projects/{id}/suppliers/{supplier_id}/branches/{id}/",
+    "branch_patch": "/api/v1/projects/{id}/suppliers/{supplier_id}/branches/{id}/",
+    "branch_archive": "/api/v1/projects/{id}/suppliers/{supplier_id}/branches/{id}/archive/",
+    "branch_restore": "/api/v1/projects/{id}/suppliers/{supplier_id}/branches/{id}/restore/",
 }
 
 # route_key -> (viewset class, action, success status) for capability linkage.
@@ -183,6 +205,18 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "asset_link_create": (MediaAssetViewSet, "create_link", 201),
     "asset_link_delete": (MediaAssetViewSet, "unlink", 204),
     "asset_content": (MediaAssetViewSet, "content", 200),
+    "suppliers_list": (SupplierViewSet, "list", 200),
+    "supplier_create": (SupplierViewSet, "create", 201),
+    "supplier_detail": (SupplierViewSet, "retrieve", 200),
+    "supplier_patch": (SupplierViewSet, "partial_update", 200),
+    "supplier_archive": (SupplierViewSet, "archive", 200),
+    "supplier_restore": (SupplierViewSet, "restore", 200),
+    "branches_list": (SupplierBranchViewSet, "list", 200),
+    "branch_create": (SupplierBranchViewSet, "create", 201),
+    "branch_detail": (SupplierBranchViewSet, "retrieve", 200),
+    "branch_patch": (SupplierBranchViewSet, "partial_update", 200),
+    "branch_archive": (SupplierBranchViewSet, "archive", 200),
+    "branch_restore": (SupplierBranchViewSet, "restore", 200),
 }
 
 
@@ -283,7 +317,13 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
     asset_link = AssetLink.objects.create(
         project=project, asset=asset, target_type="room", target_id=room.id
     )
+    supplier = Supplier.objects.create(
+        project=project, name="MatrixSupplier", supplier_type="retailer"
+    )
+    branch = SupplierBranch.objects.create(project=project, supplier=supplier, name="MatrixBranch")
     return {
+        "supplier": supplier,
+        "branch": branch,
         "asset": asset,
         "asset_link": asset_link,
         "project": project,
@@ -954,6 +994,176 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
             "expired": 404,
         },
     ),
+    # Phase 5 suppliers (ADR 0018): internal.view reads, catalog.write writes;
+    # external builder/viewer -> 403 capability-first on every route.
+    (
+        "suppliers_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "supplier_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "supplier_detail",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "supplier_patch",
+        "PATCH",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "supplier_archive",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "supplier_restore",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "branches_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "branch_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "branch_detail",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "branch_patch",
+        "PATCH",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "branch_archive",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "branch_restore",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
 ]
 
 ACTORS = ["owner", "editor", "builder", "viewer", "anonymous", "nonmember", "revoked", "expired"]
@@ -1136,6 +1346,64 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
         return client.get(f"/api/v1/projects/{pid}/assets/{scenario['asset'].id}/content/")
     if route_key == "dashboard":
         return client.get(f"/api/v1/projects/{pid}/dashboard/")
+    if route_key == "suppliers_list":
+        return client.get(f"/api/v1/projects/{pid}/suppliers/")
+    if route_key == "supplier_create":
+        return post(client, f"/api/v1/projects/{pid}/suppliers/", {"name": "MatrixNewSupplier"})
+    if route_key == "supplier_detail":
+        return client.get(f"/api/v1/projects/{pid}/suppliers/{scenario['supplier'].id}/")
+    if route_key == "supplier_patch":
+        return patch(
+            client,
+            f"/api/v1/projects/{pid}/suppliers/{scenario['supplier'].id}/",
+            {"name": "RenamedSupplier"},
+            format="json",
+        )
+    if route_key == "supplier_archive":
+        return post(
+            client, f"/api/v1/projects/{pid}/suppliers/{scenario['supplier'].id}/archive/", {}
+        )
+    if route_key == "supplier_restore":
+        Supplier.objects.filter(id=scenario["supplier"].id).update(
+            archived_at=scenario["project"].created_at
+        )
+        return post(
+            client, f"/api/v1/projects/{pid}/suppliers/{scenario['supplier'].id}/restore/", {}
+        )
+    if route_key == "branches_list":
+        return client.get(f"/api/v1/projects/{pid}/suppliers/{scenario['supplier'].id}/branches/")
+    if route_key == "branch_create":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/suppliers/{scenario['supplier'].id}/branches/",
+            {"name": "MatrixNewBranch"},
+        )
+    if route_key == "branch_detail":
+        return client.get(
+            f"/api/v1/projects/{pid}/suppliers/{scenario['supplier'].id}/branches/{scenario['branch'].id}/"
+        )
+    if route_key == "branch_patch":
+        return patch(
+            client,
+            f"/api/v1/projects/{pid}/suppliers/{scenario['supplier'].id}/branches/{scenario['branch'].id}/",
+            {"name": "RenamedBranch"},
+            format="json",
+        )
+    if route_key == "branch_archive":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/suppliers/{scenario['supplier'].id}/branches/{scenario['branch'].id}/archive/",
+            {},
+        )
+    if route_key == "branch_restore":
+        SupplierBranch.objects.filter(id=scenario["branch"].id).update(
+            archived_at=scenario["project"].created_at
+        )
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/suppliers/{scenario['supplier'].id}/branches/{scenario['branch'].id}/restore/",
+            {},
+        )
     raise AssertionError(route_key)
 
 

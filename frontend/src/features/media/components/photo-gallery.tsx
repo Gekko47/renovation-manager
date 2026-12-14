@@ -42,6 +42,7 @@ function AssetCard({
   canCatalog,
   rooms,
   requirements,
+  suppliers,
 }: {
   projectId: string;
   asset: MediaAsset;
@@ -49,6 +50,7 @@ function AssetCard({
   canCatalog: boolean;
   rooms?: LinkTargetOption[];
   requirements?: LinkTargetOption[];
+  suppliers?: LinkTargetOption[];
 }) {
   const update = useUpdateAsset(projectId);
   const share = useShareAsset(projectId);
@@ -62,11 +64,13 @@ function AssetCard({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmShare, setConfirmShare] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [linkType, setLinkType] = useState<"room" | "requirement">("room");
+  const [linkType, setLinkType] = useState<"room" | "requirement" | "supplier">("room");
   const [linkId, setLinkId] = useState("");
 
-  const targets = linkType === "room" ? (rooms ?? []) : (requirements ?? []);
-  const showLinkControls = canUpload && canCatalog && (rooms !== undefined || requirements !== undefined);
+  const targets =
+    linkType === "room" ? (rooms ?? []) : linkType === "supplier" ? (suppliers ?? []) : (requirements ?? []);
+  const showLinkControls =
+    canUpload && canCatalog && (rooms !== undefined || requirements !== undefined || suppliers !== undefined);
 
   async function saveMeta() {
     setError(null);
@@ -187,12 +191,13 @@ function AssetCard({
                 className={selectClass}
                 value={linkType}
                 onChange={(e) => {
-                  setLinkType(e.target.value as "room" | "requirement");
+                  setLinkType(e.target.value as "room" | "requirement" | "supplier");
                   setLinkId("");
                 }}
               >
                 {rooms !== undefined ? <option value="room">Room</option> : null}
                 {requirements !== undefined ? <option value="requirement">Requirement</option> : null}
+                {suppliers !== undefined ? <option value="supplier">Supplier</option> : null}
               </select>
             </div>
             <div className="space-y-1">
@@ -296,6 +301,7 @@ export function PhotoGallery({
   canCatalog = false,
   rooms,
   requirements,
+  suppliers,
   emptyMessage = "No files yet.",
 }: {
   projectId: string;
@@ -304,6 +310,7 @@ export function PhotoGallery({
   canCatalog?: boolean;
   rooms?: LinkTargetOption[];
   requirements?: LinkTargetOption[];
+  suppliers?: LinkTargetOption[];
   emptyMessage?: string;
 }) {
   if (assets.length === 0) return <EmptyState message={emptyMessage} />;
@@ -318,6 +325,7 @@ export function PhotoGallery({
           canCatalog={canCatalog}
           rooms={rooms}
           requirements={requirements}
+          suppliers={suppliers}
         />
       ))}
     </div>

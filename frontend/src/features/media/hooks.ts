@@ -22,11 +22,11 @@ export const mediaKeys = {
   assets: (id: string, params: AssetListParams) => ["projects", id, "assets", params] as const,
 };
 
-export function useAssets(projectId: string, params: AssetListParams = {}) {
+export function useAssets(projectId: string, params: AssetListParams = {}, enabled = true) {
   return useQuery({
     queryKey: mediaKeys.assets(projectId, params),
     queryFn: () => listAssets(projectId, params),
-    enabled: Boolean(projectId),
+    enabled: Boolean(projectId) && enabled,
     // Poll while anything is still being scanned/processed (ADR 0017 M6).
     refetchInterval: (query) => {
       const results = (query.state.data as { results?: MediaAsset[] } | undefined)?.results ?? [];
@@ -35,8 +35,8 @@ export function useAssets(projectId: string, params: AssetListParams = {}) {
   });
 }
 
-export function useAssetsForTarget(projectId: string, targetType: string, targetId: string) {
-  const query = useAssets(projectId, { limit: 200 });
+export function useAssetsForTarget(projectId: string, targetType: string, targetId: string, enabled = true) {
+  const query = useAssets(projectId, { limit: 200 }, enabled);
   const assets = (query.data?.results ?? []).filter((a) =>
     (a.links ?? []).some((l) => l.target_type === targetType && l.target_id === targetId),
   );

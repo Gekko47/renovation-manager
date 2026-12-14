@@ -29,4 +29,19 @@ The `projects` app is the reference implementation. To add a project-owned resou
 7. **Contract:** run `make schema` and commit `backend/openapi.yaml` + `frontend/src/lib/api/schema.d.ts`.
 8. **Frontend:** add a `features/<name>/` folder (`api.ts`, `hooks.ts`, `schemas.ts`, `components/`, `index.ts` public surface) and thin `app/` routes; gate UI on `my_membership.capabilities` (backend remains the authority).
 
+## Strict sub-layer insertion (ADR 0018, Phase 5)
+
+The `.importlinter` contract is a single linear chain, so a new app that must
+sit between two existing layers is inserted as a **strict sub-layer** rather
+than sharing a layer number: `suppliers` sits between `requirements` and
+`media` (`dashboard > requirements > suppliers > media > projects > audit >
+accounts > core`). Rules for future insertions:
+
+- Pick the sub-layer position from the real import needs (who must import
+  whom), not from the plan's nominal layer numbers.
+- The new app may import everything below it and nothing above it; same-layer
+  apps still never import each other.
+- Update `backend/.importlinter` in the same change and keep `make layers`
+  green (1 contract kept, 0 broken).
+
 ---

@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { ErrorState, LoadingState } from "@/features/projects/components/states";
 import { getMyMembership, hasCapability, useProject } from "@/features/projects";
 import { useRequirements, useRooms } from "@/features/requirements";
+import { useSuppliers } from "@/features/suppliers";
 
 import { apiErrorMessage } from "../api";
 import { useAssets } from "../hooks";
@@ -22,6 +23,7 @@ export function FilesLibrary({ projectId }: { projectId: string }) {
   const membership = getMyMembership(project);
   const canUpload = hasCapability(membership, "media.upload");
   const canCatalog = hasCapability(membership, "catalog.write");
+  const canViewSuppliers = hasCapability(membership, "internal.view");
   const [kind, setKind] = useState("");
   const [visibility, setVisibility] = useState("");
   const [search, setSearch] = useState("");
@@ -33,6 +35,7 @@ export function FilesLibrary({ projectId }: { projectId: string }) {
   } as Parameters<typeof useAssets>[1]);
   const { data: roomsData } = useRooms(projectId);
   const { data: requirementsData } = useRequirements(projectId, { limit: 200 });
+  const { data: suppliersData } = useSuppliers(projectId, { limit: 200 }, canViewSuppliers);
 
   if (isLoading) return <LoadingState label="Loading files…" />;
   if (error) return <ErrorState message={apiErrorMessage(error, "Could not load files.")} />;
@@ -40,6 +43,9 @@ export function FilesLibrary({ projectId }: { projectId: string }) {
   const assets = data?.results ?? [];
   const rooms = (roomsData?.results ?? []).map((r) => ({ id: r.id, name: r.name }));
   const requirements = (requirementsData?.results ?? []).map((r) => ({ id: r.id, name: r.name }));
+  const suppliers = canViewSuppliers
+    ? (suppliersData?.results ?? []).map((s) => ({ id: s.id, name: s.name }))
+    : undefined;
 
   return (
     <div className="space-y-4">
@@ -80,6 +86,7 @@ export function FilesLibrary({ projectId }: { projectId: string }) {
         canCatalog={canCatalog}
         rooms={rooms}
         requirements={requirements}
+        suppliers={suppliers}
         emptyMessage="No files match. Upload a photo or document to get started."
       />
     </div>
