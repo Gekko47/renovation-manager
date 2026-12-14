@@ -21,3 +21,25 @@ Post-v1 ideas live in plan section 17. Nothing here is implemented in Phase 0.
 - **Duplicate-link race hardening (Phase 4 review L6):** concurrent duplicate
   `AssetLink` creation can surface a 500 (integrity error) instead of 409.
   Map the race to 409 `Conflict` in a future hardening pass.
+- **DB-level append-only triggers for `OfferPrice`/`OptionStatusEvent`
+  (Phase 6 review minor, not fixed in code):** both are append-only by
+  service discipline only (no update/delete endpoints); add PostgreSQL
+  triggers like the audit log's if defence-in-depth is wanted.
+- **`current_prices_for_offers` streaming (Phase 6 review minor):** the
+  selector streams all price rows for the given offers to pick the latest
+  per offer; bound/stream it (e.g. window function) before Phase 10/11
+  budget/export volumes make it matter.
+- **Per-offer price-history fetching (Phase 6 review minor, acceptable v1):**
+  the option-detail UI fetches price history per offer (N requests); batch
+  or embed when offer counts grow.
+- **Standalone options index route (Phase 6 review minor):** options are
+  reached via requirement detail / direct URL only; add a project-level
+  options index if cross-requirement browsing is wanted.
+- **`PhotoGallery` link-target controls for `product_option`/`offer`
+  (Phase 6 review minor):** the files-library link controls do not yet offer
+  product-option/offer targets (option detail embeds its own galleries);
+  unify when the media UI is next touched.
+- **Supplier-select `internal.view` future-proofing (Phase 6 review minor):**
+  the offer form's supplier select assumes `catalog.write` implies
+  `internal.view` (true for every current role); gate the query explicitly
+  if a future role breaks that assumption.

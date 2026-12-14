@@ -29,6 +29,25 @@ The `projects` app is the reference implementation. To add a project-owned resou
 7. **Contract:** run `make schema` and commit `backend/openapi.yaml` + `frontend/src/lib/api/schema.d.ts`.
 8. **Frontend:** add a `features/<name>/` folder (`api.ts`, `hooks.ts`, `schemas.ts`, `components/`, `index.ts` public surface) and thin `app/` routes; gate UI on `my_membership.capabilities` (backend remains the authority).
 
+## Guarded lazy app-registry lookup (ADR 0019, Phase 6)
+
+When a lower-layer app needs a count/probe over a higher-layer model (e.g.
+`requirements` computing `option_counts` over `products.ProductOption`, or
+the project currency-lock probe over `products.OfferPrice`), never import
+the higher app. Resolve the model lazily instead:
+
+```python
+try:
+    model = apps.get_model("products", "ProductOption")
+except LookupError:
+    model = None  # higher app not installed: degrade to zero counts
+```
+
+Rules: the lookup stays inside the selector/service that needs it; absence
+degrades gracefully (zero counts, unlocked) and never raises; the higher
+app registers nothing — the probe is purely read-only. This keeps the
+import-linter contract intact without hooks or upward imports.
+
 ## Strict sub-layer insertion (ADR 0018, Phase 5)
 
 The `.importlinter` contract is a single linear chain, so a new app that must

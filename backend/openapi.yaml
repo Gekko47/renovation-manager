@@ -1410,6 +1410,670 @@ paths:
               schema:
                 $ref: '#/components/schemas/Membership'
           description: ''
+  /api/v1/projects/{project_id}/options/:
+    get:
+      operationId: projects_options_list
+      parameters:
+      - in: query
+        name: archived
+        schema:
+          type: boolean
+      - in: query
+        name: include_rejected
+        schema:
+          type: boolean
+      - in: query
+        name: is_draft
+        schema:
+          type: boolean
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: requirement
+        schema:
+          type: string
+          format: uuid
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - approved
+          - candidate
+          - rejected
+          - shortlisted
+        description: |-
+          * `candidate` - Candidate
+          * `shortlisted` - Shortlisted
+          * `rejected` - Rejected
+          * `approved` - Approved
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedProductOptionList'
+          description: ''
+    post:
+      operationId: projects_options_create
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductOption'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ProductOption'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ProductOption'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductOption'
+          description: ''
+  /api/v1/projects/{project_id}/options/{option_id}/offers/:
+    get:
+      operationId: projects_options_offers_list
+      parameters:
+      - in: query
+        name: archived
+        schema:
+          type: boolean
+      - in: query
+        name: availability
+        schema:
+          type: string
+          enum:
+          - discontinued
+          - in_stock
+          - to_order
+          - unknown
+        description: |-
+          * `unknown` - Unknown
+          * `in_stock` - In stock
+          * `to_order` - To order
+          * `discontinued` - Discontinued
+      - in: query
+        name: branch
+        schema:
+          type: string
+          format: uuid
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - in: path
+        name: option_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: supplier
+        schema:
+          type: string
+          format: uuid
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedOfferList'
+          description: ''
+    post:
+      operationId: projects_options_offers_create
+      parameters:
+      - in: path
+        name: option_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Offer'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Offer'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Offer'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Offer'
+          description: ''
+  /api/v1/projects/{project_id}/options/{option_id}/offers/{offer_id}/prices/:
+    get:
+      operationId: projects_options_offers_prices_list
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - in: path
+        name: offer_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - in: path
+        name: option_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedOfferPriceList'
+          description: ''
+    post:
+      operationId: projects_options_offers_prices_create
+      parameters:
+      - in: path
+        name: offer_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: option_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfferPrice'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OfferPrice'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OfferPrice'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OfferPrice'
+          description: ''
+  /api/v1/projects/{project_id}/options/{option_id}/offers/{id}/:
+    get:
+      operationId: projects_options_offers_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: option_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Offer'
+          description: ''
+    patch:
+      operationId: projects_options_offers_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: option_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedOffer'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedOffer'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedOffer'
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Offer'
+          description: ''
+  /api/v1/projects/{project_id}/options/{option_id}/offers/{id}/archive/:
+    post:
+      operationId: projects_options_offers_archive_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: option_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Offer'
+          description: ''
+  /api/v1/projects/{project_id}/options/{option_id}/offers/{id}/restore/:
+    post:
+      operationId: projects_options_offers_restore_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: option_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Offer'
+          description: ''
+  /api/v1/projects/{project_id}/options/{id}/:
+    get:
+      operationId: projects_options_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductOption'
+          description: ''
+    patch:
+      operationId: projects_options_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedProductOption'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedProductOption'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedProductOption'
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductOption'
+          description: ''
+  /api/v1/projects/{project_id}/options/{id}/archive/:
+    post:
+      operationId: projects_options_archive_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductOption'
+          description: ''
+  /api/v1/projects/{project_id}/options/{id}/preferred-offer/:
+    post:
+      operationId: projects_options_preferred_offer_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PreferredOffer'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PreferredOffer'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PreferredOffer'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductOption'
+          description: ''
+  /api/v1/projects/{project_id}/options/{id}/restore/:
+    post:
+      operationId: projects_options_restore_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductOption'
+          description: ''
+  /api/v1/projects/{project_id}/options/{id}/status/:
+    post:
+      operationId: projects_options_status_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OptionStatusTransition'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OptionStatusTransition'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OptionStatusTransition'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductOption'
+          description: ''
   /api/v1/projects/{project_id}/requirements/:
     get:
       operationId: projects_requirements_list
@@ -1637,6 +2301,38 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Requirement'
+          description: ''
+  /api/v1/projects/{project_id}/requirements/{id}/comparison/:
+    get:
+      operationId: projects_requirements_comparison_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: include_rejected
+        schema:
+          type: boolean
+        description: Include rejected options (internal members only).
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Comparison'
           description: ''
   /api/v1/projects/{project_id}/requirements/{id}/history/:
     get:
@@ -2592,6 +3288,35 @@ components:
       - request_id
       - target_id
       - target_type
+    AvailabilityEnum:
+      enum:
+      - unknown
+      - in_stock
+      - to_order
+      - discontinued
+      type: string
+      description: |-
+        * `unknown` - Unknown
+        * `in_stock` - In stock
+        * `to_order` - To order
+        * `discontinued` - Discontinued
+    BranchSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        address:
+          type: string
+          readOnly: true
+      required:
+      - address
+      - id
+      - name
     Category:
       type: object
       properties:
@@ -2637,6 +3362,198 @@ components:
       - name
       - project
       - updated_at
+    Comparison:
+      type: object
+      properties:
+        requirement_id:
+          type: string
+          format: uuid
+          readOnly: true
+        requirement_name:
+          type: string
+          readOnly: true
+        quantity:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          readOnly: true
+        unit:
+          type: string
+          readOnly: true
+        project_currency:
+          type: string
+          readOnly: true
+        price_basis:
+          allOf:
+          - $ref: '#/components/schemas/PriceBasisEnum'
+          readOnly: true
+        foreign_currency_prices:
+          type: integer
+          readOnly: true
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComparisonOption'
+          readOnly: true
+      required:
+      - foreign_currency_prices
+      - options
+      - price_basis
+      - project_currency
+      - quantity
+      - requirement_id
+      - requirement_name
+      - unit
+    ComparisonOption:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        manufacturer:
+          type: string
+          readOnly: true
+        model_number:
+          type: string
+          readOnly: true
+        sku:
+          type: string
+          readOnly: true
+        barcode:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusD52Enum'
+          readOnly: true
+        product_url:
+          type: string
+          readOnly: true
+        specifications:
+          readOnly: true
+        width:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          readOnly: true
+          nullable: true
+        height:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          readOnly: true
+          nullable: true
+        depth:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          readOnly: true
+          nullable: true
+        dimension_unit:
+          allOf:
+          - $ref: '#/components/schemas/DimensionUnitEnum'
+          readOnly: true
+        preferred_offer_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        supplier:
+          allOf:
+          - $ref: '#/components/schemas/SupplierSummary'
+          readOnly: true
+          nullable: true
+        branch:
+          allOf:
+          - $ref: '#/components/schemas/BranchSummary'
+          readOnly: true
+          nullable: true
+        price:
+          allOf:
+          - $ref: '#/components/schemas/ComparisonPrice'
+          readOnly: true
+          nullable: true
+        converted_unit_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,4})?$
+          readOnly: true
+          nullable: true
+        line_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          readOnly: true
+          nullable: true
+        unpriced:
+          type: boolean
+          readOnly: true
+      required:
+      - barcode
+      - branch
+      - converted_unit_price
+      - depth
+      - dimension_unit
+      - height
+      - id
+      - line_total
+      - manufacturer
+      - model_number
+      - name
+      - preferred_offer_id
+      - price
+      - product_url
+      - sku
+      - specifications
+      - status
+      - supplier
+      - unpriced
+      - width
+    ComparisonPrice:
+      type: object
+      properties:
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,4})?$
+          readOnly: true
+        currency:
+          type: string
+          readOnly: true
+        tax_basis:
+          allOf:
+          - $ref: '#/components/schemas/TaxBasisEnum'
+          readOnly: true
+        tax_rate:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          readOnly: true
+        captured_on:
+          type: string
+          format: date
+          readOnly: true
+        valid_until:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+        source:
+          allOf:
+          - $ref: '#/components/schemas/SourceEnum'
+          readOnly: true
+      required:
+      - amount
+      - captured_on
+      - currency
+      - source
+      - tax_basis
+      - tax_rate
+      - valid_until
     Dashboard:
       type: object
       properties:
@@ -2657,6 +3574,18 @@ components:
       required:
       - by_room
       - by_status
+    DimensionUnitEnum:
+      enum:
+      - mm
+      - cm
+      - m
+      - in
+      type: string
+      description: |-
+        * `mm` - Millimetres
+        * `cm` - Centimetres
+        * `m` - Metres
+        * `in` - Inches
     Health:
       type: object
       properties:
@@ -3075,6 +4004,154 @@ components:
     NullEnum:
       enum:
       - null
+    Offer:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        option:
+          type: string
+          format: uuid
+          readOnly: true
+        supplier:
+          type: string
+          format: uuid
+        branch:
+          type: string
+          format: uuid
+          nullable: true
+        supplier_sku:
+          type: string
+          maxLength: 200
+        availability:
+          $ref: '#/components/schemas/AvailabilityEnum'
+        lead_time_days:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          nullable: true
+        internal_notes:
+          type: string
+        supplier_summary:
+          allOf:
+          - $ref: '#/components/schemas/SupplierSummary'
+          nullable: true
+          readOnly: true
+        branch_summary:
+          allOf:
+          - $ref: '#/components/schemas/BranchSummary'
+          nullable: true
+          readOnly: true
+        archived_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        archived_by:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - archived_at
+      - archived_by
+      - branch_summary
+      - created_at
+      - id
+      - option
+      - project
+      - supplier
+      - supplier_summary
+      - updated_at
+    OfferPrice:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        offer:
+          type: string
+          format: uuid
+          readOnly: true
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,4})?$
+        currency:
+          type: string
+          maxLength: 3
+        tax_basis:
+          $ref: '#/components/schemas/TaxBasisEnum'
+        tax_rate:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          nullable: true
+        captured_on:
+          type: string
+          format: date
+        valid_until:
+          type: string
+          format: date
+          nullable: true
+        source:
+          $ref: '#/components/schemas/SourceEnum'
+        source_reference:
+          type: string
+          maxLength: 200
+        created_by:
+          type: string
+          format: uuid
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - amount
+      - captured_on
+      - created_at
+      - created_by
+      - currency
+      - id
+      - offer
+      - project
+      - updated_at
+    OptionStatusTransition:
+      type: object
+      properties:
+        to:
+          $ref: '#/components/schemas/ToD52Enum'
+        reason:
+          type: string
+          default: ''
+          maxLength: 500
+      required:
+      - to
     PaginatedAuditEventList:
       type: object
       required:
@@ -3213,6 +4290,75 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Membership'
+    PaginatedOfferList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Offer'
+    PaginatedOfferPriceList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferPrice'
+    PaginatedProductOptionList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductOption'
     PaginatedProjectList:
       type: object
       required:
@@ -3537,6 +4683,190 @@ components:
           type: string
           format: date-time
           readOnly: true
+    PatchedOffer:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        option:
+          type: string
+          format: uuid
+          readOnly: true
+        supplier:
+          type: string
+          format: uuid
+        branch:
+          type: string
+          format: uuid
+          nullable: true
+        supplier_sku:
+          type: string
+          maxLength: 200
+        availability:
+          $ref: '#/components/schemas/AvailabilityEnum'
+        lead_time_days:
+          type: integer
+          maximum: 9223372036854775807
+          minimum: 0
+          format: int64
+          nullable: true
+        internal_notes:
+          type: string
+        supplier_summary:
+          allOf:
+          - $ref: '#/components/schemas/SupplierSummary'
+          nullable: true
+          readOnly: true
+        branch_summary:
+          allOf:
+          - $ref: '#/components/schemas/BranchSummary'
+          nullable: true
+          readOnly: true
+        archived_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        archived_by:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedProductOption:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        requirement:
+          type: string
+          format: uuid
+          nullable: true
+        is_draft:
+          type: boolean
+        name:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        manufacturer:
+          type: string
+          maxLength: 200
+        model_number:
+          type: string
+          maxLength: 200
+        sku:
+          type: string
+          maxLength: 200
+        barcode:
+          type: string
+          maxLength: 64
+        range_name:
+          type: string
+          maxLength: 200
+        variant:
+          type: string
+          maxLength: 200
+        style:
+          type: string
+          maxLength: 200
+        colour:
+          type: string
+          maxLength: 200
+        colour_code:
+          type: string
+          maxLength: 200
+        finish:
+          type: string
+          maxLength: 200
+        material:
+          type: string
+          maxLength: 200
+        width:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          nullable: true
+        height:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          nullable: true
+        depth:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          nullable: true
+        dimension_unit:
+          $ref: '#/components/schemas/DimensionUnitEnum'
+        specifications: {}
+        warranty_info:
+          type: string
+        certifications:
+          type: string
+        product_url:
+          type: string
+          maxLength: 500
+        installation_notes:
+          type: string
+        technical_notes:
+          type: string
+        internal_notes:
+          type: string
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusD52Enum'
+          readOnly: true
+        rejection_reason:
+          type: string
+          readOnly: true
+        preferred_offer:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        archived_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        archived_by:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        allowed_transitions:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
     PatchedProject:
       type: object
       description: Pop internal-only / price fields for external members lacking rights.
@@ -3613,13 +4943,13 @@ components:
           $ref: '#/components/schemas/PriorityEnum'
         status:
           allOf:
-          - $ref: '#/components/schemas/ToEnum'
+          - $ref: '#/components/schemas/ToStatusEnum'
           readOnly: true
         status_before_pause:
           readOnly: true
           nullable: true
           oneOf:
-          - $ref: '#/components/schemas/ToEnum'
+          - $ref: '#/components/schemas/ToStatusEnum'
           - $ref: '#/components/schemas/NullEnum'
         estimated_unit_cost:
           type: string
@@ -3652,6 +4982,11 @@ components:
           type: array
           items:
             type: string
+          readOnly: true
+        option_counts:
+          type: object
+          additionalProperties:
+            type: integer
           readOnly: true
         created_at:
           type: string
@@ -3802,6 +5137,14 @@ components:
           type: string
           format: date-time
           readOnly: true
+    PreferredOffer:
+      type: object
+      properties:
+        offer:
+          type: string
+          format: uuid
+      required:
+      - offer
     PriceBasisEnum:
       enum:
       - inclusive
@@ -3822,6 +5165,139 @@ components:
         * `normal` - Normal
         * `high` - High
         * `critical` - Critical
+    ProductOption:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        requirement:
+          type: string
+          format: uuid
+          nullable: true
+        is_draft:
+          type: boolean
+        name:
+          type: string
+          maxLength: 200
+        description:
+          type: string
+        manufacturer:
+          type: string
+          maxLength: 200
+        model_number:
+          type: string
+          maxLength: 200
+        sku:
+          type: string
+          maxLength: 200
+        barcode:
+          type: string
+          maxLength: 64
+        range_name:
+          type: string
+          maxLength: 200
+        variant:
+          type: string
+          maxLength: 200
+        style:
+          type: string
+          maxLength: 200
+        colour:
+          type: string
+          maxLength: 200
+        colour_code:
+          type: string
+          maxLength: 200
+        finish:
+          type: string
+          maxLength: 200
+        material:
+          type: string
+          maxLength: 200
+        width:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          nullable: true
+        height:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          nullable: true
+        depth:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          nullable: true
+        dimension_unit:
+          $ref: '#/components/schemas/DimensionUnitEnum'
+        specifications: {}
+        warranty_info:
+          type: string
+        certifications:
+          type: string
+        product_url:
+          type: string
+          maxLength: 500
+        installation_notes:
+          type: string
+        technical_notes:
+          type: string
+        internal_notes:
+          type: string
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusD52Enum'
+          readOnly: true
+        rejection_reason:
+          type: string
+          readOnly: true
+        preferred_offer:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        archived_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        archived_by:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        allowed_transitions:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - allowed_transitions
+      - archived_at
+      - archived_by
+      - created_at
+      - id
+      - name
+      - preferred_offer
+      - project
+      - rejection_reason
+      - status
+      - updated_at
     Project:
       type: object
       description: Pop internal-only / price fields for external members lacking rights.
@@ -3981,13 +5457,13 @@ components:
           $ref: '#/components/schemas/PriorityEnum'
         status:
           allOf:
-          - $ref: '#/components/schemas/ToEnum'
+          - $ref: '#/components/schemas/ToStatusEnum'
           readOnly: true
         status_before_pause:
           readOnly: true
           nullable: true
           oneOf:
-          - $ref: '#/components/schemas/ToEnum'
+          - $ref: '#/components/schemas/ToStatusEnum'
           - $ref: '#/components/schemas/NullEnum'
         estimated_unit_cost:
           type: string
@@ -4021,6 +5497,11 @@ components:
           items:
             type: string
           readOnly: true
+        option_counts:
+          type: object
+          additionalProperties:
+            type: integer
+          readOnly: true
         created_at:
           type: string
           format: date-time
@@ -4037,6 +5518,7 @@ components:
       - created_at
       - id
       - name
+      - option_counts
       - project
       - quantity
       - status
@@ -4059,11 +5541,11 @@ components:
           readOnly: true
         from_status:
           allOf:
-          - $ref: '#/components/schemas/ToEnum'
+          - $ref: '#/components/schemas/ToStatusEnum'
           readOnly: true
         to_status:
           allOf:
-          - $ref: '#/components/schemas/ToEnum'
+          - $ref: '#/components/schemas/ToStatusEnum'
           readOnly: true
         actor:
           type: string
@@ -4183,6 +5665,20 @@ components:
         * `external` - External
         * `whole_house` - Whole house
         * `other` - Other
+    SourceEnum:
+      enum:
+      - manual
+      - quote
+      - website
+      - in_store
+      - other
+      type: string
+      description: |-
+        * `manual` - Manual
+        * `quote` - Quote
+        * `website` - Website
+        * `in_store` - In store
+        * `other` - Other
     Status244Enum:
       enum:
       - active
@@ -4191,6 +5687,18 @@ components:
       description: |-
         * `active` - Active
         * `archived` - Archived
+    StatusD52Enum:
+      enum:
+      - candidate
+      - shortlisted
+      - rejected
+      - approved
+      type: string
+      description: |-
+        * `candidate` - Candidate
+        * `shortlisted` - Shortlisted
+        * `rejected` - Rejected
+        * `approved` - Approved
     Supplier:
       type: object
       properties:
@@ -4303,6 +5811,31 @@ components:
       - project
       - supplier
       - updated_at
+    SupplierSummary:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        website:
+          type: string
+          readOnly: true
+        phone:
+          type: string
+          readOnly: true
+        email:
+          type: string
+          readOnly: true
+      required:
+      - email
+      - id
+      - name
+      - phone
+      - website
     SupplierTypeEnum:
       enum:
       - retailer
@@ -4335,7 +5868,27 @@ components:
         * `supplier` - Supplier
         * `supplier_visit` - Supplier visit
         * `purchase_order` - Purchase order
-    ToEnum:
+    TaxBasisEnum:
+      enum:
+      - inclusive
+      - exclusive
+      type: string
+      description: |-
+        * `inclusive` - Inclusive
+        * `exclusive` - Exclusive
+    ToD52Enum:
+      enum:
+      - candidate
+      - shortlisted
+      - rejected
+      - approved
+      type: string
+      description: |-
+        * `candidate` - Candidate
+        * `shortlisted` - Shortlisted
+        * `rejected` - Rejected
+        * `approved` - Approved
+    ToStatusEnum:
       enum:
       - to_research
       - researching
@@ -4399,7 +5952,7 @@ components:
       type: object
       properties:
         to:
-          $ref: '#/components/schemas/ToEnum'
+          $ref: '#/components/schemas/ToStatusEnum'
         reason:
           type: string
           default: ''

@@ -58,6 +58,18 @@ Tests live in `backend/tests/security/` (backend), `backend/tests/infra/` (Compo
 ---
 
 
+## Phase 6 implementation notes (ADR 0019)
+
+- **Capability map (B1):** options/offers/comparison list+retrieve = `project.view` with `visible_to` filtering; all writes/status/preferred/archive/restore = `catalog.write`; price-history list = `prices.view`; price create = `catalog.write`. Capability is checked before queryset visibility, so an external member without `prices.view` gets 403 on the price list, while one with `prices.view` on a hidden option gets 404. An external member WITH `prices.view` still gets 403 on price CREATE (S05 assertion, review MINOR 8).
+- **External 404 rule (BLOCKING 3):** offers/prices list existence is checked against `selectors.visible_to(...)`, so a hidden option/offer returns 404 — indistinguishable from a nonexistent UUID — never 200-empty. External visibility: approved, non-draft, non-archived options whose requirement is `EXTERNAL_VISIBLE`; only the preferred offer (and its prices) is visible.
+- **Comparison redaction (MAJOR 5):** without `prices.view` the price block is omitted AND the price-status signals are neutral — every `unpriced` is `False` and `foreign_currency_prices` is 0 — so priced/foreign/unpriced options are indistinguishable. `internal_notes` is redacted on options/offers for external members (serializer mixin + visibility guard classification).
+- **S02/S03:** cross-project option/offer/price access 404; foreign supplier/branch/requirement/preferred-offer FKs rejected 400 (project-scoped fields + service same-project checks); archived parents rejected.
+- **S04:** permission matrix extended to every Phase 6 route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired.
+- **S05:** external redaction + price gating tests (`test_s05_external_redaction_and_price_gating`, `test_s05_comparison_external_404_when_requirement_not_visible`, `test_s05_comparison_price_status_neutral_without_prices_view`); visibility guard classifies the new price/notes fields.
+- **S15:** XSS payloads in every option/offer/price text field stored/returned inert; `product_url` http(s)-only (never fetched), rendered with `rel="noopener noreferrer"`.
+- **Draft guard (MAJOR 4):** PATCH cannot complete a draft or draft a non-draft (400) until Phase 13 — no status change is possible on drafts.
+- Audit metadata holds ids/enums/amounts only; the status-transition reason lives only on `OptionStatusEvent`, never in audit metadata.
+
 ## Phase 5 implementation notes (ADR 0018)
 
 - Capability-first 403 (ADR-2): every supplier/branch route requires `internal.view` (reads) or `catalog.write` (writes); external members (builder/viewer) get 403 and never supplier data. The frontend mirrors this as usability only — the shell Suppliers link, directory and detail render only with `internal.view`, write actions only with `catalog.write`, and supplier queries are disabled without it — backend remains the authority.

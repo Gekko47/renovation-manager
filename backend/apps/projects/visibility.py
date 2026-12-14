@@ -18,6 +18,12 @@ PRICE_FIELDS = {
     "subtotal",
     "total",
     "contingency_amount",
+    # Phase 6 comparison/price fields (ADR 0019 B5).
+    "converted_unit_price",
+    "effective_tax_rate",
+    "foreign_currency_prices",
+    "price",
+    "unpriced",
     # Per-member flag fields contain price/budget substrings; classified here
     # for the guard test but never redacted (see FLAG_FIELDS).
     "can_view_prices",

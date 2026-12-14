@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 import { ConfirmDialog } from "@/features/projects/components/confirm-dialog";
 import { EmptyState, ErrorState, LoadingState } from "@/features/projects/components/states";
 import { AssetUploader, PhotoGallery, useAssetsForTarget } from "@/features/media";
+import { RequirementOptionsSection } from "@/features/products";
 import { getMyMembership, hasCapability, useProject } from "@/features/projects";
 import { formatDecimalString, formatMoney } from "@/lib/money";
 
@@ -476,6 +477,8 @@ export function RequirementDetail({ projectId, reqId }: { projectId: string; req
         />
         {canUpload && canWrite && !archived ? <AssetUploader projectId={projectId} linkType="requirement" linkId={reqId} /> : null}
       </div>
+
+      <RequirementOptionsSection projectId={projectId} reqId={reqId} optionCounts={req.option_counts} />
 
       {canWrite && !archived ? (
         <Card>

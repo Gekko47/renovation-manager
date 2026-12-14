@@ -19,6 +19,13 @@ from apps.media.models import AssetLink, MediaAsset
 from apps.media.storage import get_media_storage
 from apps.media.tests.helpers import make_png_bytes
 from apps.media.views import MediaAssetViewSet
+from apps.products.models import Offer, OfferPrice, ProductOption
+from apps.products.views import (
+    OfferPriceViewSet,
+    OfferViewSet,
+    ProductOptionViewSet,
+    RequirementComparisonViewSet,
+)
 from apps.projects import capabilities as caps_module
 from apps.projects.models import Invitation, Membership, Project, Role
 from apps.projects.tests.helpers import (
@@ -87,6 +94,18 @@ EXPECTED_TEMPLATES = {
     "/api/v1/projects/{id}/suppliers/{supplier_id}/branches/{id}/",
     "/api/v1/projects/{id}/suppliers/{supplier_id}/branches/{id}/archive/",
     "/api/v1/projects/{id}/suppliers/{supplier_id}/branches/{id}/restore/",
+    "/api/v1/projects/{id}/options/",
+    "/api/v1/projects/{id}/options/{id}/",
+    "/api/v1/projects/{id}/options/{id}/status/",
+    "/api/v1/projects/{id}/options/{id}/archive/",
+    "/api/v1/projects/{id}/options/{id}/restore/",
+    "/api/v1/projects/{id}/options/{id}/preferred-offer/",
+    "/api/v1/projects/{id}/options/{option_id}/offers/",
+    "/api/v1/projects/{id}/options/{option_id}/offers/{id}/",
+    "/api/v1/projects/{id}/options/{option_id}/offers/{id}/archive/",
+    "/api/v1/projects/{id}/options/{option_id}/offers/{id}/restore/",
+    "/api/v1/projects/{id}/options/{option_id}/offers/{offer_id}/prices/",
+    "/api/v1/projects/{id}/requirements/{id}/comparison/",
 }
 
 PUBLIC_TEMPLATES = {
@@ -154,6 +173,23 @@ ROUTE_TEMPLATES: dict[str, str] = {
     "branch_patch": "/api/v1/projects/{id}/suppliers/{supplier_id}/branches/{id}/",
     "branch_archive": "/api/v1/projects/{id}/suppliers/{supplier_id}/branches/{id}/archive/",
     "branch_restore": "/api/v1/projects/{id}/suppliers/{supplier_id}/branches/{id}/restore/",
+    "options_list": "/api/v1/projects/{id}/options/",
+    "option_create": "/api/v1/projects/{id}/options/",
+    "option_detail": "/api/v1/projects/{id}/options/{id}/",
+    "option_patch": "/api/v1/projects/{id}/options/{id}/",
+    "option_status": "/api/v1/projects/{id}/options/{id}/status/",
+    "option_archive": "/api/v1/projects/{id}/options/{id}/archive/",
+    "option_restore": "/api/v1/projects/{id}/options/{id}/restore/",
+    "option_preferred": "/api/v1/projects/{id}/options/{id}/preferred-offer/",
+    "offers_list": "/api/v1/projects/{id}/options/{option_id}/offers/",
+    "offer_create": "/api/v1/projects/{id}/options/{option_id}/offers/",
+    "offer_detail": "/api/v1/projects/{id}/options/{option_id}/offers/{id}/",
+    "offer_patch": "/api/v1/projects/{id}/options/{option_id}/offers/{id}/",
+    "offer_archive": "/api/v1/projects/{id}/options/{option_id}/offers/{id}/archive/",
+    "offer_restore": "/api/v1/projects/{id}/options/{option_id}/offers/{id}/restore/",
+    "prices_list": "/api/v1/projects/{id}/options/{option_id}/offers/{offer_id}/prices/",
+    "price_create": "/api/v1/projects/{id}/options/{option_id}/offers/{offer_id}/prices/",
+    "comparison": "/api/v1/projects/{id}/requirements/{id}/comparison/",
 }
 
 # route_key -> (viewset class, action, success status) for capability linkage.
@@ -217,6 +253,23 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "branch_patch": (SupplierBranchViewSet, "partial_update", 200),
     "branch_archive": (SupplierBranchViewSet, "archive", 200),
     "branch_restore": (SupplierBranchViewSet, "restore", 200),
+    "options_list": (ProductOptionViewSet, "list", 200),
+    "option_create": (ProductOptionViewSet, "create", 201),
+    "option_detail": (ProductOptionViewSet, "retrieve", 200),
+    "option_patch": (ProductOptionViewSet, "partial_update", 200),
+    "option_status": (ProductOptionViewSet, "status", 200),
+    "option_archive": (ProductOptionViewSet, "archive", 200),
+    "option_restore": (ProductOptionViewSet, "restore", 200),
+    "option_preferred": (ProductOptionViewSet, "preferred_offer", 200),
+    "offers_list": (OfferViewSet, "list", 200),
+    "offer_create": (OfferViewSet, "create", 201),
+    "offer_detail": (OfferViewSet, "retrieve", 200),
+    "offer_patch": (OfferViewSet, "partial_update", 200),
+    "offer_archive": (OfferViewSet, "archive", 200),
+    "offer_restore": (OfferViewSet, "restore", 200),
+    "prices_list": (OfferPriceViewSet, "list", 200),
+    "price_create": (OfferPriceViewSet, "create", 201),
+    "comparison": (RequirementComparisonViewSet, "retrieve", 200),
 }
 
 
@@ -321,9 +374,29 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
         project=project, name="MatrixSupplier", supplier_type="retailer"
     )
     branch = SupplierBranch.objects.create(project=project, supplier=supplier, name="MatrixBranch")
+    option = ProductOption.objects.create(
+        project=project, requirement=requirement, name="MatrixOption", status="approved"
+    )
+    offer = Offer.objects.create(project=project, option=option, supplier=supplier)
+    offer2 = Offer.objects.create(project=project, option=option, supplier=supplier)
+    option.preferred_offer = offer
+    option.save(update_fields=["preferred_offer", "updated_at"])
+    price = OfferPrice.objects.create(
+        project=project,
+        offer=offer,
+        amount="10.0000",
+        currency="GBP",
+        tax_basis="inclusive",
+        captured_on="2026-01-01",
+        created_by=owner,
+    )
     return {
         "supplier": supplier,
         "branch": branch,
+        "option": option,
+        "offer": offer,
+        "offer2": offer2,
+        "price": price,
         "asset": asset,
         "asset_link": asset_link,
         "project": project,
@@ -1164,6 +1237,244 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
             "expired": 404,
         },
     ),
+    (
+        "options_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "option_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "option_detail",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "option_patch",
+        "PATCH",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "option_status",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "option_archive",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "option_restore",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "option_preferred",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "offers_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "offer_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "offer_detail",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "offer_patch",
+        "PATCH",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "offer_archive",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "offer_restore",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "prices_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "price_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "comparison",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
 ]
 
 ACTORS = ["owner", "editor", "builder", "viewer", "anonymous", "nonmember", "revoked", "expired"]
@@ -1403,6 +1714,92 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
             client,
             f"/api/v1/projects/{pid}/suppliers/{scenario['supplier'].id}/branches/{scenario['branch'].id}/restore/",
             {},
+        )
+    if route_key == "options_list":
+        return client.get(f"/api/v1/projects/{pid}/options/")
+    if route_key == "option_create":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/options/",
+            {"name": "MatrixNewOption", "requirement": str(scenario["requirement"].id)},
+        )
+    if route_key == "option_detail":
+        return client.get(f"/api/v1/projects/{pid}/options/{scenario['option'].id}/")
+    if route_key == "option_patch":
+        return patch(
+            client,
+            f"/api/v1/projects/{pid}/options/{scenario['option'].id}/",
+            {"name": "RenamedOption"},
+            format="json",
+        )
+    if route_key == "option_status":
+        ProductOption.objects.filter(id=scenario["option"].id).update(status="candidate")
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/options/{scenario['option'].id}/status/",
+            {"to": "shortlisted"},
+        )
+    if route_key == "option_archive":
+        return post(client, f"/api/v1/projects/{pid}/options/{scenario['option'].id}/archive/", {})
+    if route_key == "option_restore":
+        ProductOption.objects.filter(id=scenario["option"].id).update(
+            archived_at=scenario["project"].created_at
+        )
+        return post(client, f"/api/v1/projects/{pid}/options/{scenario['option'].id}/restore/", {})
+    if route_key == "option_preferred":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/options/{scenario['option'].id}/preferred-offer/",
+            {"offer": str(scenario["offer2"].id)},
+        )
+    if route_key == "offers_list":
+        return client.get(f"/api/v1/projects/{pid}/options/{scenario['option'].id}/offers/")
+    if route_key == "offer_create":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/options/{scenario['option'].id}/offers/",
+            {"supplier": str(scenario["supplier"].id)},
+        )
+    if route_key == "offer_detail":
+        return client.get(
+            f"/api/v1/projects/{pid}/options/{scenario['option'].id}/offers/{scenario['offer'].id}/"
+        )
+    if route_key == "offer_patch":
+        return patch(
+            client,
+            f"/api/v1/projects/{pid}/options/{scenario['option'].id}/offers/{scenario['offer'].id}/",
+            {"supplier_sku": "SKU-1"},
+            format="json",
+        )
+    if route_key == "offer_archive":
+        ProductOption.objects.filter(id=scenario["option"].id).update(preferred_offer=None)
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/options/{scenario['option'].id}/offers/{scenario['offer'].id}/archive/",
+            {},
+        )
+    if route_key == "offer_restore":
+        Offer.objects.filter(id=scenario["offer"].id).update(
+            archived_at=scenario["project"].created_at
+        )
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/options/{scenario['option'].id}/offers/{scenario['offer'].id}/restore/",
+            {},
+        )
+    if route_key == "prices_list":
+        return client.get(
+            f"/api/v1/projects/{pid}/options/{scenario['option'].id}/offers/{scenario['offer'].id}/prices/"
+        )
+    if route_key == "price_create":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/options/{scenario['option'].id}/offers/{scenario['offer'].id}/prices/",
+            {"amount": "11.0000", "currency": "GBP", "captured_on": "2026-01-02"},
+        )
+    if route_key == "comparison":
+        return client.get(
+            f"/api/v1/projects/{pid}/requirements/{scenario['requirement'].id}/comparison/"
         )
     raise AssertionError(route_key)
 

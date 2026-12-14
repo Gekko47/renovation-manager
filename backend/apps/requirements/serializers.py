@@ -88,6 +88,7 @@ class RequirementSerializer(_ExternalRedactionMixin, serializers.ModelSerializer
     )
     category = ProjectScopedPrimaryKeyRelatedField(queryset=Category.objects.all())
     allowed_transitions = serializers.SerializerMethodField()
+    option_counts = serializers.SerializerMethodField()
 
     class Meta:
         model = Requirement
@@ -112,6 +113,7 @@ class RequirementSerializer(_ExternalRedactionMixin, serializers.ModelSerializer
             "archived_at",
             "archived_by",
             "allowed_transitions",
+            "option_counts",
             "created_at",
             "updated_at",
         ]
@@ -126,6 +128,15 @@ class RequirementSerializer(_ExternalRedactionMixin, serializers.ModelSerializer
             "created_at",
             "updated_at",
         ]
+
+    @extend_schema_field(serializers.DictField(child=serializers.IntegerField()))
+    def get_option_counts(self, obj: Any) -> dict[str, int]:
+        return {
+            "candidate": int(getattr(obj, "option_counts_candidate", 0) or 0),
+            "shortlisted": int(getattr(obj, "option_counts_shortlisted", 0) or 0),
+            "rejected": int(getattr(obj, "option_counts_rejected", 0) or 0),
+            "approved": int(getattr(obj, "option_counts_approved", 0) or 0),
+        }
 
     @extend_schema_field(serializers.ListField(child=serializers.CharField()))
     def get_allowed_transitions(self, obj: Any) -> list[str]:

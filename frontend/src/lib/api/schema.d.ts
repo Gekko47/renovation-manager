@@ -650,6 +650,182 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/options/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_options_list"];
+        put?: never;
+        post: operations["projects_options_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/options/{option_id}/offers/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_options_offers_list"];
+        put?: never;
+        post: operations["projects_options_offers_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/options/{option_id}/offers/{offer_id}/prices/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_options_offers_prices_list"];
+        put?: never;
+        post: operations["projects_options_offers_prices_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/options/{option_id}/offers/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_options_offers_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["projects_options_offers_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/options/{option_id}/offers/{id}/archive/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_options_offers_archive_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/options/{option_id}/offers/{id}/restore/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_options_offers_restore_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/options/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_options_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["projects_options_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/options/{id}/archive/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_options_archive_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/options/{id}/preferred-offer/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_options_preferred_offer_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/options/{id}/restore/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_options_restore_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/options/{id}/status/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_options_status_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/requirements/": {
         parameters: {
             query?: never;
@@ -692,6 +868,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["projects_requirements_archive_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/requirements/{id}/comparison/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_requirements_comparison_retrieve"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -993,6 +1185,20 @@ export interface components {
             /** Format: date-time */
             readonly created_at: string;
         };
+        /**
+         * @description * `unknown` - Unknown
+         *     * `in_stock` - In stock
+         *     * `to_order` - To order
+         *     * `discontinued` - Discontinued
+         * @enum {string}
+         */
+        AvailabilityEnum: "unknown" | "in_stock" | "to_order" | "discontinued";
+        BranchSummary: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+            readonly address: string;
+        };
         Category: {
             /** Format: uuid */
             readonly id: string;
@@ -1010,6 +1216,60 @@ export interface components {
             /** Format: date-time */
             readonly updated_at: string;
         };
+        Comparison: {
+            /** Format: uuid */
+            readonly requirement_id: string;
+            readonly requirement_name: string;
+            /** Format: decimal */
+            readonly quantity: string;
+            readonly unit: string;
+            readonly project_currency: string;
+            readonly price_basis: components["schemas"]["PriceBasisEnum"];
+            readonly foreign_currency_prices: number;
+            readonly options: components["schemas"]["ComparisonOption"][];
+        };
+        ComparisonOption: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+            readonly manufacturer: string;
+            readonly model_number: string;
+            readonly sku: string;
+            readonly barcode: string;
+            readonly status: components["schemas"]["StatusD52Enum"];
+            readonly product_url: string;
+            readonly specifications: unknown;
+            /** Format: decimal */
+            readonly width: string | null;
+            /** Format: decimal */
+            readonly height: string | null;
+            /** Format: decimal */
+            readonly depth: string | null;
+            readonly dimension_unit: components["schemas"]["DimensionUnitEnum"];
+            /** Format: uuid */
+            readonly preferred_offer_id: string | null;
+            readonly supplier: components["schemas"]["SupplierSummary"] | null;
+            readonly branch: components["schemas"]["BranchSummary"] | null;
+            readonly price: components["schemas"]["ComparisonPrice"] | null;
+            /** Format: decimal */
+            readonly converted_unit_price: string | null;
+            /** Format: decimal */
+            readonly line_total: string | null;
+            readonly unpriced: boolean;
+        };
+        ComparisonPrice: {
+            /** Format: decimal */
+            readonly amount: string;
+            readonly currency: string;
+            readonly tax_basis: components["schemas"]["TaxBasisEnum"];
+            /** Format: decimal */
+            readonly tax_rate: string;
+            /** Format: date */
+            readonly captured_on: string;
+            /** Format: date */
+            readonly valid_until: string | null;
+            readonly source: components["schemas"]["SourceEnum"];
+        };
         Dashboard: {
             by_status: {
                 [key: string]: number;
@@ -1021,6 +1281,14 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /**
+         * @description * `mm` - Millimetres
+         *     * `cm` - Centimetres
+         *     * `m` - Metres
+         *     * `in` - Inches
+         * @enum {string}
+         */
+        DimensionUnitEnum: "mm" | "cm" | "m" | "in";
         Health: {
             status: string;
         };
@@ -1184,6 +1452,64 @@ export interface components {
         };
         /** @enum {unknown} */
         NullEnum: null;
+        Offer: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly project: string;
+            /** Format: uuid */
+            readonly option: string;
+            /** Format: uuid */
+            supplier: string;
+            /** Format: uuid */
+            branch?: string | null;
+            supplier_sku?: string;
+            availability?: components["schemas"]["AvailabilityEnum"];
+            /** Format: int64 */
+            lead_time_days?: number | null;
+            internal_notes?: string;
+            readonly supplier_summary: components["schemas"]["SupplierSummary"] | null;
+            readonly branch_summary: components["schemas"]["BranchSummary"] | null;
+            /** Format: date-time */
+            readonly archived_at: string | null;
+            /** Format: uuid */
+            readonly archived_by: string | null;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
+        OfferPrice: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly project: string;
+            /** Format: uuid */
+            readonly offer: string;
+            /** Format: decimal */
+            amount: string;
+            currency: string;
+            tax_basis?: components["schemas"]["TaxBasisEnum"];
+            /** Format: decimal */
+            tax_rate?: string | null;
+            /** Format: date */
+            captured_on: string;
+            /** Format: date */
+            valid_until?: string | null;
+            source?: components["schemas"]["SourceEnum"];
+            source_reference?: string;
+            /** Format: uuid */
+            readonly created_by: string;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
+        OptionStatusTransition: {
+            to: components["schemas"]["ToD52Enum"];
+            /** @default  */
+            reason: string;
+        };
         PaginatedAuditEventList: {
             /** @example 123 */
             count: number;
@@ -1273,6 +1599,51 @@ export interface components {
              */
             previous?: string | null;
             results: components["schemas"]["Membership"][];
+        };
+        PaginatedOfferList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["Offer"][];
+        };
+        PaginatedOfferPriceList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["OfferPrice"][];
+        };
+        PaginatedProductOptionList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["ProductOption"][];
         };
         PaginatedProjectList: {
             /** @example 123 */
@@ -1442,6 +1813,82 @@ export interface components {
             /** Format: date-time */
             readonly created_at?: string;
         };
+        PatchedOffer: {
+            /** Format: uuid */
+            readonly id?: string;
+            /** Format: uuid */
+            readonly project?: string;
+            /** Format: uuid */
+            readonly option?: string;
+            /** Format: uuid */
+            supplier?: string;
+            /** Format: uuid */
+            branch?: string | null;
+            supplier_sku?: string;
+            availability?: components["schemas"]["AvailabilityEnum"];
+            /** Format: int64 */
+            lead_time_days?: number | null;
+            internal_notes?: string;
+            readonly supplier_summary?: components["schemas"]["SupplierSummary"] | null;
+            readonly branch_summary?: components["schemas"]["BranchSummary"] | null;
+            /** Format: date-time */
+            readonly archived_at?: string | null;
+            /** Format: uuid */
+            readonly archived_by?: string | null;
+            /** Format: date-time */
+            readonly created_at?: string;
+            /** Format: date-time */
+            readonly updated_at?: string;
+        };
+        PatchedProductOption: {
+            /** Format: uuid */
+            readonly id?: string;
+            /** Format: uuid */
+            readonly project?: string;
+            /** Format: uuid */
+            requirement?: string | null;
+            is_draft?: boolean;
+            name?: string;
+            description?: string;
+            manufacturer?: string;
+            model_number?: string;
+            sku?: string;
+            barcode?: string;
+            range_name?: string;
+            variant?: string;
+            style?: string;
+            colour?: string;
+            colour_code?: string;
+            finish?: string;
+            material?: string;
+            /** Format: decimal */
+            width?: string | null;
+            /** Format: decimal */
+            height?: string | null;
+            /** Format: decimal */
+            depth?: string | null;
+            dimension_unit?: components["schemas"]["DimensionUnitEnum"];
+            specifications?: unknown;
+            warranty_info?: string;
+            certifications?: string;
+            product_url?: string;
+            installation_notes?: string;
+            technical_notes?: string;
+            internal_notes?: string;
+            readonly status?: components["schemas"]["StatusD52Enum"];
+            readonly rejection_reason?: string;
+            /** Format: uuid */
+            readonly preferred_offer?: string | null;
+            /** Format: date-time */
+            readonly archived_at?: string | null;
+            /** Format: uuid */
+            readonly archived_by?: string | null;
+            readonly allowed_transitions?: string[];
+            /** Format: date-time */
+            readonly created_at?: string;
+            /** Format: date-time */
+            readonly updated_at?: string;
+        };
         /** @description Pop internal-only / price fields for external members lacking rights. */
         PatchedProject: {
             /** Format: uuid */
@@ -1477,8 +1924,8 @@ export interface components {
             quantity?: string;
             unit?: components["schemas"]["UnitEnum"];
             priority?: components["schemas"]["PriorityEnum"];
-            readonly status?: components["schemas"]["ToEnum"];
-            readonly status_before_pause?: (components["schemas"]["ToEnum"] | components["schemas"]["NullEnum"]) | null;
+            readonly status?: components["schemas"]["ToStatusEnum"];
+            readonly status_before_pause?: (components["schemas"]["ToStatusEnum"] | components["schemas"]["NullEnum"]) | null;
             /** Format: decimal */
             estimated_unit_cost?: string | null;
             /** Format: date */
@@ -1492,6 +1939,9 @@ export interface components {
             /** Format: uuid */
             readonly archived_by?: string | null;
             readonly allowed_transitions?: string[];
+            readonly option_counts?: {
+                [key: string]: number;
+            };
             /** Format: date-time */
             readonly created_at?: string;
             /** Format: date-time */
@@ -1565,6 +2015,10 @@ export interface components {
             /** Format: date-time */
             readonly updated_at?: string;
         };
+        PreferredOffer: {
+            /** Format: uuid */
+            offer: string;
+        };
         /**
          * @description * `inclusive` - Inclusive
          *     * `exclusive` - Exclusive
@@ -1579,6 +2033,55 @@ export interface components {
          * @enum {string}
          */
         PriorityEnum: "low" | "normal" | "high" | "critical";
+        ProductOption: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly project: string;
+            /** Format: uuid */
+            requirement?: string | null;
+            is_draft?: boolean;
+            name: string;
+            description?: string;
+            manufacturer?: string;
+            model_number?: string;
+            sku?: string;
+            barcode?: string;
+            range_name?: string;
+            variant?: string;
+            style?: string;
+            colour?: string;
+            colour_code?: string;
+            finish?: string;
+            material?: string;
+            /** Format: decimal */
+            width?: string | null;
+            /** Format: decimal */
+            height?: string | null;
+            /** Format: decimal */
+            depth?: string | null;
+            dimension_unit?: components["schemas"]["DimensionUnitEnum"];
+            specifications?: unknown;
+            warranty_info?: string;
+            certifications?: string;
+            product_url?: string;
+            installation_notes?: string;
+            technical_notes?: string;
+            internal_notes?: string;
+            readonly status: components["schemas"]["StatusD52Enum"];
+            readonly rejection_reason: string;
+            /** Format: uuid */
+            readonly preferred_offer: string | null;
+            /** Format: date-time */
+            readonly archived_at: string | null;
+            /** Format: uuid */
+            readonly archived_by: string | null;
+            readonly allowed_transitions: string[];
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
         /** @description Pop internal-only / price fields for external members lacking rights. */
         Project: {
             /** Format: uuid */
@@ -1646,8 +2149,8 @@ export interface components {
             quantity: string;
             unit?: components["schemas"]["UnitEnum"];
             priority?: components["schemas"]["PriorityEnum"];
-            readonly status: components["schemas"]["ToEnum"];
-            readonly status_before_pause: (components["schemas"]["ToEnum"] | components["schemas"]["NullEnum"]) | null;
+            readonly status: components["schemas"]["ToStatusEnum"];
+            readonly status_before_pause: (components["schemas"]["ToStatusEnum"] | components["schemas"]["NullEnum"]) | null;
             /** Format: decimal */
             estimated_unit_cost?: string | null;
             /** Format: date */
@@ -1661,6 +2164,9 @@ export interface components {
             /** Format: uuid */
             readonly archived_by: string | null;
             readonly allowed_transitions: string[];
+            readonly option_counts: {
+                [key: string]: number;
+            };
             /** Format: date-time */
             readonly created_at: string;
             /** Format: date-time */
@@ -1673,8 +2179,8 @@ export interface components {
             readonly project: string;
             /** Format: uuid */
             readonly requirement: string;
-            readonly from_status: components["schemas"]["ToEnum"];
-            readonly to_status: components["schemas"]["ToEnum"];
+            readonly from_status: components["schemas"]["ToStatusEnum"];
+            readonly to_status: components["schemas"]["ToStatusEnum"];
             /** Format: uuid */
             readonly actor: string;
             readonly reason: string;
@@ -1729,11 +2235,28 @@ export interface components {
          */
         RoomTypeEnum: "bedroom" | "bathroom" | "kitchen" | "living_room" | "dining_room" | "hallway" | "utility" | "office" | "garage" | "loft" | "basement" | "external" | "whole_house" | "other";
         /**
+         * @description * `manual` - Manual
+         *     * `quote` - Quote
+         *     * `website` - Website
+         *     * `in_store` - In store
+         *     * `other` - Other
+         * @enum {string}
+         */
+        SourceEnum: "manual" | "quote" | "website" | "in_store" | "other";
+        /**
          * @description * `active` - Active
          *     * `archived` - Archived
          * @enum {string}
          */
         Status244Enum: "active" | "archived";
+        /**
+         * @description * `candidate` - Candidate
+         *     * `shortlisted` - Shortlisted
+         *     * `rejected` - Rejected
+         *     * `approved` - Approved
+         * @enum {string}
+         */
+        StatusD52Enum: "candidate" | "shortlisted" | "rejected" | "approved";
         Supplier: {
             /** Format: uuid */
             readonly id: string;
@@ -1781,6 +2304,14 @@ export interface components {
             /** Format: date-time */
             readonly updated_at: string;
         };
+        SupplierSummary: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+            readonly website: string;
+            readonly phone: string;
+            readonly email: string;
+        };
         /**
          * @description * `retailer` - Retailer
          *     * `manufacturer` - Manufacturer
@@ -1802,6 +2333,20 @@ export interface components {
          */
         TargetTypeEnum: "room" | "requirement" | "product_option" | "offer" | "supplier" | "supplier_visit" | "purchase_order";
         /**
+         * @description * `inclusive` - Inclusive
+         *     * `exclusive` - Exclusive
+         * @enum {string}
+         */
+        TaxBasisEnum: "inclusive" | "exclusive";
+        /**
+         * @description * `candidate` - Candidate
+         *     * `shortlisted` - Shortlisted
+         *     * `rejected` - Rejected
+         *     * `approved` - Approved
+         * @enum {string}
+         */
+        ToD52Enum: "candidate" | "shortlisted" | "rejected" | "approved";
+        /**
          * @description * `to_research` - To research
          *     * `researching` - Researching
          *     * `options_available` - Options available
@@ -1817,7 +2362,7 @@ export interface components {
          *     * `cancelled` - Cancelled
          * @enum {string}
          */
-        ToEnum: "to_research" | "researching" | "options_available" | "shortlisted" | "awaiting_decision" | "approved" | "ready_to_purchase" | "ordered" | "partially_delivered" | "delivered" | "installed" | "on_hold" | "cancelled";
+        ToStatusEnum: "to_research" | "researching" | "options_available" | "shortlisted" | "awaiting_decision" | "approved" | "ready_to_purchase" | "ordered" | "partially_delivered" | "delivered" | "installed" | "on_hold" | "cancelled";
         TotpConfirm: {
             code: string;
         };
@@ -1830,7 +2375,7 @@ export interface components {
             provisioning_uri: string;
         };
         Transition: {
-            to: components["schemas"]["ToEnum"];
+            to: components["schemas"]["ToStatusEnum"];
             /** @default  */
             reason: string;
         };
@@ -3077,6 +3622,452 @@ export interface operations {
             };
         };
     };
+    projects_options_list: {
+        parameters: {
+            query?: {
+                archived?: boolean;
+                include_rejected?: boolean;
+                is_draft?: boolean;
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                requirement?: string;
+                /** @description A search term. */
+                search?: string;
+                /**
+                 * @description * `candidate` - Candidate
+                 *     * `shortlisted` - Shortlisted
+                 *     * `rejected` - Rejected
+                 *     * `approved` - Approved
+                 */
+                status?: "approved" | "candidate" | "rejected" | "shortlisted";
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedProductOptionList"];
+                };
+            };
+        };
+    };
+    projects_options_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductOption"];
+                "application/x-www-form-urlencoded": components["schemas"]["ProductOption"];
+                "multipart/form-data": components["schemas"]["ProductOption"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductOption"];
+                };
+            };
+        };
+    };
+    projects_options_offers_list: {
+        parameters: {
+            query?: {
+                archived?: boolean;
+                /**
+                 * @description * `unknown` - Unknown
+                 *     * `in_stock` - In stock
+                 *     * `to_order` - To order
+                 *     * `discontinued` - Discontinued
+                 */
+                availability?: "discontinued" | "in_stock" | "to_order" | "unknown";
+                branch?: string;
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+                supplier?: string;
+            };
+            header?: never;
+            path: {
+                option_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedOfferList"];
+                };
+            };
+        };
+    };
+    projects_options_offers_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                option_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Offer"];
+                "application/x-www-form-urlencoded": components["schemas"]["Offer"];
+                "multipart/form-data": components["schemas"]["Offer"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Offer"];
+                };
+            };
+        };
+    };
+    projects_options_offers_prices_list: {
+        parameters: {
+            query?: {
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+            };
+            header?: never;
+            path: {
+                offer_id: string;
+                option_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedOfferPriceList"];
+                };
+            };
+        };
+    };
+    projects_options_offers_prices_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                offer_id: string;
+                option_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfferPrice"];
+                "application/x-www-form-urlencoded": components["schemas"]["OfferPrice"];
+                "multipart/form-data": components["schemas"]["OfferPrice"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OfferPrice"];
+                };
+            };
+        };
+    };
+    projects_options_offers_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                option_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Offer"];
+                };
+            };
+        };
+    };
+    projects_options_offers_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                option_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedOffer"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedOffer"];
+                "multipart/form-data": components["schemas"]["PatchedOffer"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Offer"];
+                };
+            };
+        };
+    };
+    projects_options_offers_archive_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                option_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Offer"];
+                };
+            };
+        };
+    };
+    projects_options_offers_restore_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                option_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Offer"];
+                };
+            };
+        };
+    };
+    projects_options_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductOption"];
+                };
+            };
+        };
+    };
+    projects_options_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedProductOption"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedProductOption"];
+                "multipart/form-data": components["schemas"]["PatchedProductOption"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductOption"];
+                };
+            };
+        };
+    };
+    projects_options_archive_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductOption"];
+                };
+            };
+        };
+    };
+    projects_options_preferred_offer_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreferredOffer"];
+                "application/x-www-form-urlencoded": components["schemas"]["PreferredOffer"];
+                "multipart/form-data": components["schemas"]["PreferredOffer"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductOption"];
+                };
+            };
+        };
+    };
+    projects_options_restore_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductOption"];
+                };
+            };
+        };
+    };
+    projects_options_status_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OptionStatusTransition"];
+                "application/x-www-form-urlencoded": components["schemas"]["OptionStatusTransition"];
+                "multipart/form-data": components["schemas"]["OptionStatusTransition"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductOption"];
+                };
+            };
+        };
+    };
     projects_requirements_list: {
         parameters: {
             query?: {
@@ -3228,6 +4219,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Requirement"];
+                };
+            };
+        };
+    };
+    projects_requirements_comparison_retrieve: {
+        parameters: {
+            query?: {
+                /** @description Include rejected options (internal members only). */
+                include_rejected?: boolean;
+            };
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Comparison"];
                 };
             };
         };

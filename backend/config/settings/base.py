@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     "apps.media",
     "apps.suppliers",
     "apps.requirements",
+    "apps.products",
     "apps.dashboard",
 ]
 

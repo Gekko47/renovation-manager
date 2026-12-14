@@ -21,6 +21,22 @@
 ---
 
 
+## Phase 6: products, offers and prices (ADR 0019)
+
+All under `/api/v1/projects/{pid}/`. Reads (`project.view`) are filtered by `visible_to`; writes require `catalog.write`; price-history list requires `prices.view`; price create requires `catalog.write`. No `PUT`/`DELETE`. Decimals are strings; `preferred_offer` is nullable (`string | null`).
+
+- `GET|POST options/` — filters `requirement`, `status`, `is_draft`, `archived`, `include_rejected` (boolean, default false; internal members only — rejected options are excluded by default), `search` (name/manufacturer/model_number/sku/barcode, never `internal_notes`), ordering `-created_at`/`name`. Create requires `requirement` unless `is_draft=true`.
+- `GET|PATCH options/{id}/` — PATCH cannot complete a draft (`is_draft=false` or setting a new requirement on a draft → 400) nor set `is_draft=true` on a non-draft, until Phase 13.
+- `POST options/{id}/status/` — body `{to, reason?}`; manual transitions only (`candidate↔shortlisted`, `candidate|shortlisted→rejected`, `rejected→candidate`); anything else (incl. any `approved` transition) → 409 `invalid_transition`. The reason is stored only on the status event.
+- `POST options/{id}/preferred-offer/` — body `{offer}`; offer must belong to the same option/project and be non-archived.
+- `POST options/{id}/archive/`, `POST options/{id}/restore/` — double-archive / restore-of-active → 409.
+- `GET|POST options/{option_id}/offers/` — filters `supplier`, `branch`, `availability`, `archived`. The first offer becomes preferred automatically. A hidden option (external + non-approved) → 404, indistinguishable from a nonexistent UUID.
+- `GET|PATCH options/{option_id}/offers/{id}/`, `POST …/offers/{id}/archive/` (archiving the preferred offer → 409), `POST …/offers/{id}/restore/`.
+- `GET|POST options/{option_id}/offers/{offer_id}/prices/` — append-only (no PATCH/DELETE); list ordering `-captured_on, -created_at`; `amount` Decimal(12,4) ≥0, `tax_rate` Decimal(5,2) nullable 0–100 (null = project default), `currency` 3-letter, `valid_until ≥ captured_on`. A hidden offer → 404.
+- `GET requirements/{id}/comparison/?include_rejected=false` — side-by-side comparison. Response: `{requirement_id, requirement_name, quantity, unit, project_currency, price_basis, foreign_currency_prices, options[]}` where each option is `{id, name, manufacturer, model_number, sku, barcode, status, product_url, specifications, width, height, depth, dimension_unit, preferred_offer_id, supplier{id,name,website,phone,email}|null, branch{id,name,address}|null, price{amount,currency,tax_basis,tax_rate,captured_on,valid_until,source}|null, converted_unit_price|null, line_total|null, unpriced}`. Ordering: approved, shortlisted, candidate, then created; rejected excluded unless `include_rejected=true` (internal only); drafts always excluded. `unpriced=true` when there is no preferred offer, no current price, or the current price is in a foreign currency (raw price still shown, converted/line totals null, counted in `foreign_currency_prices`). Without `prices.view` (external): approved options only, `price`/`converted_unit_price`/`line_total` are null, `unpriced` is neutral `false` for every option and `foreign_currency_prices` is 0.
+
+Frontend consumes these via generated types only (`features/products/api.ts`); the browser talks only to the frontend origin through the existing `/api/v1/…` proxy.
+
 ## Phase 5: suppliers and branches (ADR 0018)
 
 All under `/api/v1/projects/{pid}/`. Reads require `internal.view`; writes require `catalog.write`; external members get 403 on every supplier/branch route. No `PUT`/`DELETE`.

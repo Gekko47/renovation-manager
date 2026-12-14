@@ -322,11 +322,14 @@ def test_currency_locked_stub_model_and_absent_models(monkeypatch: Any) -> None:
 
     owner = make_user("owner@example.com")
     project = make_project(owner)
-    # Models absent in this deployment -> not locked.
+    # No prices/allocations/orders yet -> not locked. Phase 6 installed
+    # products (OfferPrice exists but empty); budgets/purchasing absent.
     assert services.project_currency_locked(project) is False
     # is_installed expects dotted path; short label is not installed name.
     assert django_apps.is_installed("products") is False
-    assert django_apps.is_installed("apps.products") is False
+    assert django_apps.is_installed("apps.products") is True
+    assert django_apps.is_installed("apps.budgets") is False
+    assert django_apps.is_installed("apps.purchasing") is False
 
     class _QS:
         def exists(self) -> bool:

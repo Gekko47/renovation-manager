@@ -18,7 +18,8 @@ Resume point: read this file + `AGENTS.md`, continue from first unfinished phase
 | 2 Projects, members, invitations, audit | Done | 2026-12-14 | `make ci` PASS observed locally (backend 241, frontend 36, infra 2; ruff/mypy/eslint/tsc/layers/schema-check/compose-check clean); `make e2e` PASS (5 Playwright tests incl. Phase 2 journey + axe); `makemigrations --check` clean. GitHub CI run #10 green observed on HEAD `790ed13` (= `phase-4` tag commit; expert review 2026-12-14). Local tags `phase-0`..`phase-4` exist but are NOT pushed. See Phase 2 verification below. |
 | 3 Rooms, categories, requirements, dashboard | Done (committed and tagged `phase-3` locally; tag not pushed) | 2026-12-14 | Independent review APPROVE-WITH-FIXES F1–F8 fixed (see Phase 3 verification). `make ci` PASS (backend 437, frontend 41, infra 2); `make e2e` PASS (6 tests incl. Phase 3 journey + archive→restore + axe desktop/360px list/detail/room-detail); `makemigrations --check` clean. GitHub CI run #10 green on `790ed13` (see Phase 2 row). See Phase 3 verification below. |
 | 4 Media and documents | Done (committed and tagged `phase-4` locally; tag not pushed) | 2026-12-14 | ADR 0017 + review-fix addendum. Final fix-and-gate pass observed locally: `make ci` PASS exit 0 (backend 551 passed + 1 integration skipped, frontend 48, infra 2); `make e2e` PASS exit 0 (7 tests incl. journey 3 + axe); `makemigrations --check` clean. Real ClamAV unavailable locally — integration test skipped, not claimed (see BLOCKERS.md). GitHub CI run #10 green observed on HEAD `790ed13` (= `phase-4`); local tags `phase-0`..`phase-4` are NOT pushed. See Phase 4 verification below. |
-| 5 Suppliers and branches | Done (expert-review fix pass complete; commit/tag deferred to orchestrator) | 2026-12-14 | ADR 0018 + addendum. Backend + frontend slices complete; review findings M1–M2/L1–L11 fixed (see Phase 5 verification). `make ci` PASS (backend 661 passed + 1 skipped, frontend 60, infra 2); `make e2e` PASS (8 tests incl. extended Phase 5 journey); `makemigrations --check` clean. No commit/tag/push in fix subtask. |
+| 5 Suppliers and branches | Done (committed and tagged `phase-5` locally; tag not pushed) | 2026-12-14 | ADR 0018 + addendum. Backend + frontend slices complete; review findings M1–M2/L1–L11 fixed (see Phase 5 verification). `make ci` PASS (backend 661 passed + 1 skipped, frontend 60, infra 2); `make e2e` PASS (8 tests incl. extended Phase 5 journey); `makemigrations --check` clean. Local tags `phase-0`..`phase-5` exist (verified via `git tag`); HEAD is the Phase 5 commit. |
+| 6 Products, offers and prices | Done (committed and tagged `phase-6` locally; tag not pushed) | 2026-12-14 | ADR 0019. Backend + frontend slices complete; expert-review BLOCKING 1–3, MAJOR 4–5 and cheap MINOR 6–9 fixed (see Phase 6 verification). `make ci` PASS (backend 851 passed + 1 skipped, frontend 77, infra 2); `make e2e` PASS (9 tests incl. Phase 6 journey); `makemigrations --check` clean. GitHub-green for `phase-6` NOT claimed (no push performed). |
 
 ## Phase 0 verification (actual results)
 - Preflight (`scripts/preflight.sh`): PASS (exit 0; docker reported missing).
@@ -329,3 +330,65 @@ Exact observed results (fix pass, local; GitHub CI NOT claimed — no push perfo
 - [x] Docs updated — DATA_MODEL/ARCHITECTURE (incl. L11 cycle)/SECURITY/TESTING/EXTENDING (L10)/CHANGELOG, ADR 0018 addendum, this file.
 
 No commit/tag/push performed in the fix subtask (orchestrator gate). GitHub-green NOT claimed.
+
+## Phase 6 — task list (2026-12-14, ADR 0019) — backend + frontend slices
+
+Backend and frontend vertical slices complete; expert implementation review verdict APPROVE-WITH-FIXES, with BLOCKING 1–3, MAJOR 4–5 and cheap MINOR 6–9 fixed in the final pass (see Phase 6 verification below). Adopted decisions B1–B8 + M3–M7/M9/M10/m2/m3/m5/m7 recorded in ADR 0019 before coding.
+
+| # | Task | Acceptance |
+|---|---|---|
+| 6.1 | ADR 0019 + this task list (§0.3 step 1) | decisions recorded; Phase 5 row corrected from git tags only |
+| 6.2 | `products` app (layer 6, between requirements and suppliers sub-layer): `ProductOption`/`OptionStatusEvent`/`Offer`/`OfferPrice`, `workflow.py`, migrations, `.importlinter`, `INSTALLED_APPS`, root urls, media `ready()` hooks (`product_option`, `offer`) | migrations clean; `make layers` KEPT; CHECK draft constraint |
+| 6.3 | Selectors: `visible_to` (options/offers/prices), `current_price`, unit-price helper (§4.4), comparison selector, requirement `option_counts` via guarded lazy app-registry lookup (no products import in requirements) | external approved-only; no N+1 |
+| 6.4 | Services (all writes `transaction.atomic()`, audit same transaction): option/offer CRUD+archive/restore, status change (event row), preferred offer (first-offer auto-preferred under option row lock), offer price append | cross-project/archived parents rejected; preferred-archive 409; audit ids/enums/amounts only, reason never in audit |
+| 6.5 | Serializers/views: nested options/offers/prices + comparison endpoint, `capability_map` per B1, explicit fields, `ProjectScopedPrimaryKeyRelatedField`, visibility classifications in `projects/visibility.py`, external redaction | 401/403/404 policy; no PUT/DELETE; pagination 50/200 |
+| 6.6 | Backend tests: workflow 16-pair table, GTIN/specs/dimensions/url/price validation, S02/S03/S04 (matrix extension)/S05/S15/S10/S01, query counts, currency lock (m7), audit assertions, double-archive 409 | all pass, no weakening |
+| 6.7 | `make schema` (openapi + frontend types regenerated, not hand-written); `makemigrations --check`; `make layers`; relevant tests; `make ci` if feasible with exact observed result | exact results reported; SQLite row-lock limits noted honestly |
+| 6.8 | Frontend: `features/products/` (api/hooks/schemas/components), routes `/projects/[id]/options/[optId]` and `/projects/[id]/requirements/[reqId]/compare`, options section on requirement detail, media galleries for `product_option`/`offer`, capability-gated UI | generated types only; money display-only strings; confirm dialogs; axe |
+| 6.9 | Frontend unit tests (`products.test.tsx`) + e2e journey 2 (`a-products.spec.ts`: add options, offer + price, compare, reject, restore, axe desktop/360px) | `make e2e` green |
+| 6.10 | Expert-review fix pass: BLOCKING 1–3, MAJOR 4–5, MINOR 6–9 (see verification); docs; `make ci` + `make e2e` gates; commit + tag `phase-6` | exact observed results; no push |
+
+## Phase 6 verification (2026-12-14, expert-review fix pass)
+
+Expert review verdict APPROVE-WITH-FIXES. Fix dispositions:
+
+- **BLOCKING 1 fixed:** `preferred_offer` read-only field is `allow_null=True` (`backend/apps/products/serializers.py`); `make schema` regenerated — `preferred_offer` is nullable in both `backend/openapi.yaml` (`nullable: true`) and `frontend/src/lib/api/schema.d.ts` (`string | null`); the cast at `frontend/src/features/products/components/products.tsx` removed.
+- **BLOCKING 2 fixed:** `include_rejected` is a declared `BooleanFilter` on `ProductOptionFilterSet` and an `@extend_schema` query parameter on `RequirementComparisonViewSet.retrieve` (`backend/apps/products/views.py`); present in both schema files (options list + comparison); the `as never` cast and stale comment in `frontend/src/features/products/api.ts` `getComparison` removed. The other documented Phase-5-precedent body casts (`api.ts` create-option/create-offer, `products.tsx` price-create) remain as accepted debt.
+- **BLOCKING 3 fixed:** `OfferViewSet.list` and `OfferPriceViewSet.list` check existence against `selectors.visible_to(...)`, so an option/offer hidden from the caller (external + non-approved/non-preferred) returns 404 — indistinguishable from a nonexistent UUID — never 200-empty. Regression test `test_external_hidden_option_offers_and_prices_lists_404` (external with `prices.view`: candidate offers/prices lists 404, nonexistent UUIDs 404, approved lists 200).
+- **MAJOR 4 fixed:** `update_option` rejects draft completion via PATCH (`is_draft=false` on a draft, or setting a new requirement on a draft → 400) and rejects `is_draft=true` on a non-draft, until the Phase 13 completion endpoint (ADR B7). Regression test `test_draft_completion_via_patch_rejected` (ordinary draft edits and same-value resends still 200; create with `is_draft=true` still works). The frontend `OptionForm` omits `requirement`/`is_draft` on update (create path unchanged).
+- **MAJOR 5 fixed:** comparison selector forces neutral price-status signals without `prices.view` — `unpriced` is `False` for every option and `foreign_currency_prices` is 0. S05 assertions in `test_s05_external_redaction_and_price_gating` plus dedicated `test_s05_comparison_price_status_neutral_without_prices_view` (foreign-priced and unpriced approved options indistinguishable without `prices.view`; truthful with it).
+- **MINOR 6 fixed:** `archive_offer` locks the option row (`select_for_update`) before the preferred-offer check, mirroring `create_offer`.
+- **MINOR 7 fixed:** comparison query-count test rebuilt over 6 options/offers/prices (2 prices each) with bound ≤12, so a per-option N+1 would breach it.
+- **MINOR 8 fixed:** S05 asserts an external member WITH `prices.view` still gets 403 on price CREATE (`catalog.write` required).
+- **MINOR 9 fixed:** frontend zod `decimalString` caps decimal places (amount ≤4dp matching `DecimalField(12,4)`, tax_rate ≤2dp matching `(5,2)`) and accepts the `.5` form (also in `dimensionSchema`); barcode rejects spaces/control chars matching Python `isprintable()`. Unit tests added in `frontend/tests/unit/products.test.tsx`.
+
+Exact observed results (final pass, local; GitHub CI NOT claimed — no push performed):
+
+- `cd backend && ../.tools/bin/uv run python manage.py makemigrations --check --dry-run` → `No changes detected`, exit 0.
+- `make schema` → exit 0 (spectacular `--validate` 0 errors, 9 pre-existing enum-naming warnings; both schema files regenerated; verified `preferred_offer` nullable + `include_rejected` present in `backend/openapi.yaml` and `frontend/src/lib/api/schema.d.ts`).
+- Targeted: `pytest apps/products/tests/test_products.py -q` → **54 passed**; `vitest run tests/unit/products.test.tsx` → **17 passed**; `tsc --noEmit` clean.
+- `make ci` → **PASS, exit 0** — ruff check + format clean; eslint clean (1 pre-existing warning, 0 errors); mypy strict clean (160 source files); `tsc --noEmit` clean; layers **1 contract KEPT, 0 broken**; backend pytest **851 passed, 1 skipped** (pre-existing real-ClamAV integration self-skip); frontend vitest **77 passed** (12 files); schema-check clean; compose-check OK; infra tests **2 passed**. (Two intermediate failures fixed properly, not weakened: an E501/ruff-format issue in the new views code, and a mypy nullable-access error in the draft guard.)
+- `make e2e` → **PASS, exit 0** — **9 passed** (44.8s) incl. `a-products.spec.ts` Phase 6 journey 2 (add options, offer + price, compare, reject, restore, axe desktop/360px); Docker stack torn down cleanly.
+
+§0.6 checklist audit:
+
+- [x] Every new endpoint authenticated, project-scoped, capability declared — `capability_map` on option/offer/price/comparison viewsets (B1); enforced by capability-map system check + S04 matrix extension.
+- [x] Every serializer FK project-scoped; cross-project references rejected by test — `ProjectScopedPrimaryKeyRelatedField` on requirement/supplier/branch/preferred-offer; S03 tests (foreign supplier/branch/requirement/offer rejected).
+- [x] Multi-record writes in one `transaction.atomic()` service — all writes in `products/services.py` with `audit.record()` in the same transaction; row locks on status/preferred/first-offer/archive-offer.
+- [x] Audited actions write an audit event; no secrets/PII in logs/fixtures/errors — `option.*`/`offer.*`/`offer_price.created` events, ids/enums/amounts only; rejection reason only on `OptionStatusEvent`.
+- [x] `makemigrations --check` clean — observed above; migrations apply on the empty e2e stack (all apps incl. `products` listed/applied).
+- [x] `backend/openapi.yaml` + `frontend/src/lib/api/schema.d.ts` regenerated (`make schema`) — schema-check clean in `make ci`; nullable `preferred_offer` + `include_rejected` verified in both files.
+- [x] Tests for anonymous, non-member, and each role where role-sensitive; permission matrix extended — S02/S03/S04/S05/S15 + BLOCKING-3/MAJOR-4/MAJOR-5 regressions; frontend capability-gating unit tests.
+- [x] New UI keyboard-operable, usable at 360px, passes axe in e2e — native controls + confirmation dialogs; axe desktop/360px in the Phase 6 e2e journey.
+- [x] Docs updated — DATA_MODEL (products field-for-field vs migration)/ARCHITECTURE (layer 6 + `option_counts` lazy lookup)/SECURITY (Phase 6 notes)/API (Phase 6 endpoints)/TESTING/CHANGELOG/IDEAS/EXTENDING, ADR 0019, this file.
+
+Deviations / known limitations:
+
+- **Adjudicated gap 1 — draft completion deferred:** drafts cannot be completed via PATCH (MAJOR 4 guard); the Phase 13 completion endpoint is not built (ADR B7).
+- **Adjudicated gap 2 — `approved` is system-only:** manual transitions to/from `approved` are 409 until Phase 8 decisions; auto-decline of proposed decisions on reject is a documented stub (no speculative cross-app code, ADR B6).
+- **Adjudicated gap 3 — expired price is still current:** current price = latest `(captured_on, created_at)` regardless of `valid_until` (plan followed literally, ADR M3).
+- Accepted Phase-5-precedent body casts remain in `frontend/src/features/products/api.ts` (create option/offer) and the price-create call in `products.tsx` — documented debt, not new casts.
+- Review minors NOT fixed in code, recorded in `docs/IDEAS.md`: DB-level append-only triggers for `OfferPrice`/`OptionStatusEvent`; `current_prices_for_offers` row-unbounded streaming (note for Phase 10/11); per-offer price-history fetching (acceptable v1); no standalone options index route; `PhotoGallery` link-target controls lacking `product_option`/`offer`; supplier-select `internal.view` future-proofing (currently unreachable since all `catalog.write` roles hold `internal.view`).
+- SQLite local test fallback (ADR 0005): row-lock behaviour is exercised on PostgreSQL in CI/e2e, not claimed from SQLite runs.
+
+Committed on `main` and tagged `phase-6` (lightweight, matching `phase-0`..`phase-5`) in this final pass. GitHub-green for `phase-6` is **NOT** claimed — no push performed; push/tag-push and CI observation are the operator's step.
