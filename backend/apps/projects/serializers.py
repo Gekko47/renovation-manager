@@ -93,9 +93,14 @@ class MembershipSerializer(serializers.ModelSerializer[Any]):
 
     def to_representation(self, instance: Any) -> dict[str, Any]:
         data: dict[str, Any] = super().to_representation(instance)
-        # ADR 0025: external members never see other members' identity fields.
+        # ADR 0025: external members never see members' identity fields.
+        # Fail closed: an unresolved or mismatched member context is treated
+        # as external, so no caller can accidentally expose identities.
         member = self.context.get("member")
-        if member is not None and getattr(member, "is_external", False):
+        resolved = member is not None and getattr(member, "project_id", None) == getattr(
+            instance, "project_id", None
+        )
+        if not resolved or getattr(member, "is_external", False):
             for field in ("user", "user_email", "display_name"):
                 data.pop(field, None)
         return data

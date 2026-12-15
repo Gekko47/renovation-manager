@@ -286,4 +286,7 @@ def invitation_accept_view(request: Request, token: str) -> Response:
         password=serializer.validated_data.get("password") or None,
         request_id=_request_id(request),
     )
-    return Response(MembershipSerializer(membership).data, status=status.HTTP_201_CREATED)
+    # Explicit member context (the new membership) keeps the fail-closed
+    # serializer deterministic on the accept path.
+    out = MembershipSerializer(membership, context={"member": membership, "request": request})
+    return Response(out.data, status=status.HTTP_201_CREATED)

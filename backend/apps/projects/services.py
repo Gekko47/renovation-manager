@@ -84,19 +84,15 @@ def _validate_flags(role: str, data: dict[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
-def _active_owner_count(project_id: Any) -> int:
-    now = timezone.now()
-    return (
-        Membership.objects.filter(project_id=project_id, role=Role.OWNER, revoked_at__isnull=True)
-        .filter(expires_at__isnull=True)
-        .count()
-        + Membership.objects.filter(
-            project_id=project_id,
-            role=Role.OWNER,
-            revoked_at__isnull=True,
-            expires_at__gt=now,
-        ).count()
-    )
+def _lock_project_for_owners(project_id: Any) -> Project:
+    """Serialize owner-set changes on the project row (ADR 0025, S16).
+
+    Every mutation that can remove the last non-expiring owner (demote,
+    revoke, finite owner expiry, invitation accept) locks the project row
+    first, so concurrent calls are checked against each other's committed
+    result instead of both observing the pre-change owner set.
+    """
+    return Project.objects.select_for_update().get(id=project_id)
 
 
 def _has_non_expiring_owner(project_id: Any, *, exclude_id: Any = None) -> bool:
@@ -268,6 +264,12 @@ def change_member(
     _ensure_not_archived(project)
     if target.project_id != project.id:
         raise ValidationError({"project": ["Membership belongs to another project."]})
+    # MAJOR-1 race: serialize the last-owner guard on the project row so two
+    # concurrent owner changes cannot each observe the other as non-expiring.
+    locked_project = _lock_project_for_owners(project.id)
+    target = Membership.objects.select_for_update().get(id=target.id)
+    if target.project_id != locked_project.id:
+        raise ValidationError({"project": ["Membership belongs to another project."]})
     new_role = str(data.get("role", target.role))
     merged: dict[str, Any] = {
         "can_approve": target.can_approve,
@@ -339,6 +341,10 @@ def revoke_member(
 ) -> Membership:
     _ensure_not_archived(project)
     if target.project_id != project.id:
+        raise ValidationError({"project": ["Membership belongs to another project."]})
+    locked_project = _lock_project_for_owners(project.id)
+    target = Membership.objects.select_for_update().get(id=target.id)
+    if target.project_id != locked_project.id:
         raise ValidationError({"project": ["Membership belongs to another project."]})
     if target.revoked_at is not None:
         raise ValidationError({"membership": ["Membership is already revoked."]})
@@ -493,7 +499,7 @@ def accept_invitation(
     if invitation is None or not invitation.is_pending_at():
         increment_throttle("invite_accept_ip", ip, 15 * 60)
         raise ValidationError({"token": ["Invitation link is invalid or expired."]})
-    project = invitation.project
+    project = _lock_project_for_owners(invitation.project_id)
     if project.is_archived:
         raise Conflict("Project is archived and read-only.")
     user = getattr(request, "user", None)

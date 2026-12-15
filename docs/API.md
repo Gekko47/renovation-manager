@@ -134,9 +134,12 @@ All under `/api/v1/projects/{pid}/`. No PUT, no DELETE. Decimals are strings.
 ## Phase 12: external access (ADR 0025)
 
 No new endpoints and no response-shape changes. Behaviour pinned in Phase 12:
-`GET /projects/{pid}/members/` redacts `user`/`user_email`/`display_name` for
-external members (builder/viewer); expired memberships are denied on the next
-request (404, indistinguishable from no membership per §5.3) and noted once by
-the daily `note_expired_memberships` task (`membership.expired_noted` audit,
-system actor); setting a finite `expires_at` on, demoting, or revoking an owner
-requires another non-expiring owner (409 otherwise).
+`GET /projects/{pid}/members/` and member detail redact
+`user`/`user_email`/`display_name` for external members (builder/viewer); the
+serializer fails closed without a matching member context. `issued_by_name` on
+shared schedule revisions remains visible to external members as shareable
+document attribution (ADR 0025 addendum). Expired memberships are denied on the
+next request (404, indistinguishable from no membership per §5.3) and noted
+once by the daily `note_expired_memberships` task (`membership.expired_noted`
+audit, system actor); setting a finite `expires_at` on, demoting, or revoking
+an owner requires another non-expiring owner (409 otherwise).

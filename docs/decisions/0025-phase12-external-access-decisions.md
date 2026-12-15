@@ -51,9 +51,10 @@ ambiguous on five points, pinned below.
   lacks the right. Verb sweep asserts viewer writes → 403/404 with no mutation on
   every write route family, and builder cannot approve/decline/propose, reject
   options, or write catalog/orders/budget/members. Money-signal checks: comparison
-  `foreign_currency_prices`/`unpriced` counters, order totals, approved-items
-  prices, budget counters and dashboard budget block are absent without the
-  corresponding capability (existing per-app behaviour re-verified in the sweep).
+  `foreign_currency_prices`/`unpriced` counters are present but neutralized to
+  `0`/`false` without `prices.view`, order totals and approved-items prices are
+  stripped, and the dashboard budget block is omitted without the corresponding
+  capability (existing per-app behaviour re-verified in the sweep).
 - **BLOCKING-4 Member-list redaction.** §5.2 is silent on the members list.
   External members keep `project.view` list access (role/flags of members are
   project metadata they may need), but `MembershipSerializer` redacts `user`,
@@ -77,3 +78,41 @@ ambiguous on five points, pinned below.
 - **MINORs.** 360px viewport in e2e (stricter than §13's 390px); coverage gates
   remain deferred/report-only (ADR 0004) — no percentages claimed; stale
   `PROGRESS.md` "Next" line superseded by the Phase 12 task list.
+
+## Expert-review fix addendum (2026-12-15)
+
+- **MAJOR-1 Last-owner race.** `change_member`, `revoke_member` and
+  `accept_invitation` now take `select_for_update()` on the project row
+  (`_lock_project_for_owners`) before evaluating the non-expiring-owner guard;
+  member operations also row-lock the target membership. Concurrent owner
+  changes therefore serialize and the second observes the first's committed
+  result instead of both reading the pre-change owner set. Two-thread
+  `transaction=True` tests (expiry-vs-expiry and demote-vs-expiry) mirror the
+  S16 barrier pattern, assert `[200, 409]` and that a non-expiring owner
+  remains; they skip on SQLite (no row locks) and run on PostgreSQL in CI.
+- **MAJOR-2 S05 sweep completeness.** The full sweep now enumerates every
+  external GET family with sentinels: projects list, member detail,
+  invitations list/detail, audit-events list/detail, supplier/category detail,
+  shared/internal asset detail and content, priced revision CSV, and
+  budget-summary/requirements/comparison reports (correct paths without a
+  trailing slash, 403 capability-first). The previous report probe used a
+  trailing slash and asserted an accidental 404; it is corrected to the real
+  route and 403 expectation.
+- **`issued_by_name` decision: shareable document attribution.** External
+  members see `issued_by_name` on shared schedule revisions (and inside the
+  shared PDF) because it attributes the issued document — the same attribution
+  already embedded in the PDF cover — and is not a member-directory listing.
+  Bulk member identity redaction (`user`, `user_email`, `display_name` on the
+  members endpoints) remains in force; `issued_by_name` is a deliberate,
+  documented exception pinned by
+  `test_s05_issued_by_name_is_shareable_document_attribution` (positive
+  sentinel presence on a shared revision, absence on the members list).
+- **MAJOR-3 Invitation/revoke guard coverage.** Tests cover accept blocked
+  (finite owner invitation with no non-expiring owner → 409, user rollback,
+  invitation still pending), accept allowed (one non-expiring owner exists →
+  201), and revoke blocked (revoking the last non-expiring owner → 409) while
+  revoking a finite-expiry owner with a non-expiring owner present succeeds.
+- **Fail-closed member serializer.** `MembershipSerializer` now redacts
+  identity fields whenever the member context is absent or belongs to another
+  project (previously it failed open); the invitation-accept view passes the
+  newly created membership explicitly as context.
