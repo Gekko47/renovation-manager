@@ -97,7 +97,9 @@ class PurchaseOrderViewSet(ProjectScopedViewSet):
     @action(detail=False, methods=["get"], url_path="approved-items")
     def approved_items(self, request: Request, **kwargs: Any) -> Response:
         items = selectors.approved_items(self.member)
-        return Response(ApprovedItemSerializer(items, many=True).data)
+        return Response(
+            ApprovedItemSerializer(items, many=True, context=self.get_serializer_context()).data
+        )
 
     @extend_schema(request=LineInputSerializer, responses={201: PurchaseOrderSerializer})
     @action(detail=True, methods=["post"], url_path="lines")

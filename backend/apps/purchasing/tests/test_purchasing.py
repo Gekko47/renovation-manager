@@ -525,6 +525,21 @@ def test_over_receipt_409_and_expected_cap() -> None:
 
 
 @pytest.mark.django_db
+def test_receive_empty_lines_rejected() -> None:
+    owner, project, client, _req, _offer, _decision, order = _placed_order()
+    line_id = order["lines"][0]["id"]
+    delivery = _schedule(client, project, order, line_id, qty="1")
+    assert delivery.status_code == 201, delivery.content
+    resp = _post_any(
+        client,
+        f"/api/v1/projects/{project.id}/deliveries/{delivery.json()['id']}/receive/",
+        {"lines": []},
+    )
+    assert resp.status_code == 400, resp.content
+    assert Delivery.objects.get(id=delivery.json()["id"]).status == "scheduled"
+
+
+@pytest.mark.django_db
 def test_cancel_order_with_received_delivery_409() -> None:
     owner, project, client, _req, _offer, _decision, order = _placed_order()
     line_id = order["lines"][0]["id"]
@@ -648,6 +663,26 @@ def test_s05_external_orders_view_without_prices_strips_prices() -> None:
 
 
 @pytest.mark.django_db
+def test_s05_external_approved_items_without_prices_strips_prices() -> None:
+    owner, project, client = _setup()
+    _req, _opt, offer, decision = _approved(project, owner)
+    _create(client, project, offer.supplier, decision, offer, qty="1")
+    # Owner control: price fields present.
+    owner_resp = client.get(f"{_orders_url(project)}approved-items/")
+    assert owner_resp.status_code == 200, owner_resp.content
+    assert owner_resp.json()[0]["unit_price"] == "10.0000"
+    assert owner_resp.json()[0]["unpriced"] is False
+    builder = make_user("builder-approved@example.com")
+    add_member(project, builder, Role.BUILDER, can_view_orders=True, can_view_prices=False)
+    resp = client_for(builder).get(f"{_orders_url(project)}approved-items/")
+    assert resp.status_code == 200, resp.content
+    item = resp.json()[0]
+    assert item["remaining_quantity"] == "1.000"
+    for field in ("unit_price", "tax_rate", "tax_basis", "unpriced"):
+        assert field not in item, field
+
+
+@pytest.mark.django_db
 def test_s05_dashboard_upcoming_deliveries_gated() -> None:
     owner, project, client, _req, _offer, _decision, order = _placed_order()
     line_id = order["lines"][0]["id"]
@@ -741,16 +776,30 @@ def test_currency_lock_after_order_exists() -> None:
 def test_query_count_order_list_bounded() -> None:
     owner, project, client = _setup()
     _req, _opt, offer, decision = _approved(project, owner)
+    first: Any = None
     for i in range(3):
-        assert (
-            _create(
-                client, project, offer.supplier, decision, offer, qty="0.5", key=f"q{i}"
-            ).status_code
-            == 201
-        )
+        created = _create(client, project, offer.supplier, decision, offer, qty="0.5", key=f"q{i}")
+        assert created.status_code == 201, created.content
+        if first is None:
+            first = created.json()
+    # Exercise the deliveries__lines N+1 path: place the first order and
+    # schedule a delivery with a line on it before listing.
+    placed = client.post(
+        f"{_orders_url(project)}{first['id']}/place/",
+        {},
+        HTTP_X_CSRFTOKEN=csrf_token(client),
+        HTTP_IDEMPOTENCY_KEY="q-place",
+        format="json",
+    )
+    assert placed.status_code == 200, placed.content
+    scheduled = _schedule(client, project, placed.json(), first["lines"][0]["id"], qty="0.5")
+    assert scheduled.status_code == 201, scheduled.content
     with CaptureQueriesContext(connection) as ctx:
         resp = client.get(_orders_url(project))
     assert resp.status_code == 200
+    assert any(
+        order["deliveries"] and order["deliveries"][0]["lines"] for order in resp.json()["results"]
+    ), resp.json()["results"]
     assert len(ctx.captured_queries) <= 25, len(ctx.captured_queries)
 
 

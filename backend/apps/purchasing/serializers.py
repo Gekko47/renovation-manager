@@ -162,20 +162,29 @@ class PurchaseOrderSerializer(PurchasingRedactingMixin, serializers.ModelSeriali
         ]
         read_only_fields = fields
 
+    def _totals(self, obj: PurchaseOrder) -> dict[str, Any]:
+        # Cache per serializer instance (keyed by order identity) so the
+        # five SerializerMethodFields share one _totals_for() computation.
+        cache: dict[int, dict[str, Any]] = self.__dict__.setdefault("_totals_cache", {})
+        key = id(obj)
+        if key not in cache:
+            cache[key] = _totals_for(obj)
+        return cache[key]
+
     def get_subtotal(self, obj: PurchaseOrder) -> str:
-        return str(_totals_for(obj)["subtotal"])
+        return str(self._totals(obj)["subtotal"])
 
     def get_computed_total(self, obj: PurchaseOrder) -> str:
-        return str(_totals_for(obj)["computed_total"])
+        return str(self._totals(obj)["computed_total"])
 
     def get_effective_total(self, obj: PurchaseOrder) -> str:
-        return str(_totals_for(obj)["effective_total"])
+        return str(self._totals(obj)["effective_total"])
 
     def get_total(self, obj: PurchaseOrder) -> str:
-        return str(_totals_for(obj)["total"])
+        return str(self._totals(obj)["total"])
 
     def get_foreign_currency_prices(self, obj: PurchaseOrder) -> int:
-        return int(_totals_for(obj)["foreign_currency_prices"])
+        return int(self._totals(obj)["foreign_currency_prices"])
 
 
 class LineInputSerializer(serializers.Serializer[Any]):
@@ -264,10 +273,12 @@ class ReceiveLineInputSerializer(serializers.Serializer[Any]):
 
 class ReceiveSerializer(serializers.Serializer[Any]):
     received_on = serializers.DateField(required=False, allow_null=True)
-    lines = ReceiveLineInputSerializer(many=True)
+    # ListSerializer accepts min_length at runtime; DRF stubs type it as
+    # BaseSerializer, hence the targeted ignore.
+    lines = ReceiveLineInputSerializer(many=True, min_length=1)  # type: ignore[call-arg]
 
 
-class ApprovedItemSerializer(serializers.Serializer[Any]):
+class ApprovedItemSerializer(PurchasingRedactingMixin, serializers.Serializer[Any]):
     decision = serializers.UUIDField()
     requirement = serializers.UUIDField()
     requirement_name = serializers.CharField()

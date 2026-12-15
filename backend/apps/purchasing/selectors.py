@@ -3,7 +3,7 @@
 from decimal import Decimal
 from typing import Any
 
-from django.db.models import QuerySet
+from django.db.models import QuerySet, Sum
 from django.utils import timezone
 
 from apps.decisions.models import Decision
@@ -23,7 +23,7 @@ def visible_to(member: Any, model: type[Any] | None = None) -> QuerySet[Any]:
     qs = PurchaseOrder.objects.filter(project_id=member.project_id)
     return (
         qs.select_related("supplier", "created_by")
-        .prefetch_related("lines", "deliveries")
+        .prefetch_related("lines", "deliveries", "deliveries__lines")
         .order_by("-created_at")
     )
 
@@ -39,14 +39,23 @@ def approved_items(member: Any) -> list[dict[str, Any]]:
         d.option.preferred_offer_id for d in decisions if d.option.preferred_offer_id is not None
     ]
     prices = product_selectors.current_prices_for_offers(offer_ids)
+    # Single aggregate grouped by decision (MINOR-3) instead of a
+    # per-decision loop over PurchaseOrderLine quantities.
+    ordered_by_decision: dict[Any, Decimal] = {}
+    if decisions:
+        rows = (
+            PurchaseOrderLine.objects.filter(
+                decision_id__in=[d.id for d in decisions],
+                order__status__in=["draft", "ordered", "partially_delivered", "delivered"],
+            )
+            .values("decision_id")
+            .annotate(total=Sum("quantity"))
+        )
+        for row in rows:
+            ordered_by_decision[row["decision_id"]] = Decimal(row["total"] or 0)
     items: list[dict[str, Any]] = []
     for decision in decisions:
-        ordered = Decimal("0")
-        for qty in PurchaseOrderLine.objects.filter(
-            decision_id=decision.id,
-            order__status__in=["draft", "ordered", "partially_delivered", "delivered"],
-        ).values_list("quantity", flat=True):
-            ordered += Decimal(qty)
+        ordered = ordered_by_decision.get(decision.id, Decimal("0"))
         remaining = Decimal(decision.quantity) - ordered
         if remaining <= 0:
             continue

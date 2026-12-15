@@ -635,6 +635,8 @@ def receive_delivery(
         raise workflow.InvalidTransition(f"Cannot transition from {locked.status} to received.")
     order = _lock_order(locked.order_id)
     entries: list[dict[str, Any]] = list(data.get("lines") or [])
+    if not entries:
+        raise ValidationError({"lines": ["At least one delivery line is required."]})
     affected_req_ids: set[str] = set()
     for entry in entries:
         dl = DeliveryLine.objects.select_for_update().get(

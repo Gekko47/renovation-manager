@@ -35,6 +35,10 @@ guards, media `purchase_order` target type, currency lock auto-detection.
   order line ≤ line quantity; one `DeliveryLine` per order line per
   delivery; receive is one-shot (2nd → 409); partial received < expected
   allowed; received deliveries cannot be cancelled.
+  Addendum (2026-12-15 review fix): `schedule_delivery()` counts
+  `quantity_received` (not expected) for received deliveries, so a partial
+  receipt frees the unreceived remainder for a later delivery; the
+  receive-side cumulative cap + 409 `over_received` remains intact.
 - **A7** Reference `PO-0001…` generated under the project-row lock in
   `create_order`; unique-per-project constraint as backstop.
 - **A8** Idempotency: `request_hash` = SHA-256 of canonical JSON body; store
