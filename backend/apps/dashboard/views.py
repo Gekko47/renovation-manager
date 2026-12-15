@@ -37,6 +37,9 @@ class DashboardViewSet(ProjectScopedViewSet):
             data["upcoming_deliveries"] = DeliverySerializer(
                 upcoming, many=True, context=self.get_serializer_context()
             ).data
+        # No budget block here (MAJOR-3 option b): the dashboard budget block
+        # in the frontend fetches the budget summary endpoint directly, so
+        # budget_summary is computed exactly once per dashboard render.
         if caps_module.has_capability(self.member, "audit.view"):
             events = audit_selectors.visible_to(self.member)[:5]
             data["recent_audit_events"] = AuditEventSerializer(events, many=True).data

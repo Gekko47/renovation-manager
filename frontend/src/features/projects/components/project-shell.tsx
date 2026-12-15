@@ -6,7 +6,12 @@ import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api/client";
 
-import { apiErrorMessage, getMyMembership, hasCapability, type ProjectDetail } from "../api";
+import {
+  apiErrorMessage,
+  getMyMembership,
+  hasCapability,
+  type ProjectDetail,
+} from "../api";
 import { useArchiveProject, useProject, useRestoreProject } from "../hooks";
 import { ConfirmDialog } from "./confirm-dialog";
 import { ErrorState, LoadingState, NotFoundState } from "./states";
@@ -22,6 +27,7 @@ export function ProjectNav({ project }: { project: ProjectDetail }) {
   const canViewSuppliers = hasCapability(membership, "internal.view");
   const canViewVisits = hasCapability(membership, "internal.view");
   const canViewOrders = hasCapability(membership, "orders.view");
+  const canViewBudget = hasCapability(membership, "budget.view");
   return (
     <nav aria-label="Project" className="flex flex-wrap gap-1">
       <Link className={navLinkClass} href={`/projects/${project.id}`}>
@@ -33,11 +39,17 @@ export function ProjectNav({ project }: { project: ProjectDetail }) {
       <Link className={navLinkClass} href={`/projects/${project.id}/rooms`}>
         Rooms
       </Link>
-      <Link className={navLinkClass} href={`/projects/${project.id}/requirements`}>
+      <Link
+        className={navLinkClass}
+        href={`/projects/${project.id}/requirements`}
+      >
         Requirements
       </Link>
       {canViewSuppliers ? (
-        <Link className={navLinkClass} href={`/projects/${project.id}/suppliers`}>
+        <Link
+          className={navLinkClass}
+          href={`/projects/${project.id}/suppliers`}
+        >
           Suppliers
         </Link>
       ) : null}
@@ -51,11 +63,19 @@ export function ProjectNav({ project }: { project: ProjectDetail }) {
           Orders
         </Link>
       ) : null}
+      {canViewBudget ? (
+        <Link className={navLinkClass} href={`/projects/${project.id}/budget`}>
+          Budget
+        </Link>
+      ) : null}
       <Link className={navLinkClass} href={`/projects/${project.id}/files`}>
         Files
       </Link>
       {canManageProject ? (
-        <Link className={navLinkClass} href={`/projects/${project.id}/settings`}>
+        <Link
+          className={navLinkClass}
+          href={`/projects/${project.id}/settings`}
+        >
           Settings
         </Link>
       ) : null}
@@ -66,13 +86,21 @@ export function ProjectNav({ project }: { project: ProjectDetail }) {
       ) : null}
       {/* members.manage is implied by the Members link visibility for managers; keep nav text-only for others */}
       <span className="sr-only">
-        {canManageMembers ? "You can manage members." : "You cannot manage members."}
+        {canManageMembers
+          ? "You can manage members."
+          : "You cannot manage members."}
       </span>
     </nav>
   );
 }
 
-export function ProjectShell({ projectId, children }: { projectId: string; children?: ReactNode }) {
+export function ProjectShell({
+  projectId,
+  children,
+}: {
+  projectId: string;
+  children?: ReactNode;
+}) {
   const { data: project, isLoading, error } = useProject(projectId);
   const archive = useArchiveProject(projectId);
   const restore = useRestoreProject(projectId);
@@ -81,10 +109,17 @@ export function ProjectShell({ projectId, children }: { projectId: string; child
 
   if (isLoading) return <LoadingState label="Loading project…" />;
   if (error) {
-    if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+    if (
+      error instanceof ApiError &&
+      (error.status === 404 || error.status === 403)
+    ) {
       return <NotFoundState />;
     }
-    return <ErrorState message={apiErrorMessage(error, "Could not load this project.")} />;
+    return (
+      <ErrorState
+        message={apiErrorMessage(error, "Could not load this project.")}
+      />
+    );
   }
   if (!project) return <NotFoundState />;
 
@@ -96,23 +131,31 @@ export function ProjectShell({ projectId, children }: { projectId: string; child
     <div className="space-y-4">
       <div>
         <p className="text-sm">
-          <Link className="underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900" href="/projects">
+          <Link
+            className="underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
+            href="/projects"
+          >
             All projects
           </Link>
         </p>
         <h1 className="mt-1 text-2xl font-semibold">{project.name}</h1>
         <p className="mt-1 text-sm text-neutral-600">
-          Status: <span className="font-medium text-neutral-900">{project.status}</span>
+          Status:{" "}
+          <span className="font-medium text-neutral-900">{project.status}</span>
           {membership?.role ? (
             <>
               {" · Your role: "}
-              <span className="font-medium text-neutral-900">{membership.role}</span>
+              <span className="font-medium text-neutral-900">
+                {membership.role}
+              </span>
             </>
           ) : null}
           {project.currency ? (
             <>
               {" · Currency: "}
-              <span className="font-medium text-neutral-900">{project.currency}</span>
+              <span className="font-medium text-neutral-900">
+                {project.currency}
+              </span>
             </>
           ) : null}
           {project.price_basis ? (
@@ -124,15 +167,23 @@ export function ProjectShell({ projectId, children }: { projectId: string; child
             </>
           ) : null}
         </p>
-        {project.description ? <p className="mt-2 text-sm text-neutral-700">{project.description}</p> : null}
-        {project.address ? <p className="mt-1 text-sm text-neutral-700">{project.address}</p> : null}
+        {project.description ? (
+          <p className="mt-2 text-sm text-neutral-700">{project.description}</p>
+        ) : null}
+        {project.address ? (
+          <p className="mt-1 text-sm text-neutral-700">{project.address}</p>
+        ) : null}
       </div>
 
       <ProjectNav project={project} />
 
       {isArchived ? (
-        <p role="status" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-          This project is archived. You can still view it, but changes are blocked until it is restored.
+        <p
+          role="status"
+          className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+        >
+          This project is archived. You can still view it, but changes are
+          blocked until it is restored.
         </p>
       ) : null}
 
@@ -147,7 +198,9 @@ export function ProjectShell({ projectId, children }: { projectId: string; child
                 try {
                   await restore.mutateAsync();
                 } catch (err) {
-                  setActionError(apiErrorMessage(err, "Could not restore this project."));
+                  setActionError(
+                    apiErrorMessage(err, "Could not restore this project."),
+                  );
                 }
               }}
             >
@@ -181,7 +234,9 @@ export function ProjectShell({ projectId, children }: { projectId: string; child
             setConfirmArchive(false);
           } catch (err) {
             setConfirmArchive(false);
-            setActionError(apiErrorMessage(err, "Could not archive this project."));
+            setActionError(
+              apiErrorMessage(err, "Could not archive this project."),
+            );
           }
         }}
       />

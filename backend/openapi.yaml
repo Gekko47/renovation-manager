@@ -899,6 +899,142 @@ paths:
               schema:
                 $ref: '#/components/schemas/AuditEvent'
           description: ''
+  /api/v1/projects/{project_id}/budget/:
+    get:
+      operationId: projects_budget_retrieve
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetSummary'
+          description: ''
+  /api/v1/projects/{project_id}/budget/allocations/:
+    get:
+      operationId: projects_budget_allocations_list
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedBudgetAllocationList'
+          description: ''
+    post:
+      operationId: projects_budget_allocations_create
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BudgetAllocationCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/BudgetAllocationCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/BudgetAllocationCreate'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetAllocation'
+          description: ''
+  /api/v1/projects/{project_id}/budget/allocations/{id}/:
+    patch:
+      operationId: projects_budget_allocations_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedBudgetAllocationPatch'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedBudgetAllocationPatch'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedBudgetAllocationPatch'
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BudgetAllocation'
+          description: ''
   /api/v1/projects/{project_id}/categories/:
     get:
       operationId: projects_categories_list
@@ -4506,6 +4642,209 @@ components:
       - address
       - id
       - name
+    BudgetAllocation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        scope:
+          allOf:
+          - $ref: '#/components/schemas/ScopeEnum'
+          readOnly: true
+        category:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        room:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          readOnly: true
+        contingency_amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          readOnly: true
+        notes:
+          type: string
+          readOnly: true
+        updated_by:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - amount
+      - category
+      - contingency_amount
+      - created_at
+      - id
+      - notes
+      - project
+      - room
+      - scope
+      - updated_at
+      - updated_by
+    BudgetAllocationCreate:
+      type: object
+      properties:
+        scope:
+          $ref: '#/components/schemas/ScopeEnum'
+        category:
+          type: string
+          format: uuid
+          nullable: true
+        room:
+          type: string
+          format: uuid
+          nullable: true
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        contingency_amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          default: '0.00'
+        notes:
+          type: string
+          default: ''
+      required:
+      - amount
+      - scope
+    BudgetSummary:
+      type: object
+      properties:
+        currency:
+          type: string
+        price_basis:
+          type: string
+        unpriced_requirements:
+          type: integer
+        foreign_currency_prices:
+          type: integer
+        project:
+          $ref: '#/components/schemas/BudgetSummaryRow'
+        categories:
+          type: array
+          items:
+            $ref: '#/components/schemas/BudgetSummaryRow'
+        rooms:
+          type: array
+          items:
+            $ref: '#/components/schemas/BudgetSummaryRow'
+      required:
+      - categories
+      - currency
+      - foreign_currency_prices
+      - price_basis
+      - project
+      - rooms
+      - unpriced_requirements
+    BudgetSummaryRow:
+      type: object
+      properties:
+        scope:
+          type: string
+        category_id:
+          type: string
+          format: uuid
+          nullable: true
+        category_name:
+          type: string
+          nullable: true
+        room_id:
+          type: string
+          format: uuid
+          nullable: true
+        room_name:
+          type: string
+          nullable: true
+        allocation_id:
+          type: string
+          format: uuid
+          nullable: true
+        planned:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        estimated:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        approved:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        committed:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        actual:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          nullable: true
+        forecast:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        remaining:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        remaining_after_contingency:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          nullable: true
+        contingency_amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        unallocated:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          nullable: true
+      required:
+      - actual
+      - allocation_id
+      - approved
+      - category_id
+      - category_name
+      - committed
+      - contingency_amount
+      - estimated
+      - forecast
+      - planned
+      - remaining
+      - remaining_after_contingency
+      - room_id
+      - room_name
+      - scope
+      - unallocated
     Category:
       type: object
       properties:
@@ -5676,6 +6015,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/AuditEvent'
+    PaginatedBudgetAllocationList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/BudgetAllocation'
     PaginatedCategoryList:
       type: object
       required:
@@ -6167,6 +6529,29 @@ components:
           format: email
       required:
       - email
+    PatchedBudgetAllocationPatch:
+      type: object
+      properties:
+        scope:
+          $ref: '#/components/schemas/ScopeEnum'
+        category:
+          type: string
+          format: uuid
+          nullable: true
+        room:
+          type: string
+          format: uuid
+          nullable: true
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        contingency_amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+        notes:
+          type: string
     PatchedCategory:
       type: object
       properties:
@@ -7709,6 +8094,16 @@ components:
         * `external` - External
         * `whole_house` - Whole house
         * `other` - Other
+    ScopeEnum:
+      enum:
+      - project
+      - category
+      - room
+      type: string
+      description: |-
+        * `project` - Project
+        * `category` - Category
+        * `room` - Room
     SourceEnum:
       enum:
       - manual

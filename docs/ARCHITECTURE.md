@@ -52,7 +52,7 @@ Django apps live in `backend/apps/`. They are strictly layered. A higher layer m
 |---|---|---|
 | 11 | `dashboard` | Read-only aggregation for the project dashboard |
 | 10 | `exports` | `ScheduleRevision`, CSV and PDF generation, CSV reports |
-| 9 | `budgets` | Budget allocations and budget calculations |
+| 9 | `budgets` | Budget allocations and server-side budget summary (Phase 10, ADR 0023: `BudgetAllocation` with partial uniques per scope; `selectors.budget_summary` bulk-fetches requirements/decisions/orders/prices and computes in Python `Decimal` via `core/money.py` — never SQL money aggregation; dashboard lazy-imports it for the `budget.view` headline block) |
 | 8 | `purchasing` | Purchase orders, lines, deliveries (Phase 9, ADR 0022: guards registered from `PurchasingConfig.ready()` — real `decision_in_use`, requirement/supplier archive guards, requirement manual-transition guard, media `purchase_order` target with fail-closed external hook) |
 | 7 | `decisions`, `comments`, `visits` | Approvals, comments, supplier visits (visits implemented Phase 7, ADR 0020) |
 | 6 | `products` | Product options, offers, prices, option status |

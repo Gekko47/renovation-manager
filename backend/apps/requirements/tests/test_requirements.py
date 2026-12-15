@@ -450,9 +450,11 @@ def test_f3_dashboard_query_count_bounded() -> None:
         resp = client.get(f"/api/v1/projects/{project.id}/dashboard/")
     assert resp.status_code == 200, resp.content
     # dashboard_counts() runs exactly two grouped aggregate queries
-    # (by status, by room); plus membership/project/audit reads. Bounded
-    # well below any per-row N+1 pattern.
-    assert len(ctx.captured_queries) <= 12, len(ctx.captured_queries)
+    # (by status, by room); plus membership/project/audit reads. The
+    # dashboard endpoint carries no budget block (Phase 10 MAJOR-3 option b:
+    # the frontend budget block fetches the summary endpoint separately),
+    # so no budget queries run here. Bounded well below any per-row N+1.
+    assert len(ctx.captured_queries) <= 20, len(ctx.captured_queries)
 
 
 # --- F5: restore services honour archived-project guard ---

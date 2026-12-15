@@ -60,6 +60,14 @@ Phase 9 implementation (ADR 0022 A8): `core.IdempotencyKey` stores only 2xx resp
 ---
 
 
+## Phase 10 implementation notes (ADR 0023)
+
+- S03: allocation `category`/`room` FKs use `ProjectScopedPrimaryKeyRelatedField` and are re-validated same-project + non-archived in the service inside `transaction.atomic()`; cross-project and archived targets → 400 (`test_s03_cross_project_and_archived_targets_400`).
+- S04: permission matrix extended with the 4 budget routes (`budget/`, `budget/allocations/` GET+POST, `budget/allocations/{id}/` PATCH) × owner/editor/builder/viewer/anonymous/non-member/revoked/expired; `budget.view` gates reads (owner/editor, or external with `can_view_budget`), `budget.manage` gates writes (owner only).
+- S05: external members without `can_view_budget` get 403 on the summary and allocations list; with it they get 200 regardless of `prices.view` (B7), with allocation `notes` stripped (`INTERNAL_ONLY_FIELDS`); editor PATCH → 403. Visibility guard classifies the new fields (`amount`/`contingency_amount`/`foreign_currency_prices` already classified; `budget` dashboard key and `unpriced_requirements` added to `PRICE_FIELDS`).
+- S15: allocation notes are stored/returned as inert text (`test_s15_allocation_notes_inert_text`); audit metadata for `budget.allocation_changed` carries ids/scope/old/new amounts only — never notes (B8).
+- Currency lock: creating the first allocation activates the existing project currency/basis lock (`project_currency_locked` probes `budgets.BudgetAllocation`); covered by `test_currency_lock_after_first_allocation`.
+
 ## Phase 7 implementation notes (ADR 0020)
 
 - Visits are internal-only (§5.2): reads require `internal.view`, writes `catalog.write`; external builder/viewer members get 403 capability-first on every visit/action route and no visit data (S05). `internal_notes` was already classified in `INTERNAL_ONLY_FIELDS`; the S05 guard passes unchanged.

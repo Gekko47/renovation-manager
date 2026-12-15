@@ -31,6 +31,9 @@ PRICE_FIELDS = {
     "can_view_prices",
     "can_view_budget",
     "can_view_orders",
+    # Phase 10 dashboard budget headline key (ADR 0023).
+    "budget",
+    "unpriced_requirements",
 }
 
 FLAG_FIELDS = {"can_view_prices", "can_view_budget", "can_view_orders"}

@@ -324,12 +324,12 @@ def test_currency_locked_stub_model_and_absent_models(monkeypatch: Any) -> None:
     project = make_project(owner)
     # No prices/allocations/orders yet -> not locked. Phase 6 installed
     # products (OfferPrice exists but empty); Phase 9 installed purchasing
-    # (empty); budgets still absent.
+    # (empty); Phase 10 installed budgets (empty, auto-activates the lock).
     assert services.project_currency_locked(project) is False
     # is_installed expects dotted path; short label is not installed name.
     assert django_apps.is_installed("products") is False
     assert django_apps.is_installed("apps.products") is True
-    assert django_apps.is_installed("apps.budgets") is False
+    assert django_apps.is_installed("apps.budgets") is True
     assert django_apps.is_installed("apps.purchasing") is True
 
     class _QS:

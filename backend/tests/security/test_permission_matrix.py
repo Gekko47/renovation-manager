@@ -14,6 +14,8 @@ from django.urls import get_resolver
 
 from apps.accounts.tests.helpers import csrf_token, post
 from apps.audit.models import AuditEvent
+from apps.budgets.models import BudgetAllocation
+from apps.budgets.views import BudgetAllocationViewSet, BudgetViewSet
 from apps.comments.models import Comment
 from apps.comments.views import CommentViewSet
 from apps.dashboard.views import DashboardViewSet
@@ -140,6 +142,9 @@ EXPECTED_TEMPLATES = {
     "/api/v1/projects/{id}/deliveries/",
     "/api/v1/projects/{id}/deliveries/{id}/receive/",
     "/api/v1/projects/{id}/deliveries/{id}/cancel/",
+    "/api/v1/projects/{id}/budget/",
+    "/api/v1/projects/{id}/budget/allocations/",
+    "/api/v1/projects/{id}/budget/allocations/{id}/",
 }
 
 PUBLIC_TEMPLATES = {
@@ -256,6 +261,10 @@ ROUTE_TEMPLATES: dict[str, str] = {
     "delivery_create": "/api/v1/projects/{id}/deliveries/",
     "delivery_receive": "/api/v1/projects/{id}/deliveries/{id}/receive/",
     "delivery_cancel": "/api/v1/projects/{id}/deliveries/{id}/cancel/",
+    "budget_summary": "/api/v1/projects/{id}/budget/",
+    "budget_allocations_list": "/api/v1/projects/{id}/budget/allocations/",
+    "budget_allocation_create": "/api/v1/projects/{id}/budget/allocations/",
+    "budget_allocation_patch": "/api/v1/projects/{id}/budget/allocations/{id}/",
 }
 
 # route_key -> (viewset class, action, success status) for capability linkage.
@@ -368,6 +377,10 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "delivery_create": (DeliveryViewSet, "create", 201),
     "delivery_receive": (DeliveryViewSet, "receive", 200),
     "delivery_cancel": (DeliveryViewSet, "cancel", 200),
+    "budget_summary": (BudgetViewSet, "summary", 200),
+    "budget_allocations_list": (BudgetAllocationViewSet, "list", 200),
+    "budget_allocation_create": (BudgetAllocationViewSet, "create", 201),
+    "budget_allocation_patch": (BudgetAllocationViewSet, "partial_update", 200),
 }
 
 
@@ -561,6 +574,9 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
         body="Matrix comment",
         visibility="shared",
     )
+    budget_allocation = BudgetAllocation.objects.create(
+        project=project, scope="project", amount="100.00", updated_by=owner
+    )
     return {
         "visit": visit,
         "visit_action": visit_action,
@@ -591,6 +607,7 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
         "placed_line": placed_line,
         "delivery": delivery,
         "delivery_line": delivery_line,
+        "budget_allocation": budget_allocation,
     }
 
 
@@ -2107,6 +2124,62 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
             "expired": 404,
         },
     ),
+    (
+        "budget_summary",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "budget_allocations_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "budget_allocation_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "budget_allocation_patch",
+        "PATCH",
+        {
+            "owner": 200,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
 ]
 
 ACTORS = ["owner", "editor", "builder", "viewer", "anonymous", "nonmember", "revoked", "expired"]
@@ -2632,6 +2705,27 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
     if route_key == "delivery_cancel":
         return post(
             client, f"/api/v1/projects/{pid}/deliveries/{scenario['delivery'].id}/cancel/", {}
+        )
+    if route_key == "budget_summary":
+        return client.get(f"/api/v1/projects/{pid}/budget/")
+    if route_key == "budget_allocations_list":
+        return client.get(f"/api/v1/projects/{pid}/budget/allocations/")
+    if route_key == "budget_allocation_create":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/budget/allocations/",
+            {
+                "scope": "room",
+                "room": str(scenario["room"].id),
+                "amount": "10.00",
+            },
+        )
+    if route_key == "budget_allocation_patch":
+        return patch(
+            client,
+            f"/api/v1/projects/{pid}/budget/allocations/{scenario['budget_allocation'].id}/",
+            {"amount": "42.00"},
+            format="json",
         )
     raise AssertionError(route_key)
 

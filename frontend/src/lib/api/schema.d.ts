@@ -474,6 +474,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/budget/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_budget_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/budget/allocations/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_budget_allocations_list"];
+        put?: never;
+        post: operations["projects_budget_allocations_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/budget/allocations/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["projects_budget_allocations_partial_update"];
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/categories/": {
         parameters: {
             query?: never;
@@ -1580,6 +1628,84 @@ export interface components {
             readonly name: string;
             readonly address: string;
         };
+        BudgetAllocation: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly project: string;
+            readonly scope: components["schemas"]["ScopeEnum"];
+            /** Format: uuid */
+            readonly category: string | null;
+            /** Format: uuid */
+            readonly room: string | null;
+            /** Format: decimal */
+            readonly amount: string;
+            /** Format: decimal */
+            readonly contingency_amount: string;
+            readonly notes: string;
+            /** Format: uuid */
+            readonly updated_by: string | null;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
+        BudgetAllocationCreate: {
+            scope: components["schemas"]["ScopeEnum"];
+            /** Format: uuid */
+            category?: string | null;
+            /** Format: uuid */
+            room?: string | null;
+            /** Format: decimal */
+            amount: string;
+            /**
+             * Format: decimal
+             * @default 0.00
+             */
+            contingency_amount: string;
+            /** @default  */
+            notes: string;
+        };
+        BudgetSummary: {
+            currency: string;
+            price_basis: string;
+            unpriced_requirements: number;
+            foreign_currency_prices: number;
+            project: components["schemas"]["BudgetSummaryRow"];
+            categories: components["schemas"]["BudgetSummaryRow"][];
+            rooms: components["schemas"]["BudgetSummaryRow"][];
+        };
+        BudgetSummaryRow: {
+            scope: string;
+            /** Format: uuid */
+            category_id: string | null;
+            category_name: string | null;
+            /** Format: uuid */
+            room_id: string | null;
+            room_name: string | null;
+            /** Format: uuid */
+            allocation_id: string | null;
+            /** Format: decimal */
+            planned: string;
+            /** Format: decimal */
+            estimated: string;
+            /** Format: decimal */
+            approved: string;
+            /** Format: decimal */
+            committed: string;
+            /** Format: decimal */
+            actual: string | null;
+            /** Format: decimal */
+            forecast: string;
+            /** Format: decimal */
+            remaining: string;
+            /** Format: decimal */
+            remaining_after_contingency: string | null;
+            /** Format: decimal */
+            contingency_amount: string;
+            /** Format: decimal */
+            unallocated: string | null;
+        };
         Category: {
             /** Format: uuid */
             readonly id: string;
@@ -2039,6 +2165,21 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["AuditEvent"][];
         };
+        PaginatedBudgetAllocationList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["BudgetAllocation"][];
+        };
         PaginatedCategoryList: {
             /** @example 123 */
             count: number;
@@ -2350,6 +2491,18 @@ export interface components {
         PasswordResetRequest: {
             /** Format: email */
             email: string;
+        };
+        PatchedBudgetAllocationPatch: {
+            scope?: components["schemas"]["ScopeEnum"];
+            /** Format: uuid */
+            category?: string | null;
+            /** Format: uuid */
+            room?: string | null;
+            /** Format: decimal */
+            amount?: string;
+            /** Format: decimal */
+            contingency_amount?: string;
+            notes?: string;
         };
         PatchedCategory: {
             /** Format: uuid */
@@ -2997,6 +3150,13 @@ export interface components {
          * @enum {string}
          */
         RoomTypeEnum: "bedroom" | "bathroom" | "kitchen" | "living_room" | "dining_room" | "hallway" | "utility" | "office" | "garage" | "loft" | "basement" | "external" | "whole_house" | "other";
+        /**
+         * @description * `project` - Project
+         *     * `category` - Category
+         *     * `room` - Room
+         * @enum {string}
+         */
+        ScopeEnum: "project" | "category" | "room";
         /**
          * @description * `manual` - Manual
          *     * `quote` - Quote
@@ -4088,6 +4248,112 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditEvent"];
+                };
+            };
+        };
+    };
+    projects_budget_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetSummary"];
+                };
+            };
+        };
+    };
+    projects_budget_allocations_list: {
+        parameters: {
+            query?: {
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedBudgetAllocationList"];
+                };
+            };
+        };
+    };
+    projects_budget_allocations_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BudgetAllocationCreate"];
+                "application/x-www-form-urlencoded": components["schemas"]["BudgetAllocationCreate"];
+                "multipart/form-data": components["schemas"]["BudgetAllocationCreate"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetAllocation"];
+                };
+            };
+        };
+    };
+    projects_budget_allocations_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedBudgetAllocationPatch"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedBudgetAllocationPatch"];
+                "multipart/form-data": components["schemas"]["PatchedBudgetAllocationPatch"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetAllocation"];
                 };
             };
         };

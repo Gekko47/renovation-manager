@@ -94,6 +94,18 @@ All routes are project-scoped; reads require `orders.view`, writes `orders.write
 
 Dashboard `GET /projects/{pid}/dashboard/` gains `upcoming_deliveries` (scheduled, `expected_on` ≥ today) only for members with `orders.view`. External members with `orders.view` but without `prices.view` see orders with all price fields stripped.
 
+## Phase 10: budgets (ADR 0023)
+
+All routes are project-scoped; reads require `budget.view`, writes `budget.manage`. No PUT, no DELETE, no `Idempotency-Key` (allocations are ordinary last-write-wins edits). Money is decimal strings; all totals are computed server-side.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/projects/{pid}/budget/` | Summary: `currency`, `price_basis`, `unpriced_requirements`, `foreign_currency_prices`, project row + `categories[]`/`rooms[]` breakdowns (incl. "No room" with `room_id: null`) |
+| GET/POST | `/projects/{pid}/budget/allocations/` | List/create allocations (`scope` project/category/room; contingency project-only) |
+| PATCH | `/projects/{pid}/budget/allocations/{id}/` | Update `amount`/`contingency_amount`/`notes` only; sending a differing `scope`/`category`/`room` → 400 (same value is a no-op) |
+
+Dashboard `GET /projects/{pid}/dashboard/` carries no budget block (review fix MAJOR-3 option b: no double compute); the frontend dashboard budget block fetches `GET /projects/{pid}/budget/` directly, gated by `budget.view`. External members with `budget.view` see the summary regardless of `prices.view`; allocation `notes` are stripped for external members.
+
 ## Phase 8: decisions and comments (ADR 0021)
 
 All under `/api/v1/projects/{pid}/`. No PUT, no DELETE. Decimals are strings.

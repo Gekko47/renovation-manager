@@ -92,8 +92,8 @@ Verified field-for-field against `apps/visits/migrations/0001_initial.py` and `a
 
 ### budgets (layer 9)
 
-- **BudgetAllocation:** `project`, `scope` (`project | category | room`), `category` / `room` (the one matching the scope; CHECK), `amount` (in the project's basis), `contingency_amount` (default 0; allowed on `scope='project'` only), `notes`, `updated_by`. Unique per `(project, scope, category, room)`.
-- Category and room allocations are **independent views of the same spending**. Never add them together.
+- **BudgetAllocation** (`ProjectOwnedModel`, not archivable, no DELETE; ADR 0023): `project` (FK, CASCADE), `scope` (`project | category | room`), `category` (FK to `requirements.Category`, nullable, PROTECT), `room` (FK to `requirements.Room`, nullable, PROTECT), `amount` (`Decimal(14,2)`, ≥ 0), `contingency_amount` (`Decimal(14,2)`, default 0, ≥ 0; project scope only), `notes` (internal-only, stripped for external members), `updated_by` (FK to User, nullable, PROTECT), plus `id`/`created_at`/`updated_at` from the core bases. Constraints: three partial uniques — `(project)` where `scope='project'`, `(project, category)` where `scope='category'`, `(project, room)` where `scope='room'`; CHECKs — project scope ⇒ both FKs null, category scope ⇒ category set / room null / contingency = 0, room scope ⇒ room set / category null / contingency = 0, amounts ≥ 0. Scope/category/room are immutable after creation (PATCH accepts only `amount`/`contingency_amount`/`notes`).
+- Category and room allocations are **independent views of the same spending**. Never add them together. The summary (`budgets/selectors.budget_summary`, server-side Python `Decimal` only) counts each requirement quantity once: ordered portion (committed order lines) → approved remainder per decision → estimated only with no approved decision and no ordered lines; `unallocated` (delivery charges + actual-vs-computed differences) and `actual` are project-scope only; requirements with no room appear under "No room" (`room_id: null`).
 
 ### exports (layer 10)
 
