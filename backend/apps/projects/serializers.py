@@ -91,6 +91,15 @@ class MembershipSerializer(serializers.ModelSerializer[Any]):
     user_email = serializers.EmailField(source="user.email", read_only=True)
     display_name = serializers.CharField(source="user.display_name", read_only=True)
 
+    def to_representation(self, instance: Any) -> dict[str, Any]:
+        data: dict[str, Any] = super().to_representation(instance)
+        # ADR 0025: external members never see other members' identity fields.
+        member = self.context.get("member")
+        if member is not None and getattr(member, "is_external", False):
+            for field in ("user", "user_email", "display_name"):
+                data.pop(field, None)
+        return data
+
     class Meta:
         model = Membership
         fields = [

@@ -79,9 +79,10 @@ test("phase 2 journey: create project, invite builder, accept in second context,
   // Builder-reduced navigation: no Settings or Audit log links.
   await expect(builderPage.getByRole("link", { name: "Settings" })).toHaveCount(0);
   await expect(builderPage.getByRole("link", { name: "Audit log" })).toHaveCount(0);
+  // ADR 0025: external members get no Members link.
   await expect(
     builderPage.getByRole("navigation", { name: "Project" }).getByRole("link", { name: "Members" }),
-  ).toBeVisible();
+  ).toHaveCount(0);
 
   // Owner revokes the builder.
   await page.goto(`/projects/${projectId}/members`);

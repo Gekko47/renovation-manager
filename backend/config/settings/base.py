@@ -232,6 +232,10 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.media.tasks.reject_stale_pending_assets",
         "schedule": 3600.0,
     },
+    "note-expired-memberships": {
+        "task": "apps.projects.tasks.note_expired_memberships",
+        "schedule": 86400.0,
+    },
 }
 
 LOG_LEVEL = env_str("LOG_LEVEL", "INFO")

@@ -130,3 +130,13 @@ All under `/api/v1/projects/{pid}/`. No PUT, no DELETE. Decimals are strings.
 - `POST /decisions/{id}/approve/` (`decisions.approve`), `POST /decisions/{id}/decline/` (`decisions.propose`, optional `reason` ≤500), `POST /decisions/{id}/revoke/` (`decisions.approve`, optional `reason` ≤500). Invalid state transitions → 409 `invalid_transition`; `decision_in_use` → 409 (Phase 9 seam, default off).
 - `GET/POST /comments/` — list (`project.view`; filters `?requirement=` or `?option=`, both → 400; external members see shared comments on visible targets only, hidden target → 404) / create (`comments.write_shared` capability gate, then per-visibility check: `internal` requires `internal.view`, `shared` requires `comments.write_shared`; exactly one of `requirement`/`option`, both/neither → 400; `body` ≤4000). No PATCH/DELETE.
 - `GET /requirements/{id}/history/` — unified timeline (`internal.view` only; external → 403): merged `created_at`-ordered items with `kind` discriminator (`requirement_status`, `option_status`, `decision`, `comment`), including option-comments of the requirement's options.
+
+## Phase 12: external access (ADR 0025)
+
+No new endpoints and no response-shape changes. Behaviour pinned in Phase 12:
+`GET /projects/{pid}/members/` redacts `user`/`user_email`/`display_name` for
+external members (builder/viewer); expired memberships are denied on the next
+request (404, indistinguishable from no membership per §5.3) and noted once by
+the daily `note_expired_memberships` task (`membership.expired_noted` audit,
+system actor); setting a finite `expires_at` on, demoting, or revoking an owner
+requires another non-expiring owner (409 otherwise).

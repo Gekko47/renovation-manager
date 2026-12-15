@@ -103,6 +103,7 @@ class Membership(ProjectOwnedModel):
     can_view_budget = models.BooleanField(default=False)
     can_view_orders = models.BooleanField(default=False)
     expires_at = models.DateTimeField(null=True, blank=True)
+    expired_noted_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)
     revoked_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,

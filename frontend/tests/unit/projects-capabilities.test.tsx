@@ -64,8 +64,42 @@ describe("capability gating", () => {
     render(<ProjectNav project={makeProject(["project.view"])} />);
     expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Audit log" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Members" })).toBeTruthy();
+    // ADR 0025: external members get no Members link.
+    expect(screen.queryByRole("link", { name: "Members" })).toBeNull();
     expect(screen.getByRole("link", { name: "Overview" })).toBeTruthy();
+  });
+
+  it("builder nav shows Approved selections and hides internal links (ADR 0025)", () => {
+    render(<ProjectNav project={makeProject(["project.view", "schedules.view"])} />);
+    expect(screen.getByRole("link", { name: "Approved selections" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Requirements" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Suppliers" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Visits" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Orders" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Budget" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Schedules" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Files" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Rooms" })).toBeTruthy();
+  });
+
+  it("builder nav shows Orders and Budget only with the matching capabilities", () => {
+    render(
+      <ProjectNav
+        project={makeProject(["project.view", "orders.view", "budget.view"])}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Orders" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Budget" })).toBeTruthy();
+  });
+
+  it("owner nav labels requirements as Requirements", () => {
+    render(
+      <ProjectNav
+        project={makeProject(["project.view", "project.manage", "members.manage", "audit.view"])}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Requirements" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Approved selections" })).toBeNull();
   });
 
   it("settings form is forbidden without project.manage", () => {

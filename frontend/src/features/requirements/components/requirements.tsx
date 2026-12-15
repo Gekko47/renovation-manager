@@ -208,7 +208,9 @@ function RequirementForm({
 
 export function RequirementsList({ projectId }: { projectId: string }) {
   const { data: project } = useProject(projectId);
-  const canWrite = hasCapability(getMyMembership(project), "catalog.write");
+  const membership = getMyMembership(project);
+  const canWrite = hasCapability(membership, "catalog.write");
+  const isExternal = membership?.role === "builder" || membership?.role === "viewer";
   const { data: categories } = useCategories(projectId);
   const { data: rooms } = useRooms(projectId);
   const [search, setSearch] = useState("");
@@ -237,7 +239,14 @@ export function RequirementsList({ projectId }: { projectId: string }) {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-semibold">Requirements</h2>
+      <h2 className="text-xl font-semibold">
+        {isExternal ? "Approved selections" : "Requirements"}
+      </h2>
+      {isExternal ? (
+        <p role="status" className="text-sm text-neutral-600">
+          Shared with you: only approved selections are shown.
+        </p>
+      ) : null}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-1">
           <Label htmlFor="req-search">Search requirements</Label>

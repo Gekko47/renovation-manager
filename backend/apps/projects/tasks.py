@@ -1,4 +1,4 @@
-"""Invitation email task: reload + recheck, never log the token."""
+"""Projects tasks: invitation email + daily expiry noting (ids only, recheck)."""
 
 import hashlib
 import logging
@@ -39,3 +39,29 @@ def send_invitation_email(invitation_id: str, plain_token: str) -> bool:
         logger.warning("send_invitation_email failed")
         return False
     return True
+
+
+@shared_task(name="apps.projects.tasks.note_expired_memberships")  # type: ignore[untyped-decorator]
+def note_expired_memberships() -> int:
+    """Note each expired, not-yet-noted membership once (ADR 0025).
+
+    Selects ids only; the service reloads, locks and rechecks each row.
+    Safe to run twice: already-noted memberships are skipped.
+    """
+    from apps.projects import services
+    from apps.projects.models import Membership
+
+    now = timezone.now()
+    ids = list(
+        Membership.objects.filter(
+            revoked_at__isnull=True,
+            expires_at__isnull=False,
+            expires_at__lte=now,
+            expired_noted_at__isnull=True,
+        ).values_list("id", flat=True)
+    )
+    noted = 0
+    for membership_id in ids:
+        if services.note_expired_membership(membership_id):
+            noted += 1
+    return noted

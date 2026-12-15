@@ -99,10 +99,68 @@ def _active_owner_count(project_id: Any) -> int:
     )
 
 
+def _has_non_expiring_owner(project_id: Any, *, exclude_id: Any = None) -> bool:
+    qs = Membership.objects.filter(
+        project_id=project_id, role=Role.OWNER, revoked_at__isnull=True, expires_at__isnull=True
+    )
+    if exclude_id is not None:
+        qs = qs.exclude(id=exclude_id)
+    return qs.exists()
+
+
 def _ensure_not_last_owner(target: Membership) -> None:
+    # ADR 0025: demote/revoke of an active owner requires another
+    # non-expiring owner, so a finite expiry set earlier cannot orphan
+    # the project when it lapses.
     if target.role == Role.OWNER and target.is_active_at():
-        if _active_owner_count(target.project_id) <= 1:
+        if not _has_non_expiring_owner(target.project_id, exclude_id=target.id):
             raise Conflict("A project must keep at least one active owner.")
+
+
+def _ensure_owner_active_at_expiry(target: Membership, resulting_expires: Any) -> None:
+    """Finite expiry on an owner needs another NON-EXPIRING owner (ADR 0025).
+
+    Merely being active at the expiry instant is not enough: two owners
+    with staggered finite expiries would still orphan the project when
+    the later one lapses.
+    """
+    if resulting_expires is None:
+        return
+    if not _has_non_expiring_owner(target.project_id, exclude_id=target.id):
+        raise Conflict("A project must keep at least one active owner.")
+
+
+@transaction.atomic
+def note_expired_membership(membership_id: Any) -> bool:
+    """Write membership.expired_noted once per expired membership (ADR 0025).
+
+    Ids-only entry point for the daily task: reloads, rechecks, locks.
+    Returns True only when this call wrote the note.
+    """
+    now = timezone.now()
+    try:
+        membership = Membership.objects.select_for_update().get(id=membership_id)
+    except Membership.DoesNotExist:
+        return False
+    if (
+        membership.revoked_at is not None
+        or membership.expires_at is None
+        or membership.expires_at > now
+        or membership.expired_noted_at is not None
+    ):
+        return False
+    membership.expired_noted_at = now
+    membership.save(update_fields=["expired_noted_at", "updated_at"])
+    audit_services.record(
+        membership.project_id,
+        None,
+        audit_events.MEMBERSHIP_EXPIRED_NOTED,
+        "membership",
+        membership.id,
+        {},
+        "",
+    )
+    return True
 
 
 @transaction.atomic
@@ -231,14 +289,14 @@ def change_member(
         if flag in data:
             merged[flag] = bool(data[flag])
     cleaned = _validate_flags(new_role, merged)
-    # Last-owner guard: demotion OR expiry of the sole active owner.
+    # Last-owner guard (ADR 0025): demotion needs a non-expiring owner;
+    # a finite expiry needs another owner active at that instant.
     if target.role == Role.OWNER and target.is_active_at():
         resulting_expires = data["expires_at"] if "expires_at" in data else target.expires_at
-        resulting_is_active_owner = new_role == Role.OWNER and (
-            resulting_expires is None or resulting_expires > timezone.now()
-        )
-        if not resulting_is_active_owner:
+        if new_role != Role.OWNER:
             _ensure_not_last_owner(target)
+        elif "expires_at" in data and resulting_expires is not None:
+            _ensure_owner_active_at_expiry(target, resulting_expires)
     role_changed = new_role != target.role
     flags_changed = any(cleaned[k] != getattr(target, k) for k in cleaned)
     expiry_changed = "expires_at" in data and data["expires_at"] != target.expires_at
@@ -247,6 +305,10 @@ def change_member(
         setattr(target, key, value)
     if "expires_at" in data:
         target.expires_at = data["expires_at"]
+        # ADR 0025: active again -> clear the noted marker so a later
+        # expiry is noted once more.
+        if target.expires_at is None or target.expires_at > timezone.now():
+            target.expired_noted_at = None
     target.save()
     if role_changed:
         audit_services.record(
@@ -470,6 +532,12 @@ def accept_invitation(
         project=project, user=acting_user, revoked_at__isnull=True
     ).exists():
         raise Conflict("User is already a member of this project.")
+    if (
+        invitation.role == Role.OWNER
+        and invitation.membership_expires_at is not None
+        and not _has_non_expiring_owner(project.id)
+    ):
+        raise Conflict("A project must keep at least one active owner.")
     membership = Membership.objects.create(
         project=project,
         user=acting_user,

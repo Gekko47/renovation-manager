@@ -6,6 +6,7 @@ import { AuthGuard } from "@/components/auth-guard";
 import {
   apiErrorMessage,
   ErrorState,
+  ForbiddenState,
   getMyMembership,
   hasCapability,
   InvitationsList,
@@ -42,6 +43,12 @@ function MembersSection({ projectId }: { projectId: string }) {
 
   const membership = getMyMembership(project);
   const canManageMembers = hasCapability(membership, "members.manage");
+  // ADR 0025: external members do not see the members page at all.
+  if (membership?.role === "builder" || membership?.role === "viewer") {
+    return (
+      <ForbiddenState message="Members are managed by the project owner. You are viewing content shared with you." />
+    );
+  }
 
   return (
     <div className="space-y-4">

@@ -29,14 +29,20 @@ export function ProjectNav({ project }: { project: ProjectDetail }) {
   const canViewOrders = hasCapability(membership, "orders.view");
   const canViewBudget = hasCapability(membership, "budget.view");
   const canViewSchedules = hasCapability(membership, "schedules.view");
+  // ADR 0025: external members (builder/viewer) get the builder portal nav:
+  // no Members/Suppliers/Visits/Settings/Audit; requirements are labelled
+  // "Approved selections" (backend restricts them to EXTERNAL_VISIBLE).
+  const isExternal = membership?.role === "builder" || membership?.role === "viewer";
   return (
     <nav aria-label="Project" className="flex flex-wrap gap-1">
       <Link className={navLinkClass} href={`/projects/${project.id}`}>
         Overview
       </Link>
-      <Link className={navLinkClass} href={`/projects/${project.id}/members`}>
-        Members
-      </Link>
+      {canManageMembers ? (
+        <Link className={navLinkClass} href={`/projects/${project.id}/members`}>
+          Members
+        </Link>
+      ) : null}
       <Link className={navLinkClass} href={`/projects/${project.id}/rooms`}>
         Rooms
       </Link>
@@ -44,7 +50,7 @@ export function ProjectNav({ project }: { project: ProjectDetail }) {
         className={navLinkClass}
         href={`/projects/${project.id}/requirements`}
       >
-        Requirements
+        {isExternal ? "Approved selections" : "Requirements"}
       </Link>
       {canViewSuppliers ? (
         <Link
@@ -93,12 +99,6 @@ export function ProjectNav({ project }: { project: ProjectDetail }) {
           Audit log
         </Link>
       ) : null}
-      {/* members.manage is implied by the Members link visibility for managers; keep nav text-only for others */}
-      <span className="sr-only">
-        {canManageMembers
-          ? "You can manage members."
-          : "You cannot manage members."}
-      </span>
     </nav>
   );
 }
@@ -156,6 +156,14 @@ export function ProjectShell({
               {" · Your role: "}
               <span className="font-medium text-neutral-900">
                 {membership.role}
+              </span>
+            </>
+          ) : null}
+          {membership?.role === "builder" || membership?.role === "viewer" ? (
+            <>
+              {" · "}
+              <span className="font-medium text-neutral-900">
+                Shared with you
               </span>
             </>
           ) : null}
