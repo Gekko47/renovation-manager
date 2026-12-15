@@ -23,6 +23,7 @@ export function ProjectNav({ project }: { project: ProjectDetail }) {
   const membership = getMyMembership(project);
   const canManageMembers = hasCapability(membership, "members.manage");
   const canManageProject = hasCapability(membership, "project.manage");
+  const canCatalog = hasCapability(membership, "catalog.write");
   const canViewAudit = hasCapability(membership, "audit.view");
   const canViewSuppliers = hasCapability(membership, "internal.view");
   const canViewVisits = hasCapability(membership, "internal.view");
@@ -81,6 +82,11 @@ export function ProjectNav({ project }: { project: ProjectDetail }) {
           href={`/projects/${project.id}/schedules`}
         >
           Schedules
+        </Link>
+      ) : null}
+      {canCatalog ? (
+        <Link className={navLinkClass} href={`/projects/${project.id}/capture`}>
+          Capture
         </Link>
       ) : null}
       <Link className={navLinkClass} href={`/projects/${project.id}/files`}>

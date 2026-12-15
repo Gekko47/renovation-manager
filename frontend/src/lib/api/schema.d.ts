@@ -941,6 +941,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/options/{id}/complete/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_options_complete_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/options/{id}/preferred-offer/": {
         parameters: {
             query?: never;
@@ -1830,6 +1846,11 @@ export interface components {
             /** Format: date */
             readonly valid_until: string | null;
             readonly source: components["schemas"]["SourceEnum"];
+        };
+        /** @description Requirement-only completion payload (ADR 0026 BLOCKER-1). */
+        CompleteOption: {
+            /** Format: uuid */
+            requirement: string;
         };
         Dashboard: {
             by_status: {
@@ -4076,6 +4097,7 @@ export interface operations {
                  *     * `deleted` - Deleted
                  */
                 status?: "deleted" | "pending_scan" | "ready" | "rejected";
+                unassigned?: boolean;
                 /**
                  * @description * `internal` - Internal
                  *     * `shared` - Shared
@@ -5436,6 +5458,34 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductOption"];
+                };
+            };
+        };
+    };
+    projects_options_complete_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompleteOption"];
+                "application/x-www-form-urlencoded": components["schemas"]["CompleteOption"];
+                "multipart/form-data": components["schemas"]["CompleteOption"];
+            };
+        };
         responses: {
             200: {
                 headers: {

@@ -140,6 +140,12 @@ class OptionStatusTransitionSerializer(serializers.Serializer[Any]):
     reason = serializers.CharField(required=False, allow_blank=True, default="", max_length=500)
 
 
+class CompleteOptionSerializer(serializers.Serializer[Any]):
+    """Requirement-only completion payload (ADR 0026 BLOCKER-1)."""
+
+    requirement = ProjectScopedPrimaryKeyRelatedField(queryset=Requirement.objects.all())
+
+
 class PreferredOfferSerializer(serializers.Serializer[Any]):
     offer = ProjectScopedPrimaryKeyRelatedField(queryset=Offer.objects.all())
 

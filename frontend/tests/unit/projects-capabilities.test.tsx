@@ -54,10 +54,21 @@ describe("capability gating", () => {
   });
 
   it("owner nav shows Settings and Audit log links", () => {
-    render(<ProjectNav project={makeProject(["project.view", "project.manage", "members.manage", "audit.view"])} />);
+    render(
+      <ProjectNav
+        project={makeProject([
+          "project.view",
+          "project.manage",
+          "members.manage",
+          "audit.view",
+          "catalog.write",
+        ])}
+      />,
+    );
     expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Audit log" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Members" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Capture" })).toBeTruthy();
   });
 
   it("builder nav hides Settings and Audit log links", () => {
@@ -66,6 +77,8 @@ describe("capability gating", () => {
     expect(screen.queryByRole("link", { name: "Audit log" })).toBeNull();
     // ADR 0025: external members get no Members link.
     expect(screen.queryByRole("link", { name: "Members" })).toBeNull();
+    // Phase 13: Capture is gated on catalog.write.
+    expect(screen.queryByRole("link", { name: "Capture" })).toBeNull();
     expect(screen.getByRole("link", { name: "Overview" })).toBeTruthy();
   });
 

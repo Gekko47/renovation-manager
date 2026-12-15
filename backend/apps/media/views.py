@@ -2,6 +2,7 @@
 
 from typing import Any, cast
 
+import django_filters  # type: ignore[import-untyped]
 from django.http import FileResponse
 from django.utils.http import content_disposition_header
 from drf_spectacular.utils import extend_schema
@@ -15,7 +16,7 @@ from rest_framework.throttling import ScopedRateThrottle
 
 from apps.accounts.models import User
 from apps.media import selectors, services
-from apps.media.models import MediaAsset
+from apps.media.models import AssetLink, MediaAsset
 from apps.media.serializers import (
     AssetLinkCreateSerializer,
     AssetLinkSerializer,
@@ -40,8 +41,32 @@ def _require_catalog_write(member: Any) -> None:
         raise PermissionDenied("You do not have permission to perform this action.")
 
 
+class MediaAssetFilterSet(django_filters.FilterSet):  # type: ignore[misc]
+    """Declared filters for the files library (ADR 0026 MAJOR-3).
+
+    ``unassigned=true`` keeps assets with zero AssetLink rows among the
+    caller's visible_to queryset. The incoming queryset is already
+    selectors.visible_to(member, MediaAsset), so composing with it preserves
+    external asset visibility, schedule_export exclusion and deleted exclusion
+    without importing any higher layer.
+    """
+
+    unassigned = django_filters.BooleanFilter(method="filter_unassigned")
+
+    class Meta:
+        model = MediaAsset
+        fields = ["kind", "status", "visibility", "unassigned"]
+
+    def filter_unassigned(self, qs: Any, name: str, value: bool) -> Any:
+        if not value:
+            return qs
+        linked_asset_ids = AssetLink.objects.filter(asset_id__in=qs.values("id")).values("asset_id")
+        return qs.exclude(id__in=linked_asset_ids)
+
+
 class MediaAssetViewSet(ProjectScopedViewSet):
     serializer_class = MediaAssetSerializer
+    filterset_class = MediaAssetFilterSet
     capability_map = {
         "list": "project.view",
         "retrieve": "project.view",
@@ -56,7 +81,6 @@ class MediaAssetViewSet(ProjectScopedViewSet):
     }
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
-    filterset_fields = ["kind", "status", "visibility"]
     search_fields = ["label", "caption"]
     ordering_fields = ["created_at", "label"]
     ordering = ["-created_at"]

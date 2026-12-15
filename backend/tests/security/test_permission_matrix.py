@@ -113,6 +113,7 @@ EXPECTED_TEMPLATES = {
     "/api/v1/projects/{id}/suppliers/{supplier_id}/branches/{id}/restore/",
     "/api/v1/projects/{id}/options/",
     "/api/v1/projects/{id}/options/{id}/",
+    "/api/v1/projects/{id}/options/{id}/complete/",
     "/api/v1/projects/{id}/options/{id}/status/",
     "/api/v1/projects/{id}/options/{id}/archive/",
     "/api/v1/projects/{id}/options/{id}/restore/",
@@ -226,6 +227,7 @@ ROUTE_TEMPLATES: dict[str, str] = {
     "option_create": "/api/v1/projects/{id}/options/",
     "option_detail": "/api/v1/projects/{id}/options/{id}/",
     "option_patch": "/api/v1/projects/{id}/options/{id}/",
+    "option_complete": "/api/v1/projects/{id}/options/{id}/complete/",
     "option_status": "/api/v1/projects/{id}/options/{id}/status/",
     "option_archive": "/api/v1/projects/{id}/options/{id}/archive/",
     "option_restore": "/api/v1/projects/{id}/options/{id}/restore/",
@@ -350,6 +352,7 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "option_create": (ProductOptionViewSet, "create", 201),
     "option_detail": (ProductOptionViewSet, "retrieve", 200),
     "option_patch": (ProductOptionViewSet, "partial_update", 200),
+    "option_complete": (ProductOptionViewSet, "complete", 200),
     "option_status": (ProductOptionViewSet, "status", 200),
     "option_archive": (ProductOptionViewSet, "archive", 200),
     "option_restore": (ProductOptionViewSet, "restore", 200),
@@ -514,6 +517,9 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
     option = ProductOption.objects.create(
         project=project, requirement=requirement, name="MatrixOption", status="approved"
     )
+    draft_option = ProductOption.objects.create(
+        project=project, requirement=None, is_draft=True, name="MatrixDraft"
+    )
     offer = Offer.objects.create(project=project, option=option, supplier=supplier)
     offer2 = Offer.objects.create(project=project, option=option, supplier=supplier)
     option.preferred_offer = offer
@@ -642,6 +648,7 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
     return {
         "visit": visit,
         "visit_action": visit_action,
+        "draft_option": draft_option,
         "option2": option2,
         "decision": decision,
         "comment": comment,
@@ -1545,6 +1552,20 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
     (
         "option_patch",
         "PATCH",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "option_complete",
+        "POST",
         {
             "owner": 200,
             "editor": 200,
@@ -2618,6 +2639,12 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
             f"/api/v1/projects/{pid}/options/{scenario['option'].id}/",
             {"name": "RenamedOption"},
             format="json",
+        )
+    if route_key == "option_complete":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/options/{scenario['draft_option'].id}/complete/",
+            {"requirement": str(scenario["requirement"].id)},
         )
     if route_key == "option_status":
         ProductOption.objects.filter(id=scenario["option"].id).update(status="candidate")

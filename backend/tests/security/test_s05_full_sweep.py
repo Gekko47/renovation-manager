@@ -40,6 +40,7 @@ INT_NOTES = "SENTINEL-INTERNAL-NOTES-7f3a"
 CAND_REQ = "SENTINEL-CANDIDATE-REQ"
 REJ_OPT = "SENTINEL-REJECTED-OPTION"
 CAND_OPT = "SENTINEL-CANDIDATE-OPTION"
+DRAFT_OPT = "SENTINEL-DRAFT-OPTION"
 INT_ASSET = "SENTINEL-INTERNAL-ASSET"
 SHARED_ASSET = "SENTINEL-SHARED-ASSET"
 INT_COMMENT = "SENTINEL-INTERNAL-COMMENT"
@@ -56,6 +57,7 @@ ALWAYS_ABSENT = [
     CAND_REQ,
     REJ_OPT,
     CAND_OPT,
+    DRAFT_OPT,
     INT_ASSET,
     INT_COMMENT,
     EST_COST,
@@ -114,6 +116,9 @@ def _rich_project() -> dict[str, Any]:
     )
     candidate = ProductOption.objects.create(
         project=project, requirement=req, name=CAND_OPT, status="candidate"
+    )
+    draft = ProductOption.objects.create(
+        project=project, requirement=None, is_draft=True, name=DRAFT_OPT
     )
     offer = Offer.objects.create(project=project, option=approved, supplier=supplier, branch=branch)
     approved.preferred_offer = offer
@@ -270,6 +275,7 @@ def _rich_project() -> dict[str, Any]:
         "approved": approved,
         "rejected": rejected,
         "candidate": candidate,
+        "draft": draft,
         "offer": offer,
         "supplier": supplier,
         "visit": visit,
@@ -328,9 +334,11 @@ def _get_routes(ctx: dict[str, Any]) -> dict[str, str]:
         "candidate_requirement": f"{base}/requirements/{ctx['cand_req'].id}/",
         "history": f"{base}/requirements/{ctx['req'].id}/history/",
         "options": f"{base}/options/?requirement={ctx['req'].id}",
+        "options_drafts": f"{base}/options/?is_draft=true",
         "option_approved": f"{base}/options/{ctx['approved'].id}/",
         "option_rejected": f"{base}/options/{ctx['rejected'].id}/",
         "option_candidate": f"{base}/options/{ctx['candidate'].id}/",
+        "option_draft": f"{base}/options/{ctx['draft'].id}/",
         "offers": f"{base}/options/{ctx['approved'].id}/offers/",
         "prices": f"{base}/options/{ctx['approved'].id}/offers/{ctx['offer'].id}/prices/",
         "comparison": f"{base}/requirements/{ctx['req'].id}/comparison/",
@@ -388,9 +396,11 @@ def test_s05_get_sweep_all_flag_combinations(role: str, flags: dict[str, bool]) 
         "candidate_requirement": 404,
         "history": 403,
         "options": 200,
+        "options_drafts": 200,
         "option_approved": 200,
         "option_rejected": 404,
         "option_candidate": 404,
+        "option_draft": 404,
         "offers": 200,
         "prices": 200 if flags["p"] else 403,
         "comparison": 200,
@@ -487,6 +497,11 @@ def test_s05_verb_sweep_viewer_readonly_builder_cannot_write(role: str) -> None:
         ("POST", f"{base}/suppliers/", {"name": "HackedSupplier", "supplier_type": "retailer"}),
         ("POST", f"{base}/visits/", {"supplier": "x"}),
         ("POST", f"{base}/options/", {"name": "HackedOpt", "requirement": str(req_id)}),
+        (
+            "POST",
+            f"{base}/options/{ctx['draft'].id}/complete/",
+            {"requirement": str(req_id)},
+        ),
         ("POST", f"{base}/options/{ctx['approved'].id}/status/", {"status": "rejected"}),
         ("POST", f"{base}/options/{ctx['approved'].id}/offers/", {"supplier": "x"}),
         (
@@ -586,6 +601,10 @@ def test_s05_owner_positive_control_sees_internal_and_prices() -> None:
     assert INT_NOTES in resp.content.decode()
     resp = client.get(f"/api/v1/projects/{pid}/members/")
     assert OWNER_EMAIL in resp.content.decode()
+    # Owner positive control: canonical is_draft=true lists the draft.
+    resp = client.get(f"/api/v1/projects/{pid}/options/?is_draft=true")
+    assert resp.status_code == 200
+    assert DRAFT_OPT in resp.content.decode()
 
 
 @pytest.mark.django_db

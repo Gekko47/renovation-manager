@@ -14,6 +14,7 @@ export type OfferPrice = components["schemas"]["OfferPrice"];
 export type Comparison = components["schemas"]["Comparison"];
 export type ComparisonOption = components["schemas"]["ComparisonOption"];
 export type OptionStatusTransition = components["schemas"]["OptionStatusTransition"];
+export type CompleteOptionBody = components["schemas"]["CompleteOption"];
 export type PreferredOfferBody = components["schemas"]["PreferredOffer"];
 export type OptionStatus = components["schemas"]["StatusD52Enum"];
 export type DimensionUnit = components["schemas"]["DimensionUnitEnum"];
@@ -77,6 +78,19 @@ export async function createOption(projectId: string, body: OptionCreateBody): P
 export async function updateOption(projectId: string, id: string, body: PatchedProductOption): Promise<ProductOption> {
   return unwrap<ProductOption>(
     api.PATCH("/api/v1/projects/{project_id}/options/{id}/", {
+      params: { path: { project_id: projectId, id } },
+      body,
+    }),
+  );
+}
+
+export async function completeOption(
+  projectId: string,
+  id: string,
+  body: CompleteOptionBody,
+): Promise<ProductOption> {
+  return unwrap<ProductOption>(
+    api.POST("/api/v1/projects/{project_id}/options/{id}/complete/", {
       params: { path: { project_id: projectId, id } },
       body,
     }),

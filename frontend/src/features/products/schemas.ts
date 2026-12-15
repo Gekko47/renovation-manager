@@ -220,3 +220,43 @@ export const offerPriceSchema = z
     }
   });
 export type OfferPriceValues = z.infer<typeof offerPriceSchema>;
+
+const optionalCaptureAmount = z
+  .union([
+    z.literal(""),
+    decimalString("price", 4).refine((v) => Number(v) >= 0, "Price must be zero or greater."),
+  ])
+  .optional();
+
+export const captureSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1, "Enter a label.")
+      .max(200, "Label must be 200 characters or fewer."),
+    description: z.string().optional(),
+    barcode: barcodeSchema,
+    requirement_id: z.string().optional(),
+    room_id: z.string().optional(),
+    supplier_id: z.string().optional(),
+    price_amount: optionalCaptureAmount,
+    price_currency: z.union([z.literal(""), currencySchema]).optional(),
+  })
+  .superRefine((values, ctx) => {
+    if (values.price_amount && !values.supplier_id) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["supplier_id"],
+        message: "Choose a supplier to record a price.",
+      });
+    }
+    if (values.price_amount && !values.price_currency?.trim()) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["price_currency"],
+        message: "Enter the currency for the price.",
+      });
+    }
+  });
+export type CaptureValues = z.infer<typeof captureSchema>;

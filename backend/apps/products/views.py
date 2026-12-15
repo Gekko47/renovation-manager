@@ -16,6 +16,7 @@ from apps.products import selectors, services
 from apps.products.models import Offer, OfferPrice, ProductOption
 from apps.products.serializers import (
     ComparisonSerializer,
+    CompleteOptionSerializer,
     OfferPriceSerializer,
     OfferSerializer,
     OptionStatusTransitionSerializer,
@@ -47,6 +48,7 @@ _BOTH_STATES_ACTIONS = (
     "update",
     "status",
     "preferred_offer",
+    "complete",
 )
 
 
@@ -96,6 +98,7 @@ class ProductOptionViewSet(ProjectScopedViewSet):
         "create": "catalog.write",
         "update": "catalog.write",
         "partial_update": "catalog.write",
+        "complete": "catalog.write",
         "status": "catalog.write",
         "archive": "catalog.write",
         "restore": "catalog.write",
@@ -153,6 +156,23 @@ class ProductOptionViewSet(ProjectScopedViewSet):
             target,
             str(serializer.validated_data["to"]),
             str(serializer.validated_data.get("reason") or ""),
+            _request_id(request),
+        )
+        return Response(self.get_serializer(obj).data)
+
+    @extend_schema(request=CompleteOptionSerializer, responses={200: ProductOptionSerializer})
+    @action(detail=True, methods=["post"])
+    def complete(self, request: Request, pk: Any = None, **kwargs: Any) -> Response:
+        target = self.get_object()
+        serializer = CompleteOptionSerializer(
+            data=request.data, context=self.get_serializer_context()
+        )
+        serializer.is_valid(raise_exception=True)
+        obj = services.complete_option(
+            _user(request),
+            self.project,
+            target,
+            dict(serializer.validated_data),
             _request_id(request),
         )
         return Response(self.get_serializer(obj).data)

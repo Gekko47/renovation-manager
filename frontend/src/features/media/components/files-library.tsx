@@ -27,9 +27,11 @@ export function FilesLibrary({ projectId }: { projectId: string }) {
   const [kind, setKind] = useState("");
   const [visibility, setVisibility] = useState("");
   const [search, setSearch] = useState("");
+  const [unassigned, setUnassigned] = useState(false);
   const { data, isLoading, error } = useAssets(projectId, {
     kind: kind || undefined,
     visibility: visibility || undefined,
+    unassigned: unassigned || undefined,
     search: search || undefined,
     limit: 200,
   } as Parameters<typeof useAssets>[1]);
@@ -78,6 +80,14 @@ export function FilesLibrary({ projectId }: { projectId: string }) {
             </select>
           </div>
         </div>
+        <label className="mt-3 flex min-h-11 items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={unassigned}
+            onChange={(e) => setUnassigned(e.target.checked)}
+          />{" "}
+          Unassigned only
+        </label>
       </Card>
       <PhotoGallery
         projectId={projectId}

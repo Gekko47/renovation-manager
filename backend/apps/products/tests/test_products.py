@@ -853,18 +853,23 @@ def test_external_hidden_option_offers_and_prices_lists_404() -> None:
 
 @pytest.mark.django_db
 def test_draft_completion_via_patch_rejected() -> None:
-    """MAJOR 4: PATCH cannot complete a draft (Phase 13) nor draft a
-    non-draft; ordinary draft edits and same-value resends still work."""
+    """Phase 13 (ADR 0026 BLOCKER-1): PATCH still cannot complete a draft nor
+    draft a non-draft; completion uses the dedicated complete endpoint.
+    Ordinary draft edits and same-value resends still work."""
     _owner, project, client = _setup()
     req = make_requirement(project)
     resp = post(client, _options_url(project), dict[str, Any]({"name": "Drafty", "is_draft": True}))
     assert resp.status_code == 201, resp.content
     draft_id = resp.json()["id"]
     url = f"{_options_url(project)}{draft_id}/"
-    # is_draft=false alone -> 400
-    assert patch(client, url, {"is_draft": False}, format="json").status_code == 400
+    # is_draft=false alone -> 400 with complete-endpoint guidance
+    resp = patch(client, url, {"is_draft": False}, format="json")
+    assert resp.status_code == 400
+    assert "complete endpoint" in str(resp.json()["error"]["details"])
     # requirement set alone -> 400
-    assert patch(client, url, {"requirement": str(req.id)}, format="json").status_code == 400
+    resp = patch(client, url, {"requirement": str(req.id)}, format="json")
+    assert resp.status_code == 400
+    assert "complete endpoint" in str(resp.json()["error"]["details"])
     # both together -> 400
     resp = patch(client, url, {"requirement": str(req.id), "is_draft": False}, format="json")
     assert resp.status_code == 400, resp.content
@@ -916,3 +921,249 @@ def test_s05_comparison_price_status_neutral_without_prices_view() -> None:
     by_name = {o["name"]: o for o in comp.json()["options"]}
     assert by_name[fx_opt.name]["unpriced"] is True
     assert by_name["BareApproved"]["unpriced"] is True
+
+
+# --- Phase 13 draft completion (ADR 0026 BLOCKER-1) ---
+def _complete_url(project: Any, option_id: Any) -> str:
+    return f"{_options_url(project)}{option_id}/complete/"
+
+
+def _make_draft(client: Any, project: Any, name: str = "Drafty", **extra: Any) -> str:
+    resp = post(
+        client,
+        _options_url(project),
+        dict[str, Any]({"name": name, "is_draft": True, **extra}),
+    )
+    assert resp.status_code == 201, resp.content
+    return str(resp.json()["id"])
+
+
+@pytest.mark.django_db
+def test_complete_option_success_transitions_and_audit() -> None:
+    owner, project, client = _setup()
+    req = make_requirement(project)
+    # Names stay required at draft creation.
+    blank_create = post(
+        client, _options_url(project), dict[str, Any]({"name": "   ", "is_draft": True})
+    )
+    assert blank_create.status_code == 400
+    draft_id = _make_draft(
+        client,
+        project,
+        name="Captured option",
+        barcode="5901234123457",
+        description="capture notes",
+        internal_notes="internal capture notes",
+    )
+    # Completion payload is requirement-only: extra name/barcode are ignored.
+    resp = post(
+        client,
+        _complete_url(project, draft_id),
+        {
+            "requirement": str(req.id),
+            "name": "Hacked",
+            "barcode": "96385074",
+            "internal_notes": "overwritten",
+        },
+    )
+    assert resp.status_code == 200, resp.content
+    body = resp.json()
+    assert body["is_draft"] is False
+    assert body["requirement"] == str(req.id)
+    assert body["status"] == "candidate"
+    assert body["name"] == "Captured option"
+    assert body["barcode"] == "5901234123457"
+    assert body["description"] == "capture notes"
+    assert body["internal_notes"] == "internal capture notes"
+    assert body["allowed_transitions"] == ["shortlisted", "rejected"]
+    audit = AuditEvent.objects.filter(project_id=project.id, event_type="option.completed").first()
+    assert audit is not None
+    assert audit.target_type == "product_option"
+    assert str(audit.target_id) == draft_id
+    assert audit.metadata == {}
+    assert "5901234123457" not in str(audit.metadata)
+    assert "capture notes" not in str(audit.metadata)
+    # Normal manual transitions work after completion.
+    resp = post(client, f"{_options_url(project)}{draft_id}/status/", {"to": "shortlisted"})
+    assert resp.status_code == 200, resp.content
+    assert resp.json()["status"] == "shortlisted"
+
+
+@pytest.mark.django_db
+def test_complete_option_validation_errors() -> None:
+    _owner, project, client = _setup()
+    req = make_requirement(project)
+    draft_id = _make_draft(client, project)
+    # Missing and null requirement -> 400.
+    payloads: list[dict[str, Any]] = [{}, {"requirement": None}]
+    for payload in payloads:
+        resp = post(client, _complete_url(project, draft_id), payload)
+        assert resp.status_code == 400, resp.content
+        assert "requirement" in resp.json()["error"]["details"]
+    # A draft whose stored name is blank cannot be completed (direct ORM write).
+    blank = make_option(project, requirement=None, is_draft=True, name="   ")
+    resp = post(client, _complete_url(project, blank.id), {"requirement": str(req.id)})
+    assert resp.status_code == 400, resp.content
+    assert "name" in resp.json()["error"]["details"]
+    blank.refresh_from_db()
+    assert blank.is_draft is True and blank.requirement_id is None
+
+
+@pytest.mark.django_db
+def test_s03_complete_cross_project_and_archived_requirement_rejected() -> None:
+    owner, project, client = _setup()
+    draft_id = _make_draft(client, project)
+    other_owner = make_user("other-owner@example.com")
+    other_project = make_project(other_owner)
+    foreign_req = make_requirement(other_project)
+    resp = post(client, _complete_url(project, draft_id), {"requirement": str(foreign_req.id)})
+    assert resp.status_code == 400, resp.content
+    assert "requirement" in resp.json()["error"]["details"]
+    req = make_requirement(project)
+    req.archived_at = req.created_at
+    req.save(update_fields=["archived_at"])
+    resp = post(client, _complete_url(project, draft_id), {"requirement": str(req.id)})
+    assert resp.status_code == 400, resp.content
+    assert "requirement" in resp.json()["error"]["details"]
+    # Service-level defense in depth (serializer scoping alone is not trusted).
+    draft = ProductOption.objects.get(id=draft_id)
+    with pytest.raises(ValidationError):
+        services.complete_option(owner, project, draft, {"requirement": foreign_req})
+    with pytest.raises(ValidationError):
+        services.complete_option(owner, project, draft, {"requirement": req})
+
+
+@pytest.mark.django_db
+def test_complete_option_state_conflicts_409() -> None:
+    _owner, project, client = _setup()
+    req = make_requirement(project)
+    # Archived draft -> 409 (reachable through the complete action's queryset).
+    archived_draft = make_option(project, requirement=None, is_draft=True, name="ArchivedDraft")
+    archived_draft.archived_at = archived_draft.created_at
+    archived_draft.save(update_fields=["archived_at"])
+    resp = post(client, _complete_url(project, archived_draft.id), {"requirement": str(req.id)})
+    assert resp.status_code == 409, resp.content
+    # Non-draft -> 409.
+    real = make_option(project, requirement=req, name="RealOption")
+    resp = post(client, _complete_url(project, real.id), {"requirement": str(req.id)})
+    assert resp.status_code == 409, resp.content
+    # Double complete -> 409, state from the first call preserved.
+    draft_id = _make_draft(client, project)
+    resp = post(client, _complete_url(project, draft_id), {"requirement": str(req.id)})
+    assert resp.status_code == 200, resp.content
+    resp = post(client, _complete_url(project, draft_id), {"requirement": str(req.id)})
+    assert resp.status_code == 409, resp.content
+    option = ProductOption.objects.get(id=draft_id)
+    assert option.is_draft is False and option.requirement_id == req.id
+
+
+@pytest.mark.django_db
+def test_s04_complete_capability_and_visibility_ordering() -> None:
+    owner, project, client = _setup()
+    req = make_requirement(project)
+    draft_id = _make_draft(client, project)
+    url = _complete_url(project, draft_id)
+    # Anonymous -> 401.
+    from apps.projects.tests.helpers import anon_client
+
+    assert post(anon_client(), url, {"requirement": str(req.id)}).status_code == 401
+    # Non-member -> 404 (membership resolved before capability).
+    outsider = make_user("outsider-complete@example.com", can_create=False)
+    assert post(client_for(outsider), url, {"requirement": str(req.id)}).status_code == 404
+    # Builder/viewer lack catalog.write -> 403 capability-first, even though
+    # the draft is hidden from them (ordering pinned here and in the matrix).
+    for role in (Role.BUILDER, Role.VIEWER):
+        member_user = make_user(f"{role}-complete@example.com", can_create=False)
+        add_member(project, member_user, role)
+        resp = post(client_for(member_user), url, {"requirement": str(req.id)})
+        assert resp.status_code == 403, resp.content
+        assert resp.json()["error"]["code"] == "permission_denied"
+    # Editor can complete.
+    editor = make_user("editor-complete@example.com", can_create=False)
+    add_member(project, editor, Role.EDITOR)
+    resp = post(client_for(editor), url, {"requirement": str(req.id)})
+    assert resp.status_code == 200, resp.content
+    # Revoked/expired memberships -> 404 on the next request (S10).
+    from apps.projects.tests.helpers import set_expired, set_revoked
+
+    revoked_user = make_user("revoked-complete@example.com", can_create=False)
+    revoked_m = add_member(project, revoked_user, Role.EDITOR)
+    set_revoked(revoked_m, owner)
+    assert post(client_for(revoked_user), url, {"requirement": str(req.id)}).status_code == 404
+    expired_user = make_user("expired-complete@example.com", can_create=False)
+    expired_m = add_member(project, expired_user, Role.EDITOR)
+    set_expired(expired_m)
+    assert post(client_for(expired_user), url, {"requirement": str(req.id)}).status_code == 404
+
+
+@pytest.mark.django_db
+def test_s05_external_draft_list_empty_and_retrieve_404() -> None:
+    _owner, project, _client = _setup()
+    req = make_requirement(project)
+    draft_id = _make_draft(client=_client, project=project)
+    _make_draft(client=_client, project=project, name="SecondDraft")
+    user = make_user("ext-draft@example.com", can_create=False)
+    add_member(project, user, Role.VIEWER)
+    ext = client_for(user)
+    # Canonical filter is is_draft=true; externals get an empty list (200).
+    resp = ext.get(_options_url(project) + "?is_draft=true")
+    assert resp.status_code == 200, resp.content
+    assert resp.json()["count"] == 0
+    assert resp.json()["results"] == []
+    # Draft retrieve is 404 for externals (indistinguishable from missing).
+    assert ext.get(f"{_options_url(project)}{draft_id}/").status_code == 404
+    # Complete is capability-first 403 for external roles.
+    resp = ext.post(_complete_url(project, draft_id), {"requirement": str(req.id)})
+    assert resp.status_code == 403, resp.content
+    # Internal canonical draft filter lists drafts.
+    owner_client = client_for(project.created_by)
+    resp = owner_client.get(_options_url(project) + "?is_draft=true")
+    assert resp.status_code == 200, resp.content
+    assert resp.json()["count"] == 2
+
+
+@pytest.mark.django_db
+def test_draft_gtin_regression_complete_preserves_barcode() -> None:
+    _owner, project, client = _setup()
+    req = make_requirement(project)
+    # Invalid GTIN is rejected at draft creation too.
+    resp = post(
+        client,
+        _options_url(project),
+        dict[str, Any]({"name": "BadBarcode", "is_draft": True, "barcode": "5901234123458"}),
+    )
+    assert resp.status_code == 400, resp.content
+    assert "barcode" in resp.json()["error"]["details"]
+    draft_id = _make_draft(client, project, name="GoodBarcode", barcode="5901234123457")
+    resp = post(client, _complete_url(project, draft_id), {"requirement": str(req.id)})
+    assert resp.status_code == 200, resp.content
+    assert resp.json()["barcode"] == "5901234123457"
+
+
+@pytest.mark.django_db
+def test_complete_then_propose_decision_succeeds() -> None:
+    _owner, project, client = _setup()
+    req = make_requirement(project)
+    draft_id = _make_draft(client, project, name="CompleteThenPropose")
+    resp = post(client, _complete_url(project, draft_id), {"requirement": str(req.id)})
+    assert resp.status_code == 200, resp.content
+    resp = post(
+        client,
+        f"/api/v1/projects/{project.id}/requirements/{req.id}/decisions/",
+        {"option": draft_id, "quantity": "1"},
+    )
+    assert resp.status_code == 201, resp.content
+    assert resp.json()["option"] == draft_id
+    assert resp.json()["state"] == "proposed"
+
+
+@pytest.mark.django_db
+def test_draft_list_query_count_bounded() -> None:
+    _owner, project, client = _setup()
+    for i in range(10):
+        make_option(project, requirement=None, is_draft=True, name=f"Draft {i}")
+    with CaptureQueriesContext(connection) as ctx:
+        resp = client.get(_options_url(project) + "?is_draft=true&limit=200")
+    assert resp.status_code == 200, resp.content
+    assert resp.json()["count"] == 10
+    assert len(ctx.captured_queries) <= 10, len(ctx.captured_queries)

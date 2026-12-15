@@ -3,6 +3,7 @@ export {
   archiveOffer,
   archiveOption,
   changeOptionStatus,
+  completeOption,
   createOffer,
   createOfferPrice,
   createOption,
@@ -21,6 +22,7 @@ export {
   type Availability,
   type Comparison,
   type ComparisonOption,
+  type CompleteOptionBody,
   type DimensionUnit,
   type Offer,
   type OfferCreateBody,
@@ -47,11 +49,14 @@ export {
   SpecificationsEditor,
   taxBasisLabel,
 } from "./components/products";
+export { BarcodeField } from "./components/barcode-scanner";
+export { CaptureFlow } from "./components/capture";
 export {
   productKeys,
   useArchiveOffer,
   useArchiveOption,
   useChangeOptionStatus,
+  useCompleteOption,
   useComparison,
   useCreateOffer,
   useCreateOfferPrice,
@@ -70,6 +75,7 @@ export {
 export {
   availabilities,
   availabilitySchema,
+  captureSchema,
   dimensionUnitSchema,
   dimensionUnits,
   gtinCheckDigitOk,
@@ -86,6 +92,7 @@ export {
   specificationsSchema,
   taxBasisSchema,
   taxBases,
+  type CaptureValues,
   type OfferPriceValues,
   type OfferValues,
   type OptionStatusTransitionValues,

@@ -6,6 +6,7 @@ import {
   archiveOffer,
   archiveOption,
   changeOptionStatus,
+  completeOption,
   createOffer,
   createOfferPrice,
   createOption,
@@ -20,6 +21,7 @@ import {
   setPreferredOffer,
   updateOffer,
   updateOption,
+  type CompleteOptionBody,
   type OfferCreateBody,
   type OfferListParams,
   type OfferPrice,
@@ -113,6 +115,14 @@ export function useUpdateOption(projectId: string) {
   const invalidate = useInvalidate(projectId);
   return useMutation({
     mutationFn: ({ id, body }: { id: string; body: PatchedProductOption }) => updateOption(projectId, id, body),
+    onSuccess: invalidate,
+  });
+}
+export function useCompleteOption(projectId: string) {
+  const invalidate = useInvalidate(projectId);
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: CompleteOptionBody }) =>
+      completeOption(projectId, id, body),
     onSuccess: invalidate,
   });
 }

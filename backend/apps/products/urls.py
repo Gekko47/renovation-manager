@@ -19,6 +19,11 @@ urlpatterns = [
         name="project-option-detail",
     ),
     path(
+        "projects/<uuid:project_id>/options/<uuid:pk>/complete/",
+        ProductOptionViewSet.as_view({"post": "complete"}),
+        name="project-option-complete",
+    ),
+    path(
         "projects/<uuid:project_id>/options/<uuid:pk>/status/",
         ProductOptionViewSet.as_view({"post": "status"}),
         name="project-option-status",

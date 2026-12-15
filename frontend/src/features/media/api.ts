@@ -18,6 +18,7 @@ export interface AssetListParams {
   kind?: AssetKind;
   status?: MediaAsset["status"];
   visibility?: AssetVisibility;
+  unassigned?: boolean;
   search?: string;
   ordering?: string;
   limit?: number;

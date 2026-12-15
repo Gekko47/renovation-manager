@@ -560,6 +560,10 @@ paths:
           * `rejected` - Rejected
           * `deleted` - Deleted
       - in: query
+        name: unassigned
+        schema:
+          type: boolean
+      - in: query
         name: visibility
         schema:
           type: string
@@ -2421,6 +2425,45 @@ paths:
         required: true
       tags:
       - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductOption'
+          description: ''
+  /api/v1/projects/{project_id}/options/{id}/complete/:
+    post:
+      operationId: projects_options_complete_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompleteOption'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/CompleteOption'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CompleteOption'
+        required: true
       security:
       - sessionAuth: []
       responses:
@@ -5234,6 +5277,15 @@ components:
       - tax_basis
       - tax_rate
       - valid_until
+    CompleteOption:
+      type: object
+      description: Requirement-only completion payload (ADR 0026 BLOCKER-1).
+      properties:
+        requirement:
+          type: string
+          format: uuid
+      required:
+      - requirement
     Dashboard:
       type: object
       properties:

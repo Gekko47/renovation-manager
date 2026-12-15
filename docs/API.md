@@ -34,6 +34,16 @@ All under `/api/v1/projects/{pid}/visits/`; reads `internal.view`, writes `catal
 
 Error policy: anonymous 401; no active membership / wrong project / foreign visit 404; visible but lacking capability 403. Cross-project or archived supplier/branch/requirement/option links and branch↔supplier mismatches are 400.
 
+## Phase 13: mobile capture and barcode (ADR 0026)
+
+No new model, app or layer; capture reuses existing endpoints. New/changed read contract:
+
+- `POST /projects/{pid}/options/{id}/complete/` — body `{requirement}` only (required, `ProjectScopedPrimaryKeyRelatedField`), capability `catalog.write`. Success 200 returns the option with `requirement` set, `is_draft=false` and `status` unchanged (`candidate`; manual transitions then work). Archived draft or non-draft target (including double complete) → 409; missing, cross-project or archived requirement, or blank stored name → 400. External builder/viewer gets capability-first 403; non-member/revoked/expired 404; anonymous 401. Audit `option.completed` carries ids only.
+- `PATCH /projects/{pid}/options/{id}/` still cannot complete a draft or mark a non-draft as draft (400; wording points at the complete endpoint).
+- `GET /projects/{pid}/options/?is_draft=true` is the canonical draft list filter (no `drafts` alias). External draft list is empty (200) and draft detail is 404.
+- `GET /projects/{pid}/assets/?unassigned=true` — declared boolean method filter on `MediaAssetFilterSet`; keeps assets with zero `AssetLink` rows among the caller's visible assets, composing external visibility, `schedule_export` exclusion and deleted exclusion. `unassigned=false` is a no-op. OpenAPI documents the parameter.
+- Capture sequence (frontend or API): (1) `POST options/` with `is_draft=true` (`label`→`name`, optional `barcode`/`description`), (2) upload photo via `POST assets/` with existing `link_type=product_option`/`link_id` (unassigned when omitted), (3) optional supplier/price via existing nested offer/price endpoints (project currency/price-basis defaults, `captured_on` today, decimal strings), (4) optional `POST options/{id}/complete/`. No `Idempotency-Key` is required or invented for options.
+
 ## Phase 6: products, offers and prices (ADR 0019)
 
 All under `/api/v1/projects/{pid}/`. Reads (`project.view`) are filtered by `visible_to`; writes require `catalog.write`; price-history list requires `prices.view`; price create requires `catalog.write`. No `PUT`/`DELETE`. Decimals are strings; `preferred_offer` is nullable (`string | null`).

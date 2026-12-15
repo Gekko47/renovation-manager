@@ -350,13 +350,11 @@ def update_option(
         raise ValidationError({"project": ["Option belongs to another project."]})
     if target.is_archived:
         raise Conflict("Option is archived.")
-    # Draft completion is the Phase 13 endpoint, not built yet (ADR B7,
-    # MAJOR 4): PATCH must not complete a draft, nor draft a non-draft.
+    # Draft completion is the dedicated Phase 13 complete endpoint (ADR 0026
+    # BLOCKER-1): PATCH must not complete a draft, nor draft a non-draft.
     if target.is_draft:
         if "is_draft" in data and not bool(data.get("is_draft")):
-            raise ValidationError(
-                {"is_draft": ["Completing a draft is not available until Phase 13."]}
-            )
+            raise ValidationError({"is_draft": ["Use the complete endpoint to complete a draft."]})
         if "requirement" in data and data.get("requirement") is not None:
             new_req_id = getattr(data.get("requirement"), "id", None)
             if target.requirement_id is None or new_req_id != target.requirement_id:
@@ -364,7 +362,7 @@ def update_option(
                     {
                         "requirement": [
                             "Setting a requirement on a draft completes it; "
-                            "completion is not available until Phase 13."
+                            "use the complete endpoint."
                         ]
                     }
                 )
@@ -386,6 +384,44 @@ def update_option(
         project.id, actor, audit_events.OPTION_UPDATED, "product_option", target.id, {}, request_id
     )
     return target
+
+
+@transaction.atomic
+def complete_option(
+    actor: User, project: Project, target: ProductOption, data: dict[str, Any], request_id: str = ""
+) -> ProductOption:
+    """Complete a draft option (Phase 13, ADR 0026 BLOCKER-1).
+
+    Requirement-only body; re-verifies same-project/non-archived requirement
+    and a non-blank stored name; sets requirement, clears is_draft, leaves
+    status untouched (candidate). Archived or non-draft targets -> 409.
+    """
+    _ensure_project_not_archived(project)
+    locked = _lock_option(target)
+    if locked.project_id != project.id:
+        raise ValidationError({"project": ["Option belongs to another project."]})
+    if locked.is_archived:
+        raise Conflict("Option is archived.")
+    if not locked.is_draft:
+        raise Conflict("Option is not a draft.")
+    requirement = data.get("requirement")
+    if requirement is None:
+        raise ValidationError({"requirement": ["This field is required."]})
+    _verify_requirement(project, requirement)
+    validate_name(locked.name)
+    locked.requirement = requirement
+    locked.is_draft = False
+    locked.save(update_fields=["requirement", "is_draft", "updated_at"])
+    audit_services.record(
+        project.id,
+        actor,
+        audit_events.OPTION_COMPLETED,
+        "product_option",
+        locked.id,
+        {},
+        request_id,
+    )
+    return locked
 
 
 @transaction.atomic

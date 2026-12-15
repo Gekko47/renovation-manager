@@ -24,6 +24,9 @@ export function proxy(request: NextRequest) {
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("Content-Security-Policy", csp);
+  // Phase 13 (ADR 0026 MAJOR-4): camera access only from this origin and only
+  // when the user taps Scan in the capture flow.
+  response.headers.set("Permissions-Policy", "camera=(self)");
   return response;
 }
 
