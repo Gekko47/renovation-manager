@@ -420,11 +420,11 @@ def transition_requirement(
     from_status = str(locked.status)
     if not workflow.is_manual_transition_allowed(locked, to_status):
         raise workflow.InvalidTransition(f"Cannot transition from {from_status} to {to_status}.")
-    # F7 (review fix): no speculative purchasing lookup in Phase 3. The
-    # ordered -> on_hold/cancelled active-order-line condition from plan
-    # 4.3 is registered by the purchasing phase (Phase 8) via the workflow
-    # guard registry; until then transitions are governed purely by
-    # workflow.MANUAL_TRANSITIONS. See ADR 0016 addendum + IDEAS.md.
+    # ADR 0022 A15: purchasing registers a guard so ordered -> on_hold/
+    # cancelled is allowed only with no active order lines.
+    veto = workflow.requirement_transition_veto(locked, to_status)
+    if veto:
+        raise workflow.InvalidTransition(veto)
     if to_status in workflow.PAUSE_STATUSES:
         locked.status_before_pause = from_status
     elif from_status in workflow.PAUSE_STATUSES:

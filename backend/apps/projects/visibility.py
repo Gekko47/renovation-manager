@@ -1,8 +1,10 @@
 """External-member redaction sets (plan 5.2). Classify new fields here."""
 
-INTERNAL_ONLY_FIELDS = {"internal_notes"}
+INTERNAL_ONLY_FIELDS = {"internal_notes", "notes"}
 
 PRICE_FIELDS = {
+    "computed_total",
+    "effective_total",
     "unit_price",
     "amount",
     "line_total",

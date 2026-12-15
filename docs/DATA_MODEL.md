@@ -86,9 +86,9 @@ Verified field-for-field against `apps/visits/migrations/0001_initial.py` and `a
 ### purchasing (layer 8)
 
 - **PurchaseOrder:** `project`, `supplier`, `reference` (unique per project; auto-generated `PO-0001`… if blank), `status` (`draft, ordered, partially_delivered, delivered, cancelled`), `ordered_on`, `expected_on`, `delivery_charge` (amount, in the project's `price_basis`, default 0), `actual_total` (nullable; final invoiced total in the project's basis), `internal_notes`, `created_by`.
-- **PurchaseOrderLine:** `project`, `order`, `decision` (`PROTECT`), `requirement` (`PROTECT`), `offer` (nullable), `description`, `quantity`, `unit`, `unit_price` (4 dp), `tax_basis`, `tax_rate`, `product_snapshot` (JSON, `schema_version` 1: option name, manufacturer, model, sku, barcode, variant, colour, finish, dimensions, supplier name and branch), `position`.
+- **PurchaseOrderLine:** `project`, `order`, `decision` (`PROTECT`), `requirement` (`PROTECT`), `offer` (nullable), `description`, `quantity`, `unit`, `unit_price` (4 dp), `currency` (offer current price else project currency, ADR 0022 A4), `tax_basis`, `tax_rate` (effective rate frozen at creation: line override or project default), `product_snapshot` (JSON, `schema_version` 1: option name, manufacturer, model, sku, barcode, variant, colour, finish, dimensions, supplier name and branch), `position`.
 - **Delivery:** `project`, `order`, `expected_on`, `received_on` (nullable), `status` (`scheduled | received | cancelled`), `notes`.
-- **DeliveryLine:** `delivery`, `order_line`, `quantity_expected`, `quantity_received` (nullable until received). Rule: for each order line, the sum of `quantity_received` over received deliveries must not exceed the line quantity.
+- **DeliveryLine:** `project` (direct FK, ADR 0022 A14), `delivery`, `order_line`, `quantity_expected` (> 0), `quantity_received` (nullable until received, > 0 when set). Unique `(delivery, order_line)`. Rule: for each order line, the sum of `quantity_received` over received deliveries must not exceed the line quantity (over-receipt → 409 `over_received`); scheduled expected + received quantities must not exceed the line quantity.
 
 ### budgets (layer 9)
 

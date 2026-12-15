@@ -1326,6 +1326,148 @@ paths:
               schema:
                 $ref: '#/components/schemas/Decision'
           description: ''
+  /api/v1/projects/{project_id}/deliveries/:
+    get:
+      operationId: projects_deliveries_list
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedDeliveryList'
+          description: ''
+    post:
+      operationId: projects_deliveries_create
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Delivery'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Delivery'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Delivery'
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delivery'
+          description: ''
+  /api/v1/projects/{project_id}/deliveries/{id}/cancel/:
+    post:
+      operationId: projects_deliveries_cancel_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delivery'
+          description: ''
+  /api/v1/projects/{project_id}/deliveries/{id}/receive/:
+    post:
+      operationId: projects_deliveries_receive_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Receive'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/Receive'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/Receive'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delivery'
+          description: ''
   /api/v1/projects/{project_id}/invitations/:
     get:
       operationId: projects_invitations_list
@@ -2256,6 +2398,356 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ProductOption'
+          description: ''
+  /api/v1/projects/{project_id}/purchase-orders/:
+    get:
+      operationId: projects_purchase_orders_list
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPurchaseOrderList'
+          description: ''
+    post:
+      operationId: projects_purchase_orders_create
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurchaseOrder'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PurchaseOrder'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PurchaseOrder'
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseOrder'
+          description: ''
+  /api/v1/projects/{project_id}/purchase-orders/{id}/:
+    get:
+      operationId: projects_purchase_orders_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseOrder'
+          description: ''
+    patch:
+      operationId: projects_purchase_orders_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedPurchaseOrder'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedPurchaseOrder'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedPurchaseOrder'
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseOrder'
+          description: ''
+  /api/v1/projects/{project_id}/purchase-orders/{id}/cancel/:
+    post:
+      operationId: projects_purchase_orders_cancel_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseOrder'
+          description: ''
+  /api/v1/projects/{project_id}/purchase-orders/{id}/lines/:
+    post:
+      operationId: projects_purchase_orders_lines_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LineInput'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/LineInput'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/LineInput'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseOrder'
+          description: ''
+  /api/v1/projects/{project_id}/purchase-orders/{id}/lines/{line_id}/:
+    patch:
+      operationId: projects_purchase_orders_lines_partial_update
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: line_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedLinePatch'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedLinePatch'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedLinePatch'
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseOrder'
+          description: ''
+    delete:
+      operationId: projects_purchase_orders_lines_destroy
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: line_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/projects/{project_id}/purchase-orders/{id}/place/:
+    post:
+      operationId: projects_purchase_orders_place_create
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseOrder'
+          description: ''
+  /api/v1/projects/{project_id}/purchase-orders/approved-items/:
+    get:
+      operationId: projects_purchase_orders_approved_items_list
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedApprovedItemList'
           description: ''
   /api/v1/projects/{project_id}/requirements/:
     get:
@@ -3809,6 +4301,66 @@ components:
           type: string
           writeOnly: true
           default: ''
+    ApprovedItem:
+      type: object
+      properties:
+        decision:
+          type: string
+          format: uuid
+        requirement:
+          type: string
+          format: uuid
+        requirement_name:
+          type: string
+        option:
+          type: string
+          format: uuid
+        option_name:
+          type: string
+        quantity:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+        remaining_quantity:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+        offer:
+          type: string
+          format: uuid
+          nullable: true
+        unit_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,4})?$
+          nullable: true
+        currency:
+          type: string
+          nullable: true
+        tax_basis:
+          type: string
+          nullable: true
+        tax_rate:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          nullable: true
+        unpriced:
+          type: boolean
+      required:
+      - currency
+      - decision
+      - offer
+      - option
+      - option_name
+      - quantity
+      - remaining_quantity
+      - requirement
+      - requirement_name
+      - tax_basis
+      - tax_rate
+      - unit_price
+      - unpriced
     AssetLink:
       type: object
       properties:
@@ -4208,7 +4760,7 @@ components:
           readOnly: true
         tax_basis:
           allOf:
-          - $ref: '#/components/schemas/TaxBasisEnum'
+          - $ref: '#/components/schemas/TaxBasis99eEnum'
           readOnly: true
         tax_rate:
           type: string
@@ -4249,6 +4801,11 @@ components:
             type: object
             additionalProperties: {}
         recent_audit_events:
+          type: array
+          items:
+            type: object
+            additionalProperties: {}
+        upcoming_deliveries:
           type: array
           items:
             type: object
@@ -4345,6 +4902,118 @@ components:
           type: string
           default: ''
           maxLength: 500
+    Delivery:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        order:
+          type: string
+          format: uuid
+          readOnly: true
+        expected_on:
+          type: string
+          format: date
+          readOnly: true
+        received_on:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/DeliveryStatusEnum'
+          readOnly: true
+        notes:
+          type: string
+          readOnly: true
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeliveryLine'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - expected_on
+      - id
+      - lines
+      - notes
+      - order
+      - project
+      - received_on
+      - status
+      - updated_at
+    DeliveryLine:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        delivery:
+          type: string
+          format: uuid
+          readOnly: true
+        order_line:
+          type: string
+          format: uuid
+          readOnly: true
+        quantity_expected:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          readOnly: true
+        quantity_received:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - delivery
+      - id
+      - order_line
+      - project
+      - quantity_expected
+      - quantity_received
+      - updated_at
+    DeliveryStatusEnum:
+      enum:
+      - scheduled
+      - received
+      - cancelled
+      type: string
+      description: |-
+        * `scheduled` - Scheduled
+        * `received` - Received
+        * `cancelled` - Cancelled
     DimensionUnitEnum:
       enum:
       - mm
@@ -4512,6 +5181,44 @@ components:
       - masked_email
       - project_name
       - role
+    LineInput:
+      type: object
+      properties:
+        decision:
+          type: string
+          format: uuid
+        offer:
+          type: string
+          format: uuid
+          nullable: true
+        quantity:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+        unit_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,4})?$
+          nullable: true
+        tax_basis:
+          nullable: true
+          oneOf:
+          - $ref: '#/components/schemas/TaxBasis1e7Enum'
+          - $ref: '#/components/schemas/NullEnum'
+        tax_rate:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          nullable: true
+        description:
+          type: string
+          default: ''
+        unit:
+          type: string
+          default: each
+      required:
+      - decision
+      - quantity
     Login:
       type: object
       properties:
@@ -4872,7 +5579,7 @@ components:
           type: string
           maxLength: 3
         tax_basis:
-          $ref: '#/components/schemas/TaxBasisEnum'
+          $ref: '#/components/schemas/TaxBasis99eEnum'
         tax_rate:
           type: string
           format: decimal
@@ -4923,6 +5630,29 @@ components:
           maxLength: 500
       required:
       - to
+    PaginatedApprovedItemList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApprovedItem'
     PaginatedAuditEventList:
       type: object
       required:
@@ -5038,6 +5768,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Decision'
+    PaginatedDeliveryList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Delivery'
     PaginatedInvitationList:
       type: object
       required:
@@ -5199,6 +5952,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Project'
+    PaginatedPurchaseOrderList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/PurchaseOrder'
     PaginatedRequirementList:
       type: object
       required:
@@ -5428,6 +6204,38 @@ components:
           type: string
           format: date-time
           readOnly: true
+    PatchedLinePatch:
+      type: object
+      properties:
+        offer:
+          type: string
+          format: uuid
+          nullable: true
+        quantity:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+        unit_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,4})?$
+          nullable: true
+        tax_basis:
+          nullable: true
+          oneOf:
+          - $ref: '#/components/schemas/TaxBasis1e7Enum'
+          - $ref: '#/components/schemas/NullEnum'
+        tax_rate:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          nullable: true
+        description:
+          type: string
+        unit:
+          type: string
+        position:
+          type: integer
     PatchedMediaAsset:
       type: object
       properties:
@@ -5764,6 +6572,89 @@ components:
         created_by:
           type: string
           format: uuid
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+    PatchedPurchaseOrder:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        supplier:
+          type: string
+          format: uuid
+          readOnly: true
+        reference:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/PurchaseOrderStatusEnum'
+          readOnly: true
+        ordered_on:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+        expected_on:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+        delivery_charge:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          readOnly: true
+        actual_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          readOnly: true
+          nullable: true
+        internal_notes:
+          type: string
+          readOnly: true
+        created_by:
+          type: string
+          format: uuid
+          readOnly: true
+        subtotal:
+          type: string
+          readOnly: true
+        computed_total:
+          type: string
+          readOnly: true
+        effective_total:
+          type: string
+          readOnly: true
+        total:
+          type: string
+          readOnly: true
+        foreign_currency_prices:
+          type: integer
+          readOnly: true
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/PurchaseOrderLine'
+          readOnly: true
+        deliveries:
+          type: array
+          items:
+            $ref: '#/components/schemas/Delivery'
           readOnly: true
         created_at:
           type: string
@@ -6366,6 +7257,239 @@ components:
       - name
       - status
       - updated_at
+    PurchaseOrder:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        supplier:
+          type: string
+          format: uuid
+          readOnly: true
+        reference:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/PurchaseOrderStatusEnum'
+          readOnly: true
+        ordered_on:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+        expected_on:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+        delivery_charge:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          readOnly: true
+        actual_total:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,12}(?:\.\d{0,2})?$
+          readOnly: true
+          nullable: true
+        internal_notes:
+          type: string
+          readOnly: true
+        created_by:
+          type: string
+          format: uuid
+          readOnly: true
+        subtotal:
+          type: string
+          readOnly: true
+        computed_total:
+          type: string
+          readOnly: true
+        effective_total:
+          type: string
+          readOnly: true
+        total:
+          type: string
+          readOnly: true
+        foreign_currency_prices:
+          type: integer
+          readOnly: true
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/PurchaseOrderLine'
+          readOnly: true
+        deliveries:
+          type: array
+          items:
+            $ref: '#/components/schemas/Delivery'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - actual_total
+      - computed_total
+      - created_at
+      - created_by
+      - deliveries
+      - delivery_charge
+      - effective_total
+      - expected_on
+      - foreign_currency_prices
+      - id
+      - internal_notes
+      - lines
+      - ordered_on
+      - project
+      - reference
+      - status
+      - subtotal
+      - supplier
+      - total
+      - updated_at
+    PurchaseOrderLine:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        order:
+          type: string
+          format: uuid
+          readOnly: true
+        decision:
+          type: string
+          format: uuid
+          readOnly: true
+        requirement:
+          type: string
+          format: uuid
+          readOnly: true
+        offer:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        description:
+          type: string
+          readOnly: true
+        quantity:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          readOnly: true
+        unit:
+          allOf:
+          - $ref: '#/components/schemas/UnitEnum'
+          readOnly: true
+        unit_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,4})?$
+          readOnly: true
+        currency:
+          type: string
+          readOnly: true
+        tax_basis:
+          allOf:
+          - $ref: '#/components/schemas/TaxBasis99eEnum'
+          readOnly: true
+        tax_rate:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          readOnly: true
+          nullable: true
+        product_snapshot:
+          readOnly: true
+        position:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - currency
+      - decision
+      - description
+      - id
+      - offer
+      - order
+      - position
+      - product_snapshot
+      - project
+      - quantity
+      - requirement
+      - tax_basis
+      - tax_rate
+      - unit
+      - unit_price
+      - updated_at
+    PurchaseOrderStatusEnum:
+      enum:
+      - draft
+      - ordered
+      - partially_delivered
+      - delivered
+      - cancelled
+      type: string
+      description: |-
+        * `draft` - Draft
+        * `ordered` - Ordered
+        * `partially_delivered` - Partially delivered
+        * `delivered` - Delivered
+        * `cancelled` - Cancelled
+    Receive:
+      type: object
+      properties:
+        received_on:
+          type: string
+          format: date
+          nullable: true
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReceiveLineInput'
+      required:
+      - lines
+    ReceiveLineInput:
+      type: object
+      properties:
+        delivery_line:
+          type: string
+          format: uuid
+        quantity_received:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+      required:
+      - delivery_line
+      - quantity_received
     RecoveryCodes:
       type: object
       properties:
@@ -6906,7 +8030,15 @@ components:
         * `supplier` - Supplier
         * `supplier_visit` - Supplier visit
         * `purchase_order` - Purchase order
-    TaxBasisEnum:
+    TaxBasis1e7Enum:
+      enum:
+      - inclusive
+      - exclusive
+      type: string
+      description: |-
+        * `inclusive` - inclusive
+        * `exclusive` - exclusive
+    TaxBasis99eEnum:
       enum:
       - inclusive
       - exclusive

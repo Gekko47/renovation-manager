@@ -19,7 +19,7 @@ export type OptionStatus = components["schemas"]["StatusD52Enum"];
 export type DimensionUnit = components["schemas"]["DimensionUnitEnum"];
 export type Availability = components["schemas"]["AvailabilityEnum"];
 export type PriceSource = components["schemas"]["SourceEnum"];
-export type TaxBasis = components["schemas"]["TaxBasisEnum"];
+export type TaxBasis = components["schemas"]["OfferPrice"]["tax_basis"];
 
 export interface OptionListParams {
   requirement?: string;

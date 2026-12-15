@@ -118,17 +118,17 @@ def archive_guard_veto(requirement: Any) -> str | None:
     return None
 
 
-# --- System transitions (ADR 0021 B2): decision service only ---
+# --- System transitions (ADR 0021 B2 + ADR 0022 A1): decision/purchasing only ---
 SYSTEM_TRANSITIONS: dict[str, tuple[str, ...]] = {
     # No self-loops: awaiting_decision -> awaiting_decision is excluded.
     **{
         s: tuple(t for t in ("awaiting_decision", "approved") if t != s) for s in PRE_DECISION_GROUP
     },
-    "approved": ("awaiting_decision",),
-    "ready_to_purchase": ("approved", "awaiting_decision"),
-    "ordered": (),
-    "partially_delivered": (),
-    "delivered": (),
+    "approved": ("awaiting_decision", "ordered"),
+    "ready_to_purchase": ("approved", "awaiting_decision", "ordered"),
+    "ordered": ("partially_delivered", "delivered", "approved", "ready_to_purchase"),
+    "partially_delivered": ("delivered", "ordered"),
+    "delivered": ("partially_delivered",),
     "installed": (),
     "on_hold": (),
     "cancelled": (),
@@ -139,6 +139,40 @@ def is_system_transition_allowed(requirement: Any, to_status: str) -> bool:
     if getattr(requirement, "archived_at", None) is not None:
         return False
     return to_status in SYSTEM_TRANSITIONS.get(str(requirement.status), ())
+
+
+# --- Manual-transition guard registry (ADR 0022 A15) ---
+# Guard signature: fn(requirement, to_status) -> str | None (veto message).
+RequirementTransitionGuard = Callable[[Any, str], Any]
+_requirement_transition_guards: list[RequirementTransitionGuard] = []
+
+
+def register_requirement_transition_guard(
+    fn: RequirementTransitionGuard,
+) -> RequirementTransitionGuard:
+    if fn not in _requirement_transition_guards:
+        _requirement_transition_guards.append(fn)
+    return fn
+
+
+def unregister_requirement_transition_guard(fn: RequirementTransitionGuard) -> None:
+    if fn in _requirement_transition_guards:
+        _requirement_transition_guards.remove(fn)
+
+
+def registered_requirement_transition_guards() -> list[RequirementTransitionGuard]:
+    return list(_requirement_transition_guards)
+
+
+def requirement_transition_veto(requirement: Any, to_status: str) -> str | None:
+    """Return a veto message if any guard blocks the manual transition."""
+    for fn in list(_requirement_transition_guards):
+        result = fn(requirement, to_status)
+        if isinstance(result, str) and result:
+            return result
+        if result is False:
+            return "Requirement cannot be transitioned."
+    return None
 
 
 # --- Update guard registry (ADR 0021 M6) ---

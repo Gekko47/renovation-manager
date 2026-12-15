@@ -52,6 +52,8 @@ from apps.projects.views import (
     MembershipViewSet,
     ProjectViewSet,
 )
+from apps.purchasing.models import Delivery, DeliveryLine, PurchaseOrder, PurchaseOrderLine
+from apps.purchasing.views import DeliveryViewSet, PurchaseOrderViewSet
 from apps.requirements.models import Category, Requirement, Room
 from apps.requirements.views import CategoryViewSet, RequirementViewSet, RoomViewSet
 from apps.suppliers.models import Supplier, SupplierBranch
@@ -128,6 +130,16 @@ EXPECTED_TEMPLATES = {
     "/api/v1/projects/{id}/decisions/{id}/decline/",
     "/api/v1/projects/{id}/decisions/{id}/revoke/",
     "/api/v1/projects/{id}/comments/",
+    "/api/v1/projects/{id}/purchase-orders/",
+    "/api/v1/projects/{id}/purchase-orders/{id}/",
+    "/api/v1/projects/{id}/purchase-orders/{id}/lines/",
+    "/api/v1/projects/{id}/purchase-orders/{id}/lines/{line_id}/",
+    "/api/v1/projects/{id}/purchase-orders/{id}/place/",
+    "/api/v1/projects/{id}/purchase-orders/{id}/cancel/",
+    "/api/v1/projects/{id}/purchase-orders/approved-items/",
+    "/api/v1/projects/{id}/deliveries/",
+    "/api/v1/projects/{id}/deliveries/{id}/receive/",
+    "/api/v1/projects/{id}/deliveries/{id}/cancel/",
 }
 
 PUBLIC_TEMPLATES = {
@@ -230,6 +242,20 @@ ROUTE_TEMPLATES: dict[str, str] = {
     "decision_revoke": "/api/v1/projects/{id}/decisions/{id}/revoke/",
     "comments_list": "/api/v1/projects/{id}/comments/",
     "comment_create": "/api/v1/projects/{id}/comments/",
+    "orders_list": "/api/v1/projects/{id}/purchase-orders/",
+    "order_create": "/api/v1/projects/{id}/purchase-orders/",
+    "order_detail": "/api/v1/projects/{id}/purchase-orders/{id}/",
+    "order_patch": "/api/v1/projects/{id}/purchase-orders/{id}/",
+    "order_add_line": "/api/v1/projects/{id}/purchase-orders/{id}/lines/",
+    "order_update_line": "/api/v1/projects/{id}/purchase-orders/{id}/lines/{line_id}/",
+    "order_remove_line": "/api/v1/projects/{id}/purchase-orders/{id}/lines/{line_id}/",
+    "order_place": "/api/v1/projects/{id}/purchase-orders/{id}/place/",
+    "order_cancel": "/api/v1/projects/{id}/purchase-orders/{id}/cancel/",
+    "approved_items": "/api/v1/projects/{id}/purchase-orders/approved-items/",
+    "deliveries_list": "/api/v1/projects/{id}/deliveries/",
+    "delivery_create": "/api/v1/projects/{id}/deliveries/",
+    "delivery_receive": "/api/v1/projects/{id}/deliveries/{id}/receive/",
+    "delivery_cancel": "/api/v1/projects/{id}/deliveries/{id}/cancel/",
 }
 
 # route_key -> (viewset class, action, success status) for capability linkage.
@@ -328,6 +354,20 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "decision_revoke": (DecisionActionViewSet, "revoke", 200),
     "comments_list": (CommentViewSet, "list", 200),
     "comment_create": (CommentViewSet, "create", 201),
+    "orders_list": (PurchaseOrderViewSet, "list", 200),
+    "order_create": (PurchaseOrderViewSet, "create", 201),
+    "order_detail": (PurchaseOrderViewSet, "retrieve", 200),
+    "order_patch": (PurchaseOrderViewSet, "partial_update", 200),
+    "order_add_line": (PurchaseOrderViewSet, "add_line", 201),
+    "order_update_line": (PurchaseOrderViewSet, "update_line", 200),
+    "order_remove_line": (PurchaseOrderViewSet, "remove_line", 204),
+    "order_place": (PurchaseOrderViewSet, "place", 200),
+    "order_cancel": (PurchaseOrderViewSet, "cancel", 200),
+    "approved_items": (PurchaseOrderViewSet, "approved_items", 200),
+    "deliveries_list": (DeliveryViewSet, "list", 200),
+    "delivery_create": (DeliveryViewSet, "create", 201),
+    "delivery_receive": (DeliveryViewSet, "receive", 200),
+    "delivery_cancel": (DeliveryViewSet, "cancel", 200),
 }
 
 
@@ -466,6 +506,54 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
         is_exclusive=True,
         proposed_by=owner,
     )
+    purchase_decision = Decision.objects.create(
+        project=project,
+        requirement=requirement,
+        option=option,
+        quantity="5",
+        state="approved",
+        is_exclusive=False,
+        proposed_by=owner,
+        decided_by=owner,
+    )
+    order = PurchaseOrder.objects.create(
+        project=project, supplier=supplier, reference="PO-9001", status="draft", created_by=owner
+    )
+    order_line = PurchaseOrderLine.objects.create(
+        project=project,
+        order=order,
+        decision=purchase_decision,
+        requirement=requirement,
+        offer=offer,
+        quantity="1",
+        unit_price="10.0000",
+        currency="GBP",
+        tax_basis="inclusive",
+        tax_rate="20.00",
+        product_snapshot={"schema_version": 1},
+    )
+    placed_order = PurchaseOrder.objects.create(
+        project=project, supplier=supplier, reference="PO-9002", status="ordered", created_by=owner
+    )
+    placed_line = PurchaseOrderLine.objects.create(
+        project=project,
+        order=placed_order,
+        decision=purchase_decision,
+        requirement=requirement,
+        offer=offer,
+        quantity="2",
+        unit_price="10.0000",
+        currency="GBP",
+        tax_basis="inclusive",
+        tax_rate="20.00",
+        product_snapshot={"schema_version": 1},
+    )
+    delivery = Delivery.objects.create(
+        project=project, order=placed_order, expected_on="2026-02-01", status="scheduled"
+    )
+    delivery_line = DeliveryLine.objects.create(
+        project=project, delivery=delivery, order_line=placed_line, quantity_expected="1"
+    )
     comment = Comment.objects.create(
         project=project,
         requirement=requirement,
@@ -496,6 +584,13 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
         "category": category,
         "room": room,
         "requirement": requirement,
+        "purchase_decision": purchase_decision,
+        "order": order,
+        "order_line": order_line,
+        "placed_order": placed_order,
+        "placed_line": placed_line,
+        "delivery": delivery,
+        "delivery_line": delivery_line,
     }
 
 
@@ -1816,6 +1911,202 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
             "expired": 404,
         },
     ),
+    (
+        "orders_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "order_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "order_detail",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "order_patch",
+        "PATCH",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "order_add_line",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "order_update_line",
+        "PATCH",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "order_remove_line",
+        "DELETE",
+        {
+            "owner": 204,
+            "editor": 204,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "order_place",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "order_cancel",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "approved_items",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "deliveries_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "delivery_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "delivery_receive",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "delivery_cancel",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
 ]
 
 ACTORS = ["owner", "editor", "builder", "viewer", "anonymous", "nonmember", "revoked", "expired"]
@@ -1933,6 +2224,9 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
         # ADR 0021 M7: archive is vetoed while a proposed/approved decision
         # exists; decline the scenario decision so the success path is tested.
         Decision.objects.filter(id=scenario["decision"].id).update(state="declined")
+        # Phase 9: purchasing fixtures must also clear the archive guards.
+        Decision.objects.filter(id=scenario["purchase_decision"].id).update(state="declined")
+        PurchaseOrder.objects.filter(project_id=pid).update(status="cancelled")
         return post(
             client, f"/api/v1/projects/{pid}/requirements/{scenario['requirement'].id}/archive/", {}
         )
@@ -2015,6 +2309,7 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
             format="json",
         )
     if route_key == "supplier_archive":
+        PurchaseOrder.objects.filter(supplier_id=scenario["supplier"].id).update(status="cancelled")
         return post(
             client, f"/api/v1/projects/{pid}/suppliers/{scenario['supplier'].id}/archive/", {}
         )
@@ -2084,6 +2379,7 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
             {"to": "shortlisted"},
         )
     if route_key == "option_archive":
+        Decision.objects.filter(option_id=scenario["option"].id).update(state="declined")
         return post(client, f"/api/v1/projects/{pid}/options/{scenario['option'].id}/archive/", {})
     if route_key == "option_restore":
         ProductOption.objects.filter(id=scenario["option"].id).update(
@@ -2244,6 +2540,98 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
                 "body": "Matrix new comment",
                 "visibility": "shared",
             },
+        )
+    if route_key == "orders_list":
+        return client.get(f"/api/v1/projects/{pid}/purchase-orders/")
+    if route_key == "order_create":
+        return client.post(
+            f"/api/v1/projects/{pid}/purchase-orders/",
+            {
+                "supplier": str(scenario["supplier"].id),
+                "lines": [
+                    {
+                        "decision": str(scenario["purchase_decision"].id),
+                        "quantity": "1",
+                        "offer": str(scenario["offer"].id),
+                    }
+                ],
+            },
+            HTTP_X_CSRFTOKEN=csrf_token(client),
+            HTTP_IDEMPOTENCY_KEY="matrix-create",
+            format="json",
+        )
+    if route_key == "order_detail":
+        return client.get(f"/api/v1/projects/{pid}/purchase-orders/{scenario['order'].id}/")
+    if route_key == "order_patch":
+        return patch(
+            client,
+            f"/api/v1/projects/{pid}/purchase-orders/{scenario['order'].id}/",
+            {"delivery_charge": "3.00"},
+            format="json",
+        )
+    if route_key == "order_add_line":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/purchase-orders/{scenario['order'].id}/lines/",
+            {
+                "decision": str(scenario["purchase_decision"].id),
+                "quantity": "1",
+                "offer": str(scenario["offer"].id),
+            },
+        )
+    if route_key == "order_update_line":
+        return patch(
+            client,
+            f"/api/v1/projects/{pid}/purchase-orders/{scenario['order'].id}/lines/{scenario['order_line'].id}/",
+            {"quantity": "1"},
+            format="json",
+        )
+    if route_key == "order_remove_line":
+        return client.delete(
+            f"/api/v1/projects/{pid}/purchase-orders/{scenario['order'].id}/lines/{scenario['order_line'].id}/",
+            HTTP_X_CSRFTOKEN=csrf_token(client),
+        )
+    if route_key == "order_place":
+        return client.post(
+            f"/api/v1/projects/{pid}/purchase-orders/{scenario['order'].id}/place/",
+            {},
+            HTTP_X_CSRFTOKEN=csrf_token(client),
+            HTTP_IDEMPOTENCY_KEY="matrix-place",
+            format="json",
+        )
+    if route_key == "order_cancel":
+        return post(
+            client, f"/api/v1/projects/{pid}/purchase-orders/{scenario['order'].id}/cancel/", {}
+        )
+    if route_key == "approved_items":
+        return client.get(f"/api/v1/projects/{pid}/purchase-orders/approved-items/")
+    if route_key == "deliveries_list":
+        return client.get(f"/api/v1/projects/{pid}/deliveries/")
+    if route_key == "delivery_create":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/deliveries/",
+            {
+                "order": str(scenario["placed_order"].id),
+                "expected_on": "2026-02-02",
+                "lines": [
+                    {"order_line": str(scenario["placed_line"].id), "quantity_expected": "1"}
+                ],
+            },
+        )
+    if route_key == "delivery_receive":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/deliveries/{scenario['delivery'].id}/receive/",
+            {
+                "lines": [
+                    {"delivery_line": str(scenario["delivery_line"].id), "quantity_received": "1"}
+                ]
+            },
+        )
+    if route_key == "delivery_cancel":
+        return post(
+            client, f"/api/v1/projects/{pid}/deliveries/{scenario['delivery'].id}/cancel/", {}
         )
     raise AssertionError(route_key)
 

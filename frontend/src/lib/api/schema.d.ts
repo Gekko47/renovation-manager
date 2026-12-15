@@ -621,6 +621,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/deliveries/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_deliveries_list"];
+        put?: never;
+        post: operations["projects_deliveries_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/deliveries/{id}/cancel/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_deliveries_cancel_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/deliveries/{id}/receive/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_deliveries_receive_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/invitations/": {
         parameters: {
             query?: never;
@@ -887,6 +935,118 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["projects_options_status_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/purchase-orders/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_purchase_orders_list"];
+        put?: never;
+        post: operations["projects_purchase_orders_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/purchase-orders/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_purchase_orders_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["projects_purchase_orders_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/purchase-orders/{id}/cancel/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_purchase_orders_cancel_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/purchase-orders/{id}/lines/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_purchase_orders_lines_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/purchase-orders/{id}/lines/{line_id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["projects_purchase_orders_lines_destroy"];
+        options?: never;
+        head?: never;
+        patch: operations["projects_purchase_orders_lines_partial_update"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/purchase-orders/{id}/place/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_purchase_orders_place_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/purchase-orders/approved-items/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_purchase_orders_approved_items_list"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1338,6 +1498,29 @@ export interface components {
             /** @default  */
             password: string;
         };
+        ApprovedItem: {
+            /** Format: uuid */
+            decision: string;
+            /** Format: uuid */
+            requirement: string;
+            requirement_name: string;
+            /** Format: uuid */
+            option: string;
+            option_name: string;
+            /** Format: decimal */
+            quantity: string;
+            /** Format: decimal */
+            remaining_quantity: string;
+            /** Format: uuid */
+            offer: string | null;
+            /** Format: decimal */
+            unit_price: string | null;
+            currency: string | null;
+            tax_basis: string | null;
+            /** Format: decimal */
+            tax_rate: string | null;
+            unpriced: boolean;
+        };
         AssetLink: {
             /** Format: uuid */
             readonly id: string;
@@ -1478,7 +1661,7 @@ export interface components {
             /** Format: decimal */
             readonly amount: string;
             readonly currency: string;
-            readonly tax_basis: components["schemas"]["TaxBasisEnum"];
+            readonly tax_basis: components["schemas"]["TaxBasis99eEnum"];
             /** Format: decimal */
             readonly tax_rate: string;
             /** Format: date */
@@ -1495,6 +1678,9 @@ export interface components {
                 [key: string]: unknown;
             }[];
             recent_audit_events?: {
+                [key: string]: unknown;
+            }[];
+            upcoming_deliveries?: {
                 [key: string]: unknown;
             }[];
         };
@@ -1533,6 +1719,50 @@ export interface components {
             /** @default  */
             reason: string;
         };
+        Delivery: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly project: string;
+            /** Format: uuid */
+            readonly order: string;
+            /** Format: date */
+            readonly expected_on: string;
+            /** Format: date */
+            readonly received_on: string | null;
+            readonly status: components["schemas"]["DeliveryStatusEnum"];
+            readonly notes: string;
+            readonly lines: components["schemas"]["DeliveryLine"][];
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
+        DeliveryLine: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly project: string;
+            /** Format: uuid */
+            readonly delivery: string;
+            /** Format: uuid */
+            readonly order_line: string;
+            /** Format: decimal */
+            readonly quantity_expected: string;
+            /** Format: decimal */
+            readonly quantity_received: string | null;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
+        /**
+         * @description * `scheduled` - Scheduled
+         *     * `received` - Received
+         *     * `cancelled` - Cancelled
+         * @enum {string}
+         */
+        DeliveryStatusEnum: "scheduled" | "received" | "cancelled";
         /**
          * @description * `mm` - Millimetres
          *     * `cm` - Centimetres
@@ -1601,6 +1831,23 @@ export interface components {
             readonly masked_email: string;
             /** Format: date-time */
             readonly expires_at: string;
+        };
+        LineInput: {
+            /** Format: uuid */
+            decision: string;
+            /** Format: uuid */
+            offer?: string | null;
+            /** Format: decimal */
+            quantity: string;
+            /** Format: decimal */
+            unit_price?: string | null;
+            tax_basis?: (components["schemas"]["TaxBasis1e7Enum"] | components["schemas"]["NullEnum"]) | null;
+            /** Format: decimal */
+            tax_rate?: string | null;
+            /** @default  */
+            description: string;
+            /** @default each */
+            unit: string;
         };
         Login: {
             /** Format: email */
@@ -1741,7 +1988,7 @@ export interface components {
             /** Format: decimal */
             amount: string;
             currency: string;
-            tax_basis?: components["schemas"]["TaxBasisEnum"];
+            tax_basis?: components["schemas"]["TaxBasis99eEnum"];
             /** Format: decimal */
             tax_rate?: string | null;
             /** Format: date */
@@ -1761,6 +2008,21 @@ export interface components {
             to: components["schemas"]["ToD52Enum"];
             /** @default  */
             reason: string;
+        };
+        PaginatedApprovedItemList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["ApprovedItem"][];
         };
         PaginatedAuditEventList: {
             /** @example 123 */
@@ -1836,6 +2098,21 @@ export interface components {
              */
             previous?: string | null;
             results: components["schemas"]["Decision"][];
+        };
+        PaginatedDeliveryList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["Delivery"][];
         };
         PaginatedInvitationList: {
             /** @example 123 */
@@ -1941,6 +2218,21 @@ export interface components {
              */
             previous?: string | null;
             results: components["schemas"]["Project"][];
+        };
+        PaginatedPurchaseOrderList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["PurchaseOrder"][];
         };
         PaginatedRequirementList: {
             /** @example 123 */
@@ -2075,6 +2367,20 @@ export interface components {
             readonly created_at?: string;
             /** Format: date-time */
             readonly updated_at?: string;
+        };
+        PatchedLinePatch: {
+            /** Format: uuid */
+            offer?: string | null;
+            /** Format: decimal */
+            quantity?: string;
+            /** Format: decimal */
+            unit_price?: string | null;
+            tax_basis?: (components["schemas"]["TaxBasis1e7Enum"] | components["schemas"]["NullEnum"]) | null;
+            /** Format: decimal */
+            tax_rate?: string | null;
+            description?: string;
+            unit?: string;
+            position?: number;
         };
         PatchedMediaAsset: {
             /** Format: uuid */
@@ -2216,6 +2522,38 @@ export interface components {
             readonly status?: components["schemas"]["Status244Enum"];
             /** Format: uuid */
             readonly created_by?: string;
+            /** Format: date-time */
+            readonly created_at?: string;
+            /** Format: date-time */
+            readonly updated_at?: string;
+        };
+        PatchedPurchaseOrder: {
+            /** Format: uuid */
+            readonly id?: string;
+            /** Format: uuid */
+            readonly project?: string;
+            /** Format: uuid */
+            readonly supplier?: string;
+            readonly reference?: string;
+            readonly status?: components["schemas"]["PurchaseOrderStatusEnum"];
+            /** Format: date */
+            readonly ordered_on?: string | null;
+            /** Format: date */
+            readonly expected_on?: string | null;
+            /** Format: decimal */
+            readonly delivery_charge?: string;
+            /** Format: decimal */
+            readonly actual_total?: string | null;
+            readonly internal_notes?: string;
+            /** Format: uuid */
+            readonly created_by?: string;
+            readonly subtotal?: string;
+            readonly computed_total?: string;
+            readonly effective_total?: string;
+            readonly total?: string;
+            readonly foreign_currency_prices?: number;
+            readonly lines?: components["schemas"]["PurchaseOrderLine"][];
+            readonly deliveries?: components["schemas"]["Delivery"][];
             /** Format: date-time */
             readonly created_at?: string;
             /** Format: date-time */
@@ -2481,6 +2819,88 @@ export interface components {
             readonly updated_at: string;
             readonly my_membership: components["schemas"]["MyMembership"];
         };
+        PurchaseOrder: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly project: string;
+            /** Format: uuid */
+            readonly supplier: string;
+            readonly reference: string;
+            readonly status: components["schemas"]["PurchaseOrderStatusEnum"];
+            /** Format: date */
+            readonly ordered_on: string | null;
+            /** Format: date */
+            readonly expected_on: string | null;
+            /** Format: decimal */
+            readonly delivery_charge: string;
+            /** Format: decimal */
+            readonly actual_total: string | null;
+            readonly internal_notes: string;
+            /** Format: uuid */
+            readonly created_by: string;
+            readonly subtotal: string;
+            readonly computed_total: string;
+            readonly effective_total: string;
+            readonly total: string;
+            readonly foreign_currency_prices: number;
+            readonly lines: components["schemas"]["PurchaseOrderLine"][];
+            readonly deliveries: components["schemas"]["Delivery"][];
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
+        PurchaseOrderLine: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly project: string;
+            /** Format: uuid */
+            readonly order: string;
+            /** Format: uuid */
+            readonly decision: string;
+            /** Format: uuid */
+            readonly requirement: string;
+            /** Format: uuid */
+            readonly offer: string | null;
+            readonly description: string;
+            /** Format: decimal */
+            readonly quantity: string;
+            readonly unit: components["schemas"]["UnitEnum"];
+            /** Format: decimal */
+            readonly unit_price: string;
+            readonly currency: string;
+            readonly tax_basis: components["schemas"]["TaxBasis99eEnum"];
+            /** Format: decimal */
+            readonly tax_rate: string | null;
+            readonly product_snapshot: unknown;
+            readonly position: number;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
+        /**
+         * @description * `draft` - Draft
+         *     * `ordered` - Ordered
+         *     * `partially_delivered` - Partially delivered
+         *     * `delivered` - Delivered
+         *     * `cancelled` - Cancelled
+         * @enum {string}
+         */
+        PurchaseOrderStatusEnum: "draft" | "ordered" | "partially_delivered" | "delivered" | "cancelled";
+        Receive: {
+            /** Format: date */
+            received_on?: string | null;
+            lines: components["schemas"]["ReceiveLineInput"][];
+        };
+        ReceiveLineInput: {
+            /** Format: uuid */
+            delivery_line: string;
+            /** Format: decimal */
+            quantity_received: string;
+        };
         RecoveryCodes: {
             recovery_codes: string[];
         };
@@ -2729,11 +3149,17 @@ export interface components {
          */
         TargetTypeEnum: "room" | "requirement" | "product_option" | "offer" | "supplier" | "supplier_visit" | "purchase_order";
         /**
+         * @description * `inclusive` - inclusive
+         *     * `exclusive` - exclusive
+         * @enum {string}
+         */
+        TaxBasis1e7Enum: "inclusive" | "exclusive";
+        /**
          * @description * `inclusive` - Inclusive
          *     * `exclusive` - Exclusive
          * @enum {string}
          */
-        TaxBasisEnum: "inclusive" | "exclusive";
+        TaxBasis99eEnum: "inclusive" | "exclusive";
         TimelineItem: {
             kind: components["schemas"]["TimelineItemKindEnum"];
             /** Format: uuid */
@@ -3983,6 +4409,113 @@ export interface operations {
             };
         };
     };
+    projects_deliveries_list: {
+        parameters: {
+            query?: {
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedDeliveryList"];
+                };
+            };
+        };
+    };
+    projects_deliveries_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Delivery"];
+                "application/x-www-form-urlencoded": components["schemas"]["Delivery"];
+                "multipart/form-data": components["schemas"]["Delivery"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Delivery"];
+                };
+            };
+        };
+    };
+    projects_deliveries_cancel_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Delivery"];
+                };
+            };
+        };
+    };
+    projects_deliveries_receive_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Receive"];
+                "application/x-www-form-urlencoded": components["schemas"]["Receive"];
+                "multipart/form-data": components["schemas"]["Receive"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Delivery"];
+                };
+            };
+        };
+    };
     projects_invitations_list: {
         parameters: {
             query?: {
@@ -4628,6 +5161,266 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProductOption"];
+                };
+            };
+        };
+    };
+    projects_purchase_orders_list: {
+        parameters: {
+            query?: {
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedPurchaseOrderList"];
+                };
+            };
+        };
+    };
+    projects_purchase_orders_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PurchaseOrder"];
+                "application/x-www-form-urlencoded": components["schemas"]["PurchaseOrder"];
+                "multipart/form-data": components["schemas"]["PurchaseOrder"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseOrder"];
+                };
+            };
+        };
+    };
+    projects_purchase_orders_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseOrder"];
+                };
+            };
+        };
+    };
+    projects_purchase_orders_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedPurchaseOrder"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedPurchaseOrder"];
+                "multipart/form-data": components["schemas"]["PatchedPurchaseOrder"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseOrder"];
+                };
+            };
+        };
+    };
+    projects_purchase_orders_cancel_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseOrder"];
+                };
+            };
+        };
+    };
+    projects_purchase_orders_lines_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LineInput"];
+                "application/x-www-form-urlencoded": components["schemas"]["LineInput"];
+                "multipart/form-data": components["schemas"]["LineInput"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseOrder"];
+                };
+            };
+        };
+    };
+    projects_purchase_orders_lines_destroy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                line_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    projects_purchase_orders_lines_partial_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                line_id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PatchedLinePatch"];
+                "application/x-www-form-urlencoded": components["schemas"]["PatchedLinePatch"];
+                "multipart/form-data": components["schemas"]["PatchedLinePatch"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseOrder"];
+                };
+            };
+        };
+    };
+    projects_purchase_orders_place_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseOrder"];
+                };
+            };
+        };
+    };
+    projects_purchase_orders_approved_items_list: {
+        parameters: {
+            query?: {
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedApprovedItemList"];
                 };
             };
         };

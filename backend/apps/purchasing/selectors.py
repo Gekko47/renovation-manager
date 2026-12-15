@@ -1,0 +1,83 @@
+"""Purchasing read queries incl. visible_to(member) (ADR 0022)."""
+
+from decimal import Decimal
+from typing import Any
+
+from django.db.models import QuerySet
+from django.utils import timezone
+
+from apps.decisions.models import Decision
+from apps.products import selectors as product_selectors
+from apps.purchasing.models import Delivery, PurchaseOrder, PurchaseOrderLine
+
+
+def visible_to(member: Any, model: type[Any] | None = None) -> QuerySet[Any]:
+    target = model or PurchaseOrder
+    if target is Delivery:
+        qs: QuerySet[Any] = Delivery.objects.filter(project_id=member.project_id)
+        return (
+            qs.select_related("order")
+            .prefetch_related("lines")
+            .order_by("expected_on", "created_at")
+        )
+    qs = PurchaseOrder.objects.filter(project_id=member.project_id)
+    return (
+        qs.select_related("supplier", "created_by")
+        .prefetch_related("lines", "deliveries")
+        .order_by("-created_at")
+    )
+
+
+def approved_items(member: Any) -> list[dict[str, Any]]:
+    """Approved decisions with remaining qty + price defaults (A11)."""
+    decisions = list(
+        Decision.objects.filter(project_id=member.project_id, state="approved")
+        .select_related("requirement", "option", "option__preferred_offer")
+        .order_by("created_at")
+    )
+    offer_ids = [
+        d.option.preferred_offer_id for d in decisions if d.option.preferred_offer_id is not None
+    ]
+    prices = product_selectors.current_prices_for_offers(offer_ids)
+    items: list[dict[str, Any]] = []
+    for decision in decisions:
+        ordered = Decimal("0")
+        for qty in PurchaseOrderLine.objects.filter(
+            decision_id=decision.id,
+            order__status__in=["draft", "ordered", "partially_delivered", "delivered"],
+        ).values_list("quantity", flat=True):
+            ordered += Decimal(qty)
+        remaining = Decimal(decision.quantity) - ordered
+        if remaining <= 0:
+            continue
+        price = prices.get(decision.option.preferred_offer_id)
+        items.append(
+            {
+                "decision": decision.id,
+                "requirement": decision.requirement_id,
+                "requirement_name": decision.requirement.name,
+                "option": decision.option_id,
+                "option_name": decision.option.name,
+                "quantity": decision.quantity,
+                "remaining_quantity": remaining,
+                "offer": decision.option.preferred_offer_id,
+                "unit_price": price.amount if price else None,
+                "currency": price.currency if price else None,
+                "tax_basis": price.tax_basis if price else None,
+                "tax_rate": price.tax_rate if price else None,
+                "unpriced": price is None,
+            }
+        )
+    return items
+
+
+def upcoming_deliveries(member: Any) -> QuerySet[Any]:
+    """Scheduled deliveries expected today or later (A13)."""
+    return (
+        Delivery.objects.filter(
+            project_id=member.project_id, status="scheduled", expected_on__gte=timezone.localdate()
+        )
+        .select_related("order")
+        .prefetch_related("lines")
+        .order_by("expected_on", "created_at")
+    )

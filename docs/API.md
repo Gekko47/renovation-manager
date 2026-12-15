@@ -75,6 +75,25 @@ payload (`id,email,display_name,can_create_projects,mfa_enabled,features{}`)
 or `{"mfa_required": true}`. Errors use the envelope above; throttled
 responses are 429 `throttled` with `Retry-After`.
 
+## Phase 9: purchasing and deliveries (ADR 0022)
+
+All routes are project-scoped; reads require `orders.view`, writes `orders.write`. No PUT. `Idempotency-Key` is required on order create and place (missing/oversized → 400, changed body → 409 `idempotency_conflict`, replay returns the stored 2xx response verbatim).
+
+| Method | Path | Notes |
+|---|---|---|
+| GET/POST | `/projects/{pid}/purchase-orders/` | List/create (create from approved decisions; lines carry decision/offer/quantity and optional price overrides) |
+| GET/PATCH | `/projects/{pid}/purchase-orders/{id}/` | Detail (lines, deliveries, `subtotal`/`computed_total`/`effective_total`/`foreign_currency_prices`); PATCH `delivery_charge`/`expected_on`/`internal_notes`, and `actual_total` only once placed |
+| POST | `/projects/{pid}/purchase-orders/{id}/lines/` | Add line (draft only) |
+| PATCH/DELETE | `/projects/{pid}/purchase-orders/{id}/lines/{line_id}/` | Update/remove line (draft only; the sole DELETE in purchasing) |
+| POST | `/projects/{pid}/purchase-orders/{id}/place/` | Draft → ordered (≥1 line; requirements move to `ordered`) |
+| POST | `/projects/{pid}/purchase-orders/{id}/cancel/` | Draft/ordered → cancelled (no received deliveries; requirements return per ADR 0022 A2) |
+| GET | `/projects/{pid}/purchase-orders/approved-items/` | Approved decisions with remaining quantity + price defaults (`orders.view`) |
+| GET/POST | `/projects/{pid}/deliveries/` | List/schedule deliveries on placed orders |
+| POST | `/projects/{pid}/deliveries/{id}/receive/` | One-shot receipt; over-receipt → 409 `over_received`; order + requirement status recomputed |
+| POST | `/projects/{pid}/deliveries/{id}/cancel/` | Cancel a scheduled delivery (received deliveries cannot be cancelled) |
+
+Dashboard `GET /projects/{pid}/dashboard/` gains `upcoming_deliveries` (scheduled, `expected_on` ≥ today) only for members with `orders.view`. External members with `orders.view` but without `prices.view` see orders with all price fields stripped.
+
 ## Phase 8: decisions and comments (ADR 0021)
 
 All under `/api/v1/projects/{pid}/`. No PUT, no DELETE. Decimals are strings.

@@ -29,6 +29,14 @@ class DashboardViewSet(ProjectScopedViewSet):
     def list(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         by_status, by_room = selectors.dashboard_counts(self.member)
         data: dict[str, Any] = {"by_status": by_status, "by_room": by_room}
+        if caps_module.has_capability(self.member, "orders.view"):
+            from apps.purchasing import selectors as purchasing_selectors
+            from apps.purchasing.serializers import DeliverySerializer
+
+            upcoming = purchasing_selectors.upcoming_deliveries(self.member)
+            data["upcoming_deliveries"] = DeliverySerializer(
+                upcoming, many=True, context=self.get_serializer_context()
+            ).data
         if caps_module.has_capability(self.member, "audit.view"):
             events = audit_selectors.visible_to(self.member)[:5]
             data["recent_audit_events"] = AuditEventSerializer(events, many=True).data

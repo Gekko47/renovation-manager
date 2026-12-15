@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "apps.visits",
     "apps.comments",
     "apps.decisions",
+    "apps.purchasing",
     "apps.dashboard",
 ]
 
@@ -212,6 +213,10 @@ CELERY_BEAT_SCHEDULE = {
     "core-health": {
         "task": "apps.core.tasks.health_task",
         "schedule": 300.0,
+    },
+    "purge-idempotency-keys": {
+        "task": "apps.core.tasks.purge_idempotency_keys",
+        "schedule": 86400.0,
     },
     "purge-security-events": {
         "task": "apps.accounts.tasks.purge_security_events",
