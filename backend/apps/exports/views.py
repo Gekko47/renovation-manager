@@ -6,7 +6,7 @@ from typing import Any, cast
 from django.http import FileResponse
 from django.utils.http import content_disposition_header
 from drf_spectacular.utils import extend_schema
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.decorators import action
 from rest_framework.exceptions import MethodNotAllowed, NotFound, ValidationError
 from rest_framework.request import Request
@@ -38,9 +38,7 @@ def _user(request: Request) -> User:
     return cast(User, request.user)
 
 
-def _csv_response(
-    data: bytes, filename: str, *, view: Any, request: Request, report: str = ""
-) -> FileResponse:
+def _csv_response(data: bytes, filename: str) -> FileResponse:
     response = FileResponse(io.BytesIO(data), content_type="text/csv", as_attachment=True)
     response["Content-Disposition"] = content_disposition_header(True, filename)
     response["Cache-Control"] = "private, no-cache"
@@ -143,7 +141,8 @@ class ScheduleRevisionViewSet(_NoUnmappedMethodMixin, ProjectScopedViewSet):
 class ReportViewSet(_NoUnmappedMethodMixin, ProjectScopedViewSet):
     """Synchronous live-data CSV reports (internal only, reports.export)."""
 
-    serializer_class = ScheduleRevisionSerializer
+    # Reports return CSV downloads; there is no model serialisation here.
+    serializer_class = serializers.Serializer
     capability_map = {
         "budget_summary": "reports.export",
         "requirements": "reports.export",
@@ -164,8 +163,8 @@ class ReportViewSet(_NoUnmappedMethodMixin, ProjectScopedViewSet):
             _user(request), self.project, fmt="csv", report=report, request_id=_request_id(request)
         )
         data = render_csv(header, rows)
-        filename = f"{services._slugify(str(self.project.name))}-{report}.csv"
-        return _csv_response(data, filename, view=self, request=request, report=report)
+        filename = f"{services.slugify_name(str(self.project.name))}-{report}.csv"
+        return _csv_response(data, filename)
 
     @extend_schema(exclude=True)
     @action(detail=False, methods=["get"], url_path="budget-summary")

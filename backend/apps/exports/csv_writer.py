@@ -6,6 +6,7 @@ cells are written as numbers untouched.
 
 import csv
 import io
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from apps.core.csv_safe import csv_safe
@@ -46,6 +47,18 @@ def _safe_row(row: list[Any]) -> list[Any]:
     return [csv_safe(cell) if isinstance(cell, str) else cell for cell in row]
 
 
+def _decimal_cell(value: Any) -> Any:
+    """Render snapshot numeric strings as Decimal so csv_safe ignores them."""
+    if value is None or value == "":
+        return ""
+    if isinstance(value, (int, Decimal)):
+        return value
+    try:
+        return Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return value
+
+
 def render_csv(header: list[str], rows: list[list[Any]]) -> bytes:
     """UTF-8 BOM, comma separated; header cells are trusted constants."""
     buffer = io.StringIO(newline="")
@@ -69,8 +82,8 @@ def schedule_csv_bytes(snapshot: dict[str, Any]) -> bytes:
                 cells.append(str(revision["issued_at"])[:10])
             elif column in PRICE_COLUMNS and not include_prices:
                 cells.append("")
-            elif column == "quantity":
-                cells.append(row.get("quantity", ""))
+            elif column in ("quantity", "unit_price", "line_total"):
+                cells.append(_decimal_cell(row.get(column)))
             elif column == "lead_time_days":
                 value = row.get("lead_time_days")
                 cells.append(value if value is not None else "")

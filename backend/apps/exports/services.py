@@ -17,7 +17,7 @@ from apps.exports.models import ScheduleRevision
 from apps.exports.pdf import schedule_pdf_bytes
 from apps.exports.workflow import RevisionStatus
 from apps.media.models import MediaAsset
-from apps.media.storage import ensure_parent_dir, get_media_storage
+from apps.media.storage import delete_quietly, ensure_parent_dir, get_media_storage
 from apps.projects.models import Project
 from apps.projects.services import _ensure_not_archived
 from apps.requirements.models import Category, Room
@@ -40,6 +40,11 @@ def _normalise_scope_filter(project: Any, raw: Any) -> dict[str, Any]:
         if not isinstance(values, list):
             raise ValidationError({key: ["Must be a list of ids."]})
         ids = sorted({str(v) for v in values})
+        for raw_id in ids:
+            try:
+                uuid.UUID(raw_id)
+            except (ValueError, TypeError, AttributeError):
+                raise ValidationError({key: ["Ids must be valid UUIDs."]}) from None
         if ids:
             found = set(
                 model.objects.filter(project_id=project.id, archived_at__isnull=True)
@@ -55,13 +60,13 @@ def _normalise_scope_filter(project: Any, raw: Any) -> dict[str, Any]:
     return normalised
 
 
-def _slugify(name: str) -> str:
+def slugify_name(name: str) -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", (name or "").lower()).strip("-")[:60].strip("-")
     return slug or "project"
 
 
 def download_filename(project: Any, revision: ScheduleRevision, fmt: str) -> str:
-    return f"{_slugify(str(project.name))}-schedule-rev{revision.number}.{fmt}"
+    return f"{slugify_name(str(project.name))}-schedule-rev{revision.number}.{fmt}"
 
 
 @transaction.atomic
@@ -149,10 +154,30 @@ def issue(
     return revision
 
 
-def _thumb_resolver(project_id: Any) -> Any:
+def _thumb_resolver(project_id: Any, photo_ids: list[str] | None = None) -> Any:
     storage = get_media_storage()
+    cache: dict[str, bytes | None] = {}
+    assets: list[MediaAsset] = []
+    if photo_ids:
+        try:
+            assets = list(
+                MediaAsset.objects.filter(
+                    project_id=project_id, id__in=photo_ids, thumb_key__gt=""
+                ).only("id", "thumb_key")
+            )
+        except (ValueError, TypeError):
+            assets = []
+    if photo_ids:
+        for asset in assets:
+            try:
+                with storage.open(asset.thumb_key, "rb") as handle:
+                    cache[str(asset.id)] = handle.read()
+            except OSError:
+                cache[str(asset.id)] = None
 
     def resolve(asset_id: str) -> bytes | None:
+        if asset_id in cache:
+            return cache[asset_id]
         try:
             asset = MediaAsset.objects.filter(id=asset_id, project_id=project_id).first()
         except (ValueError, TypeError):
@@ -180,23 +205,57 @@ def _store_asset(
     from django.core.files.base import ContentFile
 
     storage.save(key, ContentFile(data))
-    return MediaAsset.objects.create(
-        project=project,
-        kind="schedule_export",
-        label=f"Schedule revision {revision.number} ({fmt.upper()})",
-        content_type=content_type,
-        size_bytes=len(data),
-        sha256=hashlib.sha256(data).hexdigest(),
-        status="ready",
-        storage_key=key,
-        uploaded_by=revision.issued_by,
-        visibility="internal",
-    )
+    try:
+        return MediaAsset.objects.create(
+            project=project,
+            kind="schedule_export",
+            label=f"Schedule revision {revision.number} ({fmt.upper()})",
+            content_type=content_type,
+            size_bytes=len(data),
+            sha256=hashlib.sha256(data).hexdigest(),
+            status="ready",
+            storage_key=key,
+            uploaded_by=revision.issued_by,
+            visibility="internal",
+        )
+    except Exception:
+        delete_quietly(storage, key)
+        raise
 
 
-@transaction.atomic
+def _discard_assets(assets: list[MediaAsset]) -> None:
+    """Clean up assets created by a failed generation (row + stored bytes)."""
+    storage = get_media_storage()
+    for asset in assets:
+        try:
+            delete_quietly(storage, asset.storage_key)
+        except Exception:
+            pass
+        try:
+            # Hard cleanup of an unreferenced, never-exposed orphan created by
+            # this failed run; normal business records are never hard-deleted.
+            MediaAsset.objects.filter(id=asset.id).delete()
+        except Exception:
+            pass
+
+
+def _mark_failed(revision_id: Any) -> None:
+    """Persist the sanitised failed status in its own transaction."""
+    with transaction.atomic():
+        ScheduleRevision.objects.filter(id=revision_id, status=RevisionStatus.GENERATING).update(
+            status=RevisionStatus.FAILED,
+            generation_error="generation_failed",
+            updated_at=timezone.now(),
+        )
+
+
 def generate_revision_files(revision_id: str) -> None:
-    """Worker entry (ids only, re-runnable). Renders from snapshot only."""
+    """Worker entry (ids only, re-runnable). Renders from snapshot only.
+
+    Rendering and storage happen outside any DB transaction; only the final
+    state update is transactional, and a failure is recorded in a separate
+    transaction after cleaning up any assets already stored (ADR 0024).
+    """
     try:
         revision = ScheduleRevision.objects.select_related("project").get(id=revision_id)
     except (ScheduleRevision.DoesNotExist, ValueError, TypeError):
@@ -204,23 +263,41 @@ def generate_revision_files(revision_id: str) -> None:
     if revision.status != RevisionStatus.GENERATING:
         return
     snapshot = revision.snapshot or {}
+    rows = snapshot.get("rows")
+    photo_ids: list[str] = []
+    if isinstance(rows, list):
+        photo_ids = sorted(
+            {
+                str(row.get("reference_photo_id"))
+                for row in rows
+                if isinstance(row, dict) and row.get("reference_photo_id")
+            }
+        )
+    stored: list[MediaAsset] = []
     try:
         csv_data = schedule_csv_bytes(snapshot)
-        pdf_data = schedule_pdf_bytes(snapshot, _thumb_resolver(revision.project_id))
-        revision.csv_asset = _store_asset(revision.project, revision, "csv", csv_data, "text/csv")
-        revision.pdf_asset = _store_asset(
-            revision.project, revision, "pdf", pdf_data, "application/pdf"
-        )
-        revision.status = RevisionStatus.READY
-        revision.generation_error = ""
-        revision.save(
-            update_fields=["csv_asset", "pdf_asset", "status", "generation_error", "updated_at"]
-        )
+        pdf_data = schedule_pdf_bytes(snapshot, _thumb_resolver(revision.project_id, photo_ids))
+        csv_asset = _store_asset(revision.project, revision, "csv", csv_data, "text/csv")
+        stored.append(csv_asset)
+        pdf_asset = _store_asset(revision.project, revision, "pdf", pdf_data, "application/pdf")
+        stored.append(pdf_asset)
+        with transaction.atomic():
+            updated = ScheduleRevision.objects.filter(
+                id=revision.id, status=RevisionStatus.GENERATING
+            ).update(
+                csv_asset=csv_asset,
+                pdf_asset=pdf_asset,
+                status=RevisionStatus.READY,
+                generation_error="",
+                updated_at=timezone.now(),
+            )
+        if not updated:
+            # Revision moved on concurrently; do not leave orphan assets.
+            _discard_assets(stored)
     except Exception:
         # Sanitised failure: code only, never exception text/snapshot data.
-        revision.status = RevisionStatus.FAILED
-        revision.generation_error = "generation_failed"
-        revision.save(update_fields=["status", "generation_error", "updated_at"])
+        _discard_assets(stored)
+        _mark_failed(revision_id)
 
 
 @transaction.atomic

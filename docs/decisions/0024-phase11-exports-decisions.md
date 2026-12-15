@@ -2,7 +2,8 @@
 
 Status: accepted (2026-12-15). Expert plan review GO-WITH-FIXES; this ADR pins
 resolutions BLOCKING-1..3, MAJOR-1..5 and the MINORs (simplest secure option,
-plan §0.4) before coding.
+plan §0.4) before coding. Independent review PASS-WITH-FIXES; findings fixed in
+a follow-up commit (see "Review fixes").
 
 ## Context
 
@@ -107,8 +108,41 @@ each is pinned below so tests can assert exact behaviour.
   include_prices, shared flag, row count, format) — never notes or snapshot
   content.
 - Download headers: `Cache-Control: private, no-cache`, attachment with an
-  ASCII slug filename `
-project-slug-schedule-revN.pdf|csv` (ASCII only).
+  ASCII slug filename `project-slug-schedule-revN.pdf|csv` (ASCII only).
+
+## Review fixes (independent review, Phase 11 follow-up)
+
+- **Worker failure atomicity (MAJOR-1).** `generate_revision_files` renders and
+  stores bytes outside any DB transaction, updates the revision state in one
+  small `transaction.atomic()` guarded on `status=generating`, and on failure
+  records the sanitised `failed` status in a separate transaction after
+  deleting any assets already stored (row + stored bytes). A failure can no
+  longer leave orphan `schedule_export` assets or a revision stuck in
+  `generating`; the worker remains idempotent and renders from the snapshot
+  only.
+- **OpenAPI exclusions (MINOR-6).** The five download actions
+  (`schedule-revisions/{id}/pdf|csv` and reports
+  `budget-summary|requirements|comparison`) are action endpoints returning
+  `FileResponse` binary downloads with attachment disposition, not JSON; they
+  are excluded from `backend/openapi.yaml` via `@extend_schema(exclude=True)`
+  so generated TypeScript types stay clean (binary streaming responses have no
+  useful schema). Frontend URLs are built via the typed helpers in
+  `frontend/src/features/schedules/api.ts` (`revisionPdfUrl`,
+  `revisionCsvUrl`, `reportUrl`); authorisation is enforced per request by the
+  capability map and visibility rules above. No schema restructuring required.
+- **CSV numeric cells (MINOR-3).** Snapshot `quantity`, `unit_price` and
+  `line_total` strings are parsed to `Decimal` at render time so `csv_safe()`
+  only ever touches string cells; negative amounts remain numeric (never
+  prefixed).
+- **PDF text (MINOR-4).** `_text()` truncates raw text to `MAX_CELL` before
+  XML-escaping, so truncation can never sever an entity.
+- **Cover photos (MINOR-5).** `_cover_photo_ids()` queries only `AssetLink`
+  rows for the collected requirement/option ids instead of the whole project;
+  the worker batch-loads thumbnails for the snapshot's referenced photo ids.
+- **DejaVu licence (MAJOR-2).** Full upstream licence and copyright notices
+  (Bitstream Vera Fonts Copyright, Arev copyright and DejaVu public-domain
+  changes) are bundled at
+  `backend/apps/exports/fonts/LICENSE-DejaVu.txt` beside the TTFs.
 
 ## Consequences
 
@@ -119,5 +153,7 @@ project-slug-schedule-revN.pdf|csv` (ASCII only).
 - Reports reuse `budgets.budget_summary()` and `products.comparison()`
   selectors — no duplicated money maths.
 - Bundled DejaVu Sans TTFs live in `apps/exports/fonts/` (copied from the
-  system DejaVu package; licence is permissive) so PDF generation needs no
-  network and no host font.
+  system DejaVu package; full upstream Bitstream Vera/Arev licence and
+  copyright notices are bundled in
+  `apps/exports/fonts/LICENSE-DejaVu.txt`) so PDF generation needs no network
+  and no host font.

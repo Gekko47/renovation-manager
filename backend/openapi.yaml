@@ -8315,6 +8315,7 @@ components:
         notes:
           type: string
           default: ''
+          maxLength: 2000
         scope_filter: {}
         include_prices:
           type: boolean

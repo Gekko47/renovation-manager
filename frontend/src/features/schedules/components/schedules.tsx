@@ -56,7 +56,7 @@ export function RevisionDownloads({
   if (revision.status === "generating") {
     return (
       <p role="status" className="text-sm text-neutral-700">
-        Xenerating files…
+        Generating files…
       </p>
     );
   }

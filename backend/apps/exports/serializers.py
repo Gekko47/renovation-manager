@@ -52,7 +52,7 @@ class ScheduleRevisionSerializer(ScheduleRevisionRedactingMixin, serializers.Mod
 
 class ScheduleRevisionCreateSerializer(serializers.Serializer[Any]):
     title = serializers.CharField(max_length=200)
-    notes = serializers.CharField(required=False, allow_blank=True, default="")
+    notes = serializers.CharField(required=False, allow_blank=True, default="", max_length=2000)
     scope_filter = serializers.JSONField(required=False)
     include_prices = serializers.BooleanField(required=False, default=False)
     shared_with_external = serializers.BooleanField(required=False, default=False)

@@ -5,7 +5,7 @@ import json
 from decimal import Decimal
 from typing import Any
 
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 
 from apps.core.money import line_total as money_line_total
 from apps.decisions.models import Decision
@@ -33,8 +33,13 @@ def _cover_photo_ids(
 ) -> dict[str, str]:
     """Cover asset id per requirement (fallback: per option), as strings."""
     covers: dict[str, str] = {}
-    links = AssetLink.objects.filter(project_id=project_id, is_cover=True).values(
-        "target_type", "target_id", "asset_id"
+    links = (
+        AssetLink.objects.filter(project_id=project_id, is_cover=True)
+        .filter(
+            Q(target_type="requirement", target_id__in=requirement_ids)
+            | Q(target_type="product_option", target_id__in=option_ids)
+        )
+        .values("target_type", "target_id", "asset_id")
     )
     by_req: dict[Any, str] = {}
     by_opt: dict[Any, str] = {}

@@ -4,7 +4,7 @@ import csv
 import io
 import itertools
 from collections.abc import Iterator
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -220,12 +220,19 @@ def test_s18_immutable_columns_rejected_mutable_allowed() -> None:
     data = _issue(client, project, {"title": "Locked"}).json()
     _generate(data["id"])
     revision = ScheduleRevision.objects.get(id=data["id"])
+    other_owner = make_user("other-owner@example.com")
+    other_project = make_project(other_owner, name="Other")
+    # All 8 trigger columns: snapshot, snapshot_sha256, number, include_prices,
+    # issued_at, shared_with_external, project, issued_by.
     for field, value in [
         ("snapshot", {"tampered": True}),
         ("snapshot_sha256", "0" * 64),
         ("number", 99),
         ("include_prices", True),
         ("shared_with_external", True),
+        ("issued_at", revision.issued_at + timedelta(days=1)),
+        ("project", other_project.id),
+        ("issued_by", other_owner.id),
     ]:
         with pytest.raises(DatabaseError):
             with transaction.atomic():
@@ -329,6 +336,14 @@ def test_scope_filter_validation_and_filtering() -> None:
         key="bad",
     )
     assert bad.status_code == 400
+    # Malformed UUID -> 400.
+    malformed = _issue(
+        client,
+        project,
+        {"title": "Bad UUID", "scope_filter": {"room_ids": ["not-a-uuid"]}},
+        key="malformed",
+    )
+    assert malformed.status_code == 400
     # Cross-project id -> 400.
     other_owner = make_user("other@example.com")
     other_project = make_project(other_owner, name="Other")
@@ -402,6 +417,68 @@ def test_failed_generation_sanitised() -> None:
     assert broken.status == "failed"
     assert broken.generation_error == "generation_failed"
     assert "nope" not in broken.generation_error
+
+
+@pytest.mark.django_db
+def test_failed_generation_after_csv_storage_leaves_no_orphan(monkeypatch: Any) -> None:
+    owner, project, client = _setup()
+    req = _req(project, _category(project), room=_room(project))
+    _approved(project, owner, req)
+    data = _issue(client, project, {"title": "Fail after CSV"}).json()
+    revision = ScheduleRevision.objects.get(id=data["id"])
+    from apps.exports import services as export_services
+    from apps.media.storage import get_media_storage
+
+    real_store = export_services._store_asset
+    stored_keys: list[str] = []
+
+    def flaky_store(
+        project_arg: Any, revision_arg: Any, fmt: str, payload: bytes, content_type: str
+    ) -> Any:
+        if fmt == "pdf":
+            raise RuntimeError("synthetic failure after CSV stored")
+        asset = real_store(project_arg, revision_arg, fmt, payload, content_type)
+        stored_keys.append(asset.storage_key)
+        return asset
+
+    monkeypatch.setattr(export_services, "_store_asset", flaky_store)
+    export_services.generate_revision_files(str(revision.id))
+    revision.refresh_from_db()
+    assert revision.status == "failed"
+    assert revision.generation_error == "generation_failed"
+    assert "synthetic" not in revision.generation_error
+    assert not MediaAsset.objects.filter(project_id=project.id, kind="schedule_export").exists()
+    storage = get_media_storage()
+    assert stored_keys
+    for key in stored_keys:
+        assert not storage.exists(key)
+
+
+def test_pdf_text_truncates_before_escaping() -> None:
+    from apps.exports.pdf import MAX_CELL, _text
+
+    raw = "A" * (MAX_CELL - 1) + "&" + "B" * 50
+    result = _text(raw)
+    expected = "A" * (MAX_CELL - 1) + chr(38) + "amp;"
+    assert result == expected
+    assert chr(38) + "amp;" + "amp;" not in result
+
+
+def test_s19_numeric_and_decimal_cells_not_prefixed() -> None:
+    from apps.exports.csv_writer import render_csv
+
+    raw = render_csv(
+        ["label", "amount"],
+        [
+            ["=cmd", Decimal("-12.50")],
+            ["-text", Decimal("10.0000")],
+            ["-string", "-3.00"],
+        ],
+    )
+    rows = list(csv.reader(io.StringIO(raw.decode("utf-8-sig"))))
+    assert rows[1] == ["'=cmd", "-12.50"]
+    assert rows[2] == ["'-text", "10.0000"]
+    assert rows[3] == ["'-string", "'-3.00"]
 
 
 @pytest.mark.django_db

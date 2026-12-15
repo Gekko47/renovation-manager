@@ -41,7 +41,8 @@ def _register_fonts() -> None:
 
 
 def _text(value: Any) -> str:
-    return escape(str(value if value is not None else ""))[:MAX_CELL]
+    raw = str(value if value is not None else "")[:MAX_CELL]
+    return escape(raw)
 
 
 def _styles() -> dict[str, ParagraphStyle]:
