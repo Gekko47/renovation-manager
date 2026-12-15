@@ -321,11 +321,12 @@ def test_s16_concurrent_owner_expiries_keep_non_expiring_owner() -> None:
     second = make_user("second@example.com")
     second_m = add_member(project, second, Role.OWNER)
     own = Membership.objects.get(project=project, user=owner)
+    # Service contract: expires_at is a datetime (serializer-parsed in views).
     results = _race_owner_change(
         project.id,
         owner.id,
-        (own.id, {"expires_at": (timezone.now() + timedelta(days=30)).isoformat()}),
-        (second_m.id, {"expires_at": (timezone.now() + timedelta(days=10)).isoformat()}),
+        (own.id, {"expires_at": timezone.now() + timedelta(days=30)}),
+        (second_m.id, {"expires_at": timezone.now() + timedelta(days=10)}),
     )
     assert sorted(results) == [200, 409], results
     assert Membership.objects.filter(
@@ -348,7 +349,7 @@ def test_s16_concurrent_owner_demote_and_expiry_keep_non_expiring_owner() -> Non
         project.id,
         owner.id,
         (own.id, {"role": "editor"}),
-        (second_m.id, {"expires_at": (timezone.now() + timedelta(days=10)).isoformat()}),
+        (second_m.id, {"expires_at": timezone.now() + timedelta(days=10)}),
     )
     assert sorted(results) == [200, 409], results
     assert Membership.objects.filter(
