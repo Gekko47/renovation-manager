@@ -560,7 +560,7 @@ def _is_revision_referenced(asset: MediaAsset) -> bool:
     if not apps.is_installed("apps.exports"):
         return False
     try:
-        revision_model = apps.get_model("exports", "ScheduleRevision")  # type: ignore[misc]
+        revision_model = apps.get_model("exports", "ScheduleRevision")
     except LookupError:
         return False
     if revision_model.objects.filter(pdf_asset_id=asset.id).exists():

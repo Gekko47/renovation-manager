@@ -34,6 +34,9 @@ PRICE_FIELDS = {
     # Phase 10 dashboard budget headline key (ADR 0023).
     "budget",
     "unpriced_requirements",
+    # Phase 11: boolean flag; the revision gate itself enforces price
+    # visibility (ADR 0024 MAJOR-5), the name is allowlisted here.
+    "include_prices",
 }
 
 FLAG_FIELDS = {"can_view_prices", "can_view_budget", "can_view_orders"}

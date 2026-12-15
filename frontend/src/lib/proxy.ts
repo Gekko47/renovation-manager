@@ -31,7 +31,10 @@ export const RESPONSE_HEADERS = [
 
 const VALID_REQUEST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
-export function resolveRequestId(incoming: string | null, generate: () => string): string {
+export function resolveRequestId(
+  incoming: string | null,
+  generate: () => string,
+): string {
   if (incoming && VALID_REQUEST_ID.test(incoming)) return incoming;
   return generate();
 }
@@ -46,7 +49,8 @@ export function isAllowedApiPath(pathname: string): boolean {
   // Encoded traversal that decodes to .. or / segments is caught above;
   // also reject raw encoded dots/slashes anywhere.
   const lower = pathname.toLowerCase();
-  if (lower.includes("%2e") || lower.includes("%2f") || lower.includes("%5c")) return false;
+  if (lower.includes("%2e") || lower.includes("%2f") || lower.includes("%5c"))
+    return false;
   return true;
 }
 
@@ -60,7 +64,11 @@ function safeDecode(value: string): string | null {
 
 export function filterRequestHeaders(
   incoming: Headers,
-  opts: { requestId: string; publicAppUrl: string; forwardedFor: string | null },
+  opts: {
+    requestId: string;
+    publicAppUrl: string;
+    forwardedFor: string | null;
+  },
 ): Headers {
   const out = new Headers();
   for (const name of REQUEST_HEADERS) {
@@ -86,7 +94,11 @@ export function filterRequestHeaders(
 export function filterResponseHeaders(incoming: Headers): Headers {
   const out = new Headers();
   for (const name of RESPONSE_HEADERS) {
-    const values = incoming.getSetCookie ? (name === "set-cookie" ? incoming.getSetCookie() : []) : [];
+    const values = incoming.getSetCookie
+      ? name === "set-cookie"
+        ? incoming.getSetCookie()
+        : []
+      : [];
     if (name === "set-cookie" && values.length > 0) {
       for (const v of values) out.append("set-cookie", v);
       continue;
@@ -97,7 +109,10 @@ export function filterResponseHeaders(incoming: Headers): Headers {
   return out;
 }
 
-export function isOversize(contentLength: string | null, maxBytes: number): boolean {
+export function isOversize(
+  contentLength: string | null,
+  maxBytes: number,
+): boolean {
   if (!contentLength) return false;
   const n = Number(contentLength);
   return Number.isFinite(n) && n > maxBytes;
@@ -105,13 +120,24 @@ export function isOversize(contentLength: string | null, maxBytes: number): bool
 
 export function timeoutMsForPath(pathname: string): number {
   // Phase 4 (ADR 0017 H1): asset uploads live under /assets/, not /upload/.
-  const isUploadPath = /\/assets(\/|$)/.test(pathname) || pathname.includes("/assets/");
-  return isUploadPath || pathname.includes("upload") || pathname.includes("export")
+  // Phase 11 (ADR 0024): schedule-revision issue/downloads and reports are
+  // generation/download paths that need the long timeout too.
+  const isUploadPath =
+    /\/assets(\/|$)/.test(pathname) || pathname.includes("/assets/");
+  return isUploadPath ||
+    pathname.includes("upload") ||
+    pathname.includes("export") ||
+    pathname.includes("schedule-revisions") ||
+    pathname.includes("/reports/")
     ? 120_000
     : 30_000;
 }
 
-export function buildTargetUrl(backendInternalUrl: string, pathname: string, search: string): string {
+export function buildTargetUrl(
+  backendInternalUrl: string,
+  pathname: string,
+  search: string,
+): string {
   const base = backendInternalUrl.replace(/\/$/, "");
   return `${base}${pathname}${search}`;
 }

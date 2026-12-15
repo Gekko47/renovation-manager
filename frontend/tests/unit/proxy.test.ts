@@ -77,6 +77,10 @@ describe("S20 frontend proxy", () => {
     expect(timeoutMsForPath("/api/v1/projects/x/assets/")).toBe(120_000);
     expect(timeoutMsForPath("/api/v1/projects/x/assets/abc/content/")).toBe(120_000);
     expect(timeoutMsForPath("/api/v1/projects/x/requirements/")).toBe(30_000);
+    // Phase 11 (ADR 0024): schedule revisions + reports get 120s.
+    expect(timeoutMsForPath("/api/v1/projects/x/schedule-revisions/")).toBe(120_000);
+    expect(timeoutMsForPath("/api/v1/projects/x/schedule-revisions/abc/pdf/")).toBe(120_000);
+    expect(timeoutMsForPath("/api/v1/projects/x/reports/budget-summary.csv")).toBe(120_000);
   });
 
   it("forwards media security headers on content responses (Phase 4 C2)", () => {

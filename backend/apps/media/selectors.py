@@ -48,7 +48,11 @@ def visible_to(member: Any, model: type[Any] | None = None) -> QuerySet[Any]:
             asset_ids = list(visible_to(member, MediaAsset).values_list("id", flat=True))
             return qs_link.filter(asset_id__in=asset_ids).select_related("asset")
         return qs_link.select_related("asset")
-    qs: QuerySet[Any] = MediaAsset.objects.filter(project_id=member.project_id)
+    # schedule_export assets are system-generated and downloadable only
+    # via exports endpoints (ADR 0024 BLOCKING-3): invisible here.
+    qs: QuerySet[Any] = MediaAsset.objects.filter(project_id=member.project_id).exclude(
+        kind="schedule_export"
+    )
     if member.is_external:
         shared_ready = qs.filter(visibility="shared", status="ready")
         visible_ids = [

@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "apps.decisions",
     "apps.purchasing",
     "apps.budgets",
+    "apps.exports",
     "apps.dashboard",
 ]
 

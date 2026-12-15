@@ -68,6 +68,14 @@ Phase 9 implementation (ADR 0022 A8): `core.IdempotencyKey` stores only 2xx resp
 - S15: allocation notes are stored/returned as inert text (`test_s15_allocation_notes_inert_text`); audit metadata for `budget.allocation_changed` carries ids/scope/old/new amounts only — never notes (B8).
 - Currency lock: creating the first allocation activates the existing project currency/basis lock (`project_currency_locked` probes `budgets.BudgetAllocation`); covered by `test_currency_lock_after_first_allocation`.
 
+
+- Phase 11 (ADR 0024) implements S17 (revision part), S18 (revision part), S19, S05 (shared/price download rules):
+  - S17 — `test_s17_idempotent_issue_replay_conflict_missing` (`apps/exports/tests/test_exports.py`): replay returns the same revision, changed body -> 409 `idempotency_conflict`, missing key -> 400; on_commit enqueue fires once (no second generation on replay).
+  - S18 — `test_s18_immutable_columns_rejected_mutable_allowed`: vendor-branched trigger rejects updates to snapshot/sha256/number/include_prices/issued_at/shared_with_external/project/issued_by on PostgreSQL and SQLite; worker columns remain mutable.
+  - S19 — `test_s19_formula_cells_neutralised_numeric_untouched` + `test_s19_csv_writer_only_in_exports_helper`: every string cell passes `csv_safe()`; Decimal/int cells stay numeric; `csv.writer` appears only in `apps/exports/csv_writer.py`.
+  - S05 — `test_s05_external_download_matrix`: external members see only shared revisions (priced ones only with `prices.view`), hidden -> 404, `notes` stripped, snapshot never serialised; `include_prices` classified in `PRICE_FIELDS`.
+  - Downloads are authorised per request on the exports endpoints only; `schedule_export` assets are invisible on all media routes (`media.visible_to` excludes the kind) and the upload rejection of that kind is unchanged. Exports throttle (30/hour) covers issue/downloads/reports (429 tested). ReportLab escapes all user text; generation failures store only a sanitised code.
+
 ## Phase 7 implementation notes (ADR 0020)
 
 - Visits are internal-only (§5.2): reads require `internal.view`, writes `catalog.write`; external builder/viewer members get 403 capability-first on every visit/action route and no visit data (S05). `internal_notes` was already classified in `INTERNAL_ONLY_FIELDS`; the S05 guard passes unchanged.

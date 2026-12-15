@@ -11,6 +11,7 @@ import pytest
 from django.core.cache import cache
 from django.core.files.base import ContentFile
 from django.urls import get_resolver
+from django.utils import timezone
 
 from apps.accounts.tests.helpers import csrf_token, post
 from apps.audit.models import AuditEvent
@@ -25,6 +26,8 @@ from apps.decisions.views import (
     DecisionViewSet,
     RequirementTimelineViewSet,
 )
+from apps.exports.models import ScheduleRevision
+from apps.exports.views import ReportViewSet, ScheduleRevisionViewSet
 from apps.media.models import AssetLink, MediaAsset
 from apps.media.storage import get_media_storage
 from apps.media.tests.helpers import make_png_bytes
@@ -145,6 +148,13 @@ EXPECTED_TEMPLATES = {
     "/api/v1/projects/{id}/budget/",
     "/api/v1/projects/{id}/budget/allocations/",
     "/api/v1/projects/{id}/budget/allocations/{id}/",
+    "/api/v1/projects/{id}/schedule-revisions/",
+    "/api/v1/projects/{id}/schedule-revisions/{id}/",
+    "/api/v1/projects/{id}/schedule-revisions/{id}/pdf/",
+    "/api/v1/projects/{id}/schedule-revisions/{id}/csv/",
+    "/api/v1/projects/{id}/reports/budget-summary.csv/",
+    "/api/v1/projects/{id}/reports/requirements.csv/",
+    "/api/v1/projects/{id}/reports/comparison.csv/",
 }
 
 PUBLIC_TEMPLATES = {
@@ -265,6 +275,14 @@ ROUTE_TEMPLATES: dict[str, str] = {
     "budget_allocations_list": "/api/v1/projects/{id}/budget/allocations/",
     "budget_allocation_create": "/api/v1/projects/{id}/budget/allocations/",
     "budget_allocation_patch": "/api/v1/projects/{id}/budget/allocations/{id}/",
+    "revisions_list": "/api/v1/projects/{id}/schedule-revisions/",
+    "revision_create": "/api/v1/projects/{id}/schedule-revisions/",
+    "revision_detail": "/api/v1/projects/{id}/schedule-revisions/{id}/",
+    "revision_pdf": "/api/v1/projects/{id}/schedule-revisions/{id}/pdf/",
+    "revision_csv": "/api/v1/projects/{id}/schedule-revisions/{id}/csv/",
+    "report_budget_summary": "/api/v1/projects/{id}/reports/budget-summary.csv/",
+    "report_requirements": "/api/v1/projects/{id}/reports/requirements.csv/",
+    "report_comparison": "/api/v1/projects/{id}/reports/comparison.csv/",
 }
 
 # route_key -> (viewset class, action, success status) for capability linkage.
@@ -381,6 +399,14 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "budget_allocations_list": (BudgetAllocationViewSet, "list", 200),
     "budget_allocation_create": (BudgetAllocationViewSet, "create", 201),
     "budget_allocation_patch": (BudgetAllocationViewSet, "partial_update", 200),
+    "revisions_list": (ScheduleRevisionViewSet, "list", 200),
+    "revision_create": (ScheduleRevisionViewSet, "create", 201),
+    "revision_detail": (ScheduleRevisionViewSet, "retrieve", 200),
+    "revision_pdf": (ScheduleRevisionViewSet, "pdf", 200),
+    "revision_csv": (ScheduleRevisionViewSet, "csv", 200),
+    "report_budget_summary": (ReportViewSet, "budget_summary", 200),
+    "report_requirements": (ReportViewSet, "requirements", 200),
+    "report_comparison": (ReportViewSet, "comparison", 200),
 }
 
 
@@ -577,6 +603,42 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
     budget_allocation = BudgetAllocation.objects.create(
         project=project, scope="project", amount="100.00", updated_by=owner
     )
+    revision_pdf_asset = MediaAsset.objects.create(
+        project=project,
+        kind="schedule_export",
+        label="Matrix PDF",
+        content_type="application/pdf",
+        size_bytes=10,
+        sha256="b" * 64,
+        status="ready",
+        storage_key="assets/matrix/original.png",
+        uploaded_by=owner,
+    )
+    revision_csv_asset = MediaAsset.objects.create(
+        project=project,
+        kind="schedule_export",
+        label="Matrix CSV",
+        content_type="text/csv",
+        size_bytes=10,
+        sha256="c" * 64,
+        status="ready",
+        storage_key="assets/matrix/original.png",
+        uploaded_by=owner,
+    )
+    schedule_revision = ScheduleRevision.objects.create(
+        project=project,
+        number=1,
+        title="Matrix revision",
+        shared_with_external=True,
+        include_prices=False,
+        status="ready",
+        snapshot={"schema_version": 1, "rows": []},
+        snapshot_sha256="d" * 64,
+        pdf_asset=revision_pdf_asset,
+        csv_asset=revision_csv_asset,
+        issued_by=owner,
+        issued_at=timezone.now(),
+    )
     return {
         "visit": visit,
         "visit_action": visit_action,
@@ -608,6 +670,7 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
         "delivery": delivery,
         "delivery_line": delivery_line,
         "budget_allocation": budget_allocation,
+        "schedule_revision": schedule_revision,
     }
 
 
@@ -2180,6 +2243,118 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
             "expired": 404,
         },
     ),
+    (
+        "revisions_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "revision_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "revision_detail",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "revision_pdf",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "revision_csv",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "report_budget_summary",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "report_requirements",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "report_comparison",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
 ]
 
 ACTORS = ["owner", "editor", "builder", "viewer", "anonymous", "nonmember", "revoked", "expired"]
@@ -2726,6 +2901,36 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
             f"/api/v1/projects/{pid}/budget/allocations/{scenario['budget_allocation'].id}/",
             {"amount": "42.00"},
             format="json",
+        )
+    if route_key == "revisions_list":
+        return client.get(f"/api/v1/projects/{pid}/schedule-revisions/")
+    if route_key == "revision_create":
+        return client.post(
+            f"/api/v1/projects/{pid}/schedule-revisions/",
+            {"title": "Matrix issue"},
+            HTTP_X_CSRFTOKEN=csrf_token(client),
+            HTTP_IDEMPOTENCY_KEY="matrix-issue",
+            format="json",
+        )
+    if route_key == "revision_detail":
+        return client.get(
+            f"/api/v1/projects/{pid}/schedule-revisions/{scenario['schedule_revision'].id}/"
+        )
+    if route_key == "revision_pdf":
+        return client.get(
+            f"/api/v1/projects/{pid}/schedule-revisions/{scenario['schedule_revision'].id}/pdf/"
+        )
+    if route_key == "revision_csv":
+        return client.get(
+            f"/api/v1/projects/{pid}/schedule-revisions/{scenario['schedule_revision'].id}/csv/"
+        )
+    if route_key == "report_budget_summary":
+        return client.get(f"/api/v1/projects/{pid}/reports/budget-summary.csv")
+    if route_key == "report_requirements":
+        return client.get(f"/api/v1/projects/{pid}/reports/requirements.csv")
+    if route_key == "report_comparison":
+        return client.get(
+            f"/api/v1/projects/{pid}/reports/comparison.csv?requirement={scenario['requirement'].id}"
         )
     raise AssertionError(route_key)
 

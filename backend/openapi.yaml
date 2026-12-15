@@ -3553,6 +3553,113 @@ paths:
               schema:
                 $ref: '#/components/schemas/Room'
           description: ''
+  /api/v1/projects/{project_id}/schedule-revisions/:
+    get:
+      operationId: projects_schedule_revisions_list
+      description: Unmapped verbs (PATCH/DELETE) -> 405, not a capability-map 500.
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedScheduleRevisionList'
+          description: ''
+    post:
+      operationId: projects_schedule_revisions_create
+      description: Unmapped verbs (PATCH/DELETE) -> 405, not a capability-map 500.
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleRevisionCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ScheduleRevisionCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ScheduleRevisionCreate'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduleRevision'
+          description: ''
+  /api/v1/projects/{project_id}/schedule-revisions/{id}/:
+    get:
+      operationId: projects_schedule_revisions_retrieve
+      description: Unmapped verbs (PATCH/DELETE) -> 405, not a capability-map 500.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScheduleRevision'
+          description: ''
   /api/v1/projects/{project_id}/suppliers/:
     get:
       operationId: projects_suppliers_list
@@ -6383,6 +6490,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Room'
+    PaginatedScheduleRevisionList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ScheduleRevision'
     PaginatedSupplierBranchList:
       type: object
       required:
@@ -8094,6 +8224,116 @@ components:
         * `external` - External
         * `whole_house` - Whole house
         * `other` - Other
+    ScheduleRevision:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        number:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        notes:
+          type: string
+          readOnly: true
+        scope_filter:
+          readOnly: true
+        include_prices:
+          type: boolean
+          readOnly: true
+        shared_with_external:
+          type: boolean
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/ScheduleRevisionStatusEnum'
+          readOnly: true
+        generation_error:
+          type: string
+          readOnly: true
+        issued_by:
+          type: string
+          format: uuid
+          readOnly: true
+        issued_by_name:
+          type: string
+          readOnly: true
+        issued_at:
+          type: string
+          format: date-time
+          readOnly: true
+        pdf_asset:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        csv_asset:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - csv_asset
+      - generation_error
+      - id
+      - include_prices
+      - issued_at
+      - issued_by
+      - issued_by_name
+      - notes
+      - number
+      - pdf_asset
+      - project
+      - scope_filter
+      - shared_with_external
+      - status
+      - title
+      - updated_at
+    ScheduleRevisionCreate:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 200
+        notes:
+          type: string
+          default: ''
+        scope_filter: {}
+        include_prices:
+          type: boolean
+          default: false
+        shared_with_external:
+          type: boolean
+          default: false
+      required:
+      - title
+    ScheduleRevisionStatusEnum:
+      enum:
+      - generating
+      - ready
+      - failed
+      type: string
+      description: |-
+        * `generating` - Generating
+        * `ready` - Ready
+        * `failed` - Failed
     ScopeEnum:
       enum:
       - project

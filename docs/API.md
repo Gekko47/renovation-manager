@@ -106,6 +106,22 @@ All routes are project-scoped; reads require `budget.view`, writes `budget.manag
 
 Dashboard `GET /projects/{pid}/dashboard/` carries no budget block (review fix MAJOR-3 option b: no double compute); the frontend dashboard budget block fetches `GET /projects/{pid}/budget/` directly, gated by `budget.view`. External members with `budget.view` see the summary regardless of `prices.view`; allocation `notes` are stripped for external members.
 
+## Phase 11: schedule revisions and exports (ADR 0024)
+
+All routes are project-scoped. Reads/downloads require `schedules.view`, issuing requires `schedules.issue` (with a required `Idempotency-Key` header), reports require `reports.export`. No PUT/PATCH/DELETE on revisions. Issue, downloads and reports are throttled (`exports` scope, 30/hour/user). Downloads and reports are audited as `export.generated`; issuing is audited as `revision.issued` (ids/enums/counts only).
+
+| Method | Path | Notes |
+|---|---|---|
+| GET/POST | `/projects/{pid}/schedule-revisions/` | List (newest first) / issue (`title`, optional `notes`, `scope_filter` with `room_ids`/`category_ids`, `include_prices`, `shared_with_external`); unknown/cross-project/archived filter ids -> 400 |
+| GET | `/projects/{pid}/schedule-revisions/{id}/` | Revision metadata (snapshot never serialised; `notes` stripped for external members) |
+| GET | `/projects/{pid}/schedule-revisions/{id}/pdf/` | PDF download (409 while generating/failed, 404 when bytes missing) |
+| GET | `/projects/{pid}/schedule-revisions/{id}/csv/` | CSV download (UTF-8 BOM, formula-safe) |
+| GET | `/projects/{pid}/reports/budget-summary.csv` | Live budget summary flattened (internal only) |
+| GET | `/projects/{pid}/reports/requirements.csv` | Live requirements inventory (internal only) |
+| GET | `/projects/{pid}/reports/comparison.csv?requirement={id}` | Live option comparison for one requirement (internal only) |
+
+External members see only `shared_with_external` revisions, and priced revisions only with `prices.view` (hidden -> 404). Download filenames are ASCII slugs (<project-slug-schedule-revN.pdf|csv<); headers carry `Cache-Control: private, no-cache`.
+
 ## Phase 8: decisions and comments (ADR 0021)
 
 All under `/api/v1/projects/{pid}/`. No PUT, no DELETE. Decimals are strings.

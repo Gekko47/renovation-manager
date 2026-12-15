@@ -1296,6 +1296,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/schedule-revisions/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Unmapped verbs (PATCH/DELETE) -> 405, not a capability-map 500. */
+        get: operations["projects_schedule_revisions_list"];
+        put?: never;
+        /** @description Unmapped verbs (PATCH/DELETE) -> 405, not a capability-map 500. */
+        post: operations["projects_schedule_revisions_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/schedule-revisions/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Unmapped verbs (PATCH/DELETE) -> 405, not a capability-map 500. */
+        get: operations["projects_schedule_revisions_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/suppliers/": {
         parameters: {
             query?: never;
@@ -2405,6 +2440,21 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["Room"][];
         };
+        PaginatedScheduleRevisionList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["ScheduleRevision"][];
+        };
         PaginatedSupplierBranchList: {
             /** @example 123 */
             count: number;
@@ -3150,6 +3200,50 @@ export interface components {
          * @enum {string}
          */
         RoomTypeEnum: "bedroom" | "bathroom" | "kitchen" | "living_room" | "dining_room" | "hallway" | "utility" | "office" | "garage" | "loft" | "basement" | "external" | "whole_house" | "other";
+        ScheduleRevision: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly project: string;
+            readonly number: number;
+            readonly title: string;
+            readonly notes: string;
+            readonly scope_filter: unknown;
+            readonly include_prices: boolean;
+            readonly shared_with_external: boolean;
+            readonly status: components["schemas"]["ScheduleRevisionStatusEnum"];
+            readonly generation_error: string;
+            /** Format: uuid */
+            readonly issued_by: string;
+            readonly issued_by_name: string;
+            /** Format: date-time */
+            readonly issued_at: string;
+            /** Format: uuid */
+            readonly pdf_asset: string | null;
+            /** Format: uuid */
+            readonly csv_asset: string | null;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly updated_at: string;
+        };
+        ScheduleRevisionCreate: {
+            title: string;
+            /** @default  */
+            notes: string;
+            scope_filter?: unknown;
+            /** @default false */
+            include_prices: boolean;
+            /** @default false */
+            shared_with_external: boolean;
+        };
+        /**
+         * @description * `generating` - Generating
+         *     * `ready` - Ready
+         *     * `failed` - Failed
+         * @enum {string}
+         */
+        ScheduleRevisionStatusEnum: "generating" | "ready" | "failed";
         /**
          * @description * `project` - Project
          *     * `category` - Category
@@ -6159,6 +6253,85 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Room"];
+                };
+            };
+        };
+    };
+    projects_schedule_revisions_list: {
+        parameters: {
+            query?: {
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedScheduleRevisionList"];
+                };
+            };
+        };
+    };
+    projects_schedule_revisions_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleRevisionCreate"];
+                "application/x-www-form-urlencoded": components["schemas"]["ScheduleRevisionCreate"];
+                "multipart/form-data": components["schemas"]["ScheduleRevisionCreate"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleRevision"];
+                };
+            };
+        };
+    };
+    projects_schedule_revisions_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleRevision"];
                 };
             };
         };
