@@ -1,0 +1,404 @@
+# Deployment guide
+
+This guide describes a production deployment of Renovation Manager using the repository's
+hardened Compose files. It contains placeholders only — never put real hostnames, secrets,
+personal data or real addresses in this document or in a commit. Provisioning the host,
+cloud resources, DNS, TLS certificates, reverse proxy and secrets is an **operator-only**
+responsibility; the repository does not automate cloud provisioning or deploy anything from
+CI.
+
+For the human-only checklist see [`HANDOVER.md`](HANDOVER.md); for backup/restore see
+[`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md); for day-to-day tasks see
+[`OPERATIONS.md`](OPERATIONS.md).
+
+## 1. Architecture and exposure
+
+`compose.yaml` is production-shaped and self-contained:
+
+| Service | Profile | Role | Network / storage |
+|---|---|---|---|
+| `frontend` | default | Next.js 16 standalone server on :3000; same-origin proxy for `/api/v1/*` | `private` (only service eligible for the operator proxy network via the Traefik example) |
+| `backend` | default | Django + gunicorn on :8000 | `private`; `media` volume at `/data/media` |
+| `worker` | default | Celery worker pinned to `-Q celery` | `private`; `media` volume |
+| `beat` | default | Celery beat daily/hourly cleanup and expiry tasks; schedule on `/tmp/celerybeat-schedule` | `private` |
+| `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`) | `private`; `pgdata` volume |
+| `redis` | default | Redis 7.4.2 (`redis:7.4.2-alpine`) with append-only persistence | `private`; `redisdata` volume |
+| `clamav` | `scan` | ClamAV 1.4.7 (`clamav/clamav:1.4.7`) scanner for uploads (`SCAN_BACKEND=clamav`) | `private`; `clamavdb` volume |
+| `worker-imports` | `imports` | Optional Celery worker for URL import queue `imports` | `private` + non-internal `egress`; **no media volume** |
+
+Security boundary facts:
+
+- **No service publishes a host port in `compose.yaml`.** The dev/test/e2e overrides add
+  loopback-only ports for local use; they are not production files.
+- The `private` network is `internal: true`. Only `frontend` may join an operator reverse
+  proxy network, via the example override.
+- `worker-imports` is the only service that may join the non-internal `egress` network; it
+  is profile-gated (`imports`), has no media volume and is off unless the optional URL
+  import feature is explicitly enabled and started by the operator.
+- Application services run as non-root uid/gid `10001:10001`, read-only root filesystems
+  with tmpfs `/tmp`, `cap_drop: ["ALL"]`, `no-new-privileges:true`, pids/memory/CPU limits,
+  `restart: unless-stopped`, healthchecks and `depends_on` healthy conditions.
+- Images are built from pinned base tags: `python:3.13.18-slim-bookworm` (backend) and
+  `node:24.24.0-bookworm-slim` (frontend), with Debian security upgrades applied at build
+  time. See ADR 0036 and [`SECURITY.md`](SECURITY.md).
+
+## 2. Host preparation and prerequisites
+
+Operator responsibilities before starting the stack:
+
+1. Provision a Linux host or VM with Docker Engine and the Compose v2 plugin, git and a
+   shell. A dedicated VM is recommended if strong isolation from the home LAN is needed.
+2. Choose the public hostname (placeholder below: `app.example.com`) and create DNS and
+   TLS certificates through your reverse proxy/ACME provider. Do not put the real hostname
+   in repository files.
+3. Check out the release commit/tag (`v1.0.0-rc1` once pushed by the operator) into a
+   deployment directory.
+4. Make sure the host firewall and Docker forwarding cannot expose database, Redis,
+   backend, worker or scanner ports. See the network isolation checklist in §9.
+5. Backup/restore host prerequisites depend on the chosen mode:
+   - `DB_MODE=local` runs database tools and `manage.py` on the host; install PostgreSQL 17
+     client tools (`pg_dump`, `pg_restore`, `psql`) matching `postgres:17.4-alpine`, provide
+     host Python 3 with the backend Django environment (`backend/.venv` from `make setup`,
+     or `PYTHON_BIN` pointing at a Django-capable Python), and export
+     `APP_ENV`/`DJANGO_SETTINGS_MODULE` plus the other `manage.py` settings. `make backup`
+     and `make restore-test` require `backend/.venv`. The CI-only helper
+     `make install-pg-client-17` is not required on a production host.
+   - `DB_MODE=compose` runs `pg_dump`/`psql`/`pg_restore` in `COMPOSE_DB_SERVICE` and
+     `manage.py` through `COMPOSE_BACKEND_SERVICE` via `docker compose run --rm --no-deps
+     -T` using that service's environment, temporarily bind-mounting host summary/media
+     paths. It needs Docker/Compose and host Python 3 (stdlib only, for manifest/checksum
+     helpers), but **no host PostgreSQL client and no host backend virtualenv**.
+     `COMPOSE_BACKEND_SERVICE` defaults to `backend` and is validated; `MANAGE_CMD` (when
+     set) takes precedence and runs on the host. See [`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md) §3.
+
+## 3. Configuration and secrets
+
+Copy the production example to a local, untracked `.env` and replace every placeholder:
+
+```sh
+cp deploy/examples/env.production.example .env
+chmod 600 .env
+```
+
+`deploy/examples/env.production.example` contains placeholders only. Required values and
+their contracts:
+
+| Variable | Required value / contract |
+|---|---|
+| `APP_ENV` | `production` — selects production behaviour and enables the fail-closed startup gate. `config/settings/production.py` also forces `APP_ENV="production"` (and non-console email when SMTP is unset), and `backend/entrypoint.sh` runs the gate when `APP_ENV=production` **or** `DJANGO_SETTINGS_MODULE=config.settings.production`, so production settings cannot start unchecked. |
+| `DJANGO_SETTINGS_MODULE` | `config.settings.production` |
+| `DJANGO_SECRET_KEY` | ≥ 50 random characters, not a known placeholder or marker (`placeholder`, `change-me`, `replace-with`, `not-for-production`, etc.); generate with a local cryptographic tool (for example `openssl rand -base64 48` or a password manager), never reuse dev values, never commit or print it |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated explicit public hostname plus internal `backend` (placeholder example: `app.example.com,backend`); empty or any `*` fails startup |
+| `PUBLIC_APP_URL` | `https://` public origin of the frontend (placeholder example: `https://app.example.com`); `http://` fails startup |
+| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Database credentials and database name; generate a distinct strong `POSTGRES_PASSWORD` (placeholder `replace-me` is not acceptable). Compose builds `DATABASE_URL` internally from these values |
+| `SCAN_BACKEND` | `clamav` — required in production; the stub is rejected at startup |
+| `ENABLE_HSTS` | Keep `false` until HTTPS is verified end-to-end, then set `true` and restart |
+| `FEATURE_URL_IMPORT` | `false` by default; leave off unless you complete the §8/§10 enablement review |
+| `URL_IMPORT_MAX_BYTES`, `URL_IMPORT_TIMEOUT_SECONDS` | Explicit limits when URL import is enabled (defaults `2097152`, `10`) |
+
+Additional values you may set:
+
+- `CSRF_TRUSTED_ORIGINS`: derived from `PUBLIC_APP_URL` by default; override only when a
+  different HTTPS origin must be trusted.
+- `TRUSTED_PROXY_COUNT`: number of proxies in front of Django for client-IP throttling
+  (default `1` for the example single proxy).
+- `MEDIA_MIN_FREE_MB`: minimum free media space checked by `storage_check`/startup context
+  (default `1024` MiB).
+- Email: `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`,
+  `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL`. If SMTP is not configured, email is disabled and
+  password resets use the operator fallback (`manage.py set_password`).
+- Reverse proxy example variables: `PROXY_NETWORK`, `PROXY_ROUTER_NAME`, `PROXY_HOST`,
+  `PROXY_ENTRYPOINT`, `PROXY_CERT_RESOLVER`.
+- Media bind-mount example variable: `MEDIA_HOST_PATH`.
+- `GUNICORN_WORKERS` (honoured through the backend image command; default `3`; keep within
+  the container CPU/memory limits).
+- `APP_SERVICE_ROLE` is set explicitly per Compose service (`backend`, `worker`, `beat`,
+  `worker-imports`; settings default `backend`). Only `beat` and `worker-imports` are
+  exempt from the S23 media marker/writability checks because they mount no media volume;
+  every other production check is enforced for all roles, and an unset/unknown/case-variant
+  role fails closed on the media checks. Do not override it to bypass checks.
+
+Secret handling:
+
+- Keep `.env` out of git (it is ignored) and out of image layers. Prefer your secret
+  manager or environment injection over a plain file when available.
+- Use distinct secrets for the application key and PostgreSQL; do not reuse credentials
+  from development or CI.
+- Never place secrets in `NEXT_PUBLIC_*` variables, Compose build args, logs or the backup
+  bundle. Rotate secrets per [`OPERATIONS.md`](OPERATIONS.md) if exposure is suspected.
+
+## 4. Bootstrap ordering and the production startup gate (S23)
+
+Production processes (`backend`, `worker`, `beat`, `worker-imports`) run through
+`backend/entrypoint.sh`. When `APP_ENV=production` **or**
+`DJANGO_SETTINGS_MODULE=config.settings.production`, the entrypoint runs:
+
+```sh
+python manage.py check --tag production --fail-level ERROR
+```
+
+and refuses to `exec` the service if any production check fails. Checks include debug off,
+strong/non-placeholder secret, explicit non-wildcard hosts, HTTPS public URL, valid
+database/Redis URLs, HTTPS CSRF trusted origins, secure session/CSRF cookies, the media
+marker present **and writable** under `MEDIA_ROOT`, `SCAN_BACKEND=clamav`, and the
+capability-map system check. The media marker/writability checks are role-aware: Compose
+sets `APP_SERVICE_ROLE` per service and only `beat` and `worker-imports` (which have no
+media volume by design) are exempt from `E010`/`E012`; all other production checks still
+run for every role, and unset/empty/unknown/case-variant roles fail closed. No secret
+values are printed.
+
+Because the media marker must exist for the media-using services (`backend`, `worker`)
+before the gate passes, the initial bootstrap commands must be run with an entrypoint
+override until the marker exists:
+
+```sh
+# 1. Start dependencies needed for bootstrap (and optional scanner).
+docker compose --profile scan up -d db redis clamav
+
+# 2. Create the media marker and run migrations with the entrypoint override.
+docker compose run --rm --no-deps --entrypoint /bin/sh backend \
+  -c "python manage.py init_media_marker"
+docker compose run --rm --no-deps --entrypoint /bin/sh backend \
+  -c "python manage.py migrate --noinput"
+
+# 3. Create the first operator user (interactive password prompt; no registration UI).
+docker compose run --rm -it --no-deps --entrypoint /bin/sh backend \
+  -c "python manage.py create_user admin@example.invalid 'Operator Name'"
+
+# 4. Start the full production stack (includes clamav because of the scan profile).
+docker compose --profile scan up -d --build
+```
+
+Notes:
+
+- If you use `deploy/examples/compose.media-bind.example.yaml`, create
+  `${MEDIA_HOST_PATH}` first and make it writable by container uid/gid `10001:10001`
+  (`create_host_path: false` fails closed if the host directory is absent).
+- `init_media_marker` creates `.renovation-media-ok` inside the media root. If you recreate
+  the media volume or restore an empty media directory, create the marker again with the
+  entrypoint override (or ensure your restored media archive includes it) before starting
+  the production processes.
+- `create_user` is the only way to create the first account; there is no open registration.
+  The command prompts for the password without echo and runs Django password validators.
+  `--password-env` exists for CI/e2e only — never store a production password in a shell
+  history or env var on a shared host.
+- `seed_demo` is development/test only and refuses production. Never run it on a production
+  deployment.
+- `clamav` is in the `scan` profile; start it with `--profile scan` in production because
+  `SCAN_BACKEND=clamav` is required. `worker-imports` is in the `imports` profile and is
+  optional and off by default.
+
+### Verify health after bootstrap
+
+The base Compose file publishes no ports. Check container health and use `exec` for
+internal probes; public checks go through your reverse proxy at the real hostname:
+
+```sh
+docker compose --profile scan ps
+docker compose exec -T backend python -c \
+  "import urllib.request; print(urllib.request.urlopen('http://localhost:8000/api/v1/health/live').read().decode())"
+docker compose exec -T backend python -c \
+  "import urllib.request; print(urllib.request.urlopen('http://localhost:8000/api/v1/health/ready').read().decode())"
+docker compose exec -T frontend node -e \
+  "fetch('http://localhost:3000/healthz').then(r=>r.text()).then(console.log)"
+curl -fsS https://app.example.com/healthz
+curl -fsS https://app.example.com/api/v1/health/ready
+```
+
+`GET /api/v1/health/live` reports process liveness; `GET /api/v1/health/ready` returns
+`200 {"status":"ok"}` or `503 {"status":"unavailable"}` based on database, Redis and (in
+production) the media marker. Readiness is an availability probe only; it does not replace
+startup validation or expose configuration details.
+
+### Production startup checks summary (S23)
+
+The production-tagged checks (`backend/config/checks.py`, ADR 0029) fail closed for:
+
+- `core.E001` — `DEBUG` on;
+- `core.E002` — `DJANGO_SECRET_KEY` missing, shorter than 50 characters or placeholder;
+- `core.E003` — `DJANGO_ALLOWED_HOSTS` empty or containing `*`;
+- `core.E004` — `PUBLIC_APP_URL` not `https://`;
+- `core.E005` / `core.E006` — missing/invalid `DATABASE_URL` / `REDIS_URL`;
+- `core.E007`–`core.E009` — non-HTTPS/wildcard CSRF trusted origins, insecure session or
+  CSRF cookie;
+- `core.E010` / `core.E012` — missing media marker, or media marker/root not writable
+  (enforced for all roles except the explicitly exempt `beat` and `worker-imports`);
+- `core.E011` — `SCAN_BACKEND` is not `clamav`;
+- the capability-map system check from `backend/apps/projects/checks.py`.
+
+`make check-production` runs the production-tagged check and
+`manage.py check --deploy --fail-level ERROR` against a synthetic CI-only environment
+using placeholder hostnames and a temporary media marker; it is included in `make ci` and
+CI. It does not contain or print production secrets.
+
+## 5. Reverse proxy and example overrides
+
+Only `frontend` should be reachable by the reverse proxy. Use the operator examples as
+starting points; never apply them from CI:
+
+- **Traefik example** (`deploy/examples/compose.traefik.example.yaml`): joins only the
+  `frontend` service to the external network named by `${PROXY_NETWORK}` and adds Traefik
+  v3 labels derived from `${PROXY_ROUTER_NAME}`, `${PROXY_HOST}`, `${PROXY_ENTRYPOINT}`,
+  `${PROXY_CERT_RESOLVER}` and server port 3000. The proxy network must already exist and
+  be managed by the operator. Set placeholder values in `.env`, for example
+  `PROXY_NETWORK=proxy`, `PROXY_ROUTER_NAME=renovation-manager`,
+  `PROXY_HOST=app.example.com`, `PROXY_ENTRYPOINT=websecure`,
+  `PROXY_CERT_RESOLVER=letsencrypt`.
+- **Media bind-mount example** (`deploy/examples/compose.media-bind.example.yaml`):
+  replaces the named `media` volume for `backend` and `worker` with a host bind mount of
+  `${MEDIA_HOST_PATH}` using `bind: { create_host_path: false }`. Create the host directory
+  yourself and set ownership for uid/gid `10001:10001` (and group-readable/writable as
+  appropriate for your backup tooling). The example intentionally does not add a media
+  mount to `worker-imports`.
+
+Example invocation with the Traefik override (operator applies only after configuring the
+proxy network and `.env`):
+
+```sh
+docker compose -f compose.yaml -f deploy/examples/compose.traefik.example.yaml \
+  --profile scan up -d --build
+```
+
+Keep proxy TLS termination and HSTS decisions in the operator's proxy/Django settings:
+`ENABLE_HSTS` stays `false` until HTTPS and redirects are verified, then set `true` and
+restart the backend processes/app stack.
+
+## 6. Compose hardening (S22) and official-image notes
+
+The base file is tested by `backend/tests/infra/test_compose_render.py` (S22) for both YAML
+and `docker compose config --format json` rendered invariants. Key postures:
+
+- No `ports:` on any base service; no `privileged`, no `network_mode: host`, no Docker
+  socket mounts; base `private` network is internal; overrides only add loopback ports for
+  dev/test/e2e.
+- Application services (`frontend`, `backend`, `worker`, `beat`, `worker-imports`):
+  `user: "10001:10001"`, `read_only: true`, tmpfs `/tmp` (beat also uses tmpfs schedule),
+  `cap_drop: ["ALL"]`, `security_opt: ["no-new-privileges:true"]`, `pids_limit: 256`,
+  `mem_limit`/`cpus`, `restart: unless-stopped`, healthchecks and healthy `depends_on`.
+- `db`: official `postgres:17.4-alpine`, runs as its image `postgres` account `70:70`
+  (supported non-root entrypoint path), read-only rootfs with tmpfs `/tmp` and
+  `/var/run/postgresql`, `cap_drop: ALL`, no extra capabilities.
+- `redis`: official `redis:7.4.2-alpine`, runs as the image `redis` account `999:1000`
+  (supported direct-user path), read-only rootfs with tmpfs `/tmp`, `cap_drop: ALL`, no
+  extra capabilities.
+- `clamav`: official `clamav/clamav:1.4.7` (the `1.4.2` tag is absent on Docker Hub)
+  under profile `scan`. **Documented deviation (ADR 0033):** no `user:` override is set
+  because the image owns its freshclam/clamd startup and `/var/lib/clamav` ownership and
+  does not document a safe fixed numeric uid for the volume. It keeps `cap_drop: ["ALL"]`
+  and adds only the proven minimum `cap_add: [CHOWN, FOWNER, SETUID, SETGID]` needed by the
+  image init for volume/run ownership and dropping to the `clamd` user;
+  `CLAMAV_NO_FRESHCLAMD=true` (database baked into the image, private network internal),
+  read-only rootfs with tmpfs `/tmp`, `/run` and `/var/log/clamav`, the `clamavdb` volume,
+  private network and the official `clamdcheck.sh` healthcheck (verified live against the
+  pinned 1.4.7 image; the CI integration job pins the same image and uses the same
+  healthcheck). Do not add `privileged` or broad capabilities; if you need a different
+  scanner deployment, document the residual risk and keep fail-closed scan behaviour
+  (`SCAN_BACKEND=clamav`).
+
+Worker/beat/imports healthchecks:
+
+- `worker` and `worker-imports`: `celery -A config inspect ping -d celery@$(hostname)
+  --timeout 5` against the broker.
+- `beat`: verifies `/tmp/celerybeat-schedule` exists (beat has no remote ping protocol);
+  the restart policy covers hangs.
+
+## 7. Upgrades and rollback
+
+Before changing anything:
+
+1. Take a clean backup and verify the bundle manifest according to
+   [`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md). Back up database, media bytes,
+   `.env`/secrets (separately protected) and Compose/override files.
+2. Read [`CHANGELOG.md`](../CHANGELOG.md), release notes and any new migration/ADR notes.
+3. Deploy the new release commit on the host and rebuild images:
+
+   ```sh
+   git fetch --tags
+   git checkout v1.0.0-rc1   # operator pushes/verifies the release tag first
+   docker compose --profile scan build --pull
+   ```
+
+4. Because the media marker already exists on a healthy deployment, apply migrations with
+   the normal service entrypoint (or the override if the media directory/volume was
+   replaced):
+
+   ```sh
+   docker compose --profile scan run --rm --no-deps backend \
+     python manage.py migrate --noinput
+   ```
+
+5. Start/recreate services and verify container health, `/api/v1/health/ready` and a
+   functional sign-in/page check through the proxy:
+
+   ```sh
+   docker compose --profile scan up -d
+   docker compose --profile scan ps
+   ```
+
+6. Review allowlist expiry dates (currently 2027-01-15 for residual Debian 12 advisories;
+   see [`security-allowlist.md`](security-allowlist.md)) and rebuild images when base
+   packages or pinned tools are updated. Run `make security-tools`/`CI=1 make security` in a
+   review environment when the allowlist or dependencies change.
+
+Rollback:
+
+- Redeploy the previous release commit/images and recreate services.
+- Database migrations are forward-only unless a migration explicitly supports reverse;
+  if the new release applied an incompatible migration, stop application services, restore
+  the pre-upgrade backup into a **named, empty** recovery database using
+  `scripts/restore.sh` (never drop the production database via a script), verify with
+  `manage.py verify_restore`, then point the stack at the verified database.
+- Never delete named volumes (`pgdata`, `redisdata`, `media`, `clamavdb`) as a rollback
+  step. Keep backups/offsite copies per operator retention.
+
+## 8. Network isolation checklist (operator action)
+
+The repository publishes no host ports and uses an internal private network, but the
+operator must still verify the runtime environment before exposing the service:
+
+- [ ] Confirm `docker compose -f compose.yaml config` shows no `ports:` on any service and
+      `private.internal: true`; confirm only the frontend is attached to the operator
+      proxy network.
+- [ ] Configure the host firewall and Docker forwarding rules so containers cannot reach
+      the home LAN, NAS administration interfaces or other private services. Consider a
+      dedicated VM or VLAN if strong isolation is required.
+- [ ] Confirm the host exposes only the reverse proxy ports (typically 443/80); no
+      database, Redis, backend, worker or scanner ports are reachable from untrusted
+      networks.
+- [ ] Keep `worker-imports` stopped/disabled (`FEATURE_URL_IMPORT=false`, no `imports`
+      profile) unless URL import is explicitly approved. If enabled, verify the egress
+      network is isolated from private/internal destinations, start only the
+      `worker-imports` service with its own profile/queue, and note that its SSRF client
+      rejects private/loopback/link-local/metadata/reserved destinations; it has no media
+      volume and no ports.
+- [ ] Verify outbound network policy for application containers: no telemetry or third-
+      party calls occur, and URL import (when enabled) is the sole explicit exception.
+- [ ] Test that a compromised container cannot reach LAN/NAS administration endpoints and
+      that only `frontend` is reachable through the proxy; record the result in operator
+      notes.
+- [ ] Confirm `.env` and secret storage are readable only by the operator/deployment user
+      and not baked into images or backups committed to git.
+
+## 9. Known deployment limitations and release-candidate notes
+
+- The pinned `clamav/clamav:1.4.7` image was verified locally in the final-review fix pass:
+  its `clamdcheck.sh` healthcheck passed and an EICAR scan through the backend returned the
+  expected infected verdict. The GitHub CI `integration` job (which sets
+  `REQUIRE_CLAMAV=1` so an unavailable scanner fails rather than skips) has not been
+  observed for this tree; before relying on production scanning, start the `scan` profile,
+  confirm `clamdcheck.sh` is healthy and confirm clean/EICAR verdicts through the backend.
+  Fail-closed scanning bounds the worst case (stuck `pending_scan`, never unscanned
+  serving). See [`BLOCKERS.md`](BLOCKERS.md).
+- Phase 15 local verification is recorded in [`PROGRESS.md`](PROGRESS.md) (latest local
+  `make ci`: backend 1879 passed / 8 skipped, 94.34 % overall / 99 % required paths,
+  frontend 187 passed / 76.9 % lines, register 26/26 with 236 occurrences; local real
+  PostgreSQL S24 backup/restore verification observed). GitHub CI for the Phase 15 tree,
+  the release commit/tag, fresh-clone script execution and full `make e2e` remain operator
+  actions/unobserved until then. Do not claim CI-verified release status before a real
+  run ID/head/conclusion is recorded.
+- Residual Debian 12 base-image advisories with no fixed bookworm package are narrowly
+  allowlisted until 2027-01-15. Review [`security-allowlist.md`](security-allowlist.md)
+  before deployment and rebuild images after Debian publishes fixes.
+- No cloud provisioning, DNS management, certificate issuance, secret generation, backup
+  storage, offsite replication or monitoring service is automated by this repository.
+  Follow [`HANDOVER.md`](HANDOVER.md) and [`OPERATIONS.md`](OPERATIONS.md).

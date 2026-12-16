@@ -100,6 +100,7 @@ class SecurityEventType(models.TextChoices):
     PASSWORD_CHANGED = "password_changed", "Password changed"
     PASSWORD_RESET = "password_reset", "Password reset"
     SESSIONS_REVOKED = "sessions_revoked", "Sessions revoked"
+    USER_ANONYMISED = "user_anonymised", "User anonymised"
 
 
 class SecurityEvent(TimestampedModel):

@@ -1,6 +1,19 @@
 # Security
 
-> Phase 0 skeleton: plan section 11 verbatim. Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render). Phase 1 (ADR 0007) implements S01 (adjusted public set), S06 (login/MFA/reset parts), S07, S08 (login/MFA/reset parts), S21 (login paths), S23 (settings portion: E007-E009). Phase 2 (ADR 0015) implements S01–S05, S06 (invitation accept), S09, S10, S18. Phase 4 (ADR 0017) implements S05 (media shared-only), S11–S14, S15 (media text), S20 (media headers/timeout), S21 (media filenames), S22 (clamav profile), S23 (media marker + scanner) — see Phase 4 implementation notes below. Phase 14 (ADR 0027) implements S25 (SSRF-safe URL import), S26 (suggestions never auto-overwrite), S22 extension (worker-imports profile/egress/hardening) — see Phase 14 implementation notes below.
+> Status: v1.0.0-rc1 / Phase 15 (hardening and release readiness, 2026-12-16; ADRs 0028–0036) implements the full §11 threat controls and the S01–S26 register, with scanner/allowlist/SBOM evidence, gate cross-references and data-protection defaults recorded below. Phase history: Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render). Phase 1 (ADR 0007) implements S01 (adjusted public set), S06 (login/MFA/reset parts), S07, S08 (login/MFA/reset parts), S21 (login paths), S23 (settings portion: E007-E009). Phase 2 (ADR 0015) implements S01–S05, S06 (invitation accept), S09, S10, S18. Phase 4 (ADR 0017) implements S05 (media shared-only), S11–S14, S15 (media text), S20 (media headers/timeout), S21 (media filenames), S22 (clamav profile), S23 (media marker + scanner) — see Phase 4 implementation notes below. Phase 14 (ADR 0027) implements S25 (SSRF-safe URL import), S26 (suggestions never auto-overwrite), S22 extension (worker-imports profile/egress/hardening) — see Phase 14 implementation notes below.
+
+## Reporting a vulnerability
+
+This is a self-hosted release candidate; there is no public bug-bounty programme or hosted
+service managed by the project. Report suspected vulnerabilities privately to the
+maintainer/operator through their agreed private channel. Include the affected release or
+commit, a clear description of impact, reproduction steps and relevant configuration
+placeholders (never live secrets, session cookies, passwords, tokens, personal data or
+production backups). Do not test against a deployment you are not authorised to test and
+coordinate disclosure with the operator. Security controls and test coverage for the
+register are summarised below; operator responsibilities for exposure, secrets, TLS,
+firewall/egress isolation, penetration testing and incident response are in
+[`HANDOVER.md`](HANDOVER.md) and [`OPERATIONS.md`](OPERATIONS.md).
 
 ## 11.1 Threats and controls (starting threat table)
 
@@ -24,7 +37,7 @@
 
 ## 11.2 Security test register
 
-Tests live in `backend/tests/security/` (backend), `backend/tests/infra/` (Compose and container checks) or `frontend/tests/e2e/`. Name test functions with the register id (for example `test_s03_cross_project_reference_rejected`).
+Tests named for the register live across `backend/tests/`, `backend/apps/*/tests/` and `frontend/tests/` (unit and e2e); `scripts/check_register.py` (`make check-register`) discovers them and fails if any S01–S26 id lacks a named test. Only real test modules/collected Python test definitions (`test_sNN_…`, for example `test_s03_cross_project_reference_rejected`) and executable frontend `it`/`test` titles containing the `sNN` token satisfy an id; helper classes, non-test modules, `describe`-only titles, comments and string literals do not, and unreadable/unparseable test sources fail the gate. Self-tests live in `backend/tests/infra/test_check_register.py`.
 
 | Id | Requirement | Phase |
 |---|---|---|
@@ -45,17 +58,295 @@ Tests live in `backend/tests/security/` (backend), `backend/tests/infra/` (Compo
 | S15 | Injection and XSS payloads in every text field are stored and returned inert (JSON-escaped; rendered as text) | 3+ |
 | S16 | Two concurrent approvals leave exactly one approved decision per exclusive requirement | 8 |
 | S17 | Duplicate `Idempotency-Key` requests do not create duplicate orders or revisions; changed bodies conflict | 9, 11 |
-
-Phase 9 implementation (ADR 0022 A8): `core.IdempotencyKey` stores only 2xx responses in the same transaction as the write (`request_hash` = SHA-256 of canonical JSON body); replay is verbatim (including order placement); same key with a different body → 409 `idempotency_conflict`; missing/oversized (>100 chars) key → 400; keys are per-user/per-method/per-path and purged after 48h by the `purge_idempotency_keys` beat task. Covered by `test_s17_*` in `apps/purchasing/tests/test_purchasing.py`. Phase 9 S05 note (review fix 2026-12-15): `GET …/purchase-orders/approved-items/` redacts `PRICE_FIELDS` (incl. `unpriced`) for external members lacking `prices.view` via `PurchasingRedactingMixin` + member context; covered by `test_s05_external_approved_items_without_prices_strips_prices`. |
 | S18 | Audit rows cannot be updated or deleted; issued revision snapshots cannot be changed | 2, 11 |
 | S19 | CSV exports neutralise formulas in string cells and keep numeric cells numeric | 11 |
 | S20 | Frontend proxy forwards only `/api/v1/…`, strips disallowed headers, rejects traversal and oversize bodies | 1 |
 | S21 | Logs and error responses contain no passwords, tokens, cookies, `Authorization` values or secrets (log-capture test) | 1 |
 | S22 | `compose.yaml` renders with no published ports, no `privileged`, no `network_mode: host`, no Docker socket, application services run as non-root with `cap_drop: [ALL]`, `no-new-privileges` and read-only root filesystems | 0, 15 |
-| S23 | Backend and worker refuse to start in production without the media marker file, with the stub scanner, with debug on, with a weak or missing secret key, or with `*` in allowed hosts | 1, 4 |
+| S23 | Production backend processes (`backend`, `worker`, `beat`, `worker-imports`) refuse to start with the stub scanner, debug on, a weak/missing secret key, `*` in allowed hosts or other bad production settings; the media marker/writability check applies to media-using roles (`backend`, `worker`) only, `beat`/`worker-imports` are exempt from that check only, and production settings force the gate even when `APP_ENV` is unset | 1, 4, 15 |
 | S24 | Restoring a backup into an empty database passes `verify_restore` (row counts, media checksums) | 15 |
 | S25 | (Phase 14) URL import blocks loopback, private, link-local, multicast, reserved and metadata addresses (IPv4 and IPv6, including IPv4-mapped IPv6 and decimal, octal and hex IP forms), non-http(s) schemes and unusual ports; revalidates every redirect; resists DNS rebinding | 14 |
 | S26 | Imported data is only a suggestion and never overwrites saved fields without an explicit user action | 14 |
+
+Register summary: S01–S26 are all mapped to named tests by `scripts/check_register.py`
+(observed `26/26 ids mapped, 236 named test occurrence(s)` on 2026-12-16 across backend and
+frontend trees; discovery rules and fail-closed scan behaviour are pinned by
+`backend/tests/infra/test_check_register.py`). Phase 9 implementation note (ADR 0022 A8): `core.IdempotencyKey` stores only
+2xx responses in the same transaction as the write (`request_hash` = SHA-256 of canonical JSON
+body); replay is verbatim (including order placement); same key with a different body → 409
+`idempotency_conflict`; missing/oversized (>100 chars) key → 400; keys are
+per-user/per-method/per-path and purged after 48h by the `purge_idempotency_keys` beat task,
+covered by `test_s17_*` in `apps/purchasing/tests/test_purchasing.py`. Phase 9 S05 note
+(review fix 2026-12-15): `GET …/purchase-orders/approved-items/` redacts `PRICE_FIELDS`
+(incl. `unpriced`) for external members lacking `prices.view` via `PurchasingRedactingMixin`
++ member context, covered by `test_s05_external_approved_items_without_prices_strips_prices`.
+
+---
+
+## Security scanning, allowlist and SBOM (Phase 15, ADR 0032)
+
+`make security` runs the complete scanner set, normalizes every report, writes
+CycloneDX SBOMs, and gates high/critical findings through
+[`docs/security-allowlist.md`](security-allowlist.md). The wrapper is
+[`scripts/security.sh`](../scripts/security.sh); deterministic parsing,
+allowlist validation and summary generation live in
+[`scripts/security_report.py`](../scripts/security_report.py). `make security`
+is part of `make ci`, and CI calls the same Makefile targets only.
+
+### Tools, pins and committed configuration
+
+| Tool | Pinned version | Scope and configuration |
+|---|---|---|
+| gitleaks | 8.30.1 | Working-tree secret scan of the repository (including untracked, non-excluded source files; not full git history). Config [`scripts/security/gitleaks.toml`](../scripts/security/gitleaks.toml) extends the built-in default rules and excludes only generated/dependency/local-only directories (`.tools`, `.env`, `.venv`, `node_modules`, `.next`, coverage, `security-reports`, `backups`, media). Reports are parsed to rule/file/line metadata only; secret values (`Secret`/`Match`) are never printed or persisted, and raw output is deleted. Finding id format: `<RuleID>@<path>`. |
+| semgrep | 1.189.0 (pinned uv tool) | Static analysis with the committed local ruleset [`scripts/security/semgrep-rules.yml`](../scripts/security/semgrep-rules.yml) (9 rules for dangerous Python/TypeScript constructs: eval/exec, `shell=True`, `os.system`/`os.popen`, pickle, unsafe `yaml.load`, Django `mark_safe`, `verify=False`, `dangerouslySetInnerHTML`, JS `eval`). No registry ruleset is fetched; metrics and version checks are disabled. |
+| pip-audit | 2.10.1 (backend pinned uv/frozen environment) | Audits the backend lock/environment via `uv run --frozen pip-audit --format json`. pip-audit emits no severity metadata, so findings are treated as `high` fail-closed. |
+| npm audit | npm 11.6.1 (local Node 24.11.0); npm 11.21.3 with CI Node 24.24.0 | `npm audit --omit=dev --json` in `frontend` for production dependencies only. |
+| trivy | 0.77.0 | Filesystem scan (`--scanners vuln,misconfig,secret`) over the repository excluding generated/tool/dependency directories; image scans of the built `renovation-backend:ci` and `renovation-frontend:ci` images (exported with `docker save` to a temporary tar and scanned with `trivy image --input`; the tar is removed); CycloneDX JSON SBOM generation for backend/frontend filesystem artifacts and, when built, the images. |
+| SBOM | Trivy CycloneDX JSON | Written to `security-reports/sbom/backend.cdx.json` and `frontend.cdx.json` (filesystem dependency SBOMs, 44 and 91 components observed) plus `backend-image.cdx.json` / `frontend-image.cdx.json` when images are built. `security-reports/` is gitignored, uploaded as the CI `security-reports` workflow artifact, and never committed; SBOMs contain no secrets. |
+
+Pinned tool provisioning: `make security-tools` downloads the gitleaks 8.30.1 and
+trivy 0.77.0 standalone Linux x86_64 release tarballs from pinned GitHub release
+URLs after SHA-256 verification into the gitignored `.tools/security/bin`, and
+installs semgrep 1.189.0 into a pinned uv tool environment under
+`.tools/security/`; it needs network access and uses no floating `latest` tags.
+`make security` itself downloads no scanners or rulesets. Scanner processes that
+must fetch vulnerability feeds (`pip-audit`, `npm audit`, Trivy DB) still need
+network access; raw scanner outputs are held in a temporary directory and
+removed on exit.
+
+### Running the scanners and local vs CI semantics
+
+```bash
+make security-tools   # one-time pinned tool provisioning (SHA-256 verified)
+make security         # run every scanner, write reports/SBOMs, enforce allowlist
+CI=true make security # CI semantics: missing tool/skip/scanner error is fatal
+```
+
+Outside CI (`CI` unset/false), a scanner that is genuinely not installed is
+skipped with an explicit `security: skipped: <tool> not installed` message (and
+an unbuilt `renovation-*-ci` image leaves the Trivy image scan/SBOM steps
+explicitly `skipped: image ... not built (run make build-images)`); installed
+scanner failures are never swallowed. Inside CI (`CI=true`), a missing tool, a
+skipped step, a scanner error, or an unallowlisted high/critical finding is a
+hard failure. Sanitized outputs are written to `security-reports/`:
+`summary.json`, `summary.md`, `findings.json`, `versions.txt`, and `sbom/*.cdx.json`.
+The CI `security` job runs `make security-tools`, `make build-images` (for the
+Trivy image scans) and `make security`, then uploads `security-reports/` even on
+failure.
+
+### Allowlist process
+
+[`docs/security-allowlist.md`](security-allowlist.md) is the single exception
+register for high/critical findings. The table under `## Allowlist entries` has
+the exact columns `Tool | Finding ID | Severity | Reason | Added | Expires`.
+The gate fails on any unallowlisted high/critical finding and on any malformed,
+duplicated, missing-reason/missing-date, or expired entry (expiry is inclusive
+of the failure date: an entry is expired when the current UTC date is on or
+after `Expires`). **Severity rank is enforced:** an allowlist row's severity
+must rank greater than or equal to the finding's severity (`SEVERITY_RANK[entry]
+>= SEVERITY_RANK[finding]`); a lower-severity row (for example `high` for a
+`critical` finding) cannot suppress it and is reported as a gate error, not a
+suppression. Deterministic unit tests in
+`backend/tests/infra/test_security_report.py` cover matching ranks and
+high-vs-critical rejection. Medium and low findings are reported in
+`security-reports/` but are not gated. Unused entries are reported as warnings
+and should be removed once fixed. Reasons must be real explanations (no
+placeholders), rows never contain wildcards, and no secret values are stored
+here.
+
+### Observed scan results on this tree (2026-12-16)
+
+Observed locally with the pinned tools provisioned into `.tools/security/bin`,
+uv 0.13.15 and the local Node toolchain 24.11.0 (npm 11.6.1); CI pins Node
+24.24.0 via `actions/setup-node`, matching the refreshed
+`node:24.24.0-bookworm-slim` base image. `make build-images` built
+`renovation-backend:ci` (base `python:3.13.18-slim-bookworm`, Debian security
+upgrades applied at build time, runtime pip/ensurepip removed) and
+`renovation-frontend:ci` (base `node:24.24.0-bookworm-slim`, Debian security
+upgrades applied at build time, npm/corepack removed from the standalone
+runtime stage). Both Dockerfiles now declare `HEALTHCHECK`. `CI=1 make security`
+passed against those images: result **PASS**, 14/14 allowlist entries matched,
+0 unused, 0 errors. `make security` in local mode also passed. GitHub CI is
+**not** claimed green for this tree.
+
+| Scanner | Version | Observed result | Findings and disposition |
+|---|---|---|---|
+| gitleaks | 8.30.1 | Pass with allowlisted finding | 2 `generic-api-key` hits in `backend/tests/security/test_s23_production_startup.py` (lines 27 and 340): synthetic test-only fixture strings used to assert rejection, not credentials. Path-scoped allowlist entry (`generic-api-key@backend/tests/security/test_s23_production_startup.py`, expires 2027-06-16). No secret values were printed. |
+| semgrep | 1.189.0 | Pass | 0 findings with the committed local ruleset. |
+| pip-audit | 2.10.1 | Pass | 0 findings after upgrading `djangorestframework` 3.16.1 → 3.18.3 in `backend/pyproject.toml` + `backend/uv.lock` (constraint `>=3.18,<3.19`). The prior 5 advisories (`PYSEC-2026-3827`, `PYSEC-2026-3828`, `CVE-2026-114136`, `CVE-2026-114137`, `CVE-2026-114138`) are fixed and their allowlist entries were removed. |
+| npm audit --omit=dev | npm 11.6.1 (local Node 24.11.0) | Pass | 0 vulnerabilities across 33 production dependencies. |
+| trivy filesystem | 0.77.0 | Pass | 0 findings. The prior `djangorestframework 3.16.1` lockfile advisories are fixed by the 3.18.3 upgrade, and the low `DS-0026` Dockerfile `HEALTHCHECK` misconfiguration is resolved by adding `HEALTHCHECK` to both Dockerfiles (Compose healthchecks unchanged). No secret findings. |
+| trivy image — backend | 0.77.0 | Pass with narrow allowlisted residual | 251 findings total, 17 high/critical occurrences across 13 distinct advisories — all Debian 12 base OS packages with Trivy `fixed: no fix listed` in the rebuilt image (`zlib1g`, `ncurses`/`libncursesw6`/`libtinfo6`, `libsqlite3-0`, `libsystemd0`/`libudev1`, `gzip`, `libacl1`, `dpkg`, `perl-base`). Down from 76 high/critical findings (50 distinct) in `python:3.13.7-slim-bookworm` before the base refresh, build-time Debian security upgrade and runtime pip removal. No backend Python dependency findings. Every residual advisory has its own allowlist row (specific CVE id, reason, expiry 2027-01-15); no wildcard or blanket image entry. |
+| trivy image — frontend | 0.77.0 | Pass with narrow allowlisted residual | 213 findings total, 10 high/critical occurrences across 7 distinct advisories — the subset of the same Debian 12 no-fix packages present in `node:24.24.0-bookworm-slim`; the bundled npm `tar` advisories reported previously are gone after npm/corepack removal from the runtime stage. Down from 96 high/critical findings (73 distinct) in `node:24.11.0-bookworm-slim`. All residual advisories are covered by the same per-advisory allowlist rows (expiry 2027-01-15). |
+| SBOM | Trivy 0.77.0 | Generated | `security-reports/sbom/backend.cdx.json` (CycloneDX 1.7, 44 components), `frontend.cdx.json` (91 components), `backend-image.cdx.json` (140 components) and `frontend-image.cdx.json` (110 components). Nothing under `security-reports/` is committed. |
+
+With the refreshed base images and narrow per-advisory residual allowlist,
+`CI=1 make security` passes locally after `make build-images`. The gate remains
+fail-closed for any new high/critical finding, any scanner error or skip in CI,
+and any malformed or expired allowlist entry.
+
+### Phase 15 local verification summary (2026-12-16, after final-review fixes)
+
+Recorded locally for the release-candidate tree (not GitHub CI — see the limitations below):
+
+- `make ci` exited 0; backend **1879 passed, 8 skipped** (SQLite local fallback;
+  PostgreSQL row-lock and real-ClamAV integration tests skip honestly in the default local
+  run) with **94.34 % overall coverage** and **99 %** on the required
+  `services.py`/`selectors.py`/permission paths; frontend **187 passed** with **76.9 %
+  lines** coverage; lint, typecheck, layers, schema-check, compose-check,
+  `check-register` (`26/26`, **236** named test occurrences), `check-production` and
+  `migrations-check` all passed.
+- `CI=1 make security` exited 0 against the rebuilt images (`14/14` allowlist entries
+  matched, 0 unused, 0 errors) with severity-rank enforcement and its deterministic tests;
+  SBOMs are written under `security-reports/sbom/` and are gitignored, not committed.
+- Local real PostgreSQL S24 backup/restore verification was observed (backup → scratch
+  restore → `verify_restore`); the GitHub CI `backup-restore` job remains unobserved.
+- The pinned `clamav/clamav:1.4.7` image was verified live locally: the official
+  `clamdcheck.sh` healthcheck passed and an EICAR scan through the backend returned the
+  expected infected verdict. The CI `integration` job pins the same image, uses the same
+  healthcheck and sets `REQUIRE_CLAMAV=1` (fail-not-skip), but has **not** been observed
+  for this tree.
+- The focused axe route sweep (`frontend/tests/e2e/a-axe-sweep.spec.ts`, 2 tests covering
+  public pages and all enumerated authenticated project routes at desktop and 360 px)
+  passed in the Compose e2e stack; full `make e2e` was not re-run and remains unobserved.
+- `scripts/fresh_clone_test.sh` is committed and runs `make e2e-deps` before `make e2e`;
+  because it clones committed HEAD, its execution is pending after the first Phase 15
+  commit.
+- **Not observed/claimed:** GitHub CI has not been observed for the Phase 15 tree; full
+  `make e2e`, fresh-clone execution, real `DB_MODE=compose` backup/restore integration and
+  the release commit/tags/push remain pending/unobserved. See [`PROGRESS.md`](PROGRESS.md),
+  [`TESTING.md`](TESTING.md) and [`BLOCKERS.md`](BLOCKERS.md).
+
+### Related Phase 15 gate status
+
+- **Coverage gates (ADR 0028):** `make test-backend` runs backend coverage with the
+  ≥85 % overall gate and the ≥95 % `services.py`/`selectors.py`/permission-path
+  gate; `make test-frontend` runs Vitest coverage with the ≥70 % lines gate.
+  Observed percentages and suite counts are recorded in `docs/TESTING.md` and
+  `docs/PROGRESS.md`. CI uploads `backend-coverage` and `frontend-coverage`
+  artifacts.
+- **Register S01–S26, including S20/S23/S24 (ADR 0031):**
+  `make check-register` runs `scripts/check_register.py` in `make ci` and the
+  CI lint job; it parses the canonical §11.2 register (above and in
+  `docs/IMPLEMENTATION_PLAN.md`), scans backend app/test packages and
+  `frontend/tests/`, and fails if any of the 26 ids lacks a named test
+  (`S25`/`S26` are required — Phase 14 is complete). Matching is restricted to
+  real test modules/collected Python test definitions and executable frontend
+  `it`/`test` titles (not describes/comments/strings/helpers), unreadable or
+  unparseable sources fail the gate, and self-tests live in
+  `backend/tests/infra/test_check_register.py`. S20 has a named unit test title
+  in `frontend/tests/unit/proxy.test.ts`; S23 named tests live in
+  `backend/tests/security/test_s23_production_startup.py`; S24 named tests live
+  in `backend/tests/security/test_s24_backup_restore.py`. Current observed
+  output: `26/26 ids mapped, 236 named test occurrence(s)`.
+- **S23 production startup (ADR 0029):** `backend/entrypoint.sh` runs
+  `manage.py check --tag production --fail-level ERROR` (including the
+  capability-map check) before `exec` when `APP_ENV=production` **or**
+  `DJANGO_SETTINGS_MODULE=config.settings.production`; production settings force
+  `APP_ENV="production"` and non-console email. `APP_SERVICE_ROLE`
+  (`backend`/`worker`/`beat`/`worker-imports`, default `backend`) exempts only
+  `beat` and `worker-imports` from the media marker/writability checks
+  (`E010`/`E012`); every other production check runs for all roles, and
+  unset/empty/unknown/case-variant roles fail closed. `make check-production`
+  runs the production-tagged and `check --deploy --fail-level ERROR` checks
+  against a synthetic CI-only environment and is called by `make ci` and CI.
+- **S24 backup/restore (ADR 0030):** `scripts/backup.sh` (non-destructive,
+  timestamped dump + media manifest + row-count summary + optional media tar +
+  sha256 bundle manifest), `scripts/restore.sh` (named empty target database,
+  `--force` confirmation for non-empty, never drops), `scripts/restore_test.sh`
+  (disposable scratch database, drops only that scratch DB). `PYTHON_BIN`
+  defaults to `backend/.venv/bin/python` when executable, else `python3`;
+  `DB_MODE=compose` runs database tools in `COMPOSE_DB_SERVICE` and management
+  commands through `COMPOSE_BACKEND_SERVICE`
+  (`docker compose run --rm --no-deps -T` with the service environment and
+  temporary host path bind mounts; host stdlib Python still required, no host
+  backend venv required), while `MANAGE_CMD` overrides both modes on the host
+  and `COMPOSE_BACKEND_SERVICE` is validated. `make backup` and
+  `make restore-test` are the Make entry points; local real PostgreSQL S24
+  backup/restore verification was observed. The CI `backup-restore` job runs
+  against `postgres:17.4-alpine` with matching PostgreSQL 17 client tools,
+  migrates, runs `seed_demo` (fictional data + media fixture), then `make
+  backup`, `make restore-test` and `make test-s24` with
+  `S24_REAL_POSTGRES_RESTORE=1`, uploading the backup bundle artifact (GitHub CI
+  observation pending).
+- **S22 Compose (ADR 0033):** `make compose-check` and `make test-infra` run
+  the S22 render/hardening tests for `compose.yaml` (no published ports, no
+  privileged/host network/Docker socket, non-root/read-only/cap_drop/
+  no-new-privileges/healthchecks/limits, explicit `APP_SERVICE_ROLE` per
+  backend service, ClamAV `clamav/clamav:1.4.7` posture with
+  `cap_add: [CHOWN, FOWNER, SETUID, SETGID]`, `CLAMAV_NO_FRESHCLAMD=true`,
+  tmpfs `/tmp`/`/run`/`/var/log/clamav` and official `clamdcheck.sh`
+  healthcheck); CI runs both in `compose-check` and builds the images with
+  `make build-images`.
+
+## Data protection defaults and limitations (plan §11/§14.2)
+
+Defaults:
+
+- Treat the home address, uploaded photos/documents and notes as private; collect
+  only what the application needs. There is no public sharing or open
+  registration.
+- External partners (builder/viewer) access only through explicit project
+  membership, capability checks and per-member flags, with `INTERNAL_ONLY_FIELDS`
+  and price-field redaction enforced by the visibility guard and response tests.
+- Project archive is read-only and reversible; rejected options, audit rows and
+  issued schedule revisions are never hard-deleted or rewritten; users are
+  deactivated/anonymised rather than deleted, preserving history.
+- Audit events are retained for the life of the project; security events go to
+  the separate accounts security-event store (purged per
+  `SECURITY_EVENT_RETENTION_DAYS`, default 180 days). Backups, media-byte copies,
+  offsite/retention, key custody and periodic restore tests are operator
+  responsibilities — see [`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md),
+  [`DEPLOYMENT.md`](DEPLOYMENT.md) and [`OPERATIONS.md`](OPERATIONS.md).
+
+Limitations and follow-ups recorded honestly:
+
+- **Residual Debian 12 base-image advisories (reviewed 2026-12-16):** after
+  refreshing to `python:3.13.18-slim-bookworm` and
+  `node:24.24.0-bookworm-slim`, applying Debian security upgrades at image
+  build time, and removing unused runtime tooling (pip/ensurepip, npm/corepack),
+  13 distinct high/critical Debian 12 advisories remain because Trivy reports
+  no fixed upstream bookworm package yet (`CVE-2023-45853`, `CVE-2025-7458`
+  critical; `CVE-2025-69720`, `CVE-2026-11822`, `CVE-2026-11824`,
+  `CVE-2026-119373`, `CVE-2026-119379`, `CVE-2026-119586`, `CVE-2026-16742`,
+  `CVE-2026-41992`, `CVE-2026-54369`, `CVE-2026-91094`, `CVE-2026-9538`).
+  Each is allowlisted individually in `docs/security-allowlist.md` with the
+  package/image scope, mitigation and expiry 2027-01-15; images run non-root,
+  read-only and without package managers in the runtime. Rebuild and remove the
+  rows when Debian publishes fixes.
+- **djangorestframework advisories resolved (2026-12-16):** `djangorestframework`
+  was upgraded from 3.16.1 to 3.18.3 in `backend/pyproject.toml` and
+  `backend/uv.lock`; `pip-audit` and Trivy filesystem scans now report 0
+  findings and the allowlist rows were removed. The regenerated OpenAPI schema
+  adds `default: true` on the read-only `is_exclusive` field
+  (`backend/openapi.yaml`, `frontend/src/lib/api/schema.d.ts`).
+- **Real ClamAV status (updated 2026-12-16 after final-review fixes):** the
+  pinned `clamav/clamav:1.4.7` image (the `1.4.2` tag is absent on Docker Hub)
+  was verified live locally: its official `clamdcheck.sh` healthcheck passed and
+  an EICAR scan through the backend returned the expected infected verdict.
+  Compose and the CI `integration` job use `clamdcheck.sh`; the integration job
+  pins the same 1.4.7 image and sets `REQUIRE_CLAMAV=1`, so
+  `test_s12_clamav_integration_eicar` fails (not skips) when the real scanner is
+  required/CI and unavailable. Unit/e2e default stacks still use `eicar_stub`.
+  The GitHub CI `integration` job has **not** been observed for this tree, and
+  the operator must still verify the scanner in production before relying on
+  it (see `docs/BLOCKERS.md` and `docs/HANDOVER.md`).
+- **Local SQLite fallback (ADR 0005):** local `make ci` may run on SQLite and
+  skips PostgreSQL row-lock tests honestly; CI runs `test-backend` and
+  `test-integration` against real PostgreSQL 17.4 and Redis.
+- **No FX conversion:** foreign-currency prices are shown, excluded from totals
+  and counted in `foreign_currency_prices`. URL import (`FEATURE_URL_IMPORT`) is
+  off by default and remains an operator enablement decision after network
+  isolation review.
+- **Scanner scope limits:** gitleaks scans the working tree (not full git
+  history); semgrep uses the committed local ruleset rather than a registry
+  pack; npm audit covers production dependencies only; pip-audit reports no
+  severity so findings are failed closed as high; Trivy image scans require the
+  images to be built (locally skipped with a clear message when absent; CI
+  builds them and does not skip).
+- No telemetry is enabled and no third-party calls are made by the application;
+  URL import is the sole off-by-default exception when explicitly enabled by an
+  operator under its SSRF-safe client.
 
 ---
 

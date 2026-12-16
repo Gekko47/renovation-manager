@@ -1,14 +1,30 @@
-# Build-context hygiene (ADR 0011): the root .dockerignore does not apply to
-# the ./backend build context, so the host .venv from `make setup` was sent
-# to the daemon on every build. Exclude generated/host-only paths only.
+# Build-context hygiene (ADR 0011, plan 12.1): the root .dockerignore does
+# not apply to the ./backend build context. Exclude secrets/env files, git
+# metadata, tests, docs, host caches and generated paths; the Dockerfile only
+# copies the runtime app/config/manage/entrypoint and dependency manifests.
 .venv
+.env
+.env.*
+**/.env
+**/.env.*
+.git
+.gitignore
 __pycache__
 **/__pycache__
 *.py[cod]
+tests
+**/tests
+docs
+**/docs
+*.md
 db.sqlite3
 db.sqlite3-journal
 staticfiles
 media
+.coverage
+coverage.xml
+coverage.json
+htmlcov
 .pytest_cache
 .mypy_cache
 .ruff_cache

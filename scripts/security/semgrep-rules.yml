@@ -1,0 +1,67 @@
+# Committed Semgrep ruleset for Renovation Manager (ADR 0032).
+#
+# Rules are deliberately local and small so CI does not fetch a drifting
+# registry ruleset and the scan remains deterministic/offline-capable. Rules
+# cover high-value dangerous constructs in the Python backend and TypeScript
+# frontend. Extend this file in the same change when adding a new class of
+# dangerous code; do not switch `make security` to a remote ruleset silently.
+rules:
+  - id: rm-python-eval-exec
+    languages: [python]
+    severity: ERROR
+    message: Dynamic code execution (eval/exec) is prohibited; parse data explicitly.
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+
+  - id: rm-python-subprocess-shell-true
+    languages: [python]
+    severity: ERROR
+    message: subprocess with shell=True can allow shell injection; pass an argv list.
+    pattern: subprocess.$FUNC(..., shell=True, ...)
+
+  - id: rm-python-os-shell
+    languages: [python]
+    severity: ERROR
+    message: os.system/os.popen invoke a shell; use subprocess without a shell instead.
+    pattern-either:
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
+
+  - id: rm-python-pickle-deserialization
+    languages: [python]
+    severity: WARNING
+    message: Pickle deserialization can execute arbitrary code; never load untrusted pickle data.
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+
+  - id: rm-python-yaml-load-unsafe
+    languages: [python]
+    severity: WARNING
+    message: yaml.load can construct arbitrary objects; use yaml.safe_load with a safe Loader.
+    pattern: yaml.load(...)
+
+  - id: rm-python-django-mark-safe
+    languages: [python]
+    severity: WARNING
+    message: mark_safe bypasses Django auto-escaping; only pass trusted, static HTML.
+    pattern: mark_safe(...)
+
+  - id: rm-python-requests-verify-false
+    languages: [python]
+    severity: ERROR
+    message: TLS certificate verification must not be disabled (verify=False).
+    pattern: requests.$FUNC(..., verify=False, ...)
+
+  - id: rm-ts-dangerously-set-inner-html
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: dangerouslySetInnerHTML bypasses React escaping; render user text as text.
+    pattern: dangerouslySetInnerHTML={$X}
+
+  - id: rm-ts-eval
+    languages: [typescript, javascript]
+    severity: ERROR
+    message: eval executes arbitrary code; avoid dynamic evaluation in the browser.
+    pattern: eval(...)

@@ -1,6 +1,6 @@
 # Architecture
 
-> Phase 0 skeleton: plan sections 3.1–3.3 verbatim. Full plan: IMPLEMENTATION_PLAN.md. Phase 2 implements layers 2 (`audit`) and 3 (`projects`) as described below.
+> Current status: v1.0.0-rc1 / Phase 15 (2026-12-16). The runtime and layering rules from plan §§3.1–3.3 are implemented; the diagram and layer list below reflect Phases 0–14 plus the Phase 15 hardening state. Full plan: [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md). Deployment architecture and hardening are documented in [`DEPLOYMENT.md`](DEPLOYMENT.md); extension patterns are in [`EXTENDING.md`](EXTENDING.md).
 
 ## 3.1 Runtime components
 
@@ -79,7 +79,7 @@ Rules:
 - `media.AssetLink` uses a constrained `target_type` + `target_id` pair precisely so `media` can stay below the apps it serves (section 4.4).
 - No signals for business logic. Side effects are explicit service calls.
 
-## Implemented layers (Phase 2, extended Phases 3–6)
+## Implemented layers (Phases 2–14; current Phase 15 release candidate)
 
 - Layer 2 `audit` and layer 3 `projects` are implemented and registered in `backend/.importlinter` (`projects (3) > audit (2) > accounts (1) > core (0)`). Later phases added layers 4–11 and strict sub-layers as recorded below; the current contract state is 2 kept, 0 broken (`phase14-layers`, `phase14-imports-independence`).
 - Phase 7 adds layer 7 `visits` at its nominal layer (SupplierVisit/VisitAction, no workflow; ADR 0020). Single contract now `dashboard (11) > visits (7) > products (6) > requirements (5) > suppliers (5 sub-layer) > media (4) > projects (3) > audit (2) > accounts (1) > core (0)`, 1 contract kept. `visits` registers the `supplier_visit` media target from `AppConfig.ready()` (internal + non-archived only; external fail-closed). Frontend: `features/visits/` behind thin routes `/projects/[id]/visits` and `/projects/[id]/visits/[vid]`, plus log-a-visit shortcuts on supplier and option detail pages; UI gated on `internal.view`/`catalog.write`.

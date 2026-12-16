@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import secrets
 import time
+import uuid
 from datetime import timedelta
 from typing import Any
 
@@ -603,6 +604,57 @@ def confirm_password_reset(request: Any, plain_token: str, new_password: str) ->
             email_for_hash=locked.email,
             request_id=request_id_of(request),
         )
+
+
+# ---------------------------------------------------------------------------
+# Anonymisation (ADR 0035)
+# ---------------------------------------------------------------------------
+
+
+@transaction.atomic
+def anonymise_account(user: User, request_id: str = "") -> bool:
+    """Anonymise an account in place (ADR 0035).
+
+    Returns ``True`` when the row was changed and ``False`` when it was
+    already anonymised (idempotent). The user row is never deleted.
+    """
+    locked = User.objects.select_for_update().get(pk=user.pk)
+    if locked.anonymised_at is not None:
+        return False
+    now = timezone.now()
+    locked.email = f"anonymised-{uuid.uuid4()}@invalid"
+    locked.display_name = "Anonymised user"
+    locked.is_active = False
+    locked.anonymised_at = now
+    locked.session_epoch = int(locked.session_epoch) + 1
+    locked.set_unusable_password()
+    locked.save(
+        update_fields=[
+            "email",
+            "display_name",
+            "is_active",
+            "anonymised_at",
+            "session_epoch",
+            "password",
+            "updated_at",
+        ]
+    )
+    PasswordResetToken.objects.filter(user=locked, used_at__isnull=True).update(used_at=now)
+    TOTPDevice.objects.filter(user=locked).delete()
+    StaticToken.objects.filter(device__user=locked).delete()
+    StaticDevice.objects.filter(user=locked).delete()
+    record_event(
+        locked,
+        SecurityEventType.USER_ANONYMISED,
+        request_id=request_id,
+    )
+    user.email = locked.email
+    user.display_name = locked.display_name
+    user.is_active = locked.is_active
+    user.anonymised_at = locked.anonymised_at
+    user.session_epoch = locked.session_epoch
+    user.password = locked.password
+    return True
 
 
 # ---------------------------------------------------------------------------

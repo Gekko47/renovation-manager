@@ -1,6 +1,7 @@
 """Phase 4 media security tests: S05, S10, S11-S15, S21, S23 (plan 11.2)."""
 
 import logging
+import os
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -261,14 +262,60 @@ def test_s23_health_ready_marker_production_only(tmp_path: Any) -> None:
         assert client.get("/api/v1/health/ready/").status_code == 200
 
 
+def _real_clamav_required() -> bool:
+    """True when the environment mandates a live ClamAV scan (CI integration)."""
+    if "REQUIRE_CLAMAV" in os.environ:
+        return os.environ["REQUIRE_CLAMAV"].strip().lower() not in {"", "0", "false", "no"}
+    ci = os.environ.get("CI", "").strip().lower() not in {"", "0", "false", "no"}
+    return ci and os.environ.get("SCAN_BACKEND", "") == "clamav"
+
+
+def _handle_clamav_unavailable(exc: ScannerUnavailable) -> None:
+    if _real_clamav_required():
+        pytest.fail(f"real ClamAV is required but unavailable: {exc}")
+    pytest.skip("real ClamAV unavailable in this environment")
+
+
+@pytest.mark.parametrize(
+    ("env", "expected"),
+    [
+        ({}, False),
+        ({"CI": "true"}, False),
+        ({"CI": "true", "SCAN_BACKEND": "clamav"}, True),
+        ({"REQUIRE_CLAMAV": "1"}, True),
+        ({"REQUIRE_CLAMAV": "0", "CI": "true", "SCAN_BACKEND": "clamav"}, False),
+        ({"SCAN_BACKEND": "eicar_stub"}, False),
+    ],
+)
+def test_s12_real_clamav_requirement_detection(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], expected: bool
+) -> None:
+    for key in ("CI", "SCAN_BACKEND", "REQUIRE_CLAMAV"):
+        monkeypatch.delenv(key, raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    assert _real_clamav_required() is expected
+
+
+def test_s12_clamav_unavailable_fails_when_required(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("SCAN_BACKEND", raising=False)
+    monkeypatch.setenv("REQUIRE_CLAMAV", "1")
+    with pytest.raises(pytest.fail.Exception, match="real ClamAV is required"):
+        _handle_clamav_unavailable(ScannerUnavailable("down"))
+    monkeypatch.setenv("REQUIRE_CLAMAV", "0")
+    with pytest.raises(pytest.skip.Exception):
+        _handle_clamav_unavailable(ScannerUnavailable("down"))
+
+
 @pytest.mark.integration
 @pytest.mark.django_db
 def test_s12_clamav_integration_eicar() -> None:
     scanner = ClamAVScanner(timeout=5)
     try:
         outcome = scanner.scan_bytes(EICAR)
-    except ScannerUnavailable:
-        pytest.skip("real ClamAV unavailable in this environment")
+    except ScannerUnavailable as exc:
+        _handle_clamav_unavailable(exc)
     from apps.media.scan import ScanOutcome
 
     assert outcome is ScanOutcome.INFECTED

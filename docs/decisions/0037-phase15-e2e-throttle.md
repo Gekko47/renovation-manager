@@ -1,0 +1,39 @@
+# 0037 — Phase 15 e2e cumulative authenticated throttle fix
+
+## Context
+
+Phase 15 added the every-route axe sweep (`frontend/tests/e2e/a-axe-sweep.spec.ts`)
+to the full Playwright suite. `make e2e` then failed in
+`frontend/tests/e2e/a-purchasing.spec.ts` after clicking "Place order": the order
+detail showed `Too many attempts. Please try again later.` and the order stayed
+`draft`. That message is the frontend mapping of an API `429 throttled` response.
+
+## Diagnosis
+
+- All Playwright journeys and the axe sweep sign in as the same seeded owner
+  (`e2e@example.com`) against the Compose test stack.
+- The test stack uses `config.settings.test` and shared Redis, so DRF's generic
+  authenticated `UserRateThrottle` (`600/min` in base settings) accumulates every
+  API request across the single-user suite.
+- Observed evidence: a single `a-purchasing.spec.ts` run issued 154 requests in
+  ~19 seconds (inspected from the cached `throttle_user_<uuid>` list). The new
+  route sweep plus the preceding journeys exceed 600 requests inside a 60-second
+  window, producing a 429 in the next journey. This matches the pre-existing
+  cumulative-throttle flake noted in Phases 11–14; Phase 15's axe sweep made it
+  deterministic in the full suite.
+- The single failing spec passes alone, and the production/security throttles
+  (login/MFA/reset/invitation service throttles and scoped uploads/exports/imports
+  limits) are unrelated.
+
+## Decision
+
+Raise only the generic authenticated `user` rate in
+`backend/config/settings/test.py` from `600/min` to `6000/min`. Production base
+settings remain `600/min`; the `anon`, `uploads`, `exports` and `imports` rates
+stay identical to base settings. A test in
+`backend/tests/infra/test_throttle_settings.py` pins both the production value
+and the test-only override so no other scope or production setting can drift.
+
+No security check, test assertion, coverage gate or production throttle was
+weakened; the test stack simulates a single user driving a whole suite rather
+than a security boundary.

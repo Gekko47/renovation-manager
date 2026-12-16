@@ -1,5 +1,6 @@
 """Audit event type constants (plan 4.5)."""
 
+USER_ANONYMISED = "user.anonymised"
 PROJECT_CREATED = "project.created"
 PROJECT_UPDATED = "project.updated"
 PROJECT_ARCHIVED = "project.archived"

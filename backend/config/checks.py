@@ -1,57 +1,124 @@
-"""Production startup checks (ADR 0003; media items added Phase 4, ADR 0017).
+"""Production startup checks (plan §12.3, S23; ADR 0029).
 
-Gated to production. Note: gunicorn does not run Django system checks at
-startup, so ``/health/ready`` is the runtime enforcement for the media
-marker/scanner items (ADR-0017 C4).
+Registered under the ``production`` system-check tag and executed before any
+production backend, worker, beat or worker-imports process starts through
+``backend/entrypoint.sh`` (``manage.py check --tag production --fail-level ERROR``).
 """
 
+import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 from django.conf import settings
 from django.core.checks import Error, register
+from django.core.exceptions import ImproperlyConfigured
 
-PLACEHOLDERS = {"dev-only-change-me-placeholder-not-for-production-0000000000", "change-me", ""}
+PLACEHOLDERS = {
+    "dev-only-change-me-placeholder-not-for-production-0000000000",
+    "replace-with-at-least-50-random-characters-value-here-0000",
+    "change-me",
+    "",
+}
+_PLACEHOLDER_MARKERS = (
+    "placeholder",
+    "change-me",
+    "changeme",
+    "replace-with",
+    "replace-me",
+    "not-for-production",
+)
+MEDIA_MARKER = ".renovation-media-ok"
+DATABASE_SCHEMES = {"postgres", "postgresql", "pgsql"}
+REDIS_SCHEMES = {"redis", "rediss"}
+# Roles that never mount the media volume (ADR 0033). Anything else,
+# including an unset or unknown role, must provide a writable media marker
+# (fail closed).
+MEDIA_EXEMPT_ROLES = {"beat", "worker-imports"}
 
 
-@register(tags=["production"])
-def production_checks(app_configs=None, **kwargs):  # type: ignore[no-untyped-def]
+def _is_placeholder_secret(secret: str) -> bool:
+    normalized = secret.strip().lower()
+    known = {value.lower() for value in PLACEHOLDERS}
+    if secret in PLACEHOLDERS or normalized in known:
+        return True
+    return any(marker in normalized for marker in _PLACEHOLDER_MARKERS)
+
+
+def _valid_url(value: str, schemes: set[str]) -> bool:
+    parsed = urlparse(value)
+    return parsed.scheme.lower() in schemes and bool(parsed.hostname)
+
+
+@register("production")
+def production_checks(app_configs: object = None, **kwargs: object) -> list[Error]:
     if getattr(settings, "APP_ENV", "") != "production":
         return []
-    errors = []
+    errors: list[Error] = []
     if settings.DEBUG:
         errors.append(Error("DEBUG must be off in production.", id="core.E001"))
-    secret = getattr(settings, "SECRET_KEY", "")
-    if not secret or len(secret) < 50 or secret in PLACEHOLDERS:
+    try:
+        secret = str(getattr(settings, "SECRET_KEY", "") or "")
+    except ImproperlyConfigured:
+        secret = ""
+    if len(secret.strip()) < 50 or _is_placeholder_secret(secret):
         errors.append(
             Error("DJANGO_SECRET_KEY missing/short/placeholder in production.", id="core.E002")
         )
-    hosts = getattr(settings, "ALLOWED_HOSTS", [])
-    if not hosts or "*" in hosts:
+    hosts = list(getattr(settings, "ALLOWED_HOSTS", []) or [])
+    if not hosts or any(not str(host).strip() or "*" in str(host) for host in hosts):
         errors.append(
             Error("DJANGO_ALLOWED_HOSTS empty or wildcard in production.", id="core.E003")
         )
     if not str(getattr(settings, "PUBLIC_APP_URL", "")).startswith("https://"):
         errors.append(Error("PUBLIC_APP_URL must be https:// in production.", id="core.E004"))
-    if not getattr(settings, "DATABASE_URL", ""):
-        errors.append(Error("DATABASE_URL missing in production.", id="core.E005"))
-    if not getattr(settings, "REDIS_URL", ""):
-        errors.append(Error("REDIS_URL missing in production.", id="core.E006"))
-    # Phase 1 additions (ADR 0007 #14); E001-E006 unchanged.
-    origins = getattr(settings, "CSRF_TRUSTED_ORIGINS", []) or []
-    if not origins or any(not str(o).startswith("https://") for o in origins):
+    database_url = str(getattr(settings, "DATABASE_URL", "") or "")
+    if not database_url or not _valid_url(database_url, DATABASE_SCHEMES):
+        errors.append(Error("DATABASE_URL missing or invalid in production.", id="core.E005"))
+    redis_url = str(getattr(settings, "REDIS_URL", "") or "")
+    if not redis_url or not _valid_url(redis_url, REDIS_SCHEMES):
+        errors.append(Error("REDIS_URL missing or invalid in production.", id="core.E006"))
+    # Phase 1 additions (ADR 0007 #14); E001-E006 ids unchanged.
+    origins = list(getattr(settings, "CSRF_TRUSTED_ORIGINS", []) or [])
+    if not origins or any(
+        not str(origin).startswith("https://") or "*" in str(origin) for origin in origins
+    ):
         errors.append(
-            Error("CSRF_TRUSTED_ORIGINS must be non-empty https:// in production.", id="core.E007")
+            Error(
+                "CSRF_TRUSTED_ORIGINS must be non-empty https:// without wildcards in production.",
+                id="core.E007",
+            )
         )
     if not getattr(settings, "SESSION_COOKIE_SECURE", False):
         errors.append(Error("SESSION_COOKIE_SECURE must be True in production.", id="core.E008"))
     if not getattr(settings, "CSRF_COOKIE_SECURE", False):
         errors.append(Error("CSRF_COOKIE_SECURE must be True in production.", id="core.E009"))
-    # Phase 4 media items (S23, ADR 0017 C4).
-    marker = Path(str(getattr(settings, "MEDIA_ROOT", ""))) / ".renovation-media-ok"
-    if not marker.is_file():
-        errors.append(
-            Error("Media marker missing in production (run init_media_marker).", id="core.E010")
-        )
+    # Phase 4 media items (S23, ADR 0017 C4) + startup writability (ADR 0029).
+    # Only media-using roles mount the media volume; beat and worker-imports
+    # are explicitly exempt (and still run every other production check).
+    role = str(getattr(settings, "APP_SERVICE_ROLE", "") or "").strip()
+    if role not in MEDIA_EXEMPT_ROLES:
+        media_root_value = str(getattr(settings, "MEDIA_ROOT", "") or "")
+        if not media_root_value:
+            errors.append(
+                Error("Media marker missing in production (run init_media_marker).", id="core.E010")
+            )
+        else:
+            media_root = Path(media_root_value)
+            marker = media_root / MEDIA_MARKER
+            if not marker.is_file():
+                errors.append(
+                    Error(
+                        "Media marker missing in production (run init_media_marker).",
+                        id="core.E010",
+                    )
+                )
+            elif not os.access(marker, os.W_OK) or not os.access(media_root, os.W_OK):
+                errors.append(
+                    Error(
+                        "Media marker or MEDIA_ROOT is not writable in production.",
+                        id="core.E012",
+                    )
+                )
     if str(getattr(settings, "SCAN_BACKEND", "")) != "clamav":
         errors.append(Error("SCAN_BACKEND must be clamav in production.", id="core.E011"))
     return errors

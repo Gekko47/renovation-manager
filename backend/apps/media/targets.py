@@ -64,6 +64,28 @@ def resolve_target(project_id: Any, target_type: str, target_id: UUID) -> Any | 
     return qs.first()
 
 
+def resolve_targets(project_id: Any, pairs: list[tuple[str, UUID]]) -> dict[tuple[str, UUID], Any]:
+    """Bulk variant of ``resolve_target``: one query per target_type.
+
+    Returns a mapping keyed by ``(target_type, target_id)``. Missing,
+    cross-project and archived targets are absent, matching ``resolve_target``.
+    """
+    grouped: dict[str, set[UUID]] = {}
+    for target_type, target_id in pairs:
+        grouped.setdefault(target_type, set()).add(target_id)
+    resolved: dict[tuple[str, UUID], Any] = {}
+    for target_type, ids in grouped.items():
+        model = get_target_model(target_type)
+        if model is None:
+            continue
+        qs = model.objects.filter(id__in=ids, project_id=project_id)
+        if any(f.name == "archived_at" for f in model._meta.get_fields()):
+            qs = qs.filter(archived_at__isnull=True)
+        for obj in qs:
+            resolved[(target_type, obj.id)] = obj
+    return resolved
+
+
 def is_target_visible_to(member: Any, target_type: str, target: Any) -> bool:
     """External-visibility check for a linked target (registry hook).
 

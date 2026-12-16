@@ -1,6 +1,6 @@
 # API conventions
 
-> Phase 0 skeleton: plan section 6 verbatim. Endpoint details live in generated backend/openapi.yaml.
+> Current status: v1.0.0-rc1 / Phase 15 (2026-12-16). These conventions follow plan §6; the endpoint sections below document behaviour pinned by each phase, and the generated [`backend/openapi.yaml`](../backend/openapi.yaml) (mirrored in `frontend/src/lib/api/schema.d.ts`) is the API contract. Regenerate with `make schema` and check drift with `make schema-check`.
 
 - Base path `/api/v1/`. JSON only (plus multipart for uploads). UUID ids. Decimals are strings. Timestamps ISO 8601 UTC. Dates `YYYY-MM-DD`.
 - **Resource shape:** `/projects/{pid}/<resource>/` (list, create), `/projects/{pid}/<resource>/{id}/` (retrieve, partial update with `PATCH`). **No `PUT`.** State changes are `POST …/{id}/<verb>/` actions (`transition`, `archive`, `restore`, `approve`, `place`, `receive`, …). `DELETE` exists only for assets and asset links.
@@ -167,7 +167,7 @@ project returns 404 (when enabled an archived project POST remains 409).
 `imports` throttle scope (20/hour per user) applies to `POST` only; `GET`
 detail is not throttled; no list endpoint, no PUT/PATCH/DELETE.
 
-Operator enablement (no `docs/HANDOVER.md` yet): set `FEATURE_URL_IMPORT=true`
+Operator enablement (see [`HANDOVER.md`](HANDOVER.md) §8 and [`OPERATIONS.md`](OPERATIONS.md) §11): set `FEATURE_URL_IMPORT=true`
 (optionally `URL_IMPORT_MAX_BYTES` default `2097152` and
 `URL_IMPORT_TIMEOUT_SECONDS` default `10`) in `.env`, review egress isolation,
 then start the profile-gated worker:

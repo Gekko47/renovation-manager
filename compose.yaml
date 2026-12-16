@@ -30,36 +30,65 @@ x-backend-env: &backend-env
 services:
   db:
     image: postgres:17.4-alpine
+    # Official image, not our Dockerfile: no runAsUser override is needed.
+    # Its entrypoint explicitly supports `--user` (skips root-only chown when
+    # uid != 0); the image postgres account is 70:70. cap_drop ALL needs no
+    # cap_add because the non-root path never chowns/gosu's. tmpfs
+    # /var/run/postgresql keeps the Unix socket off the read-only rootfs.
+    user: "70:70"
+    read_only: true
+    tmpfs: ["/tmp", "/var/run/postgresql"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 512m
+    cpus: "1.0"
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-app}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-app}
     volumes: ["pgdata:/var/lib/postgresql/data"]
     networks: [private]
-    restart: unless-stopped
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-app} -d $${POSTGRES_DB:-app}"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 15s
 
   redis:
     image: redis:7.4.2-alpine
+    # Official image, not our Dockerfile: the image /data volume and entrypoint
+    # use the redis account 999:1000 (entrypoint only chowns/gosu's when root).
+    # Running directly as that user keeps cap_drop ALL with no cap_add; /data
+    # is a named volume seeded from the image with redis ownership.
+    user: "999:1000"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 256m
+    cpus: "0.5"
+    restart: unless-stopped
     command: ["redis-server", "--appendonly", "yes"]
     volumes: ["redisdata:/data"]
     networks: [private]
-    restart: unless-stopped
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 5s
 
   backend:
     <<: *app-hardening
     build: { context: ./backend }
     user: "10001:10001"
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      APP_SERVICE_ROLE: backend
     volumes: ["media:/data/media"]
     networks: [private]
     depends_on:
@@ -70,6 +99,7 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
+      start_period: 15s
 
   worker:
     <<: *app-hardening
@@ -77,37 +107,71 @@ services:
     user: "10001:10001"
     # Pinned to the default queue so it never consumes `imports` tasks.
     command: ["celery", "-A", "config", "worker", "-Q", "celery", "--loglevel=INFO"]
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      APP_SERVICE_ROLE: worker
     volumes: ["media:/data/media"]
     networks: [private]
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }
+    healthcheck:
+      # Celery has no HTTP health endpoint: ping this container's default node
+      # (celery@<hostname>) through the broker. Start period/retries cover
+      # worker registration so startup does not report a false failure.
+      test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$$(hostname) --timeout 5"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
 
   worker-imports:
     <<: *app-hardening
     build: { context: ./backend }
     user: "10001:10001"
     # Phase 14 (ADR 0027): optional URL import; own queue, egress network,
-    # least privilege (no media volume, no published ports).
+    # least privilege (no media volume, no published ports). S23 role exempts
+    # only the media marker; every other production check still runs.
     command: ["celery", "-A", "config", "worker", "-Q", "imports", "--loglevel=INFO"]
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      APP_SERVICE_ROLE: worker-imports
     profiles: ["imports"]
     networks: [private, egress]
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }
+    healthcheck:
+      # Same Celery ping for the imports-queue worker in its own container.
+      test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$$(hostname) --timeout 5"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
 
   beat:
     <<: *app-hardening
     build: { context: ./backend }
     user: "10001:10001"
     # Schedule on tmpfs: rootfs is read-only and /app is not writable by uid 10001.
+    # S23 role: beat has no media volume, so only the media marker check is
+    # exempt; all other production checks stay enforced.
     command: ["celery", "-A", "config", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      APP_SERVICE_ROLE: beat
     networks: [private]
     depends_on:
+      db: { condition: service_healthy }
       redis: { condition: service_healthy }
+    healthcheck:
+      # Beat has no remote ping protocol (ADR 0033): verify its persistent
+      # schedule file exists on tmpfs; container restart policy covers hangs.
+      test: ["CMD-SHELL", "test -f /tmp/celerybeat-schedule"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
 
   frontend:
     <<: *app-hardening
@@ -125,21 +189,34 @@ services:
       interval: 15s
       timeout: 5s
       retries: 5
+      start_period: 15s
 
   clamav:
     <<: *app-hardening
-    image: clamav/clamav:1.4.2
+    image: clamav/clamav:1.4.7
     profiles: ["scan"]
-    # clamd needs a writable virus-db dir; rootfs stays read-only otherwise.
+    # Official-image deviation (ADR 0033): no `user:` override. The image owns
+    # its freshclam/clamd startup and /var/lib/clamav ownership. The image init
+    # needs CHOWN/FOWNER (volume/run ownership) and SETUID/SETGID (clamd user)
+    # even with cap_drop ALL; those four are the proven minimum. tmpfs
+    # /var/log/clamav keeps the read-only rootfs usable. The database is baked
+    # into the image and the private network is internal, so freshclam daemon
+    # updates are disabled; the image's official clamdcheck.sh healthcheck is
+    # used (verified against this image).
     read_only: true
+    cap_add: ["CHOWN", "FOWNER", "SETUID", "SETGID"]
+    tmpfs: ["/tmp", "/run", "/var/log/clamav"]
+    environment:
+      CLAMAV_NO_FRESHCLAMD: "true"
+    mem_limit: 2g
     volumes: ["clamavdb:/var/lib/clamav"]
     networks: [private]
     healthcheck:
-      test: ["CMD-SHELL", "clamdscan --ping 127.0.0.1:3310 || exit 1"]
+      test: ["CMD-SHELL", "clamdcheck.sh"]
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 60s
+      start_period: 120s
 
 networks:
   private:

@@ -1913,6 +1913,7 @@ export interface components {
             quantity?: string;
             /** @default proposed */
             readonly state: components["schemas"]["StateEnum"];
+            /** @default true */
             readonly is_exclusive: boolean;
             /** Format: uuid */
             readonly proposed_by: string;

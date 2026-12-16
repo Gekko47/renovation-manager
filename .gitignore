@@ -10,6 +10,8 @@ venv/
 .import_linter_cache/
 .coverage
 htmlcov/
+coverage.xml
+coverage.json
 db.sqlite3
 db.sqlite3-journal
 *.log
@@ -24,6 +26,14 @@ out/
 coverage/
 *.tsbuildinfo
 next-env.d.ts
+
+# Generated coverage reports (Phase 15 gates; never commit)
+backend/coverage.xml
+backend/coverage.json
+frontend/coverage/
+
+# Security scanner reports, normalized findings and CycloneDX SBOMs (ADR 0032)
+security-reports/
 
 # Local tools (provisioned toolchain, see docs/PROGRESS.md)
 .tools/

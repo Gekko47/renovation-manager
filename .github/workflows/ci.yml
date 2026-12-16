@@ -1,17 +1,16 @@
 name: CI
-on: [push, pull_request, workflow_dispatch]
-# Phase 1 CI parity (ADR 0008): every job runs the same Makefile entry points as
-# local `make ci`; only environment provisioning differs. Previously the
-# test-frontend job lacked setup-uv and the test-backend job lacked
-# setup-node 24, so `make setup` failed on the runner (exit 127) while passing
-# locally via the gitignored .tools/ fallback. e2e/security/integration/coverage
-# remain deferred with explicit notes (ADR 0004); targets exist in Makefile
-# and run via `make e2e` / are planned per phase.
-# ADR 0009 (run #3 diagnosis): runner image pinned (ubuntu-24.04, not floating
-# ubuntu-latest), service health window widened to 20 retries, per-job timeouts
-# fail fast instead of hanging to the 6h default, and workflow_dispatch allows
-# a manual re-run without a new commit. `make setup` installs frozen lockfiles
-# (uv --frozen, npm ci without fallback) so runner and local resolve identically.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Nightly integration run (plan 12.4 job 8); integration also runs on main pushes.
+    - cron: "0 3 * * *"
+# CI/local parity (ADR 0008/0009/0011/0013): every job provisions pinned uv and
+# Node via setup actions, installs frozen lockfiles via `make setup`, uses
+# actions/checkout@v6 (this repo uses the SHA-256 object format — v4/v5 fail at
+# checkout, ADR 0013), and calls Makefile targets only. Service containers
+# declare health checks with retries. Every job has an explicit timeout.
 permissions:
   contents: read
 jobs:
@@ -19,21 +18,21 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      # ADR 0013: this repo uses SHA-256 object format; checkout v6.0.3+
-      # inits the correct object format (v4/v5 init SHA-1 and the fetch
-      # fails with "couldn't find remote ref <sha>").
+      # ADR 0013: SHA-256 repository; checkout v6 initialises the right object format.
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v6
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v4
-        with: { node-version: "24.11.0" }
+        with: { node-version: "24.24.0" }
       - run: make setup
       - run: make lint
       - run: make typecheck
       - run: make layers
+      - run: make check-register
+      - run: make check-production
   test-backend:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:17.4-alpine
@@ -56,10 +55,19 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v4
-        with: { node-version: "24.11.0" }
+        with: { node-version: "24.24.0" }
       - run: make setup
+      # `make test-backend` runs coverage (overall >=85% and services/selectors/
+      # permission paths >=95%, ADR 0028) against real PostgreSQL and Redis.
       - run: make test-backend
-      # coverage gate deferred Phase 0 (ADR 0004)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backend-coverage
+          path: |
+            backend/coverage.xml
+            backend/coverage.json
+          if-no-files-found: warn
   test-frontend:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -68,9 +76,16 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v4
-        with: { node-version: "24.11.0" }
+        with: { node-version: "24.24.0" }
       - run: make setup
+      # `make test-frontend` runs Vitest coverage with the >=70% lines gate (ADR 0028).
       - run: make test-frontend
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frontend-coverage
+          path: frontend/coverage/
+          if-no-files-found: warn
   schema-check:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -79,33 +94,158 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v4
-        with: { node-version: "24.11.0" }
+        with: { node-version: "24.24.0" }
       - run: make setup
       - run: make schema-check
-      - run: cd backend && uv run python manage.py makemigrations --check
+      - run: make migrations-check
   compose-check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v6
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v4
-        with: { node-version: "24.11.0" }
+        with: { node-version: "24.24.0" }
       - run: make setup
       - run: make compose-check
       - run: make test-infra
-      - run: docker build -t renovation-backend:ci ./backend
-      - run: docker build -t renovation-frontend:ci ./frontend
+      # Builds pinned images (per-context .dockerignore preserved) for compose/infra checks.
+      - run: make build-images
   e2e:
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     steps:
-      - run: echo "e2e deferred in Phase 0 (ADR 0004); Playwright journeys run locally via make e2e from Phase 1"
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.13.15" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "24.24.0" }
+      - run: make setup
+      # Playwright Chromium and OS dependencies for the real Compose e2e stack.
+      - run: make e2e-deps
+      # `make e2e` builds/starts compose.yaml + compose.test.yaml + compose.e2e.yaml
+      # (scan profile off, stub scanner), seeds the e2e user and runs Playwright + axe.
+      - run: make e2e
   security:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # ADR 0032: CI never skips missing scanners or scanner errors.
+      CI: "true"
     steps:
-      - run: echo "security scanners deferred to Phase 15 (ADR 0004); pip-audit via make security"
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.13.15" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "24.24.0" }
+      - run: make setup
+      # Pinned gitleaks 8.30.1, trivy 0.77.0 (SHA-256 verified) + semgrep 1.189.0.
+      - run: make security-tools
+      # Builds renovation-backend:ci and renovation-frontend:ci for trivy image scans/SBOMs.
+      - run: make build-images
+      # `make security` runs gitleaks, semgrep, pip-audit, npm audit --omit=dev,
+      # trivy fs + image scans, writes CycloneDX SBOMs and enforces the allowlist.
+      - run: make security
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security-reports
+          path: security-reports/
+          if-no-files-found: warn
   integration:
+    # Plan 12.4 job 8: nightly and on main (plus manual dispatch).
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17.4-alpine
+        env: { POSTGRES_PASSWORD: ci }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7.4.2-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      clamav:
+        # Pinned tag verified locally on Docker Hub 2026-12-16 (1.4.2 has no
+        # runnable image tag; 1.4.7 is the current 1.4.x patch release). The
+        # official image's clamdcheck.sh healthcheck is verified against it.
+        image: clamav/clamav:1.4.7
+        env:
+          CLAMAV_NO_FRESHCLAMD: "true"
+        ports: ["3310:3310"]
+        options: >-
+          --health-cmd "clamdcheck.sh"
+          --health-interval 10s --health-timeout 10s --health-retries 30
+          --health-start-period 120s
+    env:
+      DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
+      REDIS_URL: redis://localhost:6379/0
+      CLAMAV_HOST: 127.0.0.1
+      CLAMAV_PORT: "3310"
+      SCAN_BACKEND: clamav
+      # Integration job requires real ClamAV: scanner-unavailable is a failure.
+      REQUIRE_CLAMAV: "1"
     steps:
-      - run: echo "integration deferred (ADR 0004); real ClamAV/Redis/Celery from Phase 4"
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.13.15" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "24.24.0" }
+      - run: make setup
+      # Real PostgreSQL/Redis/ClamAV integration coverage: integration-marked
+      # ClamAV EICAR test plus PostgreSQL row-lock concurrency (test_s16_*)
+      # tests that honestly skip on SQLite. REQUIRE_CLAMAV=1 makes the ClamAV
+      # test fail (not skip) when the real scanner is unavailable, so an
+      # unhealthy/misconfigured service cannot produce a false pass.
+      - run: make test-integration
+  backup-restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17.4-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: renovation_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d renovation_ci"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      APP_ENV: test
+      DJANGO_SETTINGS_MODULE: config.settings.test
+      DATABASE_URL: postgres://postgres:ci@localhost:5432/renovation_ci
+      MEDIA_ROOT: ${{ github.workspace }}/media
+      BACKUP_DIR: ${{ github.workspace }}/backups
+      SCAN_BACKEND: eicar_stub
+      # Enables the live PostgreSQL S24 test inside test_s24_backup_restore.py.
+      S24_REAL_POSTGRES_RESTORE: "1"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.13.15" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "24.24.0" }
+      - run: make setup
+      # Matching PostgreSQL 17 client tools (pg_dump/pg_restore/psql 17) for postgres:17.4.
+      - run: make install-pg-client-17
+      - run: make migrate
+      # Fictional demo data including a media fixture (output under MEDIA_ROOT; gitignored backups).
+      - run: make seed-demo
+      - run: make backup
+      - run: make restore-test
+      # Named S24 suite incl. the live PostgreSQL backup -> scratch restore -> verify_restore test.
+      - run: make test-s24
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backup-restore-artifacts
+          path: backups/
+          if-no-files-found: warn

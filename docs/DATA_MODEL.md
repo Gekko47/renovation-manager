@@ -1,6 +1,6 @@
 # Data model
 
-> Phase 0 skeleton: plan section 4 verbatim. Phase 0 ships only UUID/timestamp bases in core (ADR 0002). Phase 1 adds the accounts models below (ADR 0007). Phase 2 adds the audit and projects models below as implemented (ADR 0015).
+> Current status: v1.0.0-rc1 / Phase 15 (2026-12-16). The field-level models below are implemented through Phase 14 (verified against migrations where noted in each app section; see [`ARCHITECTURE.md`](ARCHITECTURE.md) for layer rules and [`API.md`](API.md) for serialization conventions). Phase 0 ships only UUID/timestamp bases in core (ADR 0002); Phase 1 adds accounts (ADR 0007); Phase 2 adds audit and projects (ADR 0015); later sections record Phases 3–14. **Phase 15 adds no new domain models, app or layer**: it adds the `accounts` migration `0002_alter_securityevent_event_type.py` (adds `user_anonymised` to `SecurityEvent.event_type`) and implements in-place user anonymisation (`anonymise_account()` sets `anonymised_at`, `is_active=False`, unique non-identifying email/display-name placeholders, an unusable password, increments `session_epoch`, invalidates unused reset tokens and removes MFA devices; `projects/services.py` revokes memberships except an active sole-owner membership and revokes pending invitations; `user_anonymised` security events and `user.anonymised` project audit events are recorded; the user row is never deleted). See [`OPERATIONS.md`](OPERATIONS.md) for the operator runbook.
 
 ## 4.1 Conventions
 
@@ -23,7 +23,7 @@ Constraints are written as they must exist in the database.
 ### accounts (layer 1)
 
 - **User:** `email` (stored lower-case, unique), `display_name`, `is_active`, `is_superuser`, `can_create_projects` (default false; true for users made with `create_user`), `session_epoch` (int, default 0), `anonymised_at`. Custom user model from the first migration. No `is_staff` use (no admin site). TOTP devices come from `django-otp`.
-- **SecurityEvent:** `user` (nullable), `event_type` (`login_success`, `login_failure`, `logout`, `mfa_enabled`, `mfa_disabled`, `password_changed`, `password_reset`, `sessions_revoked`), `email_hash` (HMAC-SHA256 of the lower-cased email using a key derived from `SECRET_KEY`; never the email itself), `request_id`. Purged after `SECURITY_EVENT_RETENTION_DAYS` (default 180) by a scheduled task.
+- **SecurityEvent:** `user` (nullable), `event_type` (`login_success`, `login_failure`, `logout`, `mfa_enabled`, `mfa_disabled`, `password_changed`, `password_reset`, `sessions_revoked`, `user_anonymised` — the last added by Phase 15 migration `accounts/0002`), `email_hash` (HMAC-SHA256 of the lower-cased email using a key derived from `SECRET_KEY`; never the email itself), `request_id`. Purged after `SECURITY_EVENT_RETENTION_DAYS` (default 180) by a scheduled task.
 - **PasswordResetToken:** `user` (FK), `token_hash` (SHA-256 of the plain token, unique), `expires_at` (1 hour), `used_at` (nullable; single-use + supersede). Purged 7 days after expiry/use by the daily purge task.
 
 ### audit (layer 2) — implemented Phase 2
@@ -211,7 +211,7 @@ Category and room figures use order **lines** attributed to their requirement's 
 
 ## 4.5 Audited events
 
-`audit.record(project_id, actor, event_type, target_type, target_id, metadata)` is called inside the same transaction as the change. Event types (constants in `audit/events.py`): `project.created|updated|archived|restored`, `membership.invited|accepted|role_changed|flags_changed|revoked|expired_noted`, `requirement.status_changed`, `option.status_changed`, `decision.proposed|approved|declined|revoked|superseded`, `budget.allocation_changed`, `order.created|placed|cancelled|line_changed`, `delivery.received`, `revision.issued`, `asset.uploaded|deleted|shared|unshared|purged`, `export.generated`, `import.requested` (Phase 14). Metadata holds ids, old and new enum values, and amounts; never free-text notes, tokens or file contents.
+`audit.record(project_id, actor, event_type, target_type, target_id, metadata)` is called inside the same transaction as the change. Event types (constants in `audit/events.py`): `user.anonymised` (Phase 15), `project.created|updated|archived|restored`, `membership.invited|accepted|role_changed|flags_changed|revoked|expired_noted`, `requirement.status_changed`, `option.status_changed`, `decision.proposed|approved|declined|revoked|superseded`, `budget.allocation_changed`, `order.created|placed|cancelled|line_changed`, `delivery.received`, `revision.issued`, `asset.uploaded|deleted|shared|unshared|purged`, `export.generated`, `import.requested` (Phase 14). Metadata holds ids, old and new enum values, and amounts; never free-text notes, tokens or file contents.
 
 ---
 

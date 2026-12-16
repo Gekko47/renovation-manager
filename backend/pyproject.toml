@@ -1,11 +1,11 @@
 [project]
 name = "renovation-manager-backend"
 version = "0.1.0"
-description = "Renovation Manager backend (Phase 0 foundation)"
+description = "Renovation Manager backend (Phase 15 release candidate 1.0.0-rc1)"
 requires-python = ">=3.13,<3.14"
 dependencies = [
   "Django>=5.2,<5.3",
-  "djangorestframework>=3.16,<3.17",
+  "djangorestframework>=3.18,<3.19",
   "drf-spectacular>=0.28,<0.29",
   "django-filter>=25.1",
   "psycopg[binary]>=3.2",
@@ -78,3 +78,8 @@ markers = [
 [tool.coverage.run]
 source = ["apps", "config"]
 omit = ["*/migrations/*", "*/tests/*"]
+
+[tool.coverage.report]
+# ADR 0028: overall backend gate (>= 85% lines) enforced by pytest-cov.
+fail_under = 85
+show_missing = true

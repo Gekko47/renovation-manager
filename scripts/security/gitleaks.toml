@@ -1,0 +1,29 @@
+# Gitleaks configuration for Renovation Manager (ADR 0032).
+#
+# Extends the default rules built into the pinned gitleaks binary and excludes
+# generated, dependency, local-only and security-report directories that are
+# never committed. Do not add source paths here: accepted findings belong in
+# docs/security-allowlist.md with a reason and expiry date.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Generated, dependency, local-only and tool directories never committed"
+paths = [
+  '''^\.git/''',
+  '''^\.tools/''',
+  '''^\.env$''',
+  '''^backend/\.venv/''',
+  '''^backend/media/''',
+  '''^backend/htmlcov/''',
+  '''^backend/coverage\.(json|xml)$''',
+  '''^backend/db\.sqlite3''',
+  '''^frontend/node_modules/''',
+  '''^frontend/\.next/''',
+  '''^frontend/coverage/''',
+  '''^media/''',
+  '''^security-reports/''',
+  '''^backups/''',
+  '''^test-results/''',
+  '''^playwright-report/''',
+]

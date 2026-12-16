@@ -17,14 +17,17 @@ def _project_is_archived(member: Any) -> bool:
     return Project.objects.filter(id=project_id, status="archived").exists()
 
 
-def _external_asset_visible(member: Any, asset: MediaAsset) -> bool:
+def _external_asset_visible(
+    member: Any, asset: MediaAsset, resolved: dict[tuple[str, Any], Any]
+) -> bool:
     links = list(asset.links.all())
     if not links:
         return True
     for link in links:
-        target = targets_module.resolve_target(asset.project_id, link.target_type, link.target_id)
-        # resolve_target excludes archived targets; a missing/archived target
-        # is not visible, but other links may still make the asset visible.
+        target = resolved.get((link.target_type, link.target_id))
+        # resolved targets exclude archived/cross-project targets; a
+        # missing/archived target is not visible, but other links may still
+        # make the asset visible.
         if target is not None and targets_module.is_target_visible_to(
             member, link.target_type, target
         ):
@@ -54,11 +57,18 @@ def visible_to(member: Any, model: type[Any] | None = None) -> QuerySet[Any]:
         kind="schedule_export"
     )
     if member.is_external:
-        shared_ready = qs.filter(visibility="shared", status="ready")
-        visible_ids = [
-            asset.id
-            for asset in shared_ready.prefetch_related("links")
-            if _external_asset_visible(member, asset)
+        shared_ready = list(
+            qs.filter(visibility="shared", status="ready").prefetch_related("links")
+        )
+        pairs = [
+            (link.target_type, link.target_id)
+            for asset in shared_ready
+            for link in asset.links.all()
         ]
-        return MediaAsset.objects.filter(id__in=visible_ids)
+        # One query per target_type instead of one per link (no N+1).
+        resolved = targets_module.resolve_targets(member.project_id, pairs)
+        visible_ids = [
+            asset.id for asset in shared_ready if _external_asset_visible(member, asset, resolved)
+        ]
+        return MediaAsset.objects.filter(id__in=visible_ids).prefetch_related("links")
     return qs.exclude(status="deleted").prefetch_related("links")

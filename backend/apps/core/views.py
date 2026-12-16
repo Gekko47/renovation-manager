@@ -1,4 +1,5 @@
-"""Health endpoints (Phase 0 scope, ADR 0003): readiness = DB + Redis only."""
+"""Health endpoints (ADR 0003, ADR 0029): readiness checks DB, Redis when
+configured, and the media storage marker in production."""
 
 from django.conf import settings
 from django.db import connection

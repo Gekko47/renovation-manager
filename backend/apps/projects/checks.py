@@ -1,4 +1,7 @@
-"""System check: every scoped viewset action declares a capability (5.3)."""
+"""System check: every scoped viewset action declares a capability (5.3).
+
+Also registered under the ``production`` tag so the S23 startup gate runs it.
+"""
 
 from typing import Any
 
@@ -20,7 +23,7 @@ def _iter_view_actions(patterns: Any) -> list[tuple[Any, str]]:
     return found
 
 
-@register(tags=["projects"])
+@register("projects", "production")
 def capability_map_checks(app_configs: Any = None, **kwargs: Any) -> list[Error]:
     errors: list[Error] = []
     try:

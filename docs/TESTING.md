@@ -1,6 +1,11 @@
 # Testing
 
-> Phase 0 skeleton: plan section 13 verbatim. Coverage gates deferred in Phase 0 (ADR 0004). Phase 2 counts and suite commands below (observed 2026-12-14).
+> Current status: v1.0.0-rc1 / Phase 15 (2026-12-16). The plan §13 strategy is implemented and
+> coverage gates from ADR 0028 are enforced. The final Phase 15 test pyramid, commands,
+> observed metrics, integration caveats, query-count convention, axe/keyboard coverage and
+> fresh-clone instructions are below; later sections preserve the historical per-phase test
+> additions and review evidence. See [`PROGRESS.md`](PROGRESS.md) for the release-candidate
+> verification record.
 
 # 13. Testing strategy
 
@@ -21,7 +26,214 @@ Standards:
 - Coverage gates: backend ≥ 85 % overall and ≥ 95 % for `services.py`, `selectors.py` and permission code; frontend ≥ 70 %. Do not lower a gate to pass.
 - Playwright journeys: (1) sign in, create project, rooms, requirements; (2) add options, compare, reject and restore; (3) upload a photo and see it processed; (4) propose, approve, see budget change; (5) create, place and receive an order; (6) issue a revision, invite a builder, builder accepts and sees only shared content, owner revokes, builder is denied; (7) mobile draft capture. Journeys are added as their phase lands.
 
-## Current counts (observed 2026-12-15)
+## Current test overview (v1.0.0-rc1 / Phase 15, 2026-12-16)
+
+### Test pyramid and tooling
+
+| Layer | Tooling | What it covers |
+|---|---|---|
+| Backend unit/API | pytest + DRF test client (Django 5.2 + DRF 3.18.3) | models, constraints, services, money/tax (`core/money.py`), table-driven workflows, auth, permissions, validation, error envelope, pagination, idempotency, audit metadata, `csv_safe`, operator commands |
+| Backend security | pytest (`backend/tests/security/`, app `tests/`) | S01–S26 named tests (26/26 mapped by `scripts/check_register.py`), permission matrix (every project route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired), visibility guard introspection, S05 full sweep, S23 startup/check tests, S24 backup/restore tests, S25 hostile address table |
+| Backend integration | pytest `-m integration` + PostgreSQL-only S16 tests | real PostgreSQL rows locks/triggers, Redis/Celery, real ClamAV EICAR/INSTANCE test when a scanner is reachable; skips honestly when prerequisites are absent locally |
+| Infra | pytest (`backend/tests/infra/test_compose_render.py`) | Compose YAML and rendered JSON hardening invariants (S22), profiles, no published ports, URL-import defaults |
+| Frontend unit/component | Vitest + Testing Library + `@vitest/coverage-v8` | forms/components, zod schemas, `lib/money.ts` strings, capability gating/no-fetch, confirm dialogs, imports/capture/media/schedules/purchasing/budgets/decisions/visits/suppliers/projects |
+| End to end | Playwright + `@axe-core/playwright` | full Compose test/e2e stack journeys (auth, projects/invitations, rooms/requirements, media, products, decisions, budgets, purchasing, schedules, builder portal, capture, URL import) plus route-enumerated axe sweep at desktop and 360 px |
+
+Standards from plan §13 remain in force: use real PostgreSQL in CI (local SQLite fallback
+ADR 0005 only); tests use fictional data only (`seed_demo` uses `example.invalid` and
+unusable demo passwords); every service has success/validation/permission tests and
+concurrency coverage where relevant; never lower a coverage gate or weaken a test to pass;
+CI calls `make` targets only with pinned uv 0.13.15 / Node 24.24.0 and frozen installs;
+CI actions use `actions/checkout@v6` (SHA-256 repo, ADR 0013).
+
+### Coverage gates (ADR 0028)
+
+- **Backend overall ≥ 85 %** — enforced by `make test-backend` / `make coverage-backend`
+  (`pytest --cov` over `apps` and `config`, `[tool.coverage.report] fail_under = 85`;
+  migrations/tests omitted). CI uploads `backend/coverage.xml` and `coverage.json`.
+- **Backend required paths ≥ 95 %** — `make coverage-backend-paths` runs
+  `coverage report --fail-under=95` over `apps/*/services.py`, `apps/*/selectors.py`,
+  `apps/*/permissions.py`, `apps/projects/capabilities.py`, `apps/projects/scoping.py`,
+  `apps/projects/checks.py`, and fails if any required pattern matches no measured file.
+- **Frontend ≥ 70 % lines** — `make test-frontend` runs `npm run test:coverage`
+  (`vitest run --coverage` with `@vitest/coverage-v8`, v8 provider, lines threshold 70,
+  includes `src/**/*.{ts,tsx}`, excludes only generated `src/lib/api/schema.d.ts` and test
+  files; statements/functions/branches are also reported). CI uploads `frontend/coverage/`.
+- **Observed locally on the Phase 15 tree after final-review and ADR 0037 fixes
+  (2026-12-16):** backend **1880 passed, 8 skipped** (SQLite local fallback; PostgreSQL
+  row-lock and real-ClamAV integration tests skip honestly in the default local run) with
+  **94.34 % overall coverage** and **99 %** on the required
+  `services.py`/`selectors.py`/permission paths; frontend **187 passed** with **76.9 %
+  lines**; `make check-register` **26/26 ids mapped, 236 named test occurrences**;
+  `make ci` exit 0; full `make e2e` exit 0 with **20 Playwright tests passed** (2.4m,
+  including both every-route axe sweep tests). Local real PostgreSQL S24 backup/restore
+  verification and a live local `clamav/clamav:1.4.7` healthcheck/EICAR check were also
+  observed. These are local observations, not GitHub CI evidence.
+
+### Query-count tests at 1,000 rows
+
+The shared helper `backend/tests/query_helpers.py` defines `QUERY_ROW_COUNT = 1000`,
+`DEFAULT_PAGE_SIZE = 50`, `seed_rows()` (bulk-create with deterministic timestamps and
+explicit `created_at`/`updated_at`), `assert_bounded_queries()`,
+`assert_paginated_list_bounded()`, `assert_unpaginated_list_bounded()` and
+`assert_get_bounded()`. Per-app `test_query_counts.py` files (budgets, comments, dashboard,
+decisions, exports, products, projects, purchasing, requirements, suppliers, visits and
+`backend/tests/media/test_query_counts.py`) seed 1,000 rows with `bulk_create` and assert
+constant query bounds (envelope, page size/count, constant query count) for list endpoints,
+so any N+1 regression blows the bound without scaling with collection size; related-object
+and external-visibility variants are included where relevant. Keep these tests in the normal
+backend suite and add/update them for every list endpoint.
+
+### Integration, PostgreSQL and ClamAV caveats
+
+- Local `make ci` can use SQLite when `DATABASE_URL` is unset (ADR 0005); SQLite skips the
+  PostgreSQL-backed two-thread S16/S24 row-lock tests honestly and does not verify trigger/
+  lock semantics. CI's `test-backend` job runs against real PostgreSQL 17.4 and Redis 7.4.2
+  services; `make test-integration` runs the `integration`-marked ClamAV EICAR test plus
+  `-k test_s16_` tests against real PostgreSQL/Redis, and the CI `integration` job (nightly,
+  manual dispatch, and pushes to `main`) pins `clamav/clamav:1.4.7` (1.4.2 has no runnable
+  Docker Hub tag) and uses the image's official `clamdcheck.sh` healthcheck.
+- **Real ClamAV status (updated 2026-12-16):** the pinned `clamav/clamav:1.4.7` image was
+  verified live **locally** — `clamdcheck.sh` healthcheck passed and an EICAR scan returned
+  the infected verdict. Compose and CI use `clamdcheck.sh`. In CI (or when
+  `REQUIRE_CLAMAV=1`, or `CI=true` with `SCAN_BACKEND=clamav`) the integration EICAR test
+  **fails instead of skipping** on `ScannerUnavailable`, so an unhealthy/misconfigured
+  scanner cannot produce a false pass; outside CI/required mode it still skips honestly
+  when no scanner is reachable. The GitHub CI `integration` job has **not** been observed
+  for this tree, and production operator verification is still required (see
+  [`BLOCKERS.md`](BLOCKERS.md) and [`HANDOVER.md`](HANDOVER.md)).
+- **GitHub CI has not been observed for the Phase 15 tree.** Local runs of `make ci`
+  (backend **1880 passed / 8 skipped**, frontend **187**, **94.34 %/99 %** coverage,
+  **76.9 %** frontend lines, register **26/26, 236 occurrences**, `CI=1 make security`
+  exit 0 with 14/14 allowlist entries matched after image refresh and allowlist
+  severity-rank hardening) and full `make e2e` (**20 passed**, 2.4m, including both
+  every-route axe sweep tests) are recorded in [`PROGRESS.md`](PROGRESS.md); a real run
+  ID/head/conclusion is required before claiming CI green. Fresh-clone execution remains
+  pending/unobserved (see below).
+- S24 live PostgreSQL restore assertions require `S24_REAL_POSTGRES_RESTORE=1` (set by the
+  CI `backup-restore` job; see [`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md)). Local
+  real PostgreSQL S24 backup/restore verification was observed on 2026-12-16; the CI job
+  remains unobserved.
+- Local security scanning semantics: `make security` provisions nothing itself (run
+  `make security-tools` once), skips genuinely missing scanners with an explicit message
+  only outside CI, and treats missing tools/skips/errors/unallowlisted high or critical
+  findings as fatal when `CI=true`. Image scans require `make build-images` first locally;
+  CI builds images before `make security`. Observed locally: `CI=1 make security` exit 0
+  with 14/14 allowlist entries matched; SBOMs in `security-reports/sbom/` (gitignored).
+- Local toolchain note: Phase 15 historical local observations used Node 24.11.0/npm 11.6.1
+  (per `docs/SECURITY.md`); CI pins Node 24.24.0 via `actions/setup-node`, matching the
+  refreshed `node:24.24.0-bookworm-slim` base image. Keep parity when re-running release
+  evidence.
+
+### Accessibility sweep and keyboard coverage
+
+The route-enumerated axe sweep lives in `frontend/tests/e2e/a-axe-sweep.spec.ts` and checks
+every page under `frontend/src/app` at 1280×900 and 360×740, including public/error/invite
+states and every authenticated project route, with zero axe violations and no horizontal
+overflow; new pages must be added to its explicit route lists. Keyboard notes (skip link
+and focus visibility, native form controls/error alerts, native `<dialog>` confirmation
+focus trapping/Escape, DOM-ordered navigation, capture/scanner keyboard path) are in the
+"Keyboard and axe accessibility walkthrough (Phase 15)" section below. Observed locally
+(2026-12-16): full `make e2e` passed **20 Playwright tests** including both
+`a-axe-sweep.spec.ts` tests (public routes + `/healthz`, and every authenticated project
+route at desktop and 360 px) with zero axe violations and no horizontal overflow.
+The e2e stack runs all journeys as one seeded owner; `config.settings.test` raises only
+the generic authenticated DRF `user` rate to `6000/min` (ADR 0037) so the full suite and
+axe sweep do not trip the production `600/min` limit. Production stays `600/min`; the
+guard test is `backend/tests/infra/test_throttle_settings.py`.
+
+### E2E stack and commands
+
+`scripts/e2e.sh` starts `docker compose -f compose.yaml -f compose.test.yaml -f
+compose.e2e.yaml up -d --build` (production standalone frontend on `127.0.0.1:3000`,
+test-settings backend/worker/beat, stub scanner, URL import off by default), waits for
+`http://localhost:3000/healthz`, migrates, seeds the e2e operator user via `create_user
+--password-env` (falling back to `set_password`), clears stale MFA devices for reruns, and
+runs `npx playwright test` with `PLAYWRIGHT_BASE_URL=http://localhost:3000`. Cleanup always
+attempts Compose teardown; a teardown failure overrides a successful test run and is never
+masked. Every path is quoted through a `compose()` helper so workspace paths with spaces
+work. The Playwright Chromium install is not masked: `if ! npx playwright install chromium`
+prints a clear error telling you to run `make e2e-deps` and exits non-zero (no `|| true`);
+CI (`make e2e-deps` before `make e2e`) and `scripts/fresh_clone_test.sh` install browser/OS
+dependencies first.
+
+Commands (from the repository root; CI uses the same Make targets):
+
+```sh
+make doctor                 # check resolved uv/node/npm
+make setup                  # frozen uv sync + strict npm ci + .env from example if absent
+make preflight              # scripts/preflight.sh tool inventory (optional)
+make lint                   # ruff check/format-check + eslint
+make typecheck              # mypy strict + tsc --noEmit
+make layers                 # import-linter contracts (2 kept, 0 broken)
+make test-backend           # pytest + backend coverage gates (overall >=85%, paths >=95%)
+make coverage-backend       # same coverage invocation and path gate
+make coverage-backend-paths # coverage report --fail-under=95 over required paths
+make test-frontend          # Vitest coverage with >=70% lines gate
+make test-infra             # S22 Compose YAML/rendered JSON tests
+make test-integration       # integration-marked ClamAV + PostgreSQL S16 tests (skips if absent outside CI; CI/REQUIRE_CLAMAV fails instead)
+make test-s24               # S24 backup/restore/verify suite (live PG when enabled)
+make migrations-check       # makemigrations --check --dry-run
+make check-register         # S01–S26 named-test register check (26/26)
+make check-production       # production-tagged checks + check --deploy --fail-level ERROR
+make schema-check           # OpenAPI + generated frontend types drift check
+make compose-check          # docker compose config (or YAML fallback)
+make security-tools         # one-time pinned scanner binary provisioning (SHA-256 verified)
+make security               # scanners/SBOM/allowlist gate (CI=true never skips)
+make build-images           # build renovation-backend:ci / renovation-frontend:ci for scans
+make e2e-deps               # install Playwright Chromium + OS deps (CI and fresh-clone run before make e2e)
+make e2e                    # Compose test/e2e stack + Playwright + axe sweep
+make ci                     # lint, typecheck, layers, test-backend, test-frontend,
+                            # schema-check, compose-check, check-register, check-production,
+                            # migrations-check, security
+```
+
+Local targeted examples (from `backend/` with `uv`; use `../.tools/bin/uv` if relying on
+the documented local `.tools/` provisioning):
+
+```sh
+cd backend && uv run pytest tests/security/test_permission_matrix.py -q
+cd backend && uv run pytest tests/security/test_visibility_guard.py tests/security/test_s05_response_redaction.py -q
+cd backend && uv run pytest apps/projects/tests apps/audit/tests -q
+cd backend && uv run pytest -k "s01 or s02 or s03 or s04 or s05 or s06 or s09 or s10 or s18" -q
+cd frontend && npx vitest run
+cd frontend && npm run test:coverage
+```
+
+### Fresh-clone verification instructions
+
+The repository commits `scripts/fresh_clone_test.sh` (ADR 0034). Status on 2026-12-16:
+**script committed, execution pending.** It clones committed `HEAD` (or `--ref`), so it must
+be run after the first Phase 15 commit; no fresh-clone pass is claimed until it is executed
+and recorded.
+
+```sh
+scripts/fresh_clone_test.sh [--source PATH_OR_URL] [--ref REF] [--workdir DIR] [--keep-workdir]
+scripts/fresh_clone_test.sh --help
+```
+
+Host prerequisites: `git`, `make`, `curl`, Docker Engine with Compose v2, `uv`, Node.js 24
+with `npm` (or the documented host-provisioned `.tools/` toolchain, never copied into the
+clone), and port 3000 free. The script:
+
+1. clones committed HEAD (or `--ref`) into an empty temporary directory with no `.tools`,
+   `.env` or caches (fictional/placeholder configuration only), with `--workdir` refused if
+   non-empty, inside/containing the source, or unsafe;
+2. runs `make setup` and confirms `.env` was created from `.env.example`;
+3. starts the dev stack detached (`compose.yaml` + `compose.dev.yaml`) under an isolated
+   Compose project name, waits for `http://localhost:3000/healthz`, and runs `migrate` plus
+   `manage.py seed_demo` through the backend service (development/test only; fictional data);
+4. tears the dev stack down (teardown failures are never masked), runs `make e2e-deps`
+   (Playwright Chromium + OS dependencies), then `make e2e` in a second isolated project so
+   the e2e stack starts from a clean database;
+5. always attempts teardown for both stacks and exits non-zero on any failure (teardown or
+   browser-install failures override a successful test run), keeping an auto-created workdir
+   on failure for diagnosis.
+
+Record the exact commit, commands, outputs and date in `docs/PROGRESS.md` (never claim an
+unobserved run). Any failed step fails the fresh-clone verification.
+
+## Historical phase counts and additions (Phases 2–14; final Phase 15 summary above)
 
 - Phase 13 adds: products backend suite +9 (completion success/payload-ignores-extra-fields/status-candidate/manual-transitions/audit ids-only, missing/null/blank-name validation, S03 cross-project + archived requirement via serializer and service, 409 archived draft/non-draft/double-complete, S04 complete capability-first ordering for anonymous/non-member/revoked/expired/builder/viewer/editor, S05 external draft list empty + retrieve 404 + complete 403, GTIN regression preserving barcode, complete→propose decision succeeds, draft-list query bound ≤10), media `test_media_unassigned.py` (3: internal filter composes deleted/schedule_export/link exclusions, S05 external visible subset, unassigned query bound ≤12), S04 permission matrix +8 (`option_complete` × all actors; 100% route template coverage), S05 full sweep extended (draft sentinel, `options/?is_draft=true`, draft detail 404, draft complete verb, owner positive control); frontend unit +11 (`capture.test.tsx` 9: mocked native detector restricted formats/detection fills/stops tracks, permission denial→manual, invalid GTIN rejected pre-API, draft+linked upload/resume PATCH+complete, Save-and-complete requires requirement, retry preserves File/values and reuses `uploadAssetXhr` without duplicate draft, optional supplier+price project defaults, envelope field errors + ambiguous failure directs to draft list/Files library, external forbidden state fires no capture queries; `media-unassigned.test.tsx` toggle; `proxy-policy.test.ts` camera=(self)) and nav Capture gating update; e2e journey 7 `a-capture.spec.ts` at 390px (fixture photo → draft → Resume → assign requirement → complete → visible on requirement; builder denial; axe desktop+390px; 360px no h-overflow). Observed 2026-12-15: `make ci` PASS (backend **1433 passed + 7 skipped**, frontend **119 passed** in 20 files, infra **2 passed**), `make e2e` PASS (**16 Playwright tests**), `makemigrations --check` clean, layers KEPT.
 
@@ -38,20 +250,22 @@ Standards:
 - Phase 7 adds: visits backend tests (13 in `apps/visits/tests/test_visits.py`: CRUD + audit ids-only, filters, S02 cross-project, S03 FK/M2M/branch-mismatch/archived-parent rejection, S05 external 403 + no data, S15 inert payloads, completion rules incl. double-complete 409 and archived-visit immutability, double-archive/restore 409, service validation incl. future `visited_on` allowed, archived-project 409, media-hook fail-closed visibility, query-count bound ≤12 over 10 rows) and the S04 matrix extension (11 visit/action routes × 8 actors = 88 cases). Frontend: `visits.test.tsx` (6 tests: zod schemas, internal rendering, external forbidden state + no-fetch assertions, shortcut prefill submitted on create, detail linked names + complete action, edit preserves branch/links). E2E: `a-visits.spec.ts` (log visit from supplier-page shortcut with `?supplier=` prefill, link requirement+option, photo upload, add/complete action, archive/restore, builder denial, axe desktop + 360px). Observed 2026-12-14: `make ci` PASS (backend **952 passed + 1 skipped** of 953 collected, frontend **83 passed** in 13 files, infra 2 passed; lint/tsc/mypy/layers/schema-check/compose-check clean); `make e2e` PASS (**10 Playwright tests**).
 - `makemigrations --check --dry-run`: clean.
 
-## Running the Phase 2 suites
+## Running targeted suites (reference)
+
+Use the current Make targets in the Phase 15 overview above for the release gate
+(`make ci`, `make e2e`, `make test-backend`, `make test-frontend`, `make check-register`,
+`make check-production`, `make test-s24`, `make security`). For focused investigation,
+the following targeted commands are useful (from the repo root; `uv` may resolve from PATH
+or the documented `.tools/bin/uv` provisioning per ADR 0008):
 
 ```bash
-make ci        # full scoped gate (lint, types, layers, backend+frontend+infra tests, schema-check, compose-check)
-make e2e       # Docker stack + Playwright (10 tests; Phase 7 adds a-visits.spec.ts)
-
-# Targeted backend suites (from repo root; uv resolves via .tools/bin/uv per ADR 0008)
-cd backend && ../.tools/bin/uv run pytest tests/security/test_permission_matrix.py -q   # S04
-cd backend && ../.tools/bin/uv run pytest tests/security/test_visibility_guard.py tests/security/test_s05_response_redaction.py -q  # S03/S05
-cd backend && ../.tools/bin/uv run pytest apps/projects/tests apps/audit/tests -q        # S02/S03/S06/S09/S10/S18 + services
-cd backend && ../.tools/bin/uv run pytest -k "s01 or s02 or s03 or s04 or s05 or s06 or s09 or s10 or s18" -q
-
-# Frontend unit tests
-cd frontend && npx vitest run   # 36 tests incl. projects schemas/capabilities/redaction/accept-form/confirm-dialog
+cd backend && uv run pytest tests/security/test_permission_matrix.py -q   # S04
+cd backend && uv run pytest tests/security/test_visibility_guard.py tests/security/test_s05_response_redaction.py -q  # S03/S05
+cd backend && uv run pytest apps/projects/tests apps/audit/tests -q      # services + security
+cd backend && uv run pytest -k "s01 or s02 or s03 or s04 or s05 or s06 or s09 or s10 or s18" -q
+cd backend && uv run pytest tests/security/test_s23_production_startup.py tests/security/test_s24_backup_restore.py -q
+cd backend && uv run pytest tests/infra -q
+cd frontend && npx vitest run
 ```
 
 ---
@@ -76,3 +290,21 @@ cd frontend && npx vitest run   # 36 tests incl. projects schemas/capabilities/r
 - Infra `backend/tests/infra/test_compose_render.py` (3 tests): URL-import Compose env defaults, `worker-imports` profile/queue/networks/hardening (no ports, no media volume), dev override and env examples.
 - Frontend `frontend/tests/unit/imports.test.tsx` (12 tests): schema/result parsing, all error codes, per-field suggestions, capability gating, pending→running→succeeded polling, per-field Use this without auto-save/overwrite, edit-form PATCH only on Save, failed job, POST 404 feature-off, 429 throttle, and a mid-flight poll error (200 running → 404 feature-off) stopping polling with no stale spinner after one interval.
 - Observed 2026-12-16 (final pre-commit polish): targeted backend imports + S26 **206 passed** (S25 **141**, extraction **11**, S26 **54**); `make layers` **2 kept, 0 broken** (`phase14-imports-independence`, `phase14-layers`); infra **3 passed**; `makemigrations --check --dry-run` clean; `make schema-check` clean; `make ci` **PASS exit 0** (backend **1657 passed + 7 skipped**, frontend **133 passed** in 21 files, infra **3 passed**; lint/types/schema-check/compose-check clean). `make e2e` was not re-run in this backend/docs polish (frontend unchanged); the prior frontend subtask observed `taskset -c 0 make e2e` **PASS exit 0** (**18 passed**), after an unpinned run hit only the pre-existing `a-purchasing.spec.ts` cumulative-throttle timeout (17 passed incl. both `a-url-import.spec.ts`).
+
+## Keyboard and axe accessibility walkthrough (Phase 15)
+
+The route sweep in `frontend/tests/e2e/a-axe-sweep.spec.ts` uses the real Compose e2e stack with seeded fictional data only (an owner account plus one generated project, room, requirement, option, approved decision, supplier, visit, order, schedule revision and invitation; no real names, addresses or hostnames). It explicitly enumerates every page under `frontend/src/app`:
+
+- Public pages: `/`, `/login`, `/mfa`, `/reset-password`, `/reset-password/confirm?token=…`, `/invite/[token]` (both the invalid/expired error state and a valid invitation), plus the `/healthz` JSON route.
+- Authenticated pages: `/account`, `/projects`, `/projects/[id]`, `…/audit`, `…/budget`, `…/capture`, `…/files`, `…/members`, `…/options/[optId]`, `…/orders`, `…/orders/[oid]`, `…/requirements`, `…/requirements/[reqId]`, `…/requirements/[reqId]/compare`, `…/rooms`, `…/rooms/[roomId]`, `…/schedules`, `…/schedules/[revId]`, `…/settings`, `…/suppliers`, `…/suppliers/[sid]`, `…/visits`, `…/visits/[vid]`. New pages must be added to the explicit `PUBLIC_ROUTES` / `projectRoutes` lists in that spec.
+- Every route is checked at desktop (1280×900) and 360×740 using `@axe-core/playwright` with zero axe violations (the same strict assertion used by the existing journey specs), and the document must have no horizontal overflow at either width. The sweep also covers the public invitation error state, the signed-out and signed-in invitation views, and the authenticated pages with their real loading/empty states using fictional data.
+
+Keyboard walkthrough results and automated checks:
+
+- **Skip link and focus visibility:** `frontend/src/app/layout.tsx` renders a visually hidden “Skip to main content” link as the first focusable element; it becomes visible on keyboard focus, has a visible focus ring, and targets `#main-content` (the wrapper with `tabIndex={-1}`). On every swept route the first `Tab` must focus this skip link with non-zero size and a visible focus indicator, and `Enter` must move to `#main-content`. Interactive controls use `focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900` (plus `min-h-11` touch targets on primary controls and links), verified visually and by the same focus-ring assertion.
+- **Forms:** Text inputs, selects, checkboxes and submit buttons are native controls in DOM order, so `Tab` / `Shift+Tab` reaches every field and `Enter` submits; validation errors render as text near fields and API/form errors render with `role="alert"` (announced by screen readers). The auth, reset-password, project, room, requirement, supplier, visit and purchasing journeys are exercised through these native controls in the existing Playwright specs; the route sweep verifies keyboard entry/focus, axe form rules and labels on every route containing them.
+- **Dialogs, confirmations and modals:** Consequential actions use the native `<dialog>` in `ConfirmDialog` with `showModal()` (browser focus trapping), `aria-labelledby` / `aria-describedby` pointing at per-instance title/description IDs, `Escape` routed through `onCancel`, and Cancel/Confirm buttons reachable by keyboard. Existing journey specs use the confirm dialogs; the unit tests (`confirm-dialog.test.tsx`, `projects-management.test.tsx`, `rooms-categories-dashboard.test.tsx`) exercise confirm/cancel paths and ensure dialog IDs are unique on pages with multiple dialogs (members and invitations).
+- **Menus/navigation:** The project navigation (`nav aria-label="Project"`) is a plain list of links in DOM order with visible focus rings; capability-gated links are omitted for roles without the capability (owner/editor/builder/viewer gating is covered by unit/e2e capability tests). The mobile 360px layout wraps navigation links instead of hiding keyboard reachable actions; the sweep confirms no horizontal overflow at 360px on every route.
+- **Capture and scanner path:** Capture requires an explicit button activation to request camera permission; the file-input path (`setInputFiles` with a fictional fixture image) and manual GTIN/name entry are keyboard operable, and the route sweep covers `/projects/[id]/capture` at desktop and 360px. Error and permission-denial states are announced in the same alert/status regions as the forms.
+- **Verification commands:** `make e2e` runs the full Playwright suite (including the sweep) against the test stack; a focused run is `cd frontend && PLAYWRIGHT_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/a-axe-sweep.spec.ts`. The scan is deterministic fictional data and does not assert real ClamAV/network behaviour.
+- **Observed (2026-12-16):** focused Compose e2e run of `a-axe-sweep.spec.ts` passed **2 Playwright tests** (public pages + `/healthz`; all 23 authenticated project routes + valid invitation signed-out/signed-in) at 1280×900 and 360×740 with zero axe violations, no horizontal overflow and the skip-link/focus assertions above.

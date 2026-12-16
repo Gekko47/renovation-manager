@@ -1,0 +1,321 @@
+# Operator handover
+
+This document lists the **human-only steps** that the repository and its agents do not
+perform. It is written for the operator taking ownership of a Renovation Manager deployment.
+Use placeholders only (`app.example.com`, `example.invalid`, `<backup-dir>`, etc.) and never
+copy real secrets, hostnames or personal data into this file, commits or tickets.
+
+Nothing in the repository provisions cloud resources, DNS, TLS certificates, secret stores,
+backup storage, offsite replication, monitoring services or a reverse proxy, and CI never
+deploys anything. The agent ships configuration, scripts, tests and documentation; the
+operator executes and records the steps below.
+
+Related documents: [`DEPLOYMENT.md`](DEPLOYMENT.md), [`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md),
+[`OPERATIONS.md`](OPERATIONS.md), [`SECURITY.md`](SECURITY.md), [`TESTING.md`](TESTING.md),
+[`PROGRESS.md`](PROGRESS.md) and [`BLOCKERS.md`](BLOCKERS.md).
+
+## 1. Release commit, tags and GitHub CI observation (operator only)
+
+The Phase 15 implementation and documentation work live in the working tree until the
+release commit is created and passed through review. Local phase tags `phase-0`…`phase-14`
+exist; `phase-15` and `v1.0.0-rc1` must be created/reviewed and pushed by the operator after
+the release gates are accepted. The agent never pushes and never claims unobserved GitHub CI
+success.
+
+Operator checklist:
+
+- [ ] Review the release diff, `docs/PROGRESS.md` final report, `docs/SECURITY.md`,
+  `docs/TESTING.md`, this handover and `CHANGELOG.md`; confirm the §16 definition-of-done
+  status honestly.
+- [ ] Create/confirm the release commit and lightweight tags `phase-15` and `v1.0.0-rc1` on
+  the verified commit per ADR 0034 (only after local gates and review pass).
+- [ ] Push `main` and the tags to the repository remote, then observe the GitHub Actions
+  `CI` workflow run for that exact head SHA. Record the real run ID, head SHA and
+  conclusion (and per-job results) in `docs/PROGRESS.md`; do not claim CI green from a
+  clean-clone simulation or an earlier run.
+- [ ] If any job fails, attach the real failed job log and fix the cause without weakening
+  tests/gates; re-run and observe the new run. CI must remain green on the release commit.
+
+## 2. Host, cloud, DNS, TLS and proxy (operator only)
+
+- [ ] Choose and provision the host/VM (or cloud instance) that will run Docker Engine and
+  Compose v2. A dedicated VM/VLAN is recommended if strong isolation from the home LAN is
+  required. The repository includes no cloud provisioning templates and CI deploys nothing.
+- [ ] Choose the public hostname (placeholder `app.example.com`), create the DNS record and
+  point it at your reverse proxy/host.
+- [ ] Provision TLS certificates/ACME through your reverse proxy (for example the Traefik v3
+  example in `deploy/examples/compose.traefik.example.yaml`). The example joins only
+  `frontend` to the operator-managed external proxy network named by `${PROXY_NETWORK}` and
+  builds router labels from `${PROXY_ROUTER_NAME}`, `${PROXY_HOST}`, `${PROXY_ENTRYPOINT}`
+  and `${PROXY_CERT_RESOLVER}`. It is an example, never applied by the agent.
+- [ ] Set the real host/proxy values in the host's untracked `.env` (never in git):
+  `PROXY_HOST`, `PROXY_NETWORK`, `PROXY_ROUTER_NAME`, `PROXY_ENTRYPOINT`,
+  `PROXY_CERT_RESOLVER`, `DJANGO_ALLOWED_HOSTS=<public-host>,backend`,
+  `PUBLIC_APP_URL=https://<public-host>`.
+- [ ] If using a host media directory, create it and set ownership for container uid/gid
+  `10001:10001`, set `MEDIA_HOST_PATH` and apply
+  `deploy/examples/compose.media-bind.example.yaml` alongside the base file. The example
+  has `create_host_path: false` and fails closed if the directory is absent.
+- [ ] Confirm host firewall/Docker forwarding exposes only the reverse proxy TLS port(s)
+  and never database, Redis, backend, worker or scanner ports. Complete the network
+  isolation checklist in [`DEPLOYMENT.md`](DEPLOYMENT.md) §8, including a test that
+  containers cannot reach LAN/NAS administration interfaces and that only `frontend` is
+  attached to the proxy network.
+- [ ] Keep `ENABLE_HSTS=false` until HTTPS and redirects are verified; then set it `true`
+  and restart the stack.
+
+## 3. Secrets and environment configuration (operator only)
+
+- [ ] Generate a strong random `DJANGO_SECRET_KEY` (≥ 50 characters; no placeholder words
+  such as `placeholder`, `change-me`, `replace-with` or `not-for-production`). Generate a
+  distinct strong PostgreSQL password. Store secrets in your secret manager or a
+  mode-600 `.env` outside git; never commit, print or paste them.
+- [ ] Copy `deploy/examples/env.production.example` to the deployment `.env` and fill
+  placeholders: `APP_ENV=production`, `DJANGO_SETTINGS_MODULE=config.settings.production`,
+  `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `PUBLIC_APP_URL`, `POSTGRES_USER`,
+  `POSTGRES_PASSWORD`, `POSTGRES_DB`, `SCAN_BACKEND=clamav`, `FEATURE_URL_IMPORT=false`,
+  optional limits and email settings. Do not use the example placeholder secret — it is
+  rejected by startup checks.
+- [ ] Configure optional SMTP (`EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`,
+  `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL`) if password-reset email is
+  desired; otherwise document the operator `manage.py set_password` fallback.
+- [ ] Keep `NEXT_PUBLIC_*` free of secrets/deployment values; browser traffic only talks to
+  the frontend origin and its `/api/v1/` proxy.
+- [ ] Back up `.env`/secret-store entries separately from database/media backups under
+  restricted access and key custody.
+
+## 4. Initial bootstrap and first production start (operator only)
+
+Run from the deployment directory with `.env` and the chosen Compose files present. Because
+the production entrypoint gate requires the media marker, initial bootstrap commands use an
+entrypoint override until the marker exists (see [`DEPLOYMENT.md`](DEPLOYMENT.md) §4):
+
+- [ ] Start bootstrap dependencies (and scanner if desired):
+  `docker compose --profile scan up -d db redis clamav`.
+- [ ] Create the media marker with the override:
+  `docker compose run --rm --no-deps --entrypoint /bin/sh backend -c "python manage.py init_media_marker"`.
+- [ ] Apply migrations with the override:
+  `docker compose run --rm --no-deps --entrypoint /bin/sh backend -c "python manage.py migrate --noinput"`.
+- [ ] Create the first operator account (interactive no-echo prompt; no open registration):
+  `docker compose run --rm -it --no-deps --entrypoint /bin/sh backend -c "python manage.py create_user admin@example.invalid 'Operator Name'"`.
+- [ ] Start the production stack including the required scanner profile:
+  `docker compose --profile scan up -d --build` (add `--profile imports` only after
+  reviewing optional URL import enablement in §8).
+- [ ] Confirm no base service publishes ports (`docker compose config` shows no `ports:`),
+  all healthchecks become healthy (`docker compose --profile scan ps`), and `/api/v1/health/live`,
+  `/api/v1/health/ready`, `/healthz` respond via internal exec/proxy checks.
+- [ ] **Never run `seed_demo` in production.** It is development/test only and refuses
+  production; create real accounts with `create_user` and invite members from the app.
+- [ ] If the media volume/marker is ever replaced, recreate `.renovation-media-ok` with the
+  bootstrap override before starting production services.
+
+## 5. Real ClamAV and integration verification (operator only)
+
+The pinned `clamav/clamav:1.4.7` image was exercised locally in the Phase 15 final-review
+fix pass: its official `clamdcheck.sh` healthcheck passed and an EICAR scan through the
+backend returned the expected infected verdict (see [`PROGRESS.md`](PROGRESS.md)). The
+GitHub CI `integration` job for this tree (which sets `REQUIRE_CLAMAV=1` so an unavailable
+scanner fails instead of skipping) has not been observed until the operator pushes, and
+production scanner verification remains an operator step (see [`BLOCKERS.md`](BLOCKERS.md)).
+Fail-closed scanning ensures a misconfigured or unreachable scanner leaves assets
+`pending_scan`/rejected rather than served unscanned, but the operator must verify the
+real scanner in their deployment before relying on it:
+
+- [ ] Bring up the `scan` profile (`docker compose --profile scan up -d clamav`), confirm
+  its `clamdcheck.sh` healthcheck and logs show a ready daemon with an updated database.
+- [ ] Through the running backend, upload/scan a clean test image and a test EICAR file;
+  confirm the clean file reaches `ready` and the EICAR file is rejected with its bytes
+  removed (fail-closed). Do not use real personal photos for the EICAR test.
+- [ ] Set `SCAN_BACKEND=clamav` in production (required by startup checks) and confirm
+  assets process normally. If you cannot verify the scanner, do not claim real-ClamAV
+  verification; record the blocker.
+- [ ] Observe the GitHub CI `integration` job (real PostgreSQL/Redis/ClamAV service) for the
+  release commit, or run `make test-integration` against a real PostgreSQL/Redis/ClamAV
+  environment and record the result. Real ClamAV remains unverified until one of these is
+  actually observed.
+
+## 6. Backups, offsite copies and restore drills (operator only)
+
+Host prerequisites for the backup/restore scripts:
+
+- **`DB_MODE=local`** runs database tools and `manage.py` on the host. It needs host
+  Python 3 with the backend Django environment (`backend/.venv` created by `make setup`,
+  or `PYTHON_BIN` pointing to a Django-capable Python), PostgreSQL 17 client tools
+  (`pg_dump`/`pg_restore`/`psql`) matching `postgres:17.4-alpine`, and
+  `APP_ENV`/`DJANGO_SETTINGS_MODULE` plus the other `manage.py` settings/connection
+  variables. `make backup` and `make restore-test` explicitly require `backend/.venv`.
+- **`DB_MODE=compose`** runs `pg_dump`/`psql`/`pg_restore` in `COMPOSE_DB_SERVICE` and
+  `manage.py` through `COMPOSE_BACKEND_SERVICE` via
+  `docker compose run --rm --no-deps -T` using that service's environment, temporarily
+  bind-mounting host summary/manifest/media paths. Host Docker/Compose and Python 3
+  (stdlib, for manifest/checksum helpers) are required, but no host backend virtualenv or
+  PostgreSQL client is needed. `COMPOSE_BACKEND_SERVICE` defaults to `backend` and is
+  validated; `MANAGE_CMD` overrides both modes and runs on the host.
+
+- [ ] Decide retention/RPO/RTO (suggestions in [`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md):
+  daily backups, 30 daily + 12 monthly restore points, offsite copy, restore-test drills).
+- [ ] Schedule `scripts/backup.sh` or `make backup` (using `DB_MODE=compose` or host
+  PostgreSQL 17 client tools plus the prerequisites above) to a secure backup location;
+  ensure the script’s manifest, checksum and row-count output are checked and alerts fire
+  on failure. See [`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md) §3 for direct-script
+  examples including `APP_ENV`/`DJANGO_SETTINGS_MODULE`/`PYTHON_BIN`.
+- [ ] Copy media bytes offsite/retained using your chosen encrypted tool; the script
+  optionally archives media bytes but never deletes or rotates backups — that is an operator
+  responsibility.
+- [ ] Run `scripts/restore_test.sh`/`make restore-test` against the latest bundle, and
+  rehearse a full restore into a **named empty target database** via `scripts/restore.sh`
+  with `verify_restore` passing (including media manifest checks) before relying on it.
+- [ ] Keep `.env`/secrets and encryption keys separately controlled; restrict access to
+  backups because they contain private data; test allowlist/scan review before expiry
+  (residual Debian 12 allowlist rows expire 2027-01-15).
+
+## 7. Logging and monitoring hooks (operator only)
+
+- [ ] Forward container stdout JSON logs (structured with `request_id`; secret fields
+  redacted) to your log collector with access controls/retention; wire alerts for
+  `/api/v1/health/ready` 503, `/healthz` failure, unhealthy containers, worker/beat/imports
+  and ClamAV healthcheck failures, `storage_check` failure/free-space thresholds,
+  `verify_media`/`media_audit` anomalies, backup/offsite failures, 429 spikes, repeated
+  login failures/security events, and TLS/ACME renewal failures.
+- [ ] Confirm no telemetry is enabled and no third-party service is called by the app;
+  optional URL import (if enabled) is the sole off-by-default exception and must be reviewed
+  for egress isolation.
+- [ ] Document your monitoring/alert routing and incident contacts in operator notes (not in
+  this repository).
+
+## 8. Optional product URL import (operator decision)
+
+The feature is **off by default** (`FEATURE_URL_IMPORT=false`). Enable only after reviewing
+network isolation and accepting the SSRF-safe client limits (ADR 0027):
+
+- [ ] Review the egress network and worker isolation: `worker-imports` is profile `imports`,
+  queue `imports`, joins `private` + non-internal `egress`, has no media volume and no
+  ports; the default `worker` is pinned to `-Q celery`.
+- [ ] Set `FEATURE_URL_IMPORT=true` and explicit `URL_IMPORT_MAX_BYTES` (default
+  `2097152`) and `URL_IMPORT_TIMEOUT_SECONDS` (default `10`) if desired; review whether the
+  egress network could reach private/LAN addresses (the client itself rejects loopback,
+  private, link-local, metadata, reserved and special-purpose destinations and revalidates
+  redirects).
+- [ ] Start `worker-imports` under the `imports` profile
+  (`docker compose --profile imports up -d worker-imports`, plus `--profile scan` in
+  production) and verify jobs complete as suggestions only: no saved option/offer/price
+  fields change without explicit user action (S26), and audit `import.requested` contains no
+  URL/query. To disable, set the flag `false`, stop/remove the worker and restart API
+  processes; API returns 404 and workers fail closed.
+
+## 9. Public exposure and security review (operator only)
+
+- [ ] Commission an independent penetration test before public exposure and address any
+  findings, or explicitly accept/document residual risk per your policy.
+- [ ] Verify only the reverse proxy is publicly reachable; confirm base Compose has no
+  published ports, no `privileged`, no host network and no Docker socket; confirm private
+  network remains internal and `worker-imports` egress is isolated/off unless enabled.
+- [ ] Review [`SECURITY.md`](SECURITY.md), [`security-allowlist.md`](security-allowlist.md)
+  and ADR 0036 for residual Debian 12 allowlisted advisories (expiry 2027-01-15) and scanner
+  scope limits; rebuild images after Debian/base updates and re-run scanners; re-review
+  allowlist before expiry.
+- [ ] Review account lifecycle: no open registration, strong password policy, optional TOTP
+  MFA, session timeouts, external member capability flags and invitation expiry, and
+  operator commands for password reset/session revocation/anonymisation. Keep the
+  `create_user`-created owner account secure.
+- [ ] Review data-protection defaults: private home address/photos/documents/notes, collect
+  only what is needed, no public sharing, archive is read-only and reversible, users are
+  deactivated/anonymised rather than deleted, audit events retained for project life,
+  security events purged per `SECURITY_EVENT_RETENTION_DAYS`, backups follow your retention.
+
+## 10. Upgrades, rollback and periodic verification (operator only)
+
+- [ ] Before every upgrade: verify a current backup bundle, read `CHANGELOG.md` and any new
+  migration/ADR notes, keep the previous release checkout/images, and confirm rollback steps
+  in [`DEPLOYMENT.md`](DEPLOYMENT.md) §7.
+- [ ] Rebuild images with `docker compose --profile scan build --pull`; apply migrations
+  (`docker compose --profile scan run --rm --no-deps backend python manage.py migrate --noinput`
+  when the marker/env are healthy, or with the entrypoint override if needed); recreate
+  services; verify healthchecks and a sign-in/page smoke test.
+- [ ] Never delete `pgdata`, `redisdata`, `media` or `clamavdb` volumes as a rollback step.
+- [ ] Periodically run `storage_check`, `media_audit`, `verify_media`, backup restore tests,
+  dependency/security scanners (`make security-tools` + `CI=1 make security` in a review
+  environment) and review allowlist expiry dates. Keep `SECURITY.md`/`PROGRESS.md`
+  evidence current.
+- [ ] Re-run the local acceptance gates and, after pushing, observe GitHub CI for every
+  release commit; record run ID/head/conclusion.
+
+## 11. Acceptance and validation commands
+
+Run these in a review/development environment on the release commit and record exact
+results (do not claim commands you did not run; see [`TESTING.md`](TESTING.md) for details):
+
+```sh
+make doctor
+make ci                    # lint, types, layers, backend/frontend coverage, schema-check,
+                           # compose-check, check-register, check-production,
+                           # migrations-check, security
+make e2e                   # Compose test stack + Playwright + axe sweep (needs Docker)
+make security-tools
+CI=1 make security         # requires built images for trivy image scans/SBOMs
+make test-s24              # S24 suite; live PostgreSQL restore test needs PG env
+make check-register        # S01–S26 named-test mapping (26/26)
+make check-production      # production-tagged checks + check --deploy
+make migrations-check
+make schema-check
+```
+
+Fresh-clone validation uses the committed `scripts/fresh_clone_test.sh` (ADR 0034).
+**Execution is still pending:** the script clones committed `HEAD`, so it must be run
+after the first Phase 15 commit exists; no fresh-clone pass is claimed until it is run and
+recorded. Usage:
+
+```sh
+scripts/fresh_clone_test.sh [--source PATH_OR_URL] [--ref REF] [--workdir DIR] [--keep-workdir]
+scripts/fresh_clone_test.sh --help
+```
+
+Host prerequisites: `git`, `make`, `curl`, Docker Engine with Compose v2, `uv`, Node.js 24
+with `npm` (or the documented host-provisioned `.tools/` toolchain, never copied into the
+clone), and port 3000 free. The script clones committed HEAD (or `--ref`) into an empty
+temporary directory with no `.tools`/`.env`/caches, runs `make setup`, starts the detached
+dev stack (`compose.yaml` + `compose.dev.yaml`) with an isolated project name, applies
+migrations and `seed_demo` through the backend service, tears the dev stack down, runs
+`make e2e-deps` (Playwright Chromium + OS dependencies) and then `make e2e` in a second
+isolated stack, always tearing down and never masking teardown or browser-install failures.
+Record the exact commit, commands, outputs and date in `docs/PROGRESS.md`.
+
+## 12. Known limitations/blockers at handover
+
+- **GitHub CI for Phase 15 not observed:** the release commit/tags have not been pushed by
+  the agent; CI green must be observed and recorded by the operator (`docs/PROGRESS.md`,
+  `docs/BLOCKERS.md`). Local `make ci`/`make security` observations are not substitutes.
+- **Fresh-clone verification pending execution:** `scripts/fresh_clone_test.sh` is
+  committed (with `make e2e-deps` before `make e2e` and non-masked install/teardown
+  failures), but it clones committed HEAD and has not been executed for this tree yet;
+  run it after the Phase 15 commit and record the result.
+- **Real ClamAV:** the pinned `clamav/clamav:1.4.7` image was verified locally
+  (`clamdcheck.sh` healthcheck and EICAR scan passed), but the GitHub CI `integration` job
+  is unobserved for this tree and the operator must verify the live scanner in production
+  before relying on it. Local/e2e default stacks still use `eicar_stub`; CI/required mode
+  sets `REQUIRE_CLAMAV=1` so an unavailable scanner fails rather than skips.
+- **Local `make ci` counts:** the latest local observed run was backend 1879 passed /
+  8 skipped (94.34 % overall / 99 % required paths), frontend 187 passed / 76.9 % lines,
+  register 26/26 (236 occurrences); these are local observations, not GitHub CI evidence.
+- **Full gate items still pending:** full `make e2e`, fresh-clone execution, real
+  `DB_MODE=compose` backup/restore integration and GitHub CI observation for the release
+  commit remain pending.
+- **Residual Debian 12 base-image advisories:** 13 distinct high/critical advisories with no
+  fixed bookworm package are narrowly allowlisted per CVE through 2027-01-15 (plus one
+  path-scoped synthetic gitleaks test-fixture entry through 2027-06-16). Rebuild images after
+  Debian publishes fixes and review/remove rows before expiry; never widen/blanket the
+  allowlist.
+- **Local SQLite fallback:** local backend verification uses SQLite where PostgreSQL is
+  absent; PostgreSQL row-lock and live restore tests run in CI/PostgreSQL and skip honestly
+  locally.
+- **No FX conversion / optional URL import:** foreign-currency prices are displayed,
+  excluded from totals and counted; URL import is off by default and requires the enablement
+  review above.
+- **Local toolchain parity note:** CI pins Node `24.24.0` and uv `0.13.15` (matching the
+  frontend base image `node:24.24.0-bookworm-slim`); historical local Phase 15 observations
+  used the local Node 24.11.0/npm 11.6.1 toolchain recorded in `docs/SECURITY.md`/`docs/TESTING.md`.
+  Keep CI parity when reproducing release evidence.
+- **`make seed-demo` note:** the Make target runs the host `backend/.venv` Django command and
+  does not source `.env` or route through Compose; against a Compose dev stack use
+  `docker compose ... exec backend python manage.py seed_demo` (as shown in README/DEPLOYMENT)
+  or export the dev-stack environment first.

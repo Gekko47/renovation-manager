@@ -4,6 +4,7 @@ import hashlib
 import secrets
 from datetime import timedelta
 from typing import Any
+from uuid import UUID
 
 from django.apps import apps
 from django.contrib.auth.password_validation import validate_password
@@ -568,3 +569,93 @@ def accept_invitation(
     )
     clear_throttle("invite_accept_ip", ip)
     return membership
+
+
+# ---------------------------------------------------------------------------
+# Account anonymisation helpers (ADR 0035)
+# ---------------------------------------------------------------------------
+
+
+@transaction.atomic
+def revoke_memberships_for_anonymisation(user: User, request_id: str = "") -> list[UUID]:
+    """Revoke a user's memberships without breaking last-owner protection.
+
+    An active sole-owner membership is left untouched so the project keeps an
+    active owner; all other non-revoked memberships are revoked (history is
+    preserved, nothing is deleted) and audited with ids/enums only.
+    """
+    now = timezone.now()
+    rows = list(
+        Membership.objects.filter(user=user, revoked_at__isnull=True)
+        .order_by("project_id", "id")
+        .values_list("id", "project_id")
+    )
+    by_project: dict[UUID, list[UUID]] = {}
+    for membership_id, project_id in rows:
+        by_project.setdefault(project_id, []).append(membership_id)
+    revoked: list[UUID] = []
+    for project_id in sorted(by_project, key=str):
+        locked_project = _lock_project_for_owners(project_id)
+        for membership_id in by_project[project_id]:
+            target = Membership.objects.select_for_update().get(id=membership_id)
+            if target.revoked_at is not None:
+                continue
+            if (
+                target.role == Role.OWNER
+                and target.is_active_at(now)
+                and not _has_non_expiring_owner(locked_project.id, exclude_id=target.id)
+            ):
+                continue
+            target.revoked_at = now
+            target.revoked_by = None
+            target.save(update_fields=["revoked_at", "revoked_by", "updated_at"])
+            audit_services.record(
+                locked_project.id,
+                None,
+                audit_events.MEMBERSHIP_REVOKED,
+                "membership",
+                target.id,
+                {"cause": "user_anonymised"},
+                request_id,
+            )
+            revoked.append(target.id)
+    return revoked
+
+
+@transaction.atomic
+def revoke_invitations_for_anonymisation(email: str, request_id: str = "") -> list[UUID]:
+    """Revoke pending invitations addressed to an email (ADR 0035)."""
+    email_norm = normalize_email(email or "")
+    if not email_norm:
+        return []
+    now = timezone.now()
+    rows = list(
+        Invitation.objects.filter(
+            email=email_norm, accepted_at__isnull=True, revoked_at__isnull=True
+        )
+        .order_by("project_id", "id")
+        .values_list("id", "project_id")
+    )
+    by_project: dict[UUID, list[UUID]] = {}
+    for invitation_id, project_id in rows:
+        by_project.setdefault(project_id, []).append(invitation_id)
+    revoked: list[UUID] = []
+    for project_id in sorted(by_project, key=str):
+        locked_project = _lock_project_for_owners(project_id)
+        for invitation_id in by_project[project_id]:
+            target = Invitation.objects.select_for_update().get(id=invitation_id)
+            if target.revoked_at is not None or target.accepted_at is not None:
+                continue
+            target.revoked_at = now
+            target.save(update_fields=["revoked_at", "updated_at"])
+            audit_services.record(
+                locked_project.id,
+                None,
+                audit_events.MEMBERSHIP_REVOKED,
+                "invitation",
+                target.id,
+                {"cause": "user_anonymised"},
+                request_id,
+            )
+            revoked.append(target.id)
+    return revoked

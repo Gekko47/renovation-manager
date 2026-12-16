@@ -1,10 +1,12 @@
 openapi: 3.0.3
 info:
   title: Renovation Manager API
-  version: 0.1.0
-  description: 'Renovation Manager API: health, accounts/authentication (Phase 1),
-    projects/members/audit (Phase 2), rooms/categories/requirements/dashboard (Phase
-    3), media assets (Phase 4) and suppliers/branches (Phase 5).'
+  version: 1.0.0-rc1
+  description: 'Renovation Manager API v1 (release candidate 1.0.0-rc1): health, accounts/authentication,
+    projects/members/invitations/audit, rooms/categories/requirements/dashboard, media/documents,
+    suppliers/branches/visits, product options/offers/prices, decisions/comments,
+    purchasing/deliveries, budgets, schedule revisions/exports and optional SSRF-safe
+    URL import.'
 paths:
   /api/v1/auth/csrf/:
     get:
@@ -5405,6 +5407,7 @@ components:
         is_exclusive:
           type: boolean
           readOnly: true
+          default: true
         proposed_by:
           type: string
           format: uuid

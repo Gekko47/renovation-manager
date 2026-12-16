@@ -1,4 +1,4 @@
-.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra e2e schema schema-check security compose-check layers ci preflight doctor
+.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra coverage-backend coverage-backend-paths e2e e2e-deps schema schema-check security security-tools build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-s24 backup restore-test install-pg-client-17 ci preflight doctor
 
 ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 # Tool resolution (ADR 0008): PATH first (CI provisions uv + Node 24 via setup
@@ -14,6 +14,7 @@ ifeq ($(NODE_BIN),)
   $(error node/npm not found: install Node 24 or provision into .tools/node — see docs/decisions/0008-ci-local-parity.md)
 endif
 export PATH := $(NODE_BIN):$(dir $(UV)):$(PATH)
+BACKUP_DIR ?= $(ROOT)backups
 
 doctor:
 	@command -v $(UV) >/dev/null 2>&1 || { echo "doctor: uv not executable: $(UV)" >&2; exit 1; }
@@ -50,17 +51,35 @@ typecheck:
 	cd backend && $(UV) run mypy apps config
 	cd frontend && npx tsc --noEmit
 
-test-backend:
-	cd backend && $(UV) run pytest -q
+test-backend: coverage-backend
+
+coverage-backend:
+	cd backend && $(UV) run pytest -q --cov --cov-report=term-missing --cov-report=xml --cov-report=json
+	$(MAKE) coverage-backend-paths
+
+coverage-backend-paths:
+	cd backend && $(UV) run coverage report --fail-under=95 --include='apps/*/services.py,apps/*/selectors.py,apps/*/permissions.py,apps/projects/capabilities.py,apps/projects/scoping.py,apps/projects/checks.py' --show-missing
+	# ADR 0028: every required path must match a measured file; a future
+	# apps/*/permissions.py module must be measured too (none exists today).
+	cd backend && $(UV) run python -c 'import fnmatch, json, pathlib, sys; files = sorted(json.load(open("coverage.json"))["files"]); patterns = ["apps/*/services.py", "apps/*/selectors.py", "apps/projects/capabilities.py", "apps/projects/scoping.py", "apps/projects/checks.py"]; patterns += ["apps/*/permissions.py"] if list(pathlib.Path("apps").glob("*/permissions.py")) else []; counts = {p: sum(1 for f in files if fnmatch.fnmatch(f, p)) for p in patterns}; print("coverage-backend-paths: measured files per required pattern:", counts); missing = [p for p, n in counts.items() if n == 0]; print("coverage-backend-paths: MISSING measured files for:", missing) if missing else None; sys.exit(1 if missing else 0)'
 
 test-frontend:
-	cd frontend && npx vitest run
+	cd frontend && npm run test:coverage
 
 test-infra:
 	cd backend && $(UV) run pytest tests/infra -q
 
 e2e:
 	./scripts/e2e.sh
+
+# CI-only browser dependency install for the e2e job (Playwright Chromium);
+# uses the provisioned Node 24 toolchain and system package manager.
+e2e-deps:
+	cd frontend && npx playwright install --with-deps chromium
+
+build-images:
+	docker build -t renovation-backend:ci ./backend
+	docker build -t renovation-frontend:ci ./frontend
 
 schema:
 	cd backend && $(UV) run python manage.py spectacular --file openapi.yaml --validate
@@ -70,9 +89,144 @@ schema-check:
 	cd backend && $(UV) run python manage.py spectacular --file /tmp/openapi.yaml --validate && diff -u openapi.yaml /tmp/openapi.yaml
 	cd frontend && npm run schema:check
 
+check-register:
+	python3 scripts/check_register.py
+
+migrations-check:
+	cd backend && $(UV) run python manage.py makemigrations --check --dry-run
+
+migrate:
+	cd backend && $(UV) run python manage.py migrate --noinput
+
+seed-demo:
+	@set -eu; \
+	if [ -n "$${MEDIA_ROOT:-}" ]; then mkdir -p "$${MEDIA_ROOT}"; fi; \
+	cd backend && $(UV) run python manage.py seed_demo
+
+# Real PostgreSQL/Redis integration coverage (plan 12.4/13): the integration-
+# marked ClamAV EICAR test plus the PostgreSQL row-lock concurrency tests that
+# honestly skip on SQLite. CI supplies real PostgreSQL, Redis and ClamAV
+# services; the target is safe to run locally (skips honestly when absent).
+test-integration:
+	cd backend && $(UV) run pytest -q -m integration
+	cd backend && $(UV) run pytest -q -k "test_s16_"
+
+# S24 backup/restore suite; in CI with S24_REAL_POSTGRES_RESTORE=1 this runs
+# the live PostgreSQL backup -> scratch-restore -> verify_restore test too.
+test-s24:
+	cd backend && $(UV) run pytest -q tests/security/test_s24_backup_restore.py
+
+# Backup/restore entry points (plan 12.2/14.1, ADR 0030). The scripts export
+# their own connection details; the backend venv python runs manage.py commands
+# from any working directory. BACKUP_DIR defaults to <repo>/backups (ignored).
+backup:
+	@set -eu; \
+	if [ ! -x "$(ROOT)backend/.venv/bin/python" ]; then \
+		echo 'backup: backend/.venv missing; run make setup first' >&2; exit 1; \
+	fi; \
+	export PYTHON_BIN="$${PYTHON_BIN:-$(ROOT)backend/.venv/bin/python}"; \
+	export BACKUP_DIR="$(BACKUP_DIR)"; \
+	./scripts/backup.sh
+
+restore-test:
+	@set -eu; \
+	if [ ! -x "$(ROOT)backend/.venv/bin/python" ]; then \
+		echo 'restore-test: backend/.venv missing; run make setup first' >&2; exit 1; \
+	fi; \
+	export PYTHON_BIN="$${PYTHON_BIN:-$(ROOT)backend/.venv/bin/python}"; \
+	export BACKUP_DIR="$(BACKUP_DIR)"; \
+	./scripts/restore_test.sh $(RESTORE_TEST_ARGS)
+
+# Installs PostgreSQL 17 client tools matching the compose/db service image
+# (postgres:17.4-alpine) on Ubuntu runners; used by the CI backup/restore job.
+install-pg-client-17:
+	@set -eu; \
+	if command -v pg_dump >/dev/null 2>&1 && pg_dump --version | grep -q ' 17\.'; then \
+		echo 'install-pg-client-17: PostgreSQL 17 client already installed'; exit 0; \
+	fi; \
+	sudo install -d -m 0755 /usr/share/postgresql-common/pgdg; \
+	sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc; \
+	codename="$$(. /etc/os-release && echo "$$VERSION_CODENAME")"; \
+	echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $$codename-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null; \
+	sudo apt-get update -qq; \
+	sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends postgresql-client-17; \
+	pg_dump --version; pg_restore --version; psql --version
+
+check-production:
+	@set -eu; \
+	tmpdir=$$(mktemp -d); \
+	trap 'rm -rf "$$tmpdir"' EXIT HUP INT TERM; \
+	touch "$$tmpdir/.renovation-media-ok"; \
+	cd backend; \
+	env -i PATH="$$PATH" HOME="$$HOME" \
+		APP_ENV=production \
+		DJANGO_SETTINGS_MODULE=config.settings.production \
+		DEBUG=false \
+		DJANGO_SECRET_KEY='ci-only-synthetic-key-0123456789abcdef0123456789abcdef0123456789abcdef' \
+		DJANGO_ALLOWED_HOSTS='example.invalid' \
+		PUBLIC_APP_URL='https://example.invalid' \
+		CSRF_TRUSTED_ORIGINS='https://example.invalid' \
+		DATABASE_URL='postgres://ci:ci@db.invalid:5432/ci' \
+		REDIS_URL='redis://redis.invalid:6379/0' \
+		MEDIA_ROOT="$$tmpdir" \
+		MEDIA_MIN_FREE_MB=0 \
+		SCAN_BACKEND=clamav \
+		ENABLE_HSTS=false \
+		FEATURE_URL_IMPORT=false \
+		$(UV) run python manage.py check --tag production --fail-level ERROR; \
+	env -i PATH="$$PATH" HOME="$$HOME" \
+		APP_ENV=production \
+		DJANGO_SETTINGS_MODULE=config.settings.production \
+		DEBUG=false \
+		DJANGO_SECRET_KEY='ci-only-synthetic-key-0123456789abcdef0123456789abcdef0123456789abcdef' \
+		DJANGO_ALLOWED_HOSTS='example.invalid' \
+		PUBLIC_APP_URL='https://example.invalid' \
+		CSRF_TRUSTED_ORIGINS='https://example.invalid' \
+		DATABASE_URL='postgres://ci:ci@db.invalid:5432/ci' \
+		REDIS_URL='redis://redis.invalid:6379/0' \
+		MEDIA_ROOT="$$tmpdir" \
+		MEDIA_MIN_FREE_MB=0 \
+		SCAN_BACKEND=clamav \
+		ENABLE_HSTS=false \
+		FEATURE_URL_IMPORT=false \
+		$(UV) run python manage.py check --deploy --fail-level ERROR
+
+# Pinned scanner provisioning (ADR 0032): standalone binaries with SHA-256
+# verification plus Semgrep in a pinned uv tool environment. CI runs this in
+# the security job before `make security`; `make security` itself never
+# downloads scanners and skips missing tools only outside CI.
+security-tools:
+	@set -eu; \
+	bindir="$(ROOT).tools/security/bin"; \
+	tmpdir=$$(mktemp -d); \
+	trap 'rm -rf "$$tmpdir"' EXIT HUP INT TERM; \
+	mkdir -p "$$bindir"; \
+	if [ "$$(uname -s)" != "Linux" ] || [ "$$(uname -m)" != "x86_64" ]; then \
+		echo "security-tools: pinned binaries require Linux x86_64 (found $$(uname -s) $$(uname -m))" >&2; exit 1; \
+	fi; \
+	if [ ! -x "$$bindir/gitleaks" ] || [ "$$("$$bindir/gitleaks" version 2>/dev/null | head -n 1 | tr -d '\r')" != "8.30.1" ]; then \
+		echo 'security-tools: installing gitleaks 8.30.1'; \
+		curl -fsSL -o "$$tmpdir/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz"; \
+		printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' "$$tmpdir/gitleaks.tar.gz" | sha256sum -c -; \
+		tar -xzf "$$tmpdir/gitleaks.tar.gz" -C "$$tmpdir" gitleaks; \
+		install -m 0755 "$$tmpdir/gitleaks" "$$bindir/gitleaks"; \
+	fi; \
+	if [ ! -x "$$bindir/trivy" ] || ! "$$bindir/trivy" --version 2>/dev/null | head -n 1 | grep -q '0\.77\.0'; then \
+		echo 'security-tools: installing trivy 0.77.0'; \
+		curl -fsSL -o "$$tmpdir/trivy.tar.gz" "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz"; \
+		printf '%s  %s\n' 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6' "$$tmpdir/trivy.tar.gz" | sha256sum -c -; \
+		tar -xzf "$$tmpdir/trivy.tar.gz" -C "$$tmpdir" trivy; \
+		install -m 0755 "$$tmpdir/trivy" "$$bindir/trivy"; \
+	fi; \
+	if [ ! -x "$$bindir/semgrep" ] || [ "$$("$$bindir/semgrep" --version 2>/dev/null | head -n 1 | tr -d '\r')" != "1.189.0" ]; then \
+		echo 'security-tools: installing semgrep 1.189.0 (uv tool)'; \
+		UV_TOOL_DIR="$(ROOT).tools/security/uv-tools" UV_TOOL_BIN_DIR="$$bindir" "$(UV)" tool install --force --python 3.13 'semgrep==1.189.0'; \
+	fi; \
+	echo "security-tools: installed into $$bindir"
+
+# Security scanners + allowlist gate + SBOMs (ADR 0032, plan 12.4/15).
 security:
-	@echo 'security: Phase 0 scoped - scanners deferred to Phase 15'
-	cd backend && $(UV) run pip-audit 2>/dev/null || echo 'security: pip-audit unavailable/skipped locally (Phase 0)'
+	./scripts/security.sh
 
 compose-check:
 	@if command -v docker >/dev/null 2>&1; then docker compose -f compose.yaml config >/dev/null && echo 'compose-check: docker compose config OK'; else echo 'compose-check: docker unavailable - YAML parse via test-infra (written-not-executed)'; cd backend && $(UV) run pytest tests/infra/test_compose_render.py::test_s22_compose_no_published_ports_and_hardened -q; fi
@@ -83,5 +237,5 @@ layers:
 preflight:
 	./scripts/preflight.sh
 
-ci: lint typecheck layers test-backend test-frontend schema-check compose-check test-infra
-	@echo 'ci: scoped gate passed (security/integration/coverage deferred; e2e runs via make e2e)'
+ci: lint typecheck layers test-backend test-frontend schema-check compose-check check-register check-production migrations-check security
+	@echo 'ci: full local gate passed (backend/frontend coverage, register, production checks, migrations-check, security; e2e/integration run via dedicated targets)'

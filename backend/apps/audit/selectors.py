@@ -8,4 +8,8 @@ from apps.audit.models import AuditEvent
 
 
 def visible_to(member: Any) -> QuerySet[AuditEvent]:
-    return AuditEvent.objects.filter(project_id=member.project_id).order_by("-created_at")
+    return (
+        AuditEvent.objects.filter(project_id=member.project_id)
+        .select_related("actor")
+        .order_by("-created_at")
+    )

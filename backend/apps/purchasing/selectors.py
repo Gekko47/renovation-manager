@@ -22,7 +22,7 @@ def visible_to(member: Any, model: type[Any] | None = None) -> QuerySet[Any]:
         )
     qs = PurchaseOrder.objects.filter(project_id=member.project_id)
     return (
-        qs.select_related("supplier", "created_by")
+        qs.select_related("project", "supplier", "created_by")
         .prefetch_related("lines", "deliveries", "deliveries__lines")
         .order_by("-created_at")
     )

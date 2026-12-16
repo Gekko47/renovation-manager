@@ -3,12 +3,16 @@
 from pathlib import Path
 
 import dj_database_url
+from django.core.exceptions import ImproperlyConfigured
 
 from config.env import env_bool, env_int, env_list, env_str
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
 APP_ENV = env_str("APP_ENV", "development")
+# Production services declare their role so S23 can require the media marker
+# only for services that mount the media volume. Default backend (fail closed).
+APP_SERVICE_ROLE = env_str("APP_SERVICE_ROLE", "backend")
 DEBUG = env_bool("DEBUG", False)
 SECRET_KEY = env_str(
     "DJANGO_SECRET_KEY", "dev-only-change-me-placeholder-not-for-production-0000000000"
@@ -73,7 +77,12 @@ ASGI_APPLICATION = "config.asgi"
 
 DATABASE_URL = env_str("DATABASE_URL", "")
 if DATABASE_URL:
-    DATABASES = {"default": dj_database_url.parse(DATABASE_URL, conn_max_age=600)}
+    try:
+        DATABASES = {"default": dj_database_url.parse(DATABASE_URL, conn_max_age=600)}
+    except Exception as exc:
+        raise ImproperlyConfigured(
+            "DATABASE_URL is invalid; expected a supported database URL."
+        ) from exc
 else:
     DATABASES = {
         "default": {
@@ -107,6 +116,7 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_ROOT = env_str("MEDIA_ROOT", str(BASE_DIR / "media"))
 MEDIA_URL = "/media/"
+MEDIA_MIN_FREE_MB = env_int("MEDIA_MIN_FREE_MB", 1024)
 STORAGES = {
     "default": {
         "BACKEND": "apps.media.storage.PrivateFileSystemStorage",
@@ -197,12 +207,14 @@ REST_FRAMEWORK = {
 SPECTACULAR_SETTINGS = {
     "TITLE": "Renovation Manager API",
     "DESCRIPTION": (
-        "Renovation Manager API: health, accounts/authentication (Phase 1), "
-        "projects/members/audit (Phase 2), rooms/categories/requirements/"
-        "dashboard (Phase 3), media assets (Phase 4) and suppliers/branches "
-        "(Phase 5)."
+        "Renovation Manager API v1 (release candidate 1.0.0-rc1): health, "
+        "accounts/authentication, projects/members/invitations/audit, "
+        "rooms/categories/requirements/dashboard, media/documents, "
+        "suppliers/branches/visits, product options/offers/prices, decisions/"
+        "comments, purchasing/deliveries, budgets, schedule revisions/exports "
+        "and optional SSRF-safe URL import."
     ),
-    "VERSION": "0.1.0",
+    "VERSION": "1.0.0-rc1",
     "SERVE_INCLUDE_SCHEMA": False,
 }
 

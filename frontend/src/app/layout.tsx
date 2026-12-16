@@ -17,7 +17,19 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   await headers();
   return (
     <html lang="en-GB">
-      <body><Providers>{children}</Providers></body>
+      <body>
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded focus:bg-white focus:px-3 focus:py-2 focus:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
+        >
+          Skip to main content
+        </a>
+        <Providers>
+          <div id="main-content" tabIndex={-1}>
+            {children}
+          </div>
+        </Providers>
+      </body>
     </html>
   );
 }

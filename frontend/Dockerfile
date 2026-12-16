@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
-FROM node:24.11.0-bookworm-slim AS deps
+FROM node:24.24.0-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 
-FROM node:24.11.0-bookworm-slim AS builder
+FROM node:24.24.0-bookworm-slim AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -13,7 +13,7 @@ RUN npm run build
 
 # Dev stage (compose.dev.yaml only): full node_modules so `next dev` exists;
 # the runtime stage below is a production standalone image without `next`.
-FROM node:24.11.0-bookworm-slim AS dev
+FROM node:24.24.0-bookworm-slim AS dev
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -22,13 +22,22 @@ USER 1000:1000
 EXPOSE 3000
 CMD ["npm", "run", "dev", "--", "-H", "0.0.0.0"]
 
-FROM node:24.11.0-bookworm-slim AS runtime
+FROM node:24.24.0-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
+# Apply Debian security updates not yet baked into the pinned base tag and drop
+# npm/corepack tooling that the standalone runtime image never uses.
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/* \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+        /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 RUN groupadd -r app && useradd -r -g app -u 10001 app
 COPY --from=builder /app/public ./public
 COPY --from=builder --chown=app:app /app/.next/standalone ./
 COPY --from=builder --chown=app:app /app/.next/static ./.next/static
 USER app
 EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD node -e "fetch('http://localhost:3000/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
 CMD ["node", "server.js"]

@@ -10,8 +10,8 @@ import {
   timeoutMsForPath,
 } from "@/lib/proxy";
 
-describe("S20 frontend proxy", () => {
-  it("forwards only /api/v1/ paths", () => {
+describe("test_s20_proxy_policy", () => {
+  it("test_s20_forwards_only_api_v1_paths", () => {
     expect(isAllowedApiPath("/api/v1/health/ready")).toBe(true);
     expect(isAllowedApiPath("/api/v1/projects/abc/")).toBe(true);
     expect(isAllowedApiPath("/api/other")).toBe(false);
