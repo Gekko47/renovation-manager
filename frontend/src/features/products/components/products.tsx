@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CommentThread } from "@/features/comments";
+import { ImportFromUrlPanel, type ImportSuggestionField } from "@/features/imports";
 import { AssetUploader, PhotoGallery, useAssetsForTarget } from "@/features/media";
 import {
   ConfirmDialog,
@@ -215,6 +216,8 @@ export function OptionForm({
   initial?: ProductOption;
   onSaved?: (option: ProductOption) => void;
 }) {
+  const { data: project } = useProject(projectId);
+  const canImportUrl = hasCapability(getMyMembership(project), "catalog.write");
   const createOption = useCreateOption(projectId);
   const updateOption = useUpdateOption(projectId);
   const [formError, setFormError] = useState<string | null>(null);
@@ -225,6 +228,7 @@ export function OptionForm({
     handleSubmit,
     control,
     reset,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<OptionValues>({ resolver: zodResolver(optionSchema), defaultValues: defaults });
 
@@ -278,6 +282,10 @@ export function OptionForm({
     }
   }
 
+  function onUseImportSuggestion(field: ImportSuggestionField, value: string) {
+    setValue(field, value, { shouldDirty: true, shouldValidate: true });
+  }
+
   const suffix = initial ? "-edit" : "";
   const textField = (
     label: string,
@@ -295,7 +303,11 @@ export function OptionForm({
   );
 
   return (
-    <form className="mt-3 space-y-4" noValidate onSubmit={handleSubmit(onSubmit)}>
+    <div className="mt-3 space-y-4">
+      {canImportUrl ? (
+        <ImportFromUrlPanel projectId={projectId} onUseSuggestion={onUseImportSuggestion} />
+      ) : null}
+      <form className="space-y-4" noValidate onSubmit={handleSubmit(onSubmit)}>
       <fieldset className="space-y-3">
         <legend className="font-medium">Identity</legend>
         {textField("Option name", "name", { maxLength: 200 })}
@@ -379,7 +391,8 @@ export function OptionForm({
       <Button type="submit" disabled={isSubmitting}>
         {initial ? "Save option" : "Create option"}
       </Button>
-    </form>
+      </form>
+    </div>
   );
 }
 

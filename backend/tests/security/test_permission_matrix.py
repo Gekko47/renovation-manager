@@ -28,6 +28,8 @@ from apps.decisions.views import (
 )
 from apps.exports.models import ScheduleRevision
 from apps.exports.views import ReportViewSet, ScheduleRevisionViewSet
+from apps.imports.models import ImportJob
+from apps.imports.views import ImportJobViewSet
 from apps.media.models import AssetLink, MediaAsset
 from apps.media.storage import get_media_storage
 from apps.media.tests.helpers import make_png_bytes
@@ -156,6 +158,8 @@ EXPECTED_TEMPLATES = {
     "/api/v1/projects/{id}/reports/budget-summary.csv/",
     "/api/v1/projects/{id}/reports/requirements.csv/",
     "/api/v1/projects/{id}/reports/comparison.csv/",
+    "/api/v1/projects/{id}/imports/",
+    "/api/v1/projects/{id}/imports/{id}/",
 }
 
 PUBLIC_TEMPLATES = {
@@ -285,6 +289,8 @@ ROUTE_TEMPLATES: dict[str, str] = {
     "report_budget_summary": "/api/v1/projects/{id}/reports/budget-summary.csv/",
     "report_requirements": "/api/v1/projects/{id}/reports/requirements.csv/",
     "report_comparison": "/api/v1/projects/{id}/reports/comparison.csv/",
+    "import_create": "/api/v1/projects/{id}/imports/",
+    "import_detail": "/api/v1/projects/{id}/imports/{id}/",
 }
 
 # route_key -> (viewset class, action, success status) for capability linkage.
@@ -410,6 +416,8 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "report_budget_summary": (ReportViewSet, "budget_summary", 200),
     "report_requirements": (ReportViewSet, "requirements", 200),
     "report_comparison": (ReportViewSet, "comparison", 200),
+    "import_create": (ImportJobViewSet, "create", 202),
+    "import_detail": (ImportJobViewSet, "retrieve", 200),
 }
 
 
@@ -645,6 +653,27 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
         issued_by=owner,
         issued_at=timezone.now(),
     )
+    import_job = ImportJob.objects.create(
+        project=project,
+        requested_by=owner,
+        url="https://shop.example.com/matrix-item",
+        status="succeeded",
+        result={
+            "schema_version": 1,
+            "title": "Matrix import",
+            "og": {"title": "", "description": "", "image_url": ""},
+            "product": {
+                "name": "Matrix Kettle",
+                "brand": "",
+                "sku": "",
+                "gtin": "",
+                "price": "42.00",
+                "price_currency": "GBP",
+            },
+        },
+        error_code="",
+        completed_at=timezone.now(),
+    )
     return {
         "visit": visit,
         "visit_action": visit_action,
@@ -678,6 +707,7 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
         "delivery_line": delivery_line,
         "budget_allocation": budget_allocation,
         "schedule_revision": schedule_revision,
+        "import_job": import_job,
     }
 
 
@@ -2376,6 +2406,34 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
             "expired": 404,
         },
     ),
+    (
+        "import_create",
+        "POST",
+        {
+            "owner": 202,
+            "editor": 202,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "import_detail",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
 ]
 
 ACTORS = ["owner", "editor", "builder", "viewer", "anonymous", "nonmember", "revoked", "expired"]
@@ -2959,6 +3017,14 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
         return client.get(
             f"/api/v1/projects/{pid}/reports/comparison.csv?requirement={scenario['requirement'].id}"
         )
+    if route_key == "import_create":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/imports/",
+            {"url": "https://shop.example.com/item"},
+        )
+    if route_key == "import_detail":
+        return client.get(f"/api/v1/projects/{pid}/imports/{scenario['import_job'].id}/")
     raise AssertionError(route_key)
 
 
@@ -2966,8 +3032,12 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
 @pytest.mark.parametrize("actor", ACTORS)
 @pytest.mark.parametrize(("route_key", "method", "expected"), CASES)
 def test_s04_permission_matrix(
-    actor: str, route_key: str, method: str, expected: dict[str, int]
+    actor: str, route_key: str, method: str, expected: dict[str, int], settings: Any
 ) -> None:
+    if route_key in ("import_create", "import_detail"):
+        # Matrix exercises the routes with the optional feature enabled; the
+        # feature-off fail-closed policy is pinned separately (S26).
+        settings.FEATURE_URL_IMPORT = True
     scenario = _scenario(f"{route_key}-{actor}")
     client = _client_for(scenario, actor)
     resp = _call(scenario, route_key, method, client)

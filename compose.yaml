@@ -1,6 +1,6 @@
 # Production-shaped base: NO host ports, hardened, private network (plan 12.1, S22).
 # Services: db, redis, backend, worker, beat, frontend + clamav (scan profile,
-# Phase 4). worker-imports (imports profile) deferred to Phase 14.
+# Phase 4) + worker-imports (imports profile, Phase 14, egress network).
 x-app-hardening: &app-hardening
   read_only: true
   cap_drop: ["ALL"]
@@ -22,6 +22,10 @@ x-backend-env: &backend-env
   MEDIA_ROOT: /data/media
   SCAN_BACKEND: ${SCAN_BACKEND:-clamav}
   BACKEND_INTERNAL_URL: http://backend:8000
+  # Phase 14 (ADR 0027): URL import is off by default; limits stay explicit.
+  FEATURE_URL_IMPORT: ${FEATURE_URL_IMPORT:-false}
+  URL_IMPORT_MAX_BYTES: ${URL_IMPORT_MAX_BYTES:-2097152}
+  URL_IMPORT_TIMEOUT_SECONDS: ${URL_IMPORT_TIMEOUT_SECONDS:-10}
 
 services:
   db:
@@ -71,10 +75,25 @@ services:
     <<: *app-hardening
     build: { context: ./backend }
     user: "10001:10001"
-    command: ["celery", "-A", "config", "worker", "--loglevel=INFO"]
+    # Pinned to the default queue so it never consumes `imports` tasks.
+    command: ["celery", "-A", "config", "worker", "-Q", "celery", "--loglevel=INFO"]
     environment: *backend-env
     volumes: ["media:/data/media"]
     networks: [private]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  worker-imports:
+    <<: *app-hardening
+    build: { context: ./backend }
+    user: "10001:10001"
+    # Phase 14 (ADR 0027): optional URL import; own queue, egress network,
+    # least privilege (no media volume, no published ports).
+    command: ["celery", "-A", "config", "worker", "-Q", "imports", "--loglevel=INFO"]
+    environment: *backend-env
+    profiles: ["imports"]
+    networks: [private, egress]
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -125,6 +144,9 @@ services:
 networks:
   private:
     internal: true
+  # Non-internal network used only by worker-imports, which is profile-gated
+  # (`imports`) and off unless URL import is enabled.
+  egress: {}
 
 volumes:
   pgdata:

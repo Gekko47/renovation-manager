@@ -153,3 +153,62 @@ next request (404, indistinguishable from no membership per §5.3) and noted
 once by the daily `note_expired_memberships` task (`membership.expired_noted`
 audit, system actor); setting a finite `expires_at` on, demoting, or revoking
 an owner requires another non-expiring owner (409 otherwise).
+
+## Phase 14: product URL import (optional, off by default; ADR 0027)
+
+Controlled by `FEATURE_URL_IMPORT` (default `false`). Both routes live under
+`/api/v1/projects/{pid}/imports/` and require `catalog.write` (owner/editor);
+no new capability. Policy when the flag is off: anonymous 401; non-member /
+revoked / expired 404; builder/viewer 403 (capability check first); owner/editor
+404 (feature check after capability, fail-closed, nothing created). The feature
+check runs before the archived-project 409 and before throttle evaluation, so
+while disabled repeated POSTs always return 404 (never 429) and an archived
+project returns 404 (when enabled an archived project POST remains 409).
+`imports` throttle scope (20/hour per user) applies to `POST` only; `GET`
+detail is not throttled; no list endpoint, no PUT/PATCH/DELETE.
+
+Operator enablement (no `docs/HANDOVER.md` yet): set `FEATURE_URL_IMPORT=true`
+(optionally `URL_IMPORT_MAX_BYTES` default `2097152` and
+`URL_IMPORT_TIMEOUT_SECONDS` default `10`) in `.env`, review egress isolation,
+then start the profile-gated worker:
+`docker compose --profile imports up -d worker-imports`. Dev:
+`docker compose -f compose.yaml -f compose.dev.yaml --profile imports up worker-imports`
+(source-mount override, no media volume). Keep the flag `false` by default.
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/projects/{pid}/imports/` | Body `{"url": "<http(s)>"}`. 202 with the pending job. URL validated/normalised synchronously; hostile URL 400 `validation_error`. Job + `import.requested` audit (ids only; never the URL/query) created in one transaction; `process_import_job` enqueued on queue `imports` after commit. |
+| GET | `/projects/{pid}/imports/{id}/` | 200 job detail (same project; unknown/cross-project 404). `result` is redacted for external members or missing member context. |
+
+Job shape: `{id, project, requested_by, url, status, result, error_code,
+completed_at, created_at, updated_at}`. `status`: `pending | running |
+succeeded | failed`. On success `result` is
+`{schema_version: 1, title, og: {title, description, image_url},
+product: {name, brand, sku, gtin, price, price_currency}}` — every value is a
+string (empty string when absent), tag-stripped and length-capped to the
+ProductOption limits (name/manufacturer/sku 200, gtin/barcode 64, description
+500; price/price_currency 64 display-only). `price` and
+`price_currency` are untrusted suggestion strings, never numeric money and
+never auto-applied; per-field "use this" goes through the existing product
+PATCH. `error_code` is one of: `invalid_url`, `blocked_address`, `dns_failure`,
+`connect_failure`, `tls_failure`, `timeout`, `too_large`,
+`unsupported_content_type`, `unsupported_encoding`, `http_status`,
+`too_many_redirects`, `redirect_downgrade`, `invalid_response`,
+`feature_disabled`, `forbidden`.
+
+The worker (`worker-imports`, Compose profile `imports`, egress + private
+networks, no media volume) consumes only queue `imports`; task time limits are
+soft 30 s / hard 40 s; fetch limits are `URL_IMPORT_TIMEOUT_SECONDS` (10 s
+total) and `URL_IMPORT_MAX_BYTES` (2 MiB). If the flag is disabled before or
+during processing, or membership/capability/project state changes, the job
+fails with `feature_disabled`/`forbidden` and stores no result.
+
+UI contract note (2026-12-16): `/api/v1/auth/me/` currently returns
+`features: {}` and does not expose `FEATURE_URL_IMPORT`. The frontend gates
+the "Import from URL" panel on `catalog.write` (owner/editor only; hidden for
+builder/viewer, no import requests fired) and maps a 404 from `POST /imports/`
+(or a poll `GET`) to "URL import is not enabled for this server." Successful
+results are rendered as untrusted text suggestions; each per-field "Use this"
+only pre-fills that one field in the local option form, the suggested price is
+display-only text with no action, and nothing is saved until the user submits
+the existing option create/PATCH.

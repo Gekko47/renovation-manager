@@ -44,12 +44,19 @@ class ProjectScopedViewSet(viewsets.ModelViewSet):  # type: ignore[type-arg]
             )
         if not caps_module.has_capability(member, capability):
             raise PermissionDenied("You do not have permission to perform this action.")
+        # Optional feature gates fail closed here (after membership/capability,
+        # before the archived-project conflict) so disabled features do not
+        # leak 409s or consume throttles for otherwise-authorised callers.
+        self.check_feature_gate(request)
         if (
             project.is_archived
             and request.method not in ("GET", "HEAD", "OPTIONS")
             and action != "restore"
         ):
             raise Conflict("Project is archived and read-only.")
+
+    def check_feature_gate(self, request: Any) -> None:
+        """Hook for feature-flag fail-closed checks (default: no gate)."""
 
     def get_serializer_context(self) -> dict[str, Any]:
         context = dict(super().get_serializer_context())

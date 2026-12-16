@@ -10,6 +10,11 @@ services:
       APP_ENV: test
       DJANGO_SETTINGS_MODULE: config.settings.test
       SCAN_BACKEND: eicar_stub
+  worker-imports:
+    environment:
+      APP_ENV: test
+      DJANGO_SETTINGS_MODULE: config.settings.test
+      SCAN_BACKEND: eicar_stub
   frontend:
     environment:
       BACKEND_INTERNAL_URL: http://backend:8000

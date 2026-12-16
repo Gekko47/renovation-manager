@@ -1,8 +1,17 @@
 [importlinter]
 root_package = apps
 
-[importlinter:contract:phase11-layers]
-name = Phase 11 layers: dashboard (11) > exports (10) > budgets (9) > purchasing (8) > decisions (7) > comments (7 sub-layer) > visits (7) > products (6) > requirements (5) > suppliers (5 sub-layer) > media (4) > projects (3) > audit (2) > accounts (1) > core (0)
+[importlinter:contract:phase14-imports-independence]
+name = Phase 14 same-layer independence: requirements and suppliers must not import imports
+type = forbidden
+source_modules =
+    apps.requirements
+    apps.suppliers
+forbidden_modules =
+    apps.imports
+
+[importlinter:contract:phase14-layers]
+name = Phase 14 layers: dashboard (11) > exports (10) > budgets (9) > purchasing (8) > decisions (7) > comments (7 sub-layer) > visits (7) > products (6) > requirements (5) > suppliers (5 sub-layer) > imports (5 sub-layer) > media (4) > projects (3) > audit (2) > accounts (1) > core (0)
 type = layers
 layers =
     apps.dashboard
@@ -15,6 +24,7 @@ layers =
     apps.products
     apps.requirements
     apps.suppliers
+    apps.imports
     apps.media
     apps.projects
     apps.audit

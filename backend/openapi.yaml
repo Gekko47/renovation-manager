@@ -1608,6 +1608,70 @@ paths:
               schema:
                 $ref: '#/components/schemas/Delivery'
           description: ''
+  /api/v1/projects/{project_id}/imports/:
+    post:
+      operationId: projects_imports_create
+      description: 'Optional product URL import jobs (ADR 0027): create (202) and
+        detail.'
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ImportJobCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ImportJobCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ImportJobCreate'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportJob'
+          description: ''
+  /api/v1/projects/{project_id}/imports/{id}/:
+    get:
+      operationId: projects_imports_retrieve
+      description: 'Optional product URL import jobs (ADR 0027): create (202) and
+        detail.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportJob'
+          description: ''
   /api/v1/projects/{project_id}/invitations/:
     get:
       operationId: projects_invitations_list
@@ -5531,6 +5595,77 @@ components:
           type: string
       required:
       - status
+    ImportJob:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        project:
+          type: string
+          format: uuid
+          readOnly: true
+        requested_by:
+          type: string
+          format: uuid
+          readOnly: true
+        url:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/ImportJobStatusEnum'
+          readOnly: true
+        result:
+          readOnly: true
+        error_code:
+          type: string
+          readOnly: true
+        completed_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - completed_at
+      - created_at
+      - error_code
+      - id
+      - project
+      - requested_by
+      - result
+      - status
+      - updated_at
+      - url
+    ImportJobCreate:
+      type: object
+      properties:
+        url:
+          type: string
+          maxLength: 2048
+      required:
+      - url
+    ImportJobStatusEnum:
+      enum:
+      - pending
+      - running
+      - succeeded
+      - failed
+      type: string
+      description: |-
+        * `pending` - Pending
+        * `running` - Running
+        * `succeeded` - Succeeded
+        * `failed` - Failed
     Invitation:
       type: object
       properties:

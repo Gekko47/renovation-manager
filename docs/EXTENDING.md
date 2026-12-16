@@ -48,19 +48,26 @@ degrades gracefully (zero counts, unlocked) and never raises; the higher
 app registers nothing — the probe is purely read-only. This keeps the
 import-linter contract intact without hooks or upward imports.
 
-## Strict sub-layer insertion (ADR 0018, Phase 5)
+## Strict sub-layer insertion (ADR 0018, Phase 5; updated Phase 14)
 
-The `.importlinter` contract is a single linear chain, so a new app that must
-sit between two existing layers is inserted as a **strict sub-layer** rather
-than sharing a layer number: `suppliers` sits between `requirements` and
-`media` (`dashboard > requirements > suppliers > media > projects > audit >
-accounts > core`). Rules for future insertions:
+`backend/.importlinter` now has **two contracts**: `phase14-layers`, a linear
+chain (`dashboard > exports > budgets > purchasing > decisions > comments >
+visits > products > requirements > suppliers > imports > media > projects >
+audit > accounts > core`; `suppliers` and `imports` are strict sub-layers), and
+`phase14-imports-independence`, a `forbidden` contract ensuring same-layer
+`requirements` and `suppliers` never import `imports`. A new app that must sit
+between two existing layers is inserted as a **strict sub-layer** rather than
+sharing a layer number: `suppliers` sits between `requirements` and `media`,
+and Phase 14 placed `imports` between `suppliers` and `media`. Rules for
+future insertions:
 
 - Pick the sub-layer position from the real import needs (who must import
   whom), not from the plan's nominal layer numbers.
 - The new app may import everything below it and nothing above it; same-layer
-  apps still never import each other.
+  apps still never import each other. When a same-layer non-import direction
+  must be pinned explicitly, add a `forbidden` contract as
+  `phase14-imports-independence` does.
 - Update `backend/.importlinter` in the same change and keep `make layers`
-  green (1 contract kept, 0 broken).
+  green (2 contracts kept, 0 broken).
 
 ---

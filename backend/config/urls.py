@@ -19,4 +19,5 @@ urlpatterns = [
     path("api/v1/", include("apps.purchasing.urls")),
     path("api/v1/", include("apps.budgets.urls")),
     path("api/v1/", include("apps.exports.urls")),
+    path("api/v1/", include("apps.imports.urls")),
 ]

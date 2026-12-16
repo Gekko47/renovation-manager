@@ -25,6 +25,8 @@ PRICE_FIELDS = {
     "effective_tax_rate",
     "foreign_currency_prices",
     "price",
+    "price_currency",
+    "priceCurrency",
     "unpriced",
     # Per-member flag fields contain price/budget substrings; classified here
     # for the guard test but never redacted (see FLAG_FIELDS).

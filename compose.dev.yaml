@@ -34,6 +34,19 @@ services:
       - /app/.venv
       - media:/data/media
     read_only: false
+  worker-imports:
+    # Dev override only; base profile `imports`, queue `imports` and
+    # private+egress networks are inherited. No media volume (least privilege).
+    environment:
+      APP_ENV: development
+      DJANGO_SETTINGS_MODULE: config.settings.development
+      DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-app}
+      REDIS_URL: redis://redis:6379/0
+      SCAN_BACKEND: eicar_stub
+    volumes:
+      - ./backend:/app
+      - /app/.venv
+    read_only: false
   beat:
     environment:
       APP_ENV: development
