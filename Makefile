@@ -72,10 +72,33 @@ test-infra:
 e2e:
 	./scripts/e2e.sh
 
-# CI-only browser dependency install for the e2e job (Playwright Chromium);
-# uses the provisioned Node 24 toolchain and system package manager.
+# Playwright browser + OS dependency provisioning (CI and fresh-clone run this
+# before `make e2e`; ADR 0034, ADR 0038). The Chromium download is always
+# non-root and failures are never masked. `playwright install --with-deps`
+# unconditionally escalates via sudo/apt-get, so OS packages are installed with
+# `install-deps` only when the dry-run reports missing packages and root or
+# non-interactive sudo is available (CI runners have passwordless sudo). On a
+# local host without elevation (or inside a sandbox without sudo/su), print the
+# manual command instead of hanging on a password prompt; Playwright still
+# validates required shared libraries when launching Chromium, so a genuinely
+# missing library fails `make e2e` closed.
 e2e-deps:
-	cd frontend && npx playwright install --with-deps chromium
+	cd frontend && npx playwright install chromium
+	@set -eu; \
+	if (cd frontend && npx playwright install-deps --dry-run chromium >/dev/null 2>&1); then \
+		echo 'e2e-deps: Playwright OS dependencies already present'; \
+	elif [ "$$(id -u)" = "0" ] || { command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; }; then \
+		echo 'e2e-deps: installing Playwright OS dependencies'; \
+		cd frontend && npx playwright install-deps chromium; \
+	elif { command -v sudo >/dev/null 2>&1 || command -v su >/dev/null 2>&1; } && [ -t 0 ] && [ -t 1 ]; then \
+		echo 'e2e-deps: installing Playwright OS dependencies (may prompt for sudo)'; \
+		cd frontend && npx playwright install-deps chromium; \
+	else \
+		echo 'e2e-deps: WARNING: Playwright OS dependency dry-run was unavailable or reported missing packages,' >&2; \
+		echo 'e2e-deps: but non-interactive root elevation is unavailable; skipping apt-get.' >&2; \
+		echo 'e2e-deps: Playwright still fails at launch if required libraries are missing.' >&2; \
+		echo 'e2e-deps: Install manually with: (cd frontend && sudo npx playwright install-deps chromium)' >&2; \
+	fi
 
 build-images:
 	docker build -t renovation-backend:ci ./backend
