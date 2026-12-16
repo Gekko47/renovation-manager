@@ -151,7 +151,6 @@ function CaptureWorkspace({
   const { data: requirementsData } = useRequirements(projectId, { limit: 200 });
   const { data: suppliersData } = useSuppliers(projectId, { limit: 200 }, canViewSuppliers);
 
-  const today = new Date().toISOString().slice(0, 10);
   const {
     register,
     handleSubmit,
@@ -195,6 +194,7 @@ function CaptureWorkspace({
     setStatusMessage(null);
     setAmbiguous(false);
     const cp = { ...checkpointRef.current };
+    const today = new Date().toISOString().slice(0, 10);
     try {
       // (1) Draft create / PATCH (resume). Never includes a requirement.
       if (!cp.draftId) {
@@ -368,6 +368,9 @@ function CaptureWorkspace({
       setFieldError("requirement_id", "Choose a requirement to complete, or save as draft.");
       return;
     }
+    // Resume PATCH is safely re-runnable; reset it so edits made after a failed
+    // step are persisted before completion is retried.
+    checkpointRef.current = { ...checkpointRef.current, patched: false };
     void runPipeline(parsed.data, pendingIntent === "complete");
   }
 
@@ -559,7 +562,9 @@ function CaptureWorkspace({
                   value={project.price_basis === "exclusive" ? "ex. tax" : "inc. tax"}
                   readOnly
                 />
-                <p className="text-sm text-neutral-600">Captured date: {today}</p>
+                <p className="text-sm text-neutral-600">
+                  Captured date: {new Date().toISOString().slice(0, 10)}
+                </p>
               </div>
             </div>
           </fieldset>

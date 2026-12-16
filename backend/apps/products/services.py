@@ -407,9 +407,15 @@ def complete_option(
     requirement = data.get("requirement")
     if requirement is None:
         raise ValidationError({"requirement": ["This field is required."]})
-    _verify_requirement(project, requirement)
+    # Re-fetch inside the transaction so a concurrent archive/transfer between
+    # serializer validation and this service call cannot slip through.
+    requirement_id = getattr(requirement, "pk", requirement)
+    fresh_requirement = Requirement.objects.filter(pk=requirement_id).first()
+    if fresh_requirement is None:
+        raise ValidationError({"requirement": ["Must belong to this project."]})
+    _verify_requirement(project, fresh_requirement)
     validate_name(locked.name)
-    locked.requirement = requirement
+    locked.requirement = fresh_requirement
     locked.is_draft = False
     locked.save(update_fields=["requirement", "is_draft", "updated_at"])
     audit_services.record(

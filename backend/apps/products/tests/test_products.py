@@ -24,6 +24,7 @@ from apps.products.tests.helpers import (
 from apps.projects.models import Project, Role
 from apps.projects.services import Conflict
 from apps.projects.tests.helpers import add_member, client_for, make_project, make_user, patch
+from apps.requirements.models import Requirement
 from apps.requirements.tests.helpers import make_requirement
 from apps.suppliers.tests.helpers import make_branch, make_supplier
 
@@ -1031,6 +1032,24 @@ def test_s03_complete_cross_project_and_archived_requirement_rejected() -> None:
         services.complete_option(owner, project, draft, {"requirement": foreign_req})
     with pytest.raises(ValidationError):
         services.complete_option(owner, project, draft, {"requirement": req})
+
+
+@pytest.mark.django_db
+def test_complete_option_rechecks_requirement_row_fresh() -> None:
+    """A stale requirement instance passed to the service is re-fetched inside
+    the transaction; a row archived after the caller loaded it is rejected."""
+    owner, project, _client = _setup()
+    req = make_requirement(project)
+    draft = make_option(project, requirement=None, is_draft=True, name="StaleReqDraft")
+    stale_requirement = Requirement.objects.get(pk=req.pk)
+    assert stale_requirement.archived_at is None
+    req.archived_at = req.created_at
+    req.save(update_fields=["archived_at"])
+    with pytest.raises(ValidationError) as excinfo:
+        services.complete_option(owner, project, draft, {"requirement": stale_requirement})
+    assert "Must not be archived." in str(excinfo.value.detail)
+    draft.refresh_from_db()
+    assert draft.is_draft is True and draft.requirement_id is None
 
 
 @pytest.mark.django_db

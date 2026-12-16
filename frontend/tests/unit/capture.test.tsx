@@ -3,12 +3,25 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getMock, postMock, patchMock, uploadMock } = vi.hoisted(() => ({
-  getMock: vi.fn(),
-  postMock: vi.fn(),
-  patchMock: vi.fn(),
-  uploadMock: vi.fn(),
-}));
+const { getMock, postMock, patchMock, uploadMock, ponyfillFormats, ponyfillDetectMock } =
+  vi.hoisted(() => ({
+    getMock: vi.fn(),
+    postMock: vi.fn(),
+    patchMock: vi.fn(),
+    uploadMock: vi.fn(),
+    ponyfillFormats: [] as string[][],
+    ponyfillDetectMock: vi.fn(),
+  }));
+
+vi.mock("barcode-detector/ponyfill", () => {
+  class PonyfillBarcodeDetector {
+    constructor(options?: { formats?: string[] }) {
+      ponyfillFormats.push(options?.formats ?? []);
+    }
+    detect = ponyfillDetectMock;
+  }
+  return { BarcodeDetector: PonyfillBarcodeDetector };
+});
 
 vi.mock("@/lib/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api/client")>();
@@ -29,6 +42,8 @@ import { BarcodeField, CaptureFlow } from "@/features/products";
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  ponyfillFormats.length = 0;
+  ponyfillDetectMock.mockReset();
   delete (globalThis as unknown as { BarcodeDetector?: unknown }).BarcodeDetector;
 });
 
@@ -73,8 +88,12 @@ function makeDraft(overrides: Partial<DraftRow> = {}): DraftRow {
   };
 }
 
-function setupApi(capabilities: string[], opts: { role?: string; createError?: unknown } = {}) {
+function setupApi(
+  capabilities: string[],
+  opts: { role?: string; createError?: unknown; completeErrorOnce?: unknown } = {},
+) {
   drafts = [];
+  let completeAttempts = 0;
   const role = opts.role ?? "owner";
   getMock.mockImplementation((path: string) => {
     const route = String(path ?? "");
@@ -151,6 +170,10 @@ function setupApi(capabilities: string[], opts: { role?: string; createError?: u
       return Promise.resolve(ok(created));
     }
     if (route === "/api/v1/projects/{project_id}/options/{id}/complete/") {
+      completeAttempts += 1;
+      if (opts.completeErrorOnce && completeAttempts === 1) {
+        return Promise.reject(opts.completeErrorOnce);
+      }
       const id = route.includes("{id}") ? String(body.option_id ?? "") : "";
       const current = drafts.find((d) => d.id === id) ?? drafts[0];
       drafts = drafts.filter((d) => d.id !== current?.id);
@@ -227,6 +250,32 @@ describe("Phase 13 barcode scanner", () => {
     expect(getUserMedia).toHaveBeenCalledTimes(1);
     expect(stop).toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Scan barcode" })).toBeTruthy();
+  });
+
+  it("falls back to the ponyfill when native BarcodeDetector is absent", async () => {
+    delete (globalThis as unknown as { BarcodeDetector?: unknown }).BarcodeDetector;
+    ponyfillDetectMock.mockResolvedValue([{ rawValue: "5901234123457" }]);
+    const stop = vi.fn();
+    const getUserMedia = vi.fn().mockResolvedValue({
+      getTracks: () => [{ stop }],
+    });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia },
+    });
+
+    function Harness() {
+      const [value, setValue] = useState("");
+      return <BarcodeField value={value} onChange={setValue} />;
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Scan barcode" }));
+    const input = screen.getByLabelText("Barcode (optional)") as HTMLInputElement;
+    await waitFor(() => expect(input.value).toBe("5901234123457"));
+    expect(ponyfillFormats).toEqual([["ean_8", "ean_13", "upc_a", "upc_e", "code_128"]]);
+    expect(ponyfillDetectMock).toHaveBeenCalled();
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(stop).toHaveBeenCalled();
   });
 
   it("permission denial shows a clear message and manual entry still works", async () => {
@@ -385,6 +434,40 @@ describe("Phase 13 capture flow", () => {
       (call) => String(call[0]) === "/api/v1/projects/{project_id}/options/",
     );
     expect(createCalls).toHaveLength(1);
+  });
+
+  it("retry after a failed completion PATCHes edits made after the failure", async () => {
+    setupApi(["project.view", "catalog.write", "media.upload", "internal.view"], {
+      completeErrorOnce: new Error("complete failed"),
+    });
+    render(<CaptureFlow projectId="project-1" />, { wrapper });
+    await fillLabel("Oak tap");
+    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(await screen.findByText("Draft saved.")).toBeTruthy();
+    const resume = await screen.findByRole("button", { name: "Resume" });
+    fireEvent.click(resume);
+    expect((screen.getByLabelText("Label") as HTMLInputElement).value).toBe("Oak tap");
+
+    fireEvent.change(screen.getByLabelText("Requirement (optional)"), {
+      target: { value: "req-1" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save and complete" }));
+    const retryButton = await screen.findByRole("button", { name: "Retry" });
+
+    fireEvent.change(screen.getByLabelText("Label"), { target: { value: "Edited tap" } });
+    fireEvent.click(retryButton);
+    expect(await screen.findByText("Saved and completed.")).toBeTruthy();
+
+    const patchCalls = patchMock.mock.calls.filter((call) =>
+      String(call[0]).includes("/options/{id}/"),
+    );
+    expect(patchCalls).toHaveLength(2);
+    expect(patchCalls[0]?.[1]?.body).toMatchObject({ name: "Oak tap" });
+    expect(patchCalls[1]?.[1]?.body).toMatchObject({ name: "Edited tap" });
+    const completeCalls = postMock.mock.calls.filter((call) =>
+      String(call[0]).includes("/complete/"),
+    );
+    expect(completeCalls).toHaveLength(2);
   });
 
   it("records an optional supplier offer and price using project defaults", async () => {
