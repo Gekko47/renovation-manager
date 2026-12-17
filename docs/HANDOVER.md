@@ -16,19 +16,22 @@ Related documents: [`DEPLOYMENT.md`](DEPLOYMENT.md), [`BACKUP_AND_RECOVERY.md`](
 
 ## 1. Release commit, tags and GitHub CI observation (operator only)
 
-The Phase 15 implementation and documentation work live in the working tree until the
-release commit is created and passed through review. Local phase tags `phase-0`…`phase-14`
-exist; `phase-15` and `v1.0.0-rc1` must be created/reviewed and pushed by the operator after
-the release gates are accepted. The agent never pushes and never claims unobserved GitHub CI
-success.
+The Phase 15 implementation and documentation work are committed locally on `main`:
+`7aa0a67` (implementation, final-review fixes and docs), `ae7e862` (`make e2e-deps` local
+elevation fix, ADR 0038) and the docs-evidence commit carrying this update. Local
+lightweight tags `phase-15` and `v1.0.0-rc1` were created on that final commit alongside
+the existing `phase-0`…`phase-14` tags. **Nothing has been pushed.** The operator reviews,
+pushes `main` and the tags, and observes GitHub CI; the agent never pushes and never
+claims unobserved GitHub CI success.
 
 Operator checklist:
 
 - [ ] Review the release diff, `docs/PROGRESS.md` final report, `docs/SECURITY.md`,
   `docs/TESTING.md`, this handover and `CHANGELOG.md`; confirm the §16 definition-of-done
   status honestly.
-- [ ] Create/confirm the release commit and lightweight tags `phase-15` and `v1.0.0-rc1` on
-  the verified commit per ADR 0034 (only after local gates and review pass).
+- [ ] Confirm the local release commit and lightweight tags `phase-15` and `v1.0.0-rc1`
+  point at the verified commit per ADR 0034 (created after local gates, fresh-clone
+  verification and review passed; only recreate tags if you deliberately rewrite history).
 - [ ] Push `main` and the tags to the repository remote, then observe the GitHub Actions
   `CI` workflow run for that exact head SHA. Record the real run ID, head SHA and
   conclusion (and per-job results) in `docs/PROGRESS.md`; do not claim CI green from a
@@ -260,10 +263,28 @@ make migrations-check
 make schema-check
 ```
 
-Fresh-clone validation uses the committed `scripts/fresh_clone_test.sh` (ADR 0034).
-**Execution is still pending:** the script clones committed `HEAD`, so it must be run
-after the first Phase 15 commit exists; no fresh-clone pass is claimed until it is run and
-recorded. Usage:
+Fresh-clone validation uses the committed `scripts/fresh_clone_test.sh` (ADRs 0034, 0038).
+**Observed result (2026-12-16): PASS, exit 0** from commit
+`ae7e86205c1eedfb7872e002f21b223e4a3a81877145f14d01285da2b74cc5fb`:
+
+```sh
+./scripts/fresh_clone_test.sh --source "$PWD" --ref HEAD \
+  --workdir /home/gekko/fresh-clone-phase15-20261216 --keep-workdir
+```
+
+Phases 1–7 all passed: clean clone (no `.env`/`.tools`/caches), `make setup`, detached dev
+stack healthy at `http://localhost:3000/healthz`, `migrate` + `seed_demo` (fictional demo
+data), dev teardown, `make e2e-deps` (Chromium install; OS-dependency elevation unavailable
+non-interactively, warning printed per ADR 0038), and full `make e2e` in a second isolated
+project with **20 Playwright tests passed (2.2m)**; teardown removed containers, network and
+volumes; post-run `docker compose ls -a`/`docker ps -a` were empty and port 3000 was free.
+Evidence retained: `/home/gekko/fresh-clone-phase15-20261216/fresh_clone_test.log` (1094
+lines) and `/home/gekko/fresh-clone-phase15-20261216-console.log`. The first attempt from
+`7aa0a67` failed only in `make e2e-deps` (`spawn su ENOENT`, non-interactive sudo) and was
+fixed in `ae7e862` (ADR 0038); the rerun passed. Full details are in
+[`TESTING.md`](TESTING.md) and [`PROGRESS.md`](PROGRESS.md).
+
+The procedure remains available for an operator re-run on the deployment/review host:
 
 ```sh
 scripts/fresh_clone_test.sh [--source PATH_OR_URL] [--ref REF] [--workdir DIR] [--keep-workdir]
@@ -276,30 +297,34 @@ clone), and port 3000 free. The script clones committed HEAD (or `--ref`) into a
 temporary directory with no `.tools`/`.env`/caches, runs `make setup`, starts the detached
 dev stack (`compose.yaml` + `compose.dev.yaml`) with an isolated project name, applies
 migrations and `seed_demo` through the backend service, tears the dev stack down, runs
-`make e2e-deps` (Playwright Chromium + OS dependencies) and then `make e2e` in a second
-isolated stack, always tearing down and never masking teardown or browser-install failures.
-Record the exact commit, commands, outputs and date in `docs/PROGRESS.md`.
+`make e2e-deps` (non-root Chromium plus OS dependencies when elevation is available, ADR
+0038) and then `make e2e` in a second isolated stack, always tearing down and never masking
+teardown or browser-install failures. Record the exact commit, commands, outputs and date
+in `docs/PROGRESS.md`.
 
 ## 12. Known limitations/blockers at handover
 
-- **GitHub CI for Phase 15 not observed:** the release commit/tags have not been pushed by
-  the agent; CI green must be observed and recorded by the operator (`docs/PROGRESS.md`,
-  `docs/BLOCKERS.md`). Local `make ci`/`make security` observations are not substitutes.
-- **Fresh-clone verification pending execution:** `scripts/fresh_clone_test.sh` is
-  committed (with `make e2e-deps` before `make e2e` and non-masked install/teardown
-  failures), but it clones committed HEAD and has not been executed for this tree yet;
-  run it after the Phase 15 commit and record the result.
+- **GitHub CI for Phase 15 not observed:** the release commit and tags exist locally but
+  have not been pushed by the agent; CI green must be observed and recorded by the operator
+  (`docs/PROGRESS.md`, `docs/BLOCKERS.md`). Local `make ci`/`make security`/fresh-clone
+  observations are not substitutes.
+- **Fresh-clone verification observed locally (not yet on the operator host):**
+  `scripts/fresh_clone_test.sh` passed from commit `ae7e862` on 2026-12-16 (exit 0; 20
+  Playwright tests in 2.2m; cleanup verified; log retained at
+  `/home/gekko/fresh-clone-phase15-20261216/fresh_clone_test.log`). The operator may re-run
+  the same command on the deployment/review host; no GitHub CI evidence exists for it.
 - **Real ClamAV:** the pinned `clamav/clamav:1.4.7` image was verified locally
   (`clamdcheck.sh` healthcheck and EICAR scan passed), but the GitHub CI `integration` job
   is unobserved for this tree and the operator must verify the live scanner in production
   before relying on it. Local/e2e default stacks still use `eicar_stub`; CI/required mode
   sets `REQUIRE_CLAMAV=1` so an unavailable scanner fails rather than skips.
-- **Local `make ci` counts:** the latest local observed run was backend 1879 passed /
+- **Local `make ci` counts:** the latest local observed run was backend 1880 passed /
   8 skipped (94.34 % overall / 99 % required paths), frontend 187 passed / 76.9 % lines,
   register 26/26 (236 occurrences); these are local observations, not GitHub CI evidence.
-- **Full gate items still pending:** full `make e2e`, fresh-clone execution, real
-  `DB_MODE=compose` backup/restore integration and GitHub CI observation for the release
-  commit remain pending.
+- **Full gate items still pending:** GitHub CI observation for the release commit (push
+  pending), real `DB_MODE=compose` backup/restore integration and production ClamAV
+  verification remain pending; full `make e2e` (20 passed, 2.4m) and fresh-clone
+  verification (20 passed, 2.2m, commit `ae7e862`) are observed locally.
 - **Residual Debian 12 base-image advisories:** 13 distinct high/critical advisories with no
   fixed bookworm package are narrowly allowlisted per CVE through 2027-01-15 (plus one
   path-scoped synthetic gitleaks test-fixture entry through 2027-06-16). Rebuild images after

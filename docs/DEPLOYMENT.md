@@ -390,11 +390,14 @@ operator must still verify the runtime environment before exposing the service:
   Fail-closed scanning bounds the worst case (stuck `pending_scan`, never unscanned
   serving). See [`BLOCKERS.md`](BLOCKERS.md).
 - Phase 15 local verification is recorded in [`PROGRESS.md`](PROGRESS.md) (latest local
-  `make ci`: backend 1879 passed / 8 skipped, 94.34 % overall / 99 % required paths,
-  frontend 187 passed / 76.9 % lines, register 26/26 with 236 occurrences; local real
-  PostgreSQL S24 backup/restore verification observed). GitHub CI for the Phase 15 tree,
-  the release commit/tag, fresh-clone script execution and full `make e2e` remain operator
-  actions/unobserved until then. Do not claim CI-verified release status before a real
+  `make ci`: backend 1880 passed / 8 skipped, 94.34 % overall / 99 % required paths,
+  frontend 187 passed / 76.9 % lines, register 26/26 with 236 occurrences; full `make e2e`
+  20 passed in 2.4m; scripted fresh-clone verification from commit `ae7e862` PASS exit 0
+  with 20 e2e tests in 2.2m and cleanup verified; local real PostgreSQL S24 backup/restore
+  verification observed). Phase 15 commits and lightweight tags `phase-15`/`v1.0.0-rc1`
+  exist locally only (not pushed). GitHub CI for the release commit, push, real
+  `DB_MODE=compose` backup/restore integration and production ClamAV verification remain
+  operator actions/unobserved. Do not claim CI-verified release status before a real
   run ID/head/conclusion is recorded.
 - Residual Debian 12 base-image advisories with no fixed bookworm package are narrowly
   allowlisted until 2027-01-15. Review [`security-allowlist.md`](security-allowlist.md)

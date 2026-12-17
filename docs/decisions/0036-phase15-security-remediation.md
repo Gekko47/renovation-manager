@@ -142,7 +142,7 @@ against the pre-remediation tree surfaced release-blocking high/critical finding
   official `clamdcheck.sh` healthcheck (verified live locally against the pinned image),
   and sets `REQUIRE_CLAMAV=1`; the ClamAV EICAR test fails instead of skipping when the
   scanner is unavailable in CI/required mode.
-- **Latest local observations (not GitHub CI):** `make ci` exited 0 with backend **1879
+- **Latest local observations (not GitHub CI):** `make ci` exited 0 with backend **1880
   passed, 8 skipped** (SQLite local fallback), backend coverage **94.34 % overall / 99 %
   required paths**, frontend **187 passed / 76.9 % lines**, and `make check-register`
   **26/26 ids mapped, 236 named test occurrences**. `CI=1 make security` continued to
@@ -154,11 +154,16 @@ against the pre-remediation tree surfaced release-blocking high/critical finding
   a claim that those packages are free of vulnerabilities. Rebuild images when Debian
   publishes fixes and re-run `CI=1 make security`; do not extend the allowlist without a
   new review/ADR.
-- **Not observed/claimed:** GitHub CI for the Phase 15 tree (including the `integration`
-  job with real ClamAV), the release commit/tags, fresh-clone script execution (the script
-  is committed but clones committed HEAD, so it runs after the first Phase 15 commit),
-  full `make e2e`, and full `make ci` on a fresh clone / real `DB_MODE=compose` integration
-  remain pending operator action or post-commit observation (see `docs/PROGRESS.md` and
+- **Later observed locally (2026-12-16):** full `make e2e` exited 0 with 20 Playwright
+  tests (2.4m) and scripted fresh-clone verification from commit `ae7e862` exited 0 with
+  20 Playwright tests (2.2m; workdir/log `/home/gekko/fresh-clone-phase15-20261216`); the
+  first attempt from `7aa0a67` failed only in `make e2e-deps` (non-interactive sudo, fixed
+  in `ae7e862`/ADR 0038). Phase 15 commits and tags `phase-15`/`v1.0.0-rc1` exist locally
+  only.
+- **Not observed/claimed:** GitHub CI for the Phase 15 commits (including the
+  `integration` job with real ClamAV), push of the release commit/tags, real
+  `DB_MODE=compose` backup/restore integration, and production operator ClamAV verification
+  remain pending operator action or post-push observation (see `docs/PROGRESS.md` and
   `docs/BLOCKERS.md`).
 - Local/CI toolchain note: CI pins Node 24.24.0 to match the frontend image; historical
   local Phase 15 observations used the local Node 24.11.0/npm 11.6.1 toolchain. Keep this

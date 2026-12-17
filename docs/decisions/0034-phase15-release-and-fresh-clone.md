@@ -1,6 +1,6 @@
 # ADR 0034 — Phase 15 fresh-clone verification, release tagging and final report
 
-Status: Accepted (2026-12-16; updated after final review B3).
+Status: Accepted (2026-12-16; updated after final review B3 and again after observed fresh-clone execution).
 Scope: Fresh-clone verification procedure, release tagging policy, CI evidence
 rules and final report contents (plan §15, §16, §0.3, §0.5; review B8/B12;
 final-review B3 script choice and execution timing).
@@ -36,21 +36,43 @@ the agent has not independently observed that run. Evidence must remain honest.
      `http://localhost:3000/healthz`, then runs `manage.py migrate` and
      `manage.py seed_demo` through the backend service (development/test only,
      ADR 0035);
-   - tears the dev stack down, then runs `make e2e-deps` (Playwright Chromium +
-     OS dependencies) before `make e2e` with a second isolated project name, so
-     the real e2e stack starts from a clean database and browser provisioning
-     failures are not masked;
+   - tears the dev stack down, then runs `make e2e-deps` (non-root Playwright
+     Chromium install, plus OS dependencies when elevation is available; ADR
+     0038) before `make e2e` with a second isolated project name, so the real
+     e2e stack starts from a clean database and browser provisioning failures
+     are not masked;
    - always attempts teardown for both stacks, prints teardown errors and lets
      a teardown failure override a successful test exit (no masking, mirroring
      `scripts/e2e.sh`); an auto-created workdir is kept on failure for
      diagnosis.
 
-   **Execution status:** the script exists and is committed with the Phase 15
-   change, but running it before the first Phase 15 commit would clone the
-   previous commit. Execution/observation is therefore still pending after the
-   first Phase 15 commit; the exact observed commands, output, commit SHA and
-   date must be recorded in `docs/PROGRESS.md`, and any failed step fails the
-   verification. No fresh-clone pass is claimed until then.
+   **Execution status (observed 2026-12-16): PASS, exit 0** from commit
+   `ae7e86205c1eedfb7872e002f21b223e4a3a81877145f14d01285da2b74cc5fb` with:
+
+   ```sh
+   ./scripts/fresh_clone_test.sh --source "$PWD" --ref HEAD \
+     --workdir /home/gekko/fresh-clone-phase15-20261216 --keep-workdir
+   ```
+
+   Phases 1–7 passed: clean clone of committed HEAD, `make setup`, detached dev
+   stack healthy at `http://localhost:3000/healthz`, `migrate` + `seed_demo`
+   (fictional data), dev teardown, `make e2e-deps` (Chromium installed non-root;
+   OS-dependency elevation unavailable non-interactively, warning printed per
+   ADR 0038), and full `make e2e` in a second isolated project with **20
+   Playwright tests passed (2.2m)**; teardown removed containers, network and
+   volumes (`docker compose ls -a`/`docker ps -a` empty, port 3000 free).
+   Evidence: `/home/gekko/fresh-clone-phase15-20261216/fresh_clone_test.log`
+   (1094 lines) and `/home/gekko/fresh-clone-phase15-20261216-console.log`.
+
+   The first attempt from commit `7aa0a67` passed phases 1–5 but failed phase
+   6/7 `make e2e-deps` with exit 2 (`Error: spawn su ENOENT`; Playwright
+   `install --with-deps` unconditionally escalates via `sudo`/`apt-get`, which
+   was unavailable in the non-interactive terminal and password-protected on
+   the host). Fixed in `ae7e862` (ADR 0038) by splitting the non-root Chromium
+   install from OS dependency elevation; the rerun from `ae7e862` passed. Exact
+   observed commands, output, commit SHA and date are recorded in
+   `docs/PROGRESS.md` and `docs/TESTING.md`; any failed step still fails the
+   verification. GitHub CI for these commits remains unobserved (no push).
 2. **Release tags.** Only after every gate and review passes (`make ci`,
    `make e2e`, `make security`, restore test, fresh-clone verification,
    `check_register`, coverage gates, schema/migrations/layers and the §0.6/§16
@@ -58,6 +80,11 @@ the agent has not independently observed that run. Evidence must remain honest.
    `v1.0.0-rc1` (plan §15), using lightweight tags consistent with prior
    `phase-N` tags. Tags are rollback points and are never created before gates
    pass. `CHANGELOG.md` and the final report are updated before tagging.
+   Status (2026-12-16): local gates passed (`make ci`, full `make e2e` 20
+   passed, fresh-clone from `ae7e862` 20 passed in 2.2m, local restore/security
+   observations); lightweight tags `phase-15` and `v1.0.0-rc1` were created
+   locally on the final docs-evidence commit. Nothing was pushed; GitHub CI
+   observation remains an operator action (decision 3).
 3. **Push and CI observation rule.** The agent never claims observed GitHub
    green without a real observed run ID, head SHA and conclusion. The operator
    pushes `main` and tags and observes GitHub CI; once observed, the run ID,
@@ -83,7 +110,9 @@ A clean clone can be verified reproducibly with the committed script without
 hidden local state, browser provisioning failures are surfaced, teardown
 failures cannot be masked, and the release carries both phase and release
 candidate tags. Because the script clones committed HEAD, its execution is a
-post-commit gate and remains unobserved until the first Phase 15 commit exists;
-no fresh-clone pass is claimed before that. Evidence rules prevent claiming
+post-commit gate; the first such run (from `7aa0a67`) exposed the local
+non-interactive `sudo`/`apt-get` problem in `make e2e-deps`, fixed in `ae7e862`
+(ADR 0038), after which the script was observed PASS exit 0. Local fresh-clone
+evidence does not substitute for GitHub CI; evidence rules prevent claiming
 unobserved GitHub success, and the final report is an auditable handover
 artifact.

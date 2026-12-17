@@ -3,7 +3,23 @@
 ## RESOLVED 2026-12-16 — Phase 15 security scanner release blockers (image CVEs + DRF advisories)
 - Image findings: refreshed `backend/Dockerfile` to `python:3.13.18-slim-bookworm` and `frontend/Dockerfile` to `node:24.24.0-bookworm-slim` (exact pins; Node 24 major/minor unchanged, CI `actions/setup-node` updated consistently to 24.24.0), applied Debian security upgrades at build time, removed unused runtime pip/ensurepip (backend) and npm/corepack (frontend runtime), and added Dockerfile `HEALTHCHECK`s (clears low Trivy `DS-0026`; Compose healthchecks unchanged). After `make build-images`, `CI=1 make security` passed locally: backend image 251 findings (17 high/critical occurrences across 13 distinct advisories), frontend image 213 findings (10 high/critical occurrences across 7 distinct advisories), down from 76/50 and 96/73 high/critical before. All 13 residual high/critical advisories are Debian 12 packages with Trivy `fixed: no fix listed`; each has its own narrow allowlist row (specific CVE id, package/image scope, mitigation reason, expiry 2027-01-15) rather than a wildcard/blanket image entry.
 - Dependency findings: `djangorestframework` upgraded 3.16.1 → 3.18.3 (`backend/pyproject.toml` + `backend/uv.lock`); `pip-audit` and Trivy filesystem scans now report 0 findings and all 8 DRF allowlist rows were removed. OpenAPI/frontend types regenerated via `make schema` (`backend/openapi.yaml` + `frontend/src/lib/api/schema.d.ts`) with one added read-only `default: true` on `is_exclusive`.
-- Observed locally 2026-12-16: `make ci` exit 0 (latest after final-review fixes: backend 1879 passed, 8 skipped, 94.34% overall / 99% required-path coverage; frontend 187 passed, 76.9% lines; register 26/26 with 236 occurrences; lint/typecheck/layers/schema-check/compose-check/check-register/check-production/migrations-check/security all clean), `make build-images` exit 0, `CI=1 make security` PASS with 14/14 allowlist entries matched and 0 unused/errors. GitHub CI is NOT claimed green.
+- Observed locally 2026-12-16: `make ci` exit 0 (latest after final-review fixes: backend 1880 passed, 8 skipped, 94.34% overall / 99% required-path coverage; frontend 187 passed, 76.9% lines; register 26/26 with 236 occurrences; lint/typecheck/layers/schema-check/compose-check/check-register/check-production/migrations-check/security all clean), `make build-images` exit 0, `CI=1 make security` PASS with 14/14 allowlist entries matched and 0 unused/errors. GitHub CI is NOT claimed green.
+
+## OPEN 2026-12-16 — Phase 15 release push/CI observation and remaining operator checks
+- What: Phase 15 is committed locally on `main` (`7aa0a67`, `ae7e862` `e2e-deps` fix, plus
+  the docs-evidence commit) with lightweight tags `phase-15` and `v1.0.0-rc1`; **no push was
+  performed** and GitHub CI for these commits has not been observed (the operator-confirmed
+  previous CI green had no run ID supplied). Local fresh-clone verification from `ae7e862`
+  passed (exit 0; 20 Playwright tests in 2.2m; cleanup verified; log
+  `/home/gekko/fresh-clone-phase15-20261216/fresh_clone_test.log`).
+- Impact: GitHub CI, the CI `backup-restore`/`integration`/`security`/`e2e` jobs, real
+  `DB_MODE=compose` backup/restore integration and production ClamAV deployment verification
+  remain unobserved; §16's CI-workflow-green box stays unchecked. The 13 residual Debian 12
+  high/critical advisories remain narrowly allowlisted to 2027-01-15.
+- Workaround / operator action: push `main` and both tags, observe the GitHub Actions `CI`
+  run for the release head SHA and record run ID/head/conclusion in `docs/PROGRESS.md`; run
+  real `DB_MODE=compose` backup/restore integration and verify the production ClamAV
+  scanner. Never claim unobserved CI green.
 
 ## RESOLVED 2026-12-13 — Docker daemon access + full build/up/curl verification PASS
 - Host `/etc/group` now lists `gekko` in `docker` (`docker:x:129:gekko`), but the long-lived host session predates the addition (`id`/`groups` via host-spawn still show no `docker`). Plain `docker info` still exits 1 `permission denied ... unix:///var/run/docker.sock` (socket `srw-rw---- root:docker`); `sudo -n` still requires a password. Working access: `host-spawn sg docker -c 'docker info'` exit 0 (server 29.1.3, Linux Mint 22.3). The gitignored local shim `.tools/bin/docker` was updated to `host-spawn sg docker -c "exec docker ..."` (not committed) so `make up/down/ci` work unchanged in the Flatpak sandbox. A fresh login would make plain `docker` work without `sg`.

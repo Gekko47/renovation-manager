@@ -189,7 +189,7 @@ and any malformed or expired allowlist entry.
 
 Recorded locally for the release-candidate tree (not GitHub CI — see the limitations below):
 
-- `make ci` exited 0; backend **1879 passed, 8 skipped** (SQLite local fallback;
+- `make ci` exited 0; backend **1880 passed, 8 skipped** (SQLite local fallback;
   PostgreSQL row-lock and real-ClamAV integration tests skip honestly in the default local
   run) with **94.34 % overall coverage** and **99 %** on the required
   `services.py`/`selectors.py`/permission paths; frontend **187 passed** with **76.9 %
@@ -206,16 +206,23 @@ Recorded locally for the release-candidate tree (not GitHub CI — see the limit
   expected infected verdict. The CI `integration` job pins the same image, uses the same
   healthcheck and sets `REQUIRE_CLAMAV=1` (fail-not-skip), but has **not** been observed
   for this tree.
-- The focused axe route sweep (`frontend/tests/e2e/a-axe-sweep.spec.ts`, 2 tests covering
-  public pages and all enumerated authenticated project routes at desktop and 360 px)
-  passed in the Compose e2e stack; full `make e2e` was not re-run and remains unobserved.
-- `scripts/fresh_clone_test.sh` is committed and runs `make e2e-deps` before `make e2e`;
-  because it clones committed HEAD, its execution is pending after the first Phase 15
-  commit.
-- **Not observed/claimed:** GitHub CI has not been observed for the Phase 15 tree; full
-  `make e2e`, fresh-clone execution, real `DB_MODE=compose` backup/restore integration and
-  the release commit/tags/push remain pending/unobserved. See [`PROGRESS.md`](PROGRESS.md),
-  [`TESTING.md`](TESTING.md) and [`BLOCKERS.md`](BLOCKERS.md).
+- The route-enumerated axe sweep (`frontend/tests/e2e/a-axe-sweep.spec.ts`, 2 tests
+  covering public pages and all enumerated authenticated project routes at desktop and
+  360 px) passed in the Compose e2e stack; full `make e2e` was also observed locally exit 0
+  with **20 Playwright tests passed** (2.4m, both axe sweep tests included).
+- `scripts/fresh_clone_test.sh` (ADRs 0034, 0038) was executed on 2026-12-16 from commit
+  `ae7e86205c1eedfb7872e002f21b223e4a3a81877145f14d01285da2b74cc5fb`: **PASS exit 0**,
+  phases 1–7, full `make e2e` **20 Playwright tests passed in 2.2m**, dev/e2e stacks,
+  volumes and networks cleaned, workdir/log retained at
+  `/home/gekko/fresh-clone-phase15-20261216/fresh_clone_test.log`. The first attempt from
+  `7aa0a67` failed only in `make e2e-deps` (non-interactive `sudo`/`apt-get`, `spawn su
+  ENOENT`); fixed in `ae7e862` (ADR 0038) without lowering the CI passwordless-sudo path.
+- **Not observed/claimed:** GitHub CI has not been observed for the Phase 15 commits; they
+  and the lightweight `phase-15`/`v1.0.0-rc1` tags exist locally only (not pushed). Real
+  `DB_MODE=compose` backup/restore integration and production ClamAV deployment verification
+  remain pending/unobserved; the operator-confirmed previous CI run had no run ID supplied.
+  See [`PROGRESS.md`](PROGRESS.md), [`TESTING.md`](TESTING.md) and
+  [`BLOCKERS.md`](BLOCKERS.md).
 
 ### Related Phase 15 gate status
 

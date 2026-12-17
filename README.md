@@ -52,8 +52,9 @@ Prerequisites: Docker Engine with Compose v2, Python 3.13 with `uv`, Node.js 24 
 `./scripts/preflight.sh` (or `make preflight`) to check the local toolchain. For a fully
 clean-checkout validation, see [`docs/TESTING.md`](docs/TESTING.md); the committed
 `scripts/fresh_clone_test.sh` clones committed HEAD and runs `make setup` → dev stack →
-`seed_demo` → `make e2e-deps` → `make e2e` (execution pending after the first Phase 15
-commit; see [`scripts/fresh_clone_test.sh --help`](scripts/fresh_clone_test.sh)).
+`seed_demo` → `make e2e-deps` → `make e2e` (observed PASS exit 0 on 2026-12-16 from commit
+`ae7e862`, 20 e2e tests in 2.2m; see [`docs/TESTING.md`](docs/TESTING.md) and
+[`scripts/fresh_clone_test.sh --help`](scripts/fresh_clone_test.sh)).
 
 ```sh
 make setup     # check tools, copy .env.example to .env if absent, frozen uv sync + npm ci
@@ -168,7 +169,7 @@ Limitations and release-candidate notes (details in [`docs/SECURITY.md`](docs/SE
 - Local backend verification uses the SQLite fallback and skips PostgreSQL row-lock tests
   honestly; local real PostgreSQL S24 backup/restore verification was observed in the
   final-review fix pass, while the CI `backup-restore` job remains unobserved. Latest local
-  `make ci`: backend **1879 passed / 8 skipped**, **94.34 % overall / 99 % required-path**
+  `make ci`: backend **1880 passed / 8 skipped**, **94.34 % overall / 99 % required-path**
   coverage, frontend **187 passed / 76.9 % lines**, register **26/26 (236 occurrences)**.
 - Residual Debian 12 base-image advisories (no fixed bookworm package yet) are narrowly
   allowlisted with an expiry of 2027-01-15 in
@@ -176,7 +177,8 @@ Limitations and release-candidate notes (details in [`docs/SECURITY.md`](docs/SE
   least as severe as the finding they match, and rebuild/review when Debian publishes fixes.
 - Optional URL import (`FEATURE_URL_IMPORT`) is off by default and requires an operator
   egress-isolation review before enablement.
-- This release candidate has recorded local verification; GitHub CI for the Phase 15 tree,
-  full `make e2e`, and execution of the committed `scripts/fresh_clone_test.sh` (which
-  clones committed HEAD, so it runs after the first Phase 15 commit) must be observed by
-  the operator before claiming CI-verified release status.
+- This release candidate has recorded local verification (including full `make e2e` 20
+  passed and scripted fresh-clone verification from commit `ae7e862`, 20 passed in 2.2m)
+  and local lightweight tags `phase-15`/`v1.0.0-rc1`; nothing was pushed. GitHub CI for the
+  Phase 15 commit, real `DB_MODE=compose` backup/restore integration and production ClamAV
+  verification must be observed by the operator before claiming CI-verified release status.

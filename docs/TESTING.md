@@ -106,10 +106,11 @@ backend suite and add/update them for every list endpoint.
   (backend **1880 passed / 8 skipped**, frontend **187**, **94.34 %/99 %** coverage,
   **76.9 %** frontend lines, register **26/26, 236 occurrences**, `CI=1 make security`
   exit 0 with 14/14 allowlist entries matched after image refresh and allowlist
-  severity-rank hardening) and full `make e2e` (**20 passed**, 2.4m, including both
-  every-route axe sweep tests) are recorded in [`PROGRESS.md`](PROGRESS.md); a real run
-  ID/head/conclusion is required before claiming CI green. Fresh-clone execution remains
-  pending/unobserved (see below).
+  severity-rank hardening), full `make e2e` (**20 passed**, 2.4m, including both
+  every-route axe sweep tests) and scripted fresh-clone verification from commit
+  `ae7e862` (**20 passed**, 2.2m, exit 0; see below) are recorded in
+  [`PROGRESS.md`](PROGRESS.md); a real run ID/head/conclusion is required before
+  claiming CI green. Push and GitHub CI observation remain operator actions.
 - S24 live PostgreSQL restore assertions require `S24_REAL_POSTGRES_RESTORE=1` (set by the
   CI `backup-restore` job; see [`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md)). Local
   real PostgreSQL S24 backup/restore verification was observed on 2026-12-16; the CI job
@@ -154,8 +155,12 @@ attempts Compose teardown; a teardown failure overrides a successful test run an
 masked. Every path is quoted through a `compose()` helper so workspace paths with spaces
 work. The Playwright Chromium install is not masked: `if ! npx playwright install chromium`
 prints a clear error telling you to run `make e2e-deps` and exits non-zero (no `|| true`);
-CI (`make e2e-deps` before `make e2e`) and `scripts/fresh_clone_test.sh` install browser/OS
-dependencies first.
+CI (`make e2e-deps` before `make e2e`) and `scripts/fresh_clone_test.sh` install
+browser/OS dependencies first. `make e2e-deps` always installs Chromium non-root
+(fail-closed) and attempts OS-dependency elevation only when root, passwordless sudo (CI)
+or an interactive sudo/su terminal is available; otherwise it prints the manual command
+and Playwright still fails closed at launch if required shared libraries are missing
+(ADR 0038).
 
 Commands (from the repository root; CI uses the same Make targets):
 
@@ -181,7 +186,7 @@ make compose-check          # docker compose config (or YAML fallback)
 make security-tools         # one-time pinned scanner binary provisioning (SHA-256 verified)
 make security               # scanners/SBOM/allowlist gate (CI=true never skips)
 make build-images           # build renovation-backend:ci / renovation-frontend:ci for scans
-make e2e-deps               # install Playwright Chromium + OS deps (CI and fresh-clone run before make e2e)
+make e2e-deps               # install Playwright Chromium (non-root) + OS deps when elevation is available (ADR 0038; run before make e2e)
 make e2e                    # Compose test/e2e stack + Playwright + axe sweep
 make ci                     # lint, typecheck, layers, test-backend, test-frontend,
                             # schema-check, compose-check, check-register, check-production,
@@ -200,12 +205,63 @@ cd frontend && npx vitest run
 cd frontend && npm run test:coverage
 ```
 
-### Fresh-clone verification instructions
+### Fresh-clone verification instructions and observed result
 
-The repository commits `scripts/fresh_clone_test.sh` (ADR 0034). Status on 2026-12-16:
-**script committed, execution pending.** It clones committed `HEAD` (or `--ref`), so it must
-be run after the first Phase 15 commit; no fresh-clone pass is claimed until it is executed
-and recorded.
+The repository commits `scripts/fresh_clone_test.sh` (ADRs 0034, 0038). **Observed result
+(2026-12-16): PASS, exit 0** from commit
+`ae7e86205c1eedfb7872e002f21b223e4a3a81877145f14d01285da2b74cc5fb` (`ae7e862`, Phase 15
+plus the ADR 0038 `e2e-deps` fix).
+
+Exact command (run from the repository root, 2026-12-16 23:51:57Z → 23:57:13Z):
+
+```sh
+./scripts/fresh_clone_test.sh --source "$PWD" --ref HEAD \
+  --workdir /home/gekko/fresh-clone-phase15-20261216 --keep-workdir
+```
+
+Observed phases:
+
+1. Cloned committed `HEAD` (`ae7e862…`) into the empty workdir with no `.env`, `.tools`,
+   `.venv` or `node_modules`; `make setup` copied `.env.example` → `.env`, ran frozen
+   `uv sync` (90 packages; uv 0.13.15, Python 3.13.18) and `npm ci` (694 packages; Node
+   v24.11.0/npm 11.6.1).
+2. Dev stack (`compose.yaml` + `compose.dev.yaml`, project
+   `renovation-fresh-clone-20261216235157-27144-dev`) started detached, all services
+   healthy, `http://localhost:3000/healthz` passed at 23:52:36Z.
+3. `manage.py migrate` applied all migrations (including
+   `accounts.0002_alter_securityevent_event_type`) and `seed_demo` created fictional demo
+   data (`project='DEMO: Fictional Renovation'`, `order=PO-0001`, `delivery=received`,
+   `revision=1`).
+4. Dev stack torn down (containers, volumes and network removed) at 23:52:46Z.
+5. `make e2e-deps` exited 0: Chromium install succeeded non-root; the Playwright OS
+   dependency dry-run was unavailable / reported optional packages missing and no
+   non-interactive elevation was available, so the target printed the manual command
+   (ADR 0038). Chromium still launched and passed the suite.
+6. `make e2e` in the second isolated project
+   (`renovation-fresh-clone-20261216235157-27144-e2e`) **passed 20 Playwright tests in
+   2.2m** (all journeys, both every-route axe sweep tests, auth and healthz); teardown
+   removed containers, network and volumes; script printed `fresh-clone verification
+   PASSED` at 23:57:13Z and the cleanup trap reported `e2e stack inspected/torn down`.
+7. Post-run cleanup verified: `docker compose ls -a` empty, `docker ps -a` empty, no
+   `renovation*` volumes or networks, port 3000 free.
+
+Evidence retained: workdir `/home/gekko/fresh-clone-phase15-20261216` (clone checkout +
+`fresh_clone_test.log`, 1094 lines / 47,687 bytes); combined console transcript
+`/home/gekko/fresh-clone-phase15-20261216-console.log`. The workdir is under `/home/gekko`
+because this environment's Flatpak terminal delegates Docker through `host-spawn` and the
+host daemon cannot read the sandbox-private `/tmp` (an earlier attempt with a `/tmp`
+workdir failed at `--env-file` resolution before stack startup — environmental, not a
+repository defect).
+
+First attempt failure (honest record): the first run from commit `7aa0a67` passed phases
+1–5 but failed phase 6/7 `make e2e-deps` with exit 2 and `Failed to install browsers /
+Error: spawn su ENOENT`: Playwright `install --with-deps` unconditionally escalates via
+`sudo`/`apt-get`, unavailable in the non-interactive sandbox terminal and requiring a
+password on the host. Fixed in `ae7e862` (ADR 0038) by splitting the non-root,
+fail-closed Chromium install from OS dependency installation attempted only when
+elevation is available; the rerun from `ae7e862` passed.
+
+To rerun on another host (port 3000 must be free; host prerequisites below):
 
 ```sh
 scripts/fresh_clone_test.sh [--source PATH_OR_URL] [--ref REF] [--workdir DIR] [--keep-workdir]
@@ -224,8 +280,8 @@ clone), and port 3000 free. The script:
    Compose project name, waits for `http://localhost:3000/healthz`, and runs `migrate` plus
    `manage.py seed_demo` through the backend service (development/test only; fictional data);
 4. tears the dev stack down (teardown failures are never masked), runs `make e2e-deps`
-   (Playwright Chromium + OS dependencies), then `make e2e` in a second isolated project so
-   the e2e stack starts from a clean database;
+   (non-root Chromium plus OS dependencies when elevation is available, ADR 0038), then
+   `make e2e` in a second isolated project so the e2e stack starts from a clean database;
 5. always attempts teardown for both stacks and exits non-zero on any failure (teardown or
    browser-install failures override a successful test run), keeping an auto-created workdir
    on failure for diagnosis.
