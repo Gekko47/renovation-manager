@@ -99,22 +99,26 @@ backend suite and add/update them for every list endpoint.
   `REQUIRE_CLAMAV=1`, or `CI=true` with `SCAN_BACKEND=clamav`) the integration EICAR test
   **fails instead of skipping** on `ScannerUnavailable`, so an unhealthy/misconfigured
   scanner cannot produce a false pass; outside CI/required mode it still skips honestly
-  when no scanner is reachable. The GitHub CI `integration` job has **not** been observed
-  for this tree, and production operator verification is still required (see
-  [`BLOCKERS.md`](BLOCKERS.md) and [`HANDOVER.md`](HANDOVER.md)).
-- **GitHub CI has not been observed for the Phase 15 tree.** Local runs of `make ci`
-  (backend **1880 passed / 8 skipped**, frontend **187**, **94.34 %/99 %** coverage,
-  **76.9 %** frontend lines, register **26/26, 236 occurrences**, `CI=1 make security`
-  exit 0 with 14/14 allowlist entries matched after image refresh and allowlist
-  severity-rank hardening), full `make e2e` (**20 passed**, 2.4m, including both
-  every-route axe sweep tests) and scripted fresh-clone verification from commit
-  `ae7e862` (**20 passed**, 2.2m, exit 0; see below) are recorded in
-  [`PROGRESS.md`](PROGRESS.md); a real run ID/head/conclusion is required before
-  claiming CI green. Push and GitHub CI observation remain operator actions.
+  when no scanner is reachable. The GitHub CI `integration` job succeeded in observed
+  run #21 (head `deda1b1`, ADR 0039); production operator verification is still required
+  (see [`BLOCKERS.md`](BLOCKERS.md) and [`HANDOVER.md`](HANDOVER.md)).
+- **GitHub CI run #21 observed failure; fix-run observation pending.** Run #21
+  (`49938703249`, head `deda1b1`) had 6/9 jobs succeed (`lint-typecheck-layers`,
+  `test-frontend`, `schema-check`, `integration`, `backup-restore`, `security`) and 3
+  fail: `compose-check` and `test-backend` on the same Compose rendered-bind assertion,
+  and `e2e` on the invalid-invite `role="alert"` strict-mode locator collision with
+  Next.js's empty route announcer. Both test-only causes were fixed (ADR 0039), and local
+  `make ci` (backend **1880 passed / 8 skipped**, frontend **187**, **94.34 %/99 %**
+  coverage, **76.9 %** frontend lines, register **26/26, 236 occurrences**, `make security`
+  PASS 14/14) and full `make e2e` (**20 passed**, 2.2m, including both every-route axe
+  sweep tests) passed again before push. The pushed fix run must be observed before
+  claiming CI green; scripted fresh-clone verification from commit `ae7e862` (**20 passed**,
+  2.2m, exit 0; see below) remains a local observation recorded in
+  [`PROGRESS.md`](PROGRESS.md).
 - S24 live PostgreSQL restore assertions require `S24_REAL_POSTGRES_RESTORE=1` (set by the
   CI `backup-restore` job; see [`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md)). Local
-  real PostgreSQL S24 backup/restore verification was observed on 2026-12-16; the CI job
-  remains unobserved.
+  real PostgreSQL S24 backup/restore verification was observed on 2026-12-16 and the CI
+  `backup-restore` job succeeded in observed run #21 (head `deda1b1`).
 - Local security scanning semantics: `make security` provisions nothing itself (run
   `make security-tools` once), skips genuinely missing scanners with an explicit message
   only outside CI, and treats missing tools/skips/errors/unallowlisted high or critical
@@ -364,3 +368,4 @@ Keyboard walkthrough results and automated checks:
 - **Capture and scanner path:** Capture requires an explicit button activation to request camera permission; the file-input path (`setInputFiles` with a fictional fixture image) and manual GTIN/name entry are keyboard operable, and the route sweep covers `/projects/[id]/capture` at desktop and 360px. Error and permission-denial states are announced in the same alert/status regions as the forms.
 - **Verification commands:** `make e2e` runs the full Playwright suite (including the sweep) against the test stack; a focused run is `cd frontend && PLAYWRIGHT_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/a-axe-sweep.spec.ts`. The scan is deterministic fictional data and does not assert real ClamAV/network behaviour.
 - **Observed (2026-12-16):** focused Compose e2e run of `a-axe-sweep.spec.ts` passed **2 Playwright tests** (public pages + `/healthz`; all 23 authenticated project routes + valid invitation signed-out/signed-in) at 1280×900 and 360×740 with zero axe violations, no horizontal overflow and the skip-link/focus assertions above.
+- **CI locator fix (ADR 0039, 2026-12-17):** in GitHub CI run #21 the public sweep's invalid-invite readiness check hit a strict-mode violation because unfiltered `getByRole("alert")` matched both the page error alert and Next.js's empty `#__next-route-announcer__` alert; the locator now filters by the error message `Invitation link is invalid or expired.`. Local `make e2e` after the fix passed **20 Playwright tests (2.2m)** including both axe-sweep tests.

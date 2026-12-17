@@ -430,14 +430,15 @@ marker, create it with the entrypoint override described in [`DEPLOYMENT.md`](DE
   Do not claim live PostgreSQL restore verification from a SQLite-only local run.
 - Local real PostgreSQL S24 verification was observed on 2026-12-16 in the final-review
   fix pass (backup → scratch restore → `verify_restore` with real PostgreSQL). The GitHub
-  CI `backup-restore` job for this tree remains unobserved until the operator pushes.
+  CI `backup-restore` job succeeded in observed run #21 (head `deda1b1`, ADR 0039).
 - The CI `backup-restore` job (`.github/workflows/ci.yml`) runs against
   `postgres:17.4-alpine` with matching PostgreSQL 17 client tools
   (`make install-pg-client-17`), sets `S24_REAL_POSTGRES_RESTORE=1`, migrates, runs
   `make seed-demo` (fictional data plus media fixture under `MEDIA_ROOT`), then
   `make backup`, `make restore-test`, and `make test-s24` with an artifact upload of the
-  backup bundle. **GitHub CI for the Phase 15 tree has not been observed locally; record
-  the real run ID/head/conclusion in `docs/PROGRESS.md` when observed.**
+  backup bundle. Run #21 (`49938703249`, head `deda1b1`) observed the `backup-restore` job
+  **success**; the fix-run conclusion for the CI-corrected tree is pending observation in
+  ADR 0039/PROGRESS.
 
 ## 8. Operator backup schedule, retention and key custody (suggestions)
 

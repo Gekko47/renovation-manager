@@ -72,7 +72,9 @@ the agent has not independently observed that run. Evidence must remain honest.
    install from OS dependency elevation; the rerun from `ae7e862` passed. Exact
    observed commands, output, commit SHA and date are recorded in
    `docs/PROGRESS.md` and `docs/TESTING.md`; any failed step still fails the
-   verification. GitHub CI for these commits remains unobserved (no push).
+   verification. GitHub CI for these commits was unobserved at the time; later
+   observation of run #21 (head `deda1b1`) and the test-only CI fix are
+   recorded in ADR 0039.
 2. **Release tags.** Only after every gate and review passes (`make ci`,
    `make e2e`, `make security`, restore test, fresh-clone verification,
    `check_register`, coverage gates, schema/migrations/layers and the §0.6/§16
@@ -83,8 +85,12 @@ the agent has not independently observed that run. Evidence must remain honest.
    Status (2026-12-16): local gates passed (`make ci`, full `make e2e` 20
    passed, fresh-clone from `ae7e862` 20 passed in 2.2m, local restore/security
    observations); lightweight tags `phase-15` and `v1.0.0-rc1` were created
-   locally on the final docs-evidence commit. Nothing was pushed; GitHub CI
-   observation remains an operator action (decision 3).
+   locally on the final docs-evidence commit. Status (2026-12-17): `main` and
+   both tags were pushed; GitHub CI run #21 (`49938703249`, head `deda1b1` =
+   tag commit) was observed **failure** on 3 jobs from test-only defects fixed
+   in a later commit on `main` (ADR 0039). The published tags were not moved;
+   the fix-run observation and any tag/release decision remain with the
+   operator (decision 3).
 3. **Push and CI observation rule.** The agent never claims observed GitHub
    green without a real observed run ID, head SHA and conclusion. The operator
    pushes `main` and tags and observes GitHub CI; once observed, the run ID,

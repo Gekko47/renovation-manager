@@ -384,21 +384,24 @@ operator must still verify the runtime environment before exposing the service:
 - The pinned `clamav/clamav:1.4.7` image was verified locally in the final-review fix pass:
   its `clamdcheck.sh` healthcheck passed and an EICAR scan through the backend returned the
   expected infected verdict. The GitHub CI `integration` job (which sets
-  `REQUIRE_CLAMAV=1` so an unavailable scanner fails rather than skips) has not been
-  observed for this tree; before relying on production scanning, start the `scan` profile,
-  confirm `clamdcheck.sh` is healthy and confirm clean/EICAR verdicts through the backend.
-  Fail-closed scanning bounds the worst case (stuck `pending_scan`, never unscanned
-  serving). See [`BLOCKERS.md`](BLOCKERS.md).
+  `REQUIRE_CLAMAV=1` so an unavailable scanner fails rather than skips) succeeded in
+  observed run #21 (head `deda1b1`); before relying on production scanning, start the
+  `scan` profile, confirm `clamdcheck.sh` is healthy and confirm clean/EICAR verdicts
+  through the backend. Fail-closed scanning bounds the worst case (stuck `pending_scan`,
+  never unscanned serving). See [`BLOCKERS.md`](BLOCKERS.md).
 - Phase 15 local verification is recorded in [`PROGRESS.md`](PROGRESS.md) (latest local
   `make ci`: backend 1880 passed / 8 skipped, 94.34 % overall / 99 % required paths,
   frontend 187 passed / 76.9 % lines, register 26/26 with 236 occurrences; full `make e2e`
   20 passed in 2.4m; scripted fresh-clone verification from commit `ae7e862` PASS exit 0
   with 20 e2e tests in 2.2m and cleanup verified; local real PostgreSQL S24 backup/restore
-  verification observed). Phase 15 commits and lightweight tags `phase-15`/`v1.0.0-rc1`
-  exist locally only (not pushed). GitHub CI for the release commit, push, real
-  `DB_MODE=compose` backup/restore integration and production ClamAV verification remain
-  operator actions/unobserved. Do not claim CI-verified release status before a real
-  run ID/head/conclusion is recorded.
+  verification observed). `main` and lightweight tags `phase-15`/`v1.0.0-rc1` were pushed
+  (tags at `deda1b1`). GitHub CI run #21 (`49938703249`, head `deda1b1`) observed failure
+  on 3 jobs (`compose-check`, `test-backend`, `e2e`) with `security`, `integration`,
+  `backup-restore`, `schema-check`, `test-frontend` and `lint-typecheck-layers` green;
+  test-only root causes were fixed on `main` (ADR 0039) and the fix-run conclusion is
+  pending observation. Real `DB_MODE=compose` backup/restore integration and production
+  ClamAV verification remain operator actions/unobserved. Do not claim CI-verified release
+  status before the fix-run real run ID/head/conclusion is recorded.
 - Residual Debian 12 base-image advisories with no fixed bookworm package are narrowly
   allowlisted until 2027-01-15. Review [`security-allowlist.md`](security-allowlist.md)
   before deployment and rebuild images after Debian publishes fixes.

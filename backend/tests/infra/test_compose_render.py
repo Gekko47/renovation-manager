@@ -611,7 +611,13 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
         assert volume.get("type") == "bind", name
         assert volume.get("source") == "/srv/renovation-media-placeholder", name
         assert volume.get("target") == "/data/media", name
-        assert (volume.get("bind") or {}).get("create_host_path") is False, name
+        # Compose versions differ in their rendered JSON: some emit
+        # {"create_host_path": false}, others elide the false field and emit {}.
+        # The raw YAML assertion above pins create_host_path: false in the
+        # example itself; rendered output must never enable host-path creation.
+        bind = volume.get("bind") or {}
+        assert set(bind) <= {"create_host_path"}, (name, bind)
+        assert bind.get("create_host_path", False) is False, name
     for name in ("db", "redis", "frontend", "beat", "worker-imports", "clamav"):
         for volume in media["services"][name].get("volumes") or []:
             assert volume.get("type") != "bind", f"{name} unexpectedly has bind mount"

@@ -151,9 +151,10 @@ docker compose exec backend python manage.py verify_media --write-manifest /tmp/
    reaches `ready`; use `verify_media` if database/media consistency is in doubt. The
    pinned `clamav/clamav:1.4.7` image was verified locally in the Phase 15 final-review
    fix pass (`clamdcheck.sh` healthcheck passed and an EICAR scan returned the infected
-   verdict); the GitHub CI `integration` job (with `REQUIRE_CLAMAV=1`) remains unobserved
-   for this tree, so still verify clean/EICAR verdicts in your production deployment
-   before relying on production scanning (see [`BLOCKERS.md`](BLOCKERS.md)).
+   verdict); the GitHub CI `integration` job (with `REQUIRE_CLAMAV=1`) succeeded in
+   observed run #21 (head `deda1b1`), so still verify clean/EICAR verdicts in your
+   production deployment before relying on production scanning (see
+   [`BLOCKERS.md`](BLOCKERS.md)).
 
 ## 5. Audit, history and read-only guarantees
 

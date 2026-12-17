@@ -16,26 +16,30 @@ Related documents: [`DEPLOYMENT.md`](DEPLOYMENT.md), [`BACKUP_AND_RECOVERY.md`](
 
 ## 1. Release commit, tags and GitHub CI observation (operator only)
 
-The Phase 15 implementation and documentation work are committed locally on `main`:
+The Phase 15 implementation and documentation work are committed and pushed on `main`:
 `7aa0a67` (implementation, final-review fixes and docs), `ae7e862` (`make e2e-deps` local
-elevation fix, ADR 0038) and the docs-evidence commit carrying this update. Local
-lightweight tags `phase-15` and `v1.0.0-rc1` were created on that final commit alongside
-the existing `phase-0`…`phase-14` tags. **Nothing has been pushed.** The operator reviews,
-pushes `main` and the tags, and observes GitHub CI; the agent never pushes and never
-claims unobserved GitHub CI success.
+elevation fix, ADR 0038), `deda1b1` (docs evidence) and `531ecc9` (README rewrite), plus the
+CI run #21 fix commit (ADR 0039). Lightweight tags `phase-15` and `v1.0.0-rc1` are on
+`origin` at `deda1b1` (the run #21 head) and were not moved by the CI fix. GitHub CI run
+#21 (`49938703249`, head `deda1b1`) was observed **failure**: 6/9 jobs succeeded
+(`lint-typecheck-layers`, `test-frontend`, `schema-check`, `integration`, `backup-restore`,
+`security`) and 3 failed (`compose-check`, `test-backend`, `e2e`) from test-only defects
+fixed on `main` in ADR 0039. The resulting fix-run outcome is pending observation at the
+time of writing; never claim green until observed.
 
 Operator checklist:
 
 - [ ] Review the release diff, `docs/PROGRESS.md` final report, `docs/SECURITY.md`,
   `docs/TESTING.md`, this handover and `CHANGELOG.md`; confirm the §16 definition-of-done
   status honestly.
-- [ ] Confirm the local release commit and lightweight tags `phase-15` and `v1.0.0-rc1`
-  point at the verified commit per ADR 0034 (created after local gates, fresh-clone
-  verification and review passed; only recreate tags if you deliberately rewrite history).
-- [ ] Push `main` and the tags to the repository remote, then observe the GitHub Actions
-  `CI` workflow run for that exact head SHA. Record the real run ID, head SHA and
-  conclusion (and per-job results) in `docs/PROGRESS.md`; do not claim CI green from a
-  clean-clone simulation or an earlier run.
+- [ ] Decide the release-tag action: `phase-15` and `v1.0.0-rc1` point at `deda1b1`, whose
+  CI run #21 failed, while the fix is on a later `main` commit. Only move/re-create tags if
+  you deliberately accept rewriting published tags; otherwise tag the green fix commit as a
+  new release candidate.
+- [ ] Observe the GitHub Actions `CI` workflow run for the fix commit's head SHA and record
+  the real run ID, head SHA and conclusion (and per-job results) in
+  `docs/PROGRESS.md`/ADR 0039; do not claim CI green from a clean-clone simulation or an
+  earlier run.
 - [ ] If any job fails, attach the real failed job log and fix the cause without weakening
   tests/gates; re-run and observe the new run. CI must remain green on the release commit.
 
@@ -117,10 +121,10 @@ entrypoint override until the marker exists (see [`DEPLOYMENT.md`](DEPLOYMENT.md
 The pinned `clamav/clamav:1.4.7` image was exercised locally in the Phase 15 final-review
 fix pass: its official `clamdcheck.sh` healthcheck passed and an EICAR scan through the
 backend returned the expected infected verdict (see [`PROGRESS.md`](PROGRESS.md)). The
-GitHub CI `integration` job for this tree (which sets `REQUIRE_CLAMAV=1` so an unavailable
-scanner fails instead of skipping) has not been observed until the operator pushes, and
-production scanner verification remains an operator step (see [`BLOCKERS.md`](BLOCKERS.md)).
-Fail-closed scanning ensures a misconfigured or unreachable scanner leaves assets
+GitHub CI `integration` job (which sets `REQUIRE_CLAMAV=1` so an unavailable scanner fails
+instead of skipping) succeeded in observed run #21 (head `deda1b1`); production scanner
+verification remains an operator step (see [`BLOCKERS.md`](BLOCKERS.md)). Fail-closed
+scanning ensures a misconfigured or unreachable scanner leaves assets
 `pending_scan`/rejected rather than served unscanned, but the operator must verify the
 real scanner in their deployment before relying on it:
 
@@ -133,9 +137,9 @@ real scanner in their deployment before relying on it:
   assets process normally. If you cannot verify the scanner, do not claim real-ClamAV
   verification; record the blocker.
 - [ ] Observe the GitHub CI `integration` job (real PostgreSQL/Redis/ClamAV service) for the
-  release commit, or run `make test-integration` against a real PostgreSQL/Redis/ClamAV
-  environment and record the result. Real ClamAV remains unverified until one of these is
-  actually observed.
+  green fix commit (run #21 succeeded for head `deda1b1`; the fix-run conclusion is pending),
+  or run `make test-integration` against a real PostgreSQL/Redis/ClamAV environment and
+  record the result. Production deployment ClamAV verification remains an operator step.
 
 ## 6. Backups, offsite copies and restore drills (operator only)
 
@@ -304,9 +308,12 @@ in `docs/PROGRESS.md`.
 
 ## 12. Known limitations/blockers at handover
 
-- **GitHub CI for Phase 15 not observed:** the release commit and tags exist locally but
-  have not been pushed by the agent; CI green must be observed and recorded by the operator
-  (`docs/PROGRESS.md`, `docs/BLOCKERS.md`). Local `make ci`/`make security`/fresh-clone
+- **GitHub CI run #21 failed; fix-run observation pending:** run #21 (`49938703249`, head
+  `deda1b1`) observed 6/9 jobs green including `security`, `integration` and
+  `backup-restore`, and 3 failures (`compose-check`, `test-backend`, `e2e`) from test-only
+  defects fixed on `main` (ADR 0039). The pushed fix run must be observed green before
+  claiming CI-verified release status; tags `phase-15`/`v1.0.0-rc1` still point at
+  `deda1b1` (`docs/PROGRESS.md`, ADR 0039). Local `make ci`/`make security`/fresh-clone
   observations are not substitutes.
 - **Fresh-clone verification observed locally (not yet on the operator host):**
   `scripts/fresh_clone_test.sh` passed from commit `ae7e862` on 2026-12-16 (exit 0; 20
@@ -314,17 +321,19 @@ in `docs/PROGRESS.md`.
   `/home/gekko/fresh-clone-phase15-20261216/fresh_clone_test.log`). The operator may re-run
   the same command on the deployment/review host; no GitHub CI evidence exists for it.
 - **Real ClamAV:** the pinned `clamav/clamav:1.4.7` image was verified locally
-  (`clamdcheck.sh` healthcheck and EICAR scan passed), but the GitHub CI `integration` job
-  is unobserved for this tree and the operator must verify the live scanner in production
-  before relying on it. Local/e2e default stacks still use `eicar_stub`; CI/required mode
-  sets `REQUIRE_CLAMAV=1` so an unavailable scanner fails rather than skips.
+  (`clamdcheck.sh` healthcheck and EICAR scan passed) and the GitHub CI `integration` job
+  succeeded in observed run #21 (head `deda1b1`); the operator must still verify the live
+  scanner in production before relying on it. Local/e2e default stacks still use
+  `eicar_stub`; CI/required mode sets `REQUIRE_CLAMAV=1` so an unavailable scanner fails
+  rather than skips.
 - **Local `make ci` counts:** the latest local observed run was backend 1880 passed /
   8 skipped (94.34 % overall / 99 % required paths), frontend 187 passed / 76.9 % lines,
-  register 26/26 (236 occurrences); these are local observations, not GitHub CI evidence.
-- **Full gate items still pending:** GitHub CI observation for the release commit (push
-  pending), real `DB_MODE=compose` backup/restore integration and production ClamAV
-  verification remain pending; full `make e2e` (20 passed, 2.4m) and fresh-clone
-  verification (20 passed, 2.2m, commit `ae7e862`) are observed locally.
+  register 26/26 (236 occurrences); these are local observations, not substitutes for the
+  pending fix-run CI observation.
+- **Full gate items still pending:** observation of the pushed fix CI run (ADR 0039), real
+  `DB_MODE=compose` backup/restore integration and production ClamAV verification remain
+  pending; full `make e2e` (20 passed, 2.4m) and fresh-clone verification (20 passed, 2.2m,
+  commit `ae7e862`) are observed locally.
 - **Residual Debian 12 base-image advisories:** 13 distinct high/critical advisories with no
   fixed bookworm package are narrowly allowlisted per CVE through 2027-01-15 (plus one
   path-scoped synthetic gitleaks test-fixture entry through 2027-06-16). Rebuild images after

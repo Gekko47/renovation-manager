@@ -166,8 +166,11 @@ upgrades applied at build time, runtime pip/ensurepip removed) and
 upgrades applied at build time, npm/corepack removed from the standalone
 runtime stage). Both Dockerfiles now declare `HEALTHCHECK`. `CI=1 make security`
 passed against those images: result **PASS**, 14/14 allowlist entries matched,
-0 unused, 0 errors. `make security` in local mode also passed. GitHub CI is
-**not** claimed green for this tree.
+0 unused, 0 errors. `make security` in local mode also passed. GitHub CI run #21
+(`49938703249`, head `deda1b1`) observed the `security` job **success** with 14/14
+allowlist matches; overall run #21 failed on 3 unrelated jobs fixed in ADR 0039,
+and the resulting fix-run conclusion is pending observation (never claimed green
+until observed).
 
 | Scanner | Version | Observed result | Findings and disposition |
 |---|---|---|---|
@@ -200,12 +203,13 @@ Recorded locally for the release-candidate tree (not GitHub CI — see the limit
   matched, 0 unused, 0 errors) with severity-rank enforcement and its deterministic tests;
   SBOMs are written under `security-reports/sbom/` and are gitignored, not committed.
 - Local real PostgreSQL S24 backup/restore verification was observed (backup → scratch
-  restore → `verify_restore`); the GitHub CI `backup-restore` job remains unobserved.
+  restore → `verify_restore`); the GitHub CI `backup-restore` job succeeded in observed
+  run #21 (head `deda1b1`).
 - The pinned `clamav/clamav:1.4.7` image was verified live locally: the official
   `clamdcheck.sh` healthcheck passed and an EICAR scan through the backend returned the
   expected infected verdict. The CI `integration` job pins the same image, uses the same
-  healthcheck and sets `REQUIRE_CLAMAV=1` (fail-not-skip), but has **not** been observed
-  for this tree.
+  healthcheck and sets `REQUIRE_CLAMAV=1` (fail-not-skip), and succeeded in observed
+  run #21 (head `deda1b1`).
 - The route-enumerated axe sweep (`frontend/tests/e2e/a-axe-sweep.spec.ts`, 2 tests
   covering public pages and all enumerated authenticated project routes at desktop and
   360 px) passed in the Compose e2e stack; full `make e2e` was also observed locally exit 0
@@ -217,12 +221,15 @@ Recorded locally for the release-candidate tree (not GitHub CI — see the limit
   `/home/gekko/fresh-clone-phase15-20261216/fresh_clone_test.log`. The first attempt from
   `7aa0a67` failed only in `make e2e-deps` (non-interactive `sudo`/`apt-get`, `spawn su
   ENOENT`); fixed in `ae7e862` (ADR 0038) without lowering the CI passwordless-sudo path.
-- **Not observed/claimed:** GitHub CI has not been observed for the Phase 15 commits; they
-  and the lightweight `phase-15`/`v1.0.0-rc1` tags exist locally only (not pushed). Real
+- **GitHub CI observation (2026-12-17):** `main` and tags `phase-15`/`v1.0.0-rc1` were
+  pushed; run #21 (`49938703249`, head `deda1b1`) observed **failure** overall with 6/9 jobs
+  succeeding (`security`, `integration`, `backup-restore`, `schema-check`, `test-frontend`,
+  `lint-typecheck-layers`) and 3 failing from test-only defects (`compose-check`,
+  `test-backend`, `e2e`); root causes and fixes are in ADR 0039. The resulting pushed fix
+  run observation is pending; do not claim green until observed. Real
   `DB_MODE=compose` backup/restore integration and production ClamAV deployment verification
-  remain pending/unobserved; the operator-confirmed previous CI run had no run ID supplied.
-  See [`PROGRESS.md`](PROGRESS.md), [`TESTING.md`](TESTING.md) and
-  [`BLOCKERS.md`](BLOCKERS.md).
+  remain pending/unobserved. See [`PROGRESS.md`](PROGRESS.md), [`TESTING.md`](TESTING.md)
+  and [`BLOCKERS.md`](BLOCKERS.md).
 
 ### Related Phase 15 gate status
 
@@ -274,8 +281,8 @@ Recorded locally for the release-candidate tree (not GitHub CI — see the limit
   against `postgres:17.4-alpine` with matching PostgreSQL 17 client tools,
   migrates, runs `seed_demo` (fictional data + media fixture), then `make
   backup`, `make restore-test` and `make test-s24` with
-  `S24_REAL_POSTGRES_RESTORE=1`, uploading the backup bundle artifact (GitHub CI
-  observation pending).
+  `S24_REAL_POSTGRES_RESTORE=1`, uploading the backup bundle artifact; it
+  succeeded in observed GitHub CI run #21 (head `deda1b1`).
 - **S22 Compose (ADR 0033):** `make compose-check` and `make test-infra` run
   the S22 render/hardening tests for `compose.yaml` (no published ports, no
   privileged/host network/Docker socket, non-root/read-only/cap_drop/
@@ -335,8 +342,8 @@ Limitations and follow-ups recorded honestly:
   pins the same 1.4.7 image and sets `REQUIRE_CLAMAV=1`, so
   `test_s12_clamav_integration_eicar` fails (not skips) when the real scanner is
   required/CI and unavailable. Unit/e2e default stacks still use `eicar_stub`.
-  The GitHub CI `integration` job has **not** been observed for this tree, and
-  the operator must still verify the scanner in production before relying on
+  The GitHub CI `integration` job succeeded in observed run #21 (head `deda1b1`),
+  and the operator must still verify the scanner in production before relying on
   it (see `docs/BLOCKERS.md` and `docs/HANDOVER.md`).
 - **Local SQLite fallback (ADR 0005):** local `make ci` may run on SQLite and
   skips PostgreSQL row-lock tests honestly; CI runs `test-backend` and

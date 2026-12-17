@@ -177,7 +177,12 @@ const PUBLIC_ROUTES: RouteCase[] = [
     name: "invite invalid token",
     path: "/invite/not-a-real-invitation-token",
     ready: async (page) => {
-      await expect(page.getByRole("alert")).toBeVisible();
+      // Filter by message: Next.js also mounts an empty route-announcer alert
+      // (id="__next-route-announcer__"), so an unfiltered role selector is
+      // ambiguous in strict mode.
+      await expect(
+        page.getByRole("alert").filter({ hasText: "Invitation link is invalid or expired." }),
+      ).toBeVisible();
     },
   },
 ];

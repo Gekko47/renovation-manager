@@ -5,21 +5,25 @@
 - Dependency findings: `djangorestframework` upgraded 3.16.1 → 3.18.3 (`backend/pyproject.toml` + `backend/uv.lock`); `pip-audit` and Trivy filesystem scans now report 0 findings and all 8 DRF allowlist rows were removed. OpenAPI/frontend types regenerated via `make schema` (`backend/openapi.yaml` + `frontend/src/lib/api/schema.d.ts`) with one added read-only `default: true` on `is_exclusive`.
 - Observed locally 2026-12-16: `make ci` exit 0 (latest after final-review fixes: backend 1880 passed, 8 skipped, 94.34% overall / 99% required-path coverage; frontend 187 passed, 76.9% lines; register 26/26 with 236 occurrences; lint/typecheck/layers/schema-check/compose-check/check-register/check-production/migrations-check/security all clean), `make build-images` exit 0, `CI=1 make security` PASS with 14/14 allowlist entries matched and 0 unused/errors. GitHub CI is NOT claimed green.
 
-## OPEN 2026-12-16 — Phase 15 release push/CI observation and remaining operator checks
-- What: Phase 15 is committed locally on `main` (`7aa0a67`, `ae7e862` `e2e-deps` fix, plus
-  the docs-evidence commit) with lightweight tags `phase-15` and `v1.0.0-rc1`; **no push was
-  performed** and GitHub CI for these commits has not been observed (the operator-confirmed
-  previous CI green had no run ID supplied). Local fresh-clone verification from `ae7e862`
-  passed (exit 0; 20 Playwright tests in 2.2m; cleanup verified; log
+## OPEN 2026-12-17 — Phase 15 CI run #21 fix-run observation and remaining operator checks
+- What: `main` and lightweight tags `phase-15`/`v1.0.0-rc1` were pushed; tags are on
+  `deda1b1`. GitHub CI run #21 (`49938703249`, head `deda1b1`) was observed **failure**:
+  6/9 jobs succeeded (`lint-typecheck-layers`, `test-frontend`, `schema-check`,
+  `integration`, `backup-restore`, `security`) and 3 failed (`compose-check`,
+  `test-backend`, `e2e`) from test-only defects. Both causes were fixed on `main` in the
+  CI run #21 fix commit (ADR 0039); local `make ci` and full `make e2e` (20 passed, 2.2m)
+  passed again before push. Local fresh-clone verification from `ae7e862` passed (exit 0;
+  20 Playwright tests in 2.2m; cleanup verified; log
   `/home/gekko/fresh-clone-phase15-20261216/fresh_clone_test.log`).
-- Impact: GitHub CI, the CI `backup-restore`/`integration`/`security`/`e2e` jobs, real
-  `DB_MODE=compose` backup/restore integration and production ClamAV deployment verification
-  remain unobserved; §16's CI-workflow-green box stays unchecked. The 13 residual Debian 12
-  high/critical advisories remain narrowly allowlisted to 2027-01-15.
-- Workaround / operator action: push `main` and both tags, observe the GitHub Actions `CI`
-  run for the release head SHA and record run ID/head/conclusion in `docs/PROGRESS.md`; run
-  real `DB_MODE=compose` backup/restore integration and verify the production ClamAV
-  scanner. Never claim unobserved CI green.
+- Impact: the pushed fix CI run conclusion is **pending observation**; until a green run is
+  observed, §16's CI-workflow-green box stays unchecked for the release tag (published tags
+  still point at the run #21 failing head `deda1b1`). Real `DB_MODE=compose` backup/restore
+  integration and production ClamAV deployment verification remain unobserved/open. The 13
+  residual Debian 12 high/critical advisories remain narrowly allowlisted to 2027-01-15.
+- Workaround / operator action: observe the GitHub Actions `CI` run for the fix commit head
+  and record run ID/head/conclusion in `docs/PROGRESS.md`/ADR 0039; decide whether to move
+  the published tags or publish a new release tag; run real `DB_MODE=compose` backup/restore
+  integration and verify the production ClamAV scanner. Never claim unobserved CI green.
 
 ## RESOLVED 2026-12-13 — Docker daemon access + full build/up/curl verification PASS
 - Host `/etc/group` now lists `gekko` in `docker` (`docker:x:129:gekko`), but the long-lived host session predates the addition (`id`/`groups` via host-spawn still show no `docker`). Plain `docker info` still exits 1 `permission denied ... unix:///var/run/docker.sock` (socket `srw-rw---- root:docker`); `sudo -n` still requires a password. Working access: `host-spawn sg docker -c 'docker info'` exit 0 (server 29.1.3, Linux Mint 22.3). The gitignored local shim `.tools/bin/docker` was updated to `host-spawn sg docker -c "exec docker ..."` (not committed) so `make up/down/ci` work unchanged in the Flatpak sandbox. A fresh login would make plain `docker` work without `sg`.
@@ -38,9 +42,9 @@
 
 ## Real ClamAV verification status (opened 2026-12-14, Phase 4; updated 2026-12-16)
 - What: the INSTREAM client in `backend/apps/media/scan.py` and the `clamav` service healthcheck have now been exercised locally against the pinned `clamav/clamav:1.4.7` image (the earlier `clamav/clamav:1.4.2` tag has no runnable Docker Hub image and the old `clamdscan --ping` healthcheck syntax was unverified and has been replaced). Compose and CI now use the image's official `clamdcheck.sh` healthcheck; the CI `integration` job pins `clamav/clamav:1.4.7` and sets `REQUIRE_CLAMAV=1` so the real-ClamAV EICAR test fails instead of skipping when the scanner is required/CI and unavailable.
-- Impact: locally verified on 2026-12-16 (official `clamdcheck.sh` healthcheck passed and an EICAR scan through the backend returned the expected infected verdict). Still open for the GitHub CI `integration` job (not observed green for this tree) and for the operator's production deployment. Fail-closed design bounds the worst case: an unreachable scanner leaves assets stuck in `pending_scan` (then `rejected(scan_unavailable)`), never served unscanned.
-- Workaround / operator action: before production, bring up the `scan` profile (`docker compose --profile scan up -d clamav`), confirm the `clamdcheck.sh` healthcheck passes and that an INSTREAM scan of a clean and an EICAR file through the backend returns the expected verdicts; only then set `SCAN_BACKEND=clamav`. Observe the GitHub CI `integration` job for the release commit or run `make test-integration` against a real PostgreSQL/Redis/ClamAV environment and record the result. Until then, do not claim CI or production real-ClamAV verification beyond the local 1.4.7 live check.
-- 2026-12-16 status: local live ClamAV verification passed against `clamav/clamav:1.4.7`; GitHub CI (including the `integration` job) remains unobserved for this tree; production operator verification remains an open handover step.
+- Impact: locally verified on 2026-12-16 (official `clamdcheck.sh` healthcheck passed and an EICAR scan through the backend returned the expected infected verdict). The GitHub CI `integration` job succeeded in observed run #21 (head `deda1b1`); production deployment verification remains an operator step. Fail-closed design bounds the worst case: an unreachable scanner leaves assets stuck in `pending_scan` (then `rejected(scan_unavailable)`), never served unscanned.
+- Workaround / operator action: before production, bring up the `scan` profile (`docker compose --profile scan up -d clamav`), confirm the `clamdcheck.sh` healthcheck passes and that an INSTREAM scan of a clean and an EICAR file through the backend returns the expected verdicts; only then set `SCAN_BACKEND=clamav`. Observe the GitHub CI `integration` job for the green fix commit or run `make test-integration` against a real PostgreSQL/Redis/ClamAV environment and record the result. Until then, do not claim production real-ClamAV verification beyond the local 1.4.7 live check and the observed run #21 integration job success.
+- 2026-12-17 status: local live ClamAV verification passed against `clamav/clamav:1.4.7`; the GitHub CI `integration` job succeeded in observed run #21 (head `deda1b1`), with the fix-run observation pending; production operator verification remains an open handover step.
 
 ## Git identity
 - See PROGRESS.md for commit/tag outcome in this environment.
