@@ -24,15 +24,21 @@ async function expectNoAxeViolations(page: Page) {
 }
 
 async function uploadPhoto(page: Page, label: string) {
-  await page.getByLabel("File").setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: PNG });
+  await page
+    .getByLabel("File")
+    .setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: PNG });
   await page.getByLabel("Label").fill(label);
   await page.getByRole("button", { name: "Upload", exact: true }).click();
   // Processed (ready) assets show a Download link; pending shows Processing…
   await expect(page.getByText(label)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Download" }).first()).toBeVisible({ timeout: 15_000 });
+  await expect(
+    page.getByRole("link", { name: "Download" }).first(),
+  ).toBeVisible({ timeout: 15_000 });
 }
 
-test("phase 4 journey 3: upload -> processed, room/requirement photos, files library", async ({ page }) => {
+test("phase 4 journey 3: upload -> processed, room/requirement photos, files library", async ({
+  page,
+}) => {
   const stamp = Date.now();
   const projectName = `E2E Phase4 ${stamp}`;
   const roomName = `E2E Media Room ${stamp}`;
@@ -41,11 +47,11 @@ test("phase 4 journey 3: upload -> processed, room/requirement photos, files lib
   const reqPhotoLabel = `Requirement photo ${stamp}`;
 
   await signIn(page);
-  await expect(page).toHaveURL(/\/account/);
+  await expect(page).toHaveURL(/\/projects/);
   await page.goto("/projects");
   await page.getByLabel("Project name").fill(projectName);
   await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/?$/);
+  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/rooms\/?$/);
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(projectId).toHaveLength(36);
 
@@ -61,11 +67,11 @@ test("phase 4 journey 3: upload -> processed, room/requirement photos, files lib
 
   // Create a requirement in the room, upload a photo on its page.
   await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByLabel("Requirement name").fill(reqName);
+  await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
-  await page.getByLabel("Room (optional)").selectOption({ label: roomName });
+  await page.getByLabel("Room").selectOption({ label: roomName });
   await page.getByLabel("Quantity").fill("1");
-  await page.getByRole("button", { name: "Create requirement" }).click();
+  await page.getByRole("button", { name: "Create item" }).click();
   await page.getByRole("link", { name: reqName }).click();
   await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
   await uploadPhoto(page, reqPhotoLabel);

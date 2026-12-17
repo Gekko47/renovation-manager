@@ -1,4 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
+import { clickProjectTool } from "./project-tools";
 import { expect, test, type Page } from "@playwright/test";
 
 // Journey 6 (plan §13): issue a revision, invite a builder, builder accepts
@@ -34,25 +35,25 @@ test("phase 12 journey 6: shared revision, builder portal, revoke denies; axe de
   const builderPassword = "builder-password-12345";
 
   await signIn(page);
-  await expect(page).toHaveURL(/\/account/);
+  await expect(page).toHaveURL(/\/projects/);
   await page.goto("/projects");
   await page.getByLabel("Project name").fill(projectName);
   await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/?$/);
+  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/rooms\/?$/);
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(projectId).toHaveLength(36);
 
   // Approved requirement + option (shared content) and a candidate
   // requirement that must stay invisible to the builder.
   await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByLabel("Requirement name").fill(reqName);
+  await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
   await page.getByLabel("Quantity").fill("1");
-  await page.getByRole("button", { name: "Create requirement" }).click();
+  await page.getByRole("button", { name: "Create item" }).click();
   await expect(page.getByRole("link", { name: reqName })).toBeVisible();
   await page.getByRole("link", { name: reqName }).click();
-  await page.getByLabel("Option name").fill(optionName);
-  await page.getByRole("button", { name: "Create option" }).click();
+  await page.getByLabel("Alternative name").fill(optionName);
+  await page.getByRole("button", { name: "Create alternative" }).click();
   await expect(page.getByRole("link", { name: optionName })).toBeVisible();
   await page.getByLabel("Option", { exact: true }).selectOption({ index: 1 });
   await page.getByRole("button", { name: "Propose decision" }).click();
@@ -64,10 +65,10 @@ test("phase 12 journey 6: shared revision, builder portal, revoke denies; axe de
   await expect(page.getByText(/approved/).first()).toBeVisible();
 
   await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByLabel("Requirement name").fill(hiddenReqName);
+  await page.getByLabel("Renovation item").fill(hiddenReqName);
   await page.locator("#req-category").selectOption({ index: 1 });
   await page.getByLabel("Quantity").fill("1");
-  await page.getByRole("button", { name: "Create requirement" }).click();
+  await page.getByRole("button", { name: "Create item" }).click();
   await expect(page.getByRole("link", { name: hiddenReqName })).toBeVisible();
 
   // Issue a shared (no-prices) revision.
@@ -85,10 +86,7 @@ test("phase 12 journey 6: shared revision, builder portal, revoke denies; axe de
   await expect(page.getByText(/shared/).first()).toBeVisible();
 
   // Invite the builder (no price/budget/order flags).
-  await page
-    .getByRole("navigation", { name: "Project" })
-    .getByRole("link", { name: "Members" })
-    .click();
+  await clickProjectTool(page, "Members");
   await page.getByLabel("Email address").fill(builderEmail);
   await page.getByLabel("Role", { exact: true }).selectOption("builder");
   await page.getByRole("button", { name: "Send invitation" }).click();
@@ -116,7 +114,7 @@ test("phase 12 journey 6: shared revision, builder portal, revoke denies; axe de
   await builderPage.getByLabel("Email").fill(builderEmail);
   await builderPage.getByLabel("Password").fill(builderPassword);
   await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(new RegExp(`/projects/${projectId}/?$`));
+  await expect(builderPage).toHaveURL(new RegExp(`/projects/${projectId}/rooms/?$`));
 
   // Builder portal nav (ADR 0025): Approved selections, no internal links.
   const nav = builderPage.getByRole("navigation", { name: "Project" });
@@ -125,7 +123,7 @@ test("phase 12 journey 6: shared revision, builder portal, revoke denies; axe de
   ).toBeVisible();
   await expect(nav.getByRole("link", { name: "Members" })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Suppliers" })).toHaveCount(0);
-  await expect(nav.getByRole("link", { name: "Visits" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Store visits" })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Settings" })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Audit log" })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Orders" })).toHaveCount(0);

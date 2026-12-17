@@ -9,17 +9,19 @@ describe("validateNext", () => {
     expect(validateNext("/projects/123?tab=x")).toBe("/projects/123?tab=x");
   });
   it("rejects external and protocol-relative URLs", () => {
-    expect(validateNext("https://evil.example/phish")).toBe("/account");
-    expect(validateNext("//evil.example/phish")).toBe("/account");
-    expect(validateNext("/\\evil.example")).toBe("/account");
-    expect(validateNext(null)).toBe("/account");
-    expect(validateNext("")).toBe("/account");
+    expect(validateNext("https://evil.example/phish")).toBe("/projects");
+    expect(validateNext("//evil.example/phish")).toBe("/projects");
+    expect(validateNext("/\\evil.example")).toBe("/projects");
+    expect(validateNext(null)).toBe("/projects");
+    expect(validateNext("")).toBe("/projects");
   });
 });
 
 describe("csrf cookie parsing", () => {
   it("reads csrftoken among other cookies", () => {
-    expect(getCsrfTokenFromCookie("sessionid=abc; csrftoken=tok%3D123; other=x")).toBe("tok=123");
+    expect(
+      getCsrfTokenFromCookie("sessionid=abc; csrftoken=tok%3D123; other=x"),
+    ).toBe("tok=123");
     expect(getCsrfTokenFromCookie("sessionid=abc")).toBeNull();
   });
 });

@@ -32,7 +32,11 @@ export {
 } from "./api";
 export { CategoriesManager } from "./components/categories-manager";
 export { DashboardSummary } from "./components/dashboard-summary";
-export { RequirementDetail, RequirementsList } from "./components/requirements";
+export {
+  RequirementCreateDialog,
+  RequirementDetail,
+  RequirementsList,
+} from "./components/requirements";
 export { RoomDetail, RoomsList } from "./components/rooms";
 export {
   requirementKeys,

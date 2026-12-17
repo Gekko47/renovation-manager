@@ -1,15 +1,32 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-const { pushMock, replaceMock, getMock, postMock, patchMock } = vi.hoisted(() => ({
-  pushMock: vi.fn(),
-  replaceMock: vi.fn(),
-  getMock: vi.fn(),
-  postMock: vi.fn(),
-  patchMock: vi.fn(),
-}));
+const { pushMock, replaceMock, getMock, postMock, patchMock } = vi.hoisted(
+  () => ({
+    pushMock: vi.fn(),
+    replaceMock: vi.fn(),
+    getMock: vi.fn(),
+    postMock: vi.fn(),
+    patchMock: vi.fn(),
+  }),
+);
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: pushMock, replace: replaceMock }),
@@ -50,7 +67,9 @@ beforeAll(() => {
 });
 
 function wrapper({ children }: { children: ReactNode }) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
@@ -101,7 +120,13 @@ function makeProject(overrides: Partial<ProjectDetail> = {}): ProjectDetail {
     my_membership: {
       id: "member-1",
       role: "owner",
-      capabilities: ["project.view", "project.manage", "members.manage", "audit.view", "internal.view"],
+      capabilities: [
+        "project.view",
+        "project.manage",
+        "members.manage",
+        "audit.view",
+        "internal.view",
+      ],
     },
     ...overrides,
   } as ProjectDetail;
@@ -124,13 +149,27 @@ describe("CreateProjectForm", () => {
     postMock.mockResolvedValueOnce(ok({ id: "project-9", name: "Kitchen" }));
     render(<CreateProjectForm />, { wrapper });
 
-    fireEvent.change(screen.getByLabelText("Project name"), { target: { value: "  Kitchen  " } });
-    fireEvent.change(screen.getByLabelText("Description (optional)"), { target: { value: "  New units  " } });
-    fireEvent.change(screen.getByLabelText("Address (optional)"), { target: { value: "  2 Example Road  " } });
-    fireEvent.change(screen.getByLabelText("Currency (optional)"), { target: { value: "eur" } });
-    fireEvent.change(screen.getByLabelText("Price basis"), { target: { value: "inclusive" } });
-    fireEvent.change(screen.getByLabelText("Default tax rate % (optional)"), { target: { value: "23" } });
-    fireEvent.change(screen.getByLabelText("Timezone (optional)"), { target: { value: "  Europe/Dublin  " } });
+    fireEvent.change(screen.getByLabelText("Project name"), {
+      target: { value: "  Kitchen  " },
+    });
+    fireEvent.change(screen.getByLabelText("Description (optional)"), {
+      target: { value: "  New units  " },
+    });
+    fireEvent.change(screen.getByLabelText("Address (optional)"), {
+      target: { value: "  2 Example Road  " },
+    });
+    fireEvent.change(screen.getByLabelText("Currency (optional)"), {
+      target: { value: "eur" },
+    });
+    fireEvent.change(screen.getByLabelText("Price basis"), {
+      target: { value: "inclusive" },
+    });
+    fireEvent.change(screen.getByLabelText("Default tax rate % (optional)"), {
+      target: { value: "23" },
+    });
+    fireEvent.change(screen.getByLabelText("Timezone (optional)"), {
+      target: { value: "  Europe/Dublin  " },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Create project" }));
 
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
@@ -144,13 +183,17 @@ describe("CreateProjectForm", () => {
       default_tax_rate: "23",
       timezone: "Europe/Dublin",
     });
-    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/projects/project-9"));
+    await waitFor(() =>
+      expect(pushMock).toHaveBeenCalledWith("/projects/project-9/rooms"),
+    );
   });
 
   it("falls back to the project list when the response omits an id", async () => {
     postMock.mockResolvedValueOnce(ok({}));
     render(<CreateProjectForm />, { wrapper });
-    fireEvent.change(screen.getByLabelText("Project name"), { target: { value: "Kitchen" } });
+    fireEvent.change(screen.getByLabelText("Project name"), {
+      target: { value: "Kitchen" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Create project" }));
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/projects"));
   });
@@ -161,18 +204,35 @@ describe("CreateProjectForm", () => {
     expect(await screen.findByText("Enter a project name.")).toBeTruthy();
     expect(postMock).not.toHaveBeenCalled();
 
-    postMock.mockResolvedValueOnce(err(400, { error: { code: "validation_error", message: "Invalid", details: { name: ["Name already in use."] }, request_id: "r1" } }));
-    fireEvent.change(screen.getByLabelText("Project name"), { target: { value: "Kitchen" } });
+    postMock.mockResolvedValueOnce(
+      err(400, {
+        error: {
+          code: "validation_error",
+          message: "Invalid",
+          details: { name: ["Name already in use."] },
+          request_id: "r1",
+        },
+      }),
+    );
+    fireEvent.change(screen.getByLabelText("Project name"), {
+      target: { value: "Kitchen" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Create project" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Name already in use.");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Name already in use.",
+    );
   });
 
   it("falls back to a generic message for non-API failures", async () => {
     postMock.mockRejectedValueOnce(new Error("network down"));
     render(<CreateProjectForm />, { wrapper });
-    fireEvent.change(screen.getByLabelText("Project name"), { target: { value: "Kitchen" } });
+    fireEvent.change(screen.getByLabelText("Project name"), {
+      target: { value: "Kitchen" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Create project" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Could not create the project.");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Could not create the project.",
+    );
   });
 });
 
@@ -181,13 +241,21 @@ describe("InviteForm", () => {
     postMock.mockResolvedValueOnce(ok({ invitation_token: "tok-123" }));
     render(<InviteForm projectId="project-1" />, { wrapper });
 
-    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "  builder@example.com  " } });
-    fireEvent.change(screen.getByLabelText("Role"), { target: { value: "builder" } });
-    fireEvent.click(screen.getByLabelText("Can view prices (builder/viewer only)"));
+    fireEvent.change(screen.getByLabelText("Email address"), {
+      target: { value: "  builder@example.com  " },
+    });
+    fireEvent.change(screen.getByLabelText("Role"), {
+      target: { value: "builder" },
+    });
+    fireEvent.click(
+      screen.getByLabelText("Can view prices (builder/viewer only)"),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
 
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
-    expect(postMock.mock.calls[0]?.[0]).toBe("/api/v1/projects/{project_id}/invitations/");
+    expect(postMock.mock.calls[0]?.[0]).toBe(
+      "/api/v1/projects/{project_id}/invitations/",
+    );
     expect(postMock.mock.calls[0]?.[1]?.body).toEqual({
       email: "builder@example.com",
       role: "builder",
@@ -199,36 +267,65 @@ describe("InviteForm", () => {
     });
 
     const linkBox = screen.getByTestId("invitation-link");
-    expect(linkBox.textContent).toContain(`${window.location.origin}/invite/tok-123`);
-    expect(linkBox.textContent).toContain("shown once");
-    fireEvent.click(within(linkBox).getByRole("button", { name: "Copy invitation link" }));
-    await waitFor(() =>
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`${window.location.origin}/invite/tok-123`),
+    expect(linkBox.textContent).toContain(
+      `${window.location.origin}/invite/tok-123`,
     );
-    expect(within(linkBox).getByRole("button", { name: "Copied" })).toBeTruthy();
-    const openLink = within(linkBox).getByRole("link", { name: "Open invitation link" });
+    expect(linkBox.textContent).toContain("shown once");
+    fireEvent.click(
+      within(linkBox).getByRole("button", { name: "Copy invitation link" }),
+    );
+    await waitFor(() =>
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+        `${window.location.origin}/invite/tok-123`,
+      ),
+    );
+    expect(
+      within(linkBox).getByRole("button", { name: "Copied" }),
+    ).toBeTruthy();
+    const openLink = within(linkBox).getByRole("link", {
+      name: "Open invitation link",
+    });
     expect(openLink.getAttribute("rel")).toBe("noopener noreferrer");
   });
 
   it("reports a missing token, API errors, and role/flag validation failures", async () => {
     postMock.mockResolvedValueOnce(ok({}));
     render(<InviteForm projectId="project-1" />, { wrapper });
-    fireEvent.change(screen.getByLabelText("Email address"), { target: { value: "builder@example.com" } });
+    fireEvent.change(screen.getByLabelText("Email address"), {
+      target: { value: "builder@example.com" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("no link was returned");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "no link was returned",
+    );
 
     postMock.mockResolvedValueOnce(
-      err(400, { error: { code: "validation_error", message: "Invalid", details: { email: ["Already invited."] }, request_id: "r1" } }),
+      err(400, {
+        error: {
+          code: "validation_error",
+          message: "Invalid",
+          details: { email: ["Already invited."] },
+          request_id: "r1",
+        },
+      }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Already invited.");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Already invited.",
+    );
 
     postMock.mockClear();
-    fireEvent.change(screen.getByLabelText("Role"), { target: { value: "editor" } });
-    fireEvent.click(screen.getByLabelText("Can view budget (builder/viewer only)"));
+    fireEvent.change(screen.getByLabelText("Role"), {
+      target: { value: "editor" },
+    });
+    fireEvent.click(
+      screen.getByLabelText("Can view budget (builder/viewer only)"),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
     expect(
-      await screen.findByText("View prices, budget and orders flags are only available for builder and viewer roles."),
+      await screen.findByText(
+        "View prices, budget and orders flags are only available for builder and viewer roles.",
+      ),
     ).toBeTruthy();
     expect(postMock).not.toHaveBeenCalled();
   });
@@ -236,22 +333,46 @@ describe("InviteForm", () => {
 
 describe("members and invitations management", () => {
   it("lists members with permission summaries and updates a member role/flags", async () => {
-    getMock.mockResolvedValue(ok({ count: 2, next: null, previous: null, results: [ownerMember, builderMember] }));
+    getMock.mockResolvedValue(
+      ok({
+        count: 2,
+        next: null,
+        previous: null,
+        results: [ownerMember, builderMember],
+      }),
+    );
     patchMock.mockResolvedValue(ok(builderMember));
 
-    render(<MembersTable projectId="project-1" canManageMembers />, { wrapper });
+    render(<MembersTable projectId="project-1" canManageMembers />, {
+      wrapper,
+    });
     expect(await screen.findByText("Olivia Owner")).toBeTruthy();
     expect(screen.getByText("can approve")).toBeTruthy();
-    expect(screen.getByText("can view prices, can view budget, can view orders")).toBeTruthy();
+    expect(
+      screen.getByText("can view prices, can view budget, can view orders"),
+    ).toBeTruthy();
     expect(screen.getByText("Never")).toBeTruthy();
 
-    const builderCard = screen.getByText("Bob Builder").closest("li") as HTMLElement;
-    fireEvent.click(within(builderCard).getByRole("button", { name: "Change role or permissions" }));
-    fireEvent.change(within(builderCard).getByLabelText("Role for builder@example.com"), { target: { value: "viewer" } });
-    fireEvent.click(within(builderCard).getByRole("button", { name: "Save member changes" }));
+    const builderCard = screen
+      .getByText("Bob Builder")
+      .closest("li") as HTMLElement;
+    fireEvent.click(
+      within(builderCard).getByRole("button", {
+        name: "Change role or permissions",
+      }),
+    );
+    fireEvent.change(
+      within(builderCard).getByLabelText("Role for builder@example.com"),
+      { target: { value: "viewer" } },
+    );
+    fireEvent.click(
+      within(builderCard).getByRole("button", { name: "Save member changes" }),
+    );
 
     await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
-    expect(patchMock.mock.calls[0]?.[0]).toBe("/api/v1/projects/{project_id}/members/{id}/");
+    expect(patchMock.mock.calls[0]?.[0]).toBe(
+      "/api/v1/projects/{project_id}/members/{id}/",
+    );
     expect(patchMock.mock.calls[0]?.[1]?.body).toMatchObject({
       role: "viewer",
       can_view_prices: true,
@@ -261,43 +382,90 @@ describe("members and invitations management", () => {
   });
 
   it("revokes a member through confirmation and shows an action error on failure", async () => {
-    getMock.mockResolvedValue(ok({ count: 2, next: null, previous: null, results: [ownerMember, builderMember] }));
+    getMock.mockResolvedValue(
+      ok({
+        count: 2,
+        next: null,
+        previous: null,
+        results: [ownerMember, builderMember],
+      }),
+    );
     postMock.mockResolvedValueOnce(ok(builderMember));
 
-    render(<MembersTable projectId="project-1" canManageMembers />, { wrapper });
+    render(<MembersTable projectId="project-1" canManageMembers />, {
+      wrapper,
+    });
     await screen.findByText("Bob Builder");
-    fireEvent.click(screen.getAllByRole("button", { name: "Revoke access" })[0]!);
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Revoke access" })[0]!,
+    );
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("will immediately lose access");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Revoke access" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Revoke access" }),
+    );
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
-    expect(postMock.mock.calls[0]?.[0]).toBe("/api/v1/projects/{project_id}/members/{id}/revoke/");
+    expect(postMock.mock.calls[0]?.[0]).toBe(
+      "/api/v1/projects/{project_id}/members/{id}/revoke/",
+    );
 
     postMock.mockResolvedValueOnce(
-      err(409, { error: { code: "conflict", message: "Cannot revoke last owner.", details: {}, request_id: "r2" } }),
+      err(409, {
+        error: {
+          code: "conflict",
+          message: "Cannot revoke last owner.",
+          details: {},
+          request_id: "r2",
+        },
+      }),
     );
-    fireEvent.click(screen.getAllByRole("button", { name: "Revoke access" })[0]!);
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Revoke access" })[0]!,
+    );
     const dialog2 = await screen.findByRole("dialog");
-    fireEvent.click(within(dialog2).getByRole("button", { name: "Revoke access" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Cannot revoke last owner.");
+    fireEvent.click(
+      within(dialog2).getByRole("button", { name: "Revoke access" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Cannot revoke last owner.",
+    );
   });
 
   it("hides member controls for read-only viewers and renders loading/error/empty states", async () => {
-    getMock.mockResolvedValue(ok({ count: 1, next: null, previous: null, results: [ownerMember] }));
-    const { unmount } = render(<MembersTable projectId="project-1" canManageMembers={false} />, { wrapper });
+    getMock.mockResolvedValue(
+      ok({ count: 1, next: null, previous: null, results: [ownerMember] }),
+    );
+    const { unmount } = render(
+      <MembersTable projectId="project-1" canManageMembers={false} />,
+      { wrapper },
+    );
     expect(await screen.findByText("Olivia Owner")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Revoke access" })).toBeNull();
     unmount();
 
-    getMock.mockResolvedValueOnce(ok({ count: 0, next: null, previous: null, results: [] }));
-    const empty = render(<MembersTable projectId="project-1" canManageMembers />, { wrapper });
+    getMock.mockResolvedValueOnce(
+      ok({ count: 0, next: null, previous: null, results: [] }),
+    );
+    const empty = render(
+      <MembersTable projectId="project-1" canManageMembers />,
+      { wrapper },
+    );
     expect(await screen.findByText("No members yet.")).toBeTruthy();
     empty.unmount();
 
     getMock.mockResolvedValueOnce(
-      err(403, { error: { code: "forbidden", message: "Not allowed", details: {}, request_id: "r3" } }),
+      err(403, {
+        error: {
+          code: "forbidden",
+          message: "Not allowed",
+          details: {},
+          request_id: "r3",
+        },
+      }),
     );
-    render(<MembersTable projectId="project-1" canManageMembers />, { wrapper });
+    render(<MembersTable projectId="project-1" canManageMembers />, {
+      wrapper,
+    });
     expect(await screen.findByText("Not allowed")).toBeTruthy();
   });
 
@@ -328,50 +496,100 @@ describe("members and invitations management", () => {
         revoked_at: "2026-01-03T10:00:00Z",
       },
     ];
-    getMock.mockResolvedValue(ok({ count: 3, next: null, previous: null, results: invitations }));
+    getMock.mockResolvedValue(
+      ok({ count: 3, next: null, previous: null, results: invitations }),
+    );
     postMock.mockResolvedValueOnce(ok(invitations[0]));
 
-    render(<InvitationsList projectId="project-1" canManageMembers />, { wrapper });
+    render(<InvitationsList projectId="project-1" canManageMembers />, {
+      wrapper,
+    });
     expect(await screen.findByText("pending@example.com")).toBeTruthy();
     expect(screen.queryByText("accepted@example.com")).toBeNull();
     expect(screen.queryByText("revoked@example.com")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Revoke invitation" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("The invitation link for pending@example.com will stop working");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Revoke invitation" }));
+    expect(dialog.textContent).toContain(
+      "The invitation link for pending@example.com will stop working",
+    );
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Revoke invitation" }),
+    );
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
-    expect(postMock.mock.calls[0]?.[0]).toBe("/api/v1/projects/{project_id}/invitations/{id}/revoke/");
+    expect(postMock.mock.calls[0]?.[0]).toBe(
+      "/api/v1/projects/{project_id}/invitations/{id}/revoke/",
+    );
 
     postMock.mockResolvedValueOnce(
-      err(400, { error: { code: "validation_error", message: "Bad", details: {}, request_id: "r4" } }),
+      err(400, {
+        error: {
+          code: "validation_error",
+          message: "Bad",
+          details: {},
+          request_id: "r4",
+        },
+      }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Revoke invitation" }));
     const dialog2 = await screen.findByRole("dialog");
-    fireEvent.click(within(dialog2).getByRole("button", { name: "Revoke invitation" }));
+    fireEvent.click(
+      within(dialog2).getByRole("button", { name: "Revoke invitation" }),
+    );
     expect((await screen.findByRole("alert")).textContent).toContain("Bad");
   });
 
   it("handles invitation empty states and hides the list when unmanaged", async () => {
-    getMock.mockResolvedValue(ok({ count: 0, next: null, previous: null, results: [] }));
-    const { unmount } = render(<InvitationsList projectId="project-1" canManageMembers />, { wrapper });
+    getMock.mockResolvedValue(
+      ok({ count: 0, next: null, previous: null, results: [] }),
+    );
+    const { unmount } = render(
+      <InvitationsList projectId="project-1" canManageMembers />,
+      { wrapper },
+    );
     expect(await screen.findByText("No invitations yet.")).toBeTruthy();
     unmount();
 
     getMock.mockResolvedValueOnce(
-      ok({ count: 1, next: null, previous: null, results: [{ ...ownerMember, accepted_at: "2026-01-01T00:00:00Z", revoked_at: null }] }),
+      ok({
+        count: 1,
+        next: null,
+        previous: null,
+        results: [
+          {
+            ...ownerMember,
+            accepted_at: "2026-01-01T00:00:00Z",
+            revoked_at: null,
+          },
+        ],
+      }),
     );
-    const acceptedOnly = render(<InvitationsList projectId="project-1" canManageMembers />, { wrapper });
+    const acceptedOnly = render(
+      <InvitationsList projectId="project-1" canManageMembers />,
+      { wrapper },
+    );
     expect(await screen.findByText("No pending invitations.")).toBeTruthy();
     acceptedOnly.unmount();
 
     getMock.mockReset();
-    const managed = render(<InvitationsList projectId="project-1" canManageMembers={false} />, { wrapper });
+    const managed = render(
+      <InvitationsList projectId="project-1" canManageMembers={false} />,
+      { wrapper },
+    );
     expect(managed.container.innerHTML).toBe("");
     getMock.mockResolvedValueOnce(
-      err(500, { error: { code: "server_error", message: "Server exploded", details: {}, request_id: "r5" } }),
+      err(500, {
+        error: {
+          code: "server_error",
+          message: "Server exploded",
+          details: {},
+          request_id: "r5",
+        },
+      }),
     );
-    render(<InvitationsList projectId="project-1" canManageMembers />, { wrapper });
+    render(<InvitationsList projectId="project-1" canManageMembers />, {
+      wrapper,
+    });
     expect(await screen.findByText("Server exploded")).toBeTruthy();
   });
 
@@ -379,28 +597,57 @@ describe("members and invitations management", () => {
     const onDone = vi.fn();
     patchMock.mockResolvedValueOnce(ok(builderMember));
     const { unmount } = render(
-      <ChangeMemberForm projectId="project-1" member={builderMember} onDone={onDone} />,
+      <ChangeMemberForm
+        projectId="project-1"
+        member={builderMember}
+        onDone={onDone}
+      />,
       { wrapper },
     );
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onDone).toHaveBeenCalledTimes(1);
 
-    fireEvent.change(screen.getByLabelText("Role for builder@example.com"), { target: { value: "viewer" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save member changes" }));
+    fireEvent.change(screen.getByLabelText("Role for builder@example.com"), {
+      target: { value: "viewer" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save member changes" }),
+    );
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(2));
-    expect(patchMock.mock.calls[0]?.[1]?.body).toMatchObject({ role: "viewer" });
+    expect(patchMock.mock.calls[0]?.[1]?.body).toMatchObject({
+      role: "viewer",
+    });
     unmount();
 
     patchMock.mockResolvedValueOnce(
-      err(409, { error: { code: "conflict", message: "Last owner cannot be demoted.", details: {}, request_id: "r6" } }),
+      err(409, {
+        error: {
+          code: "conflict",
+          message: "Last owner cannot be demoted.",
+          details: {},
+          request_id: "r6",
+        },
+      }),
     );
-    render(<ChangeMemberForm projectId="project-1" member={builderMember} />, { wrapper });
-    fireEvent.click(screen.getByRole("button", { name: "Save member changes" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Last owner cannot be demoted.");
+    render(<ChangeMemberForm projectId="project-1" member={builderMember} />, {
+      wrapper,
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save member changes" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Last owner cannot be demoted.",
+    );
 
     patchMock.mockRejectedValueOnce(new Error("offline"));
-    fireEvent.click(screen.getByRole("button", { name: "Save member changes" }));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Could not update this member."));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save member changes" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Could not update this member.",
+      ),
+    );
   });
 });
 
@@ -415,7 +662,9 @@ describe("ProjectShell", () => {
       </ProjectShell>,
       { wrapper },
     );
-    expect(await screen.findByRole("heading", { name: "Kitchen renovation" })).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: "Kitchen renovation" }),
+    ).toBeTruthy();
     expect(screen.getByText(/Your role:/)).toBeTruthy();
     expect(screen.getByText(/Currency:/)).toBeTruthy();
     expect(screen.getByText(/Prices:/)).toBeTruthy();
@@ -423,9 +672,13 @@ describe("ProjectShell", () => {
     expect(screen.getByText("1 Fictional Street")).toBeTruthy();
     expect(screen.getByText("Child content")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Archive project" }));
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Archive project" })[0]!,
+    );
     const dialog = await screen.findByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Archive project" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Archive project" }),
+    );
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(postMock.mock.calls[0]?.[0]).toBe("/api/v1/projects/{id}/archive/");
   });
@@ -445,18 +698,26 @@ describe("ProjectShell", () => {
     render(<ProjectShell projectId="project-1" />, { wrapper });
     expect(await screen.findByText(/Shared with you/)).toBeTruthy();
     expect(screen.getByText(/This project is archived/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Approved selections" })).toBeTruthy();
+    expect(
+      screen.getAllByRole("link", { name: "Approved selections" })[0],
+    ).toBeTruthy();
 
     // Builder has no project.manage, so no restore button.
-    expect(screen.queryByRole("button", { name: "Restore project" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Restore project" }),
+    ).toBeNull();
   });
 
   it("restores an archived project and handles archive errors", async () => {
     const archivedOwner = makeProject({ status: "archived" });
     getMock.mockResolvedValue(ok(archivedOwner));
     postMock.mockResolvedValueOnce(ok(makeProject()));
-    const { unmount } = render(<ProjectShell projectId="project-1" />, { wrapper });
-    fireEvent.click(await screen.findByRole("button", { name: "Restore project" }));
+    const { unmount } = render(<ProjectShell projectId="project-1" />, {
+      wrapper,
+    });
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Restore project" }))[0],
+    );
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(postMock.mock.calls[0]?.[0]).toBe("/api/v1/projects/{id}/restore/");
     unmount();
@@ -465,25 +726,54 @@ describe("ProjectShell", () => {
     getMock.mockResolvedValueOnce(ok(makeProject()));
     postMock.mockReset();
     postMock.mockResolvedValueOnce(
-      err(409, { error: { code: "conflict", message: "Project is locked.", details: {}, request_id: "r7" } }),
+      err(409, {
+        error: {
+          code: "conflict",
+          message: "Project is locked.",
+          details: {},
+          request_id: "r7",
+        },
+      }),
     );
     render(<ProjectShell projectId="project-1" />, { wrapper });
-    fireEvent.click(await screen.findByRole("button", { name: "Archive project" }));
+    fireEvent.click(
+      (await screen.findAllByRole("button", { name: "Archive project" }))[0],
+    );
     const dialog = await screen.findByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Archive project" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Project is locked.");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Archive project" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Project is locked.",
+    );
   });
 
   it("renders not-found for 404 and generic errors otherwise", async () => {
     getMock.mockResolvedValueOnce(
-      err(404, { error: { code: "not_found", message: "Not found", details: {}, request_id: "r8" } }),
+      err(404, {
+        error: {
+          code: "not_found",
+          message: "Not found",
+          details: {},
+          request_id: "r8",
+        },
+      }),
     );
-    const { unmount } = render(<ProjectShell projectId="project-1" />, { wrapper });
+    const { unmount } = render(<ProjectShell projectId="project-1" />, {
+      wrapper,
+    });
     expect(await screen.findByText(/404 — Not found/)).toBeTruthy();
     unmount();
 
     getMock.mockResolvedValueOnce(
-      err(500, { error: { code: "server_error", message: "Backend offline", details: {}, request_id: "r9" } }),
+      err(500, {
+        error: {
+          code: "server_error",
+          message: "Backend offline",
+          details: {},
+          request_id: "r9",
+        },
+      }),
     );
     render(<ProjectShell projectId="project-1" />, { wrapper });
     expect(await screen.findByText("Backend offline")).toBeTruthy();
@@ -493,29 +783,65 @@ describe("ProjectShell", () => {
 describe("ProjectSettingsForm", () => {
   it("saves settings, surfaces lock and generic errors", async () => {
     patchMock.mockResolvedValueOnce(ok(makeProject()));
-    const { unmount } = render(<ProjectSettingsForm project={makeProject()} />, { wrapper });
-    fireEvent.change(screen.getByLabelText("Project name"), { target: { value: "  New name  " } });
-    fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "gbp" } });
+    const { unmount } = render(
+      <ProjectSettingsForm project={makeProject()} />,
+      { wrapper },
+    );
+    fireEvent.change(screen.getByLabelText("Project name"), {
+      target: { value: "  New name  " },
+    });
+    fireEvent.change(screen.getByLabelText("Currency"), {
+      target: { value: "gbp" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    expect((await screen.findByRole("status")).textContent).toContain("Settings saved.");
-    expect(patchMock.mock.calls[0]?.[1]?.body).toMatchObject({ name: "New name", currency: "GBP" });
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "Settings saved.",
+    );
+    expect(patchMock.mock.calls[0]?.[1]?.body).toMatchObject({
+      name: "New name",
+      currency: "GBP",
+    });
     unmount();
 
     patchMock.mockResolvedValueOnce(
-      err(409, { error: { code: "conflict", message: "Locked", details: {}, request_id: "r10" } }),
+      err(409, {
+        error: {
+          code: "conflict",
+          message: "Locked",
+          details: {},
+          request_id: "r10",
+        },
+      }),
     );
-    const locked = render(<ProjectSettingsForm project={makeProject()} />, { wrapper });
+    const locked = render(<ProjectSettingsForm project={makeProject()} />, {
+      wrapper,
+    });
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
     const alerts = await screen.findAllByRole("alert");
-    expect(alerts.some((alert) => alert.textContent?.includes("Currency and price basis are locked because prices"))).toBe(true);
+    expect(
+      alerts.some((alert) =>
+        alert.textContent?.includes(
+          "Currency and price basis are locked because prices",
+        ),
+      ),
+    ).toBe(true);
     locked.unmount();
 
     patchMock.mockResolvedValueOnce(
-      err(400, { error: { code: "validation_error", message: "Bad settings", details: {}, request_id: "r11" } }),
+      err(400, {
+        error: {
+          code: "validation_error",
+          message: "Bad settings",
+          details: {},
+          request_id: "r11",
+        },
+      }),
     );
     render(<ProjectSettingsForm project={makeProject()} />, { wrapper });
     fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Bad settings");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Bad settings",
+    );
   });
 });
 
@@ -557,14 +883,30 @@ describe("AuditEventList", () => {
 
   it("renders forbidden for API 403 and generic errors otherwise", async () => {
     getMock.mockResolvedValueOnce(
-      err(403, { error: { code: "forbidden", message: "No", details: {}, request_id: "r12" } }),
+      err(403, {
+        error: {
+          code: "forbidden",
+          message: "No",
+          details: {},
+          request_id: "r12",
+        },
+      }),
     );
-    const { unmount } = render(<AuditEventList project={makeProject()} />, { wrapper });
+    const { unmount } = render(<AuditEventList project={makeProject()} />, {
+      wrapper,
+    });
     expect(await screen.findByText(/403 — Access denied/)).toBeTruthy();
     unmount();
 
     getMock.mockResolvedValueOnce(
-      err(500, { error: { code: "server_error", message: "Audit unavailable", details: {}, request_id: "r13" } }),
+      err(500, {
+        error: {
+          code: "server_error",
+          message: "Audit unavailable",
+          details: {},
+          request_id: "r13",
+        },
+      }),
     );
     render(<AuditEventList project={makeProject()} />, { wrapper });
     expect(await screen.findByText("Audit unavailable")).toBeTruthy();

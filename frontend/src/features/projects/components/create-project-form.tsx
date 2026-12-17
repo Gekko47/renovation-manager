@@ -22,7 +22,9 @@ export function CreateProjectForm() {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<CreateProjectValues>({ resolver: zodResolver(createProjectSchema) });
+  } = useForm<CreateProjectValues>({
+    resolver: zodResolver(createProjectSchema),
+  });
 
   async function onSubmit(values: CreateProjectValues) {
     setFormError(null);
@@ -39,7 +41,7 @@ export function CreateProjectForm() {
     try {
       const created = await createProject.mutateAsync(body);
       if (created.id) {
-        router.push(`/projects/${created.id}`);
+        router.push(`/projects/${created.id}/rooms`);
       } else {
         router.push("/projects");
       }
@@ -51,16 +53,24 @@ export function CreateProjectForm() {
   return (
     <Card>
       <h2 className="font-semibold">Create a project</h2>
-      <form className="mt-3 space-y-3" noValidate onSubmit={handleSubmit(onSubmit)}>
+      <form
+        className="mt-3 space-y-3"
+        noValidate
+        onSubmit={handleSubmit(onSubmit)}
+      >
         <div className="space-y-1">
           <Label htmlFor="project-name">Project name</Label>
           <Input id="project-name" {...register("name")} />
-          {errors.name ? <p className="text-sm text-red-700">{errors.name.message}</p> : null}
+          {errors.name ? (
+            <p className="text-sm text-red-700">{errors.name.message}</p>
+          ) : null}
         </div>
         <div className="space-y-1">
           <Label htmlFor="project-description">Description (optional)</Label>
           <Input id="project-description" {...register("description")} />
-          {errors.description ? <p className="text-sm text-red-700">{errors.description.message}</p> : null}
+          {errors.description ? (
+            <p className="text-sm text-red-700">{errors.description.message}</p>
+          ) : null}
         </div>
         <div className="space-y-1">
           <Label htmlFor="project-address">Address (optional)</Label>
@@ -69,8 +79,15 @@ export function CreateProjectForm() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1">
             <Label htmlFor="project-currency">Currency (optional)</Label>
-            <Input id="project-currency" placeholder="EUR" maxLength={3} {...register("currency")} />
-            {errors.currency ? <p className="text-sm text-red-700">{errors.currency.message}</p> : null}
+            <Input
+              id="project-currency"
+              placeholder="EUR"
+              maxLength={3}
+              {...register("currency")}
+            />
+            {errors.currency ? (
+              <p className="text-sm text-red-700">{errors.currency.message}</p>
+            ) : null}
           </div>
           <div className="space-y-1">
             <Label htmlFor="project-price-basis">Price basis</Label>
@@ -87,13 +104,28 @@ export function CreateProjectForm() {
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1">
-            <Label htmlFor="project-tax-rate">Default tax rate % (optional)</Label>
-            <Input id="project-tax-rate" inputMode="decimal" placeholder="23" {...register("default_tax_rate")} />
-            {errors.default_tax_rate ? <p className="text-sm text-red-700">{errors.default_tax_rate.message}</p> : null}
+            <Label htmlFor="project-tax-rate">
+              Default tax rate % (optional)
+            </Label>
+            <Input
+              id="project-tax-rate"
+              inputMode="decimal"
+              placeholder="23"
+              {...register("default_tax_rate")}
+            />
+            {errors.default_tax_rate ? (
+              <p className="text-sm text-red-700">
+                {errors.default_tax_rate.message}
+              </p>
+            ) : null}
           </div>
           <div className="space-y-1">
             <Label htmlFor="project-timezone">Timezone (optional)</Label>
-            <Input id="project-timezone" placeholder="Europe/Dublin" {...register("timezone")} />
+            <Input
+              id="project-timezone"
+              placeholder="Europe/Dublin"
+              {...register("timezone")}
+            />
           </div>
         </div>
         {formError ? (
@@ -101,7 +133,10 @@ export function CreateProjectForm() {
             {formError}
           </p>
         ) : null}
-        <Button type="submit" disabled={isSubmitting || createProject.isPending}>
+        <Button
+          type="submit"
+          disabled={isSubmitting || createProject.isPending}
+        >
           Create project
         </Button>
       </form>

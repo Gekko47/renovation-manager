@@ -1,5 +1,10 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Page,
+} from "@playwright/test";
 
 // Phase 15 route sweep: every page under frontend/src/app is visited at desktop
 // and 360px with axe, horizontal-overflow and basic keyboard checks.
@@ -38,10 +43,12 @@ async function signIn(page: Page) {
   await page.getByLabel("Email").fill(EMAIL);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page).toHaveURL(/\/account/);
+  await expect(page).toHaveURL(/\/projects/);
 }
 
-function formatViolations(violations: Awaited<ReturnType<AxeBuilder["analyze"]>>["violations"]): string {
+function formatViolations(
+  violations: Awaited<ReturnType<AxeBuilder["analyze"]>>["violations"],
+): string {
   return violations
     .map(
       (violation) =>
@@ -54,7 +61,10 @@ function formatViolations(violations: Awaited<ReturnType<AxeBuilder["analyze"]>>
 
 async function expectNoAxeViolations(page: Page, label: string) {
   const results = await new AxeBuilder({ page }).analyze();
-  expect(results.violations, `${label} axe violations:\n${formatViolations(results.violations)}`).toEqual([]);
+  expect(
+    results.violations,
+    `${label} axe violations:\n${formatViolations(results.violations)}`,
+  ).toEqual([]);
 }
 
 async function waitForLayout(page: Page) {
@@ -84,7 +94,8 @@ async function expectNoHorizontalOverflow(page: Page, label: string) {
 
 async function expectKeyboardEntry(page: Page, label: string) {
   await page.evaluate(() => {
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    if (document.activeElement instanceof HTMLElement)
+      document.activeElement.blur();
     window.scrollTo(0, 0);
   });
   await page.keyboard.press("Tab");
@@ -104,17 +115,31 @@ async function expectKeyboardEntry(page: Page, label: string) {
     };
   });
   expect(focused, `${label} has no focused element after Tab`).not.toBeNull();
-  expect(focused?.text, `${label} first Tab should reach the skip link`).toContain("Skip to main content");
+  expect(
+    focused?.text,
+    `${label} first Tab should reach the skip link`,
+  ).toContain("Skip to main content");
   expect(focused?.href).toBe("#main-content");
   expect(focused?.width ?? 0).toBeGreaterThan(0);
   expect(focused?.height ?? 0).toBeGreaterThan(0);
-  const hasVisibleFocus = focused?.outlineStyle !== "none" || (focused?.boxShadow ?? "none") !== "none";
-  expect(hasVisibleFocus, `${label} skip link has no visible focus indicator`).toBe(true);
+  const hasVisibleFocus =
+    focused?.outlineStyle !== "none" ||
+    (focused?.boxShadow ?? "none") !== "none";
+  expect(
+    hasVisibleFocus,
+    `${label} skip link has no visible focus indicator`,
+  ).toBe(true);
   await page.keyboard.press("Enter");
-  await expect.poll(() => page.evaluate(() => window.location.hash)).toBe("#main-content");
+  await expect
+    .poll(() => page.evaluate(() => window.location.hash))
+    .toBe("#main-content");
 }
 
-async function checkRouteAtViewports(page: Page, route: RouteCase, includeKeyboard = true) {
+async function checkRouteAtViewports(
+  page: Page,
+  route: RouteCase,
+  includeKeyboard = true,
+) {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(route.path);
   await route.ready(page);
@@ -141,35 +166,45 @@ const PUBLIC_ROUTES: RouteCase[] = [
     name: "home",
     path: "/",
     ready: async (page) => {
-      await expect(page.getByRole("heading", { name: "Renovation Manager" })).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "Renovation Manager" }),
+      ).toBeVisible();
     },
   },
   {
     name: "login",
     path: "/login",
     ready: async (page) => {
-      await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "Sign in" }),
+      ).toBeVisible();
     },
   },
   {
     name: "mfa",
     path: "/mfa",
     ready: async (page) => {
-      await expect(page.getByRole("heading", { name: "Two-factor verification" })).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "Two-factor verification" }),
+      ).toBeVisible();
     },
   },
   {
     name: "reset password request",
     path: "/reset-password",
     ready: async (page) => {
-      await expect(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "Reset your password" }),
+      ).toBeVisible();
     },
   },
   {
     name: "reset password confirm",
     path: "/reset-password/confirm?token=fictional-reset-token",
     ready: async (page) => {
-      await expect(page.getByRole("heading", { name: "Choose a new password" })).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: "Choose a new password" }),
+      ).toBeVisible();
     },
   },
   {
@@ -181,7 +216,9 @@ const PUBLIC_ROUTES: RouteCase[] = [
       // (id="__next-route-announcer__"), so an unfiltered role selector is
       // ambiguous in strict mode.
       await expect(
-        page.getByRole("alert").filter({ hasText: "Invitation link is invalid or expired." }),
+        page
+          .getByRole("alert")
+          .filter({ hasText: "Invitation link is invalid or expired." }),
       ).toBeVisible();
     },
   },
@@ -200,10 +237,13 @@ async function apiRequest<T>(
         .split(";")
         .map((part) => part.trim())
         .find((part) => part.startsWith("csrftoken="));
-      const csrf = cookie ? decodeURIComponent(cookie.split("=").slice(1).join("=")) : "";
+      const csrf = cookie
+        ? decodeURIComponent(cookie.split("=").slice(1).join("="))
+        : "";
       const requestHeaders: Record<string, string> = { ...headers };
       if (csrf) requestHeaders["X-CSRFToken"] = csrf;
-      if (body !== undefined) requestHeaders["Content-Type"] = "application/json";
+      if (body !== undefined)
+        requestHeaders["Content-Type"] = "application/json";
       const init: RequestInit = {
         method,
         credentials: "include",
@@ -219,7 +259,9 @@ async function apiRequest<T>(
         parsed = text;
       }
       if (!response.ok) {
-        throw new Error(`${method} ${path} failed (${response.status}): ${text}`);
+        throw new Error(
+          `${method} ${path} failed (${response.status}): ${text}`,
+        );
       }
       return parsed;
     },
@@ -236,7 +278,12 @@ async function createFixtures(page: Page): Promise<Fixtures> {
   const optionName = `E2E Sweep Option ${stamp}`;
   const revisionTitle = `E2E Sweep Revision ${stamp}`;
 
-  const project = await apiRequest<{ id: string }>(page, "POST", "/api/v1/projects/", { name: projectName });
+  const project = await apiRequest<{ id: string }>(
+    page,
+    "POST",
+    "/api/v1/projects/",
+    { name: projectName },
+  );
   const projectId = project.id;
 
   const categories = await apiRequest<{ results: Array<{ id: string }> }>(
@@ -247,14 +294,24 @@ async function createFixtures(page: Page): Promise<Fixtures> {
   const categoryId = categories.results[0]?.id;
   expect(categoryId).toBeTruthy();
 
-  const room = await apiRequest<{ id: string }>(page, "POST", `/api/v1/projects/${projectId}/rooms/`, {
-    name: roomName,
-    room_type: "kitchen",
-  });
-  const supplier = await apiRequest<{ id: string }>(page, "POST", `/api/v1/projects/${projectId}/suppliers/`, {
-    name: supplierName,
-    supplier_type: "retailer",
-  });
+  const room = await apiRequest<{ id: string }>(
+    page,
+    "POST",
+    `/api/v1/projects/${projectId}/rooms/`,
+    {
+      name: roomName,
+      room_type: "kitchen",
+    },
+  );
+  const supplier = await apiRequest<{ id: string }>(
+    page,
+    "POST",
+    `/api/v1/projects/${projectId}/suppliers/`,
+    {
+      name: supplierName,
+      supplier_type: "retailer",
+    },
+  );
   const requirement = await apiRequest<{ id: string }>(
     page,
     "POST",
@@ -268,17 +325,27 @@ async function createFixtures(page: Page): Promise<Fixtures> {
       priority: "normal",
     },
   );
-  const option = await apiRequest<{ id: string }>(page, "POST", `/api/v1/projects/${projectId}/options/`, {
-    requirement: requirement.id,
-    name: optionName,
-  });
-  const visit = await apiRequest<{ id: string }>(page, "POST", `/api/v1/projects/${projectId}/visits/`, {
-    supplier: supplier.id,
-    visited_on: "2026-01-15",
-    internal_notes: "Fictional sweep visit note",
-    requirements: [requirement.id],
-    options: [option.id],
-  });
+  const option = await apiRequest<{ id: string }>(
+    page,
+    "POST",
+    `/api/v1/projects/${projectId}/options/`,
+    {
+      requirement: requirement.id,
+      name: optionName,
+    },
+  );
+  const visit = await apiRequest<{ id: string }>(
+    page,
+    "POST",
+    `/api/v1/projects/${projectId}/visits/`,
+    {
+      supplier: supplier.id,
+      visited_on: "2026-01-15",
+      internal_notes: "Fictional sweep visit note",
+      requirements: [requirement.id],
+      options: [option.id],
+    },
+  );
 
   const decision = await apiRequest<{ id: string }>(
     page,
@@ -286,7 +353,11 @@ async function createFixtures(page: Page): Promise<Fixtures> {
     `/api/v1/projects/${projectId}/requirements/${requirement.id}/decisions/`,
     { option: option.id, quantity: "1", note: "" },
   );
-  await apiRequest(page, "POST", `/api/v1/projects/${projectId}/decisions/${decision.id}/approve/`);
+  await apiRequest(
+    page,
+    "POST",
+    `/api/v1/projects/${projectId}/decisions/${decision.id}/approve/`,
+  );
 
   const order = await apiRequest<{ id: string; reference: string }>(
     page,
@@ -294,7 +365,14 @@ async function createFixtures(page: Page): Promise<Fixtures> {
     `/api/v1/projects/${projectId}/purchase-orders/`,
     {
       supplier: supplier.id,
-      lines: [{ decision: decision.id, quantity: "1", unit_price: "10.0000", tax_basis: "inclusive" }],
+      lines: [
+        {
+          decision: decision.id,
+          quantity: "1",
+          unit_price: "10.0000",
+          tax_basis: "inclusive",
+        },
+      ],
     },
     { "Idempotency-Key": `sweep-order-${stamp}` },
   );
@@ -303,7 +381,12 @@ async function createFixtures(page: Page): Promise<Fixtures> {
     page,
     "POST",
     `/api/v1/projects/${projectId}/schedule-revisions/`,
-    { title: revisionTitle, notes: "Fictional sweep schedule", include_prices: false, shared_with_external: false },
+    {
+      title: revisionTitle,
+      notes: "Fictional sweep schedule",
+      include_prices: false,
+      shared_with_external: false,
+    },
     { "Idempotency-Key": `sweep-revision-${stamp}` },
   );
 
@@ -343,119 +426,162 @@ function projectRoutes(fixtures: Fixtures): RouteCase[] {
       name: "account",
       path: "/account",
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "Account" }),
+        ).toBeVisible();
       },
     },
     {
       name: "projects list",
       path: "/projects",
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: "Your projects" })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "Your projects" }),
+        ).toBeVisible();
       },
     },
     {
       name: "project overview",
       path: `/projects/${pid}`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: fixtures.projectName, exact: true })).toBeVisible();
+        await expect(
+          page.getByRole("heading", {
+            name: fixtures.projectName,
+            exact: true,
+          }),
+        ).toBeVisible();
       },
     },
     {
       name: "project audit",
       path: `/projects/${pid}/audit`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "Audit log" }),
+        ).toBeVisible();
       },
     },
     {
       name: "project budget",
       path: `/projects/${pid}/budget`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: "Budget", exact: true })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "Budget", exact: true }),
+        ).toBeVisible();
       },
     },
     {
       name: "project capture",
       path: `/projects/${pid}/capture`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: "Quick capture" })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "Capture an alternative" }),
+        ).toBeVisible();
       },
     },
     {
       name: "project files",
       path: `/projects/${pid}/files`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: "Files", exact: true })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "Files", exact: true }),
+        ).toBeVisible();
       },
     },
     {
       name: "project members",
       path: `/projects/${pid}/members`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "Members", exact: true }),
+        ).toBeVisible();
       },
     },
     {
       name: "option detail",
       path: `/projects/${pid}/options/${fixtures.optionId}`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: fixtures.optionName, exact: true })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: fixtures.optionName, exact: true }),
+        ).toBeVisible();
       },
     },
     {
       name: "orders list",
       path: `/projects/${pid}/orders`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: "Purchase orders" })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "Purchase orders" }),
+        ).toBeVisible();
       },
     },
     {
       name: "order detail",
       path: `/projects/${pid}/orders/${fixtures.orderId}`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: fixtures.orderReference, exact: true })).toBeVisible();
+        await expect(
+          page.getByRole("heading", {
+            name: fixtures.orderReference,
+            exact: true,
+          }),
+        ).toBeVisible();
       },
     },
     {
       name: "requirements list",
       path: `/projects/${pid}/requirements`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: "Requirements", exact: true })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "Renovation items", exact: true }),
+        ).toBeVisible();
       },
     },
     {
       name: "requirement detail",
       path: `/projects/${pid}/requirements/${fixtures.requirementId}`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: fixtures.requirementName, exact: true })).toBeVisible();
+        await expect(
+          page.getByRole("heading", {
+            name: fixtures.requirementName,
+            exact: true,
+          }),
+        ).toBeVisible();
       },
     },
     {
       name: "requirement comparison",
       path: `/projects/${pid}/requirements/${fixtures.requirementId}/compare`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: /Compare options/ })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: /Compare alternatives/ }),
+        ).toBeVisible();
       },
     },
     {
       name: "rooms list",
       path: `/projects/${pid}/rooms`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: "Rooms", exact: true })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "Rooms", exact: true }),
+        ).toBeVisible();
       },
     },
     {
       name: "room detail",
       path: `/projects/${pid}/rooms/${fixtures.roomId}`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: fixtures.roomName, exact: true })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: fixtures.roomName, exact: true }),
+        ).toBeVisible();
       },
     },
     {
       name: "schedules list",
       path: `/projects/${pid}/schedules`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: "Schedule revisions" })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "Schedule revisions" }),
+        ).toBeVisible();
       },
     },
     {
@@ -473,35 +599,48 @@ function projectRoutes(fixtures: Fixtures): RouteCase[] {
       name: "project settings",
       path: `/projects/${pid}/settings`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: "Project settings" })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "Project settings" }),
+        ).toBeVisible();
       },
     },
     {
       name: "suppliers list",
       path: `/projects/${pid}/suppliers`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: "Suppliers", exact: true })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "Suppliers", exact: true }),
+        ).toBeVisible();
       },
     },
     {
       name: "supplier detail",
       path: `/projects/${pid}/suppliers/${fixtures.supplierId}`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: fixtures.supplierName, exact: true })).toBeVisible();
+        await expect(
+          page.getByRole("heading", {
+            name: fixtures.supplierName,
+            exact: true,
+          }),
+        ).toBeVisible();
       },
     },
     {
       name: "visits list",
       path: `/projects/${pid}/visits`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: "Supplier visits" })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "Store visits" }),
+        ).toBeVisible();
       },
     },
     {
       name: "visit detail",
       path: `/projects/${pid}/visits/${fixtures.visitId}`,
       ready: async (page) => {
-        await expect(page.getByRole("heading", { name: fixtures.supplierName })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: fixtures.supplierName }),
+        ).toBeVisible();
       },
     },
   ];
@@ -513,7 +652,10 @@ async function checkHealthz(request: APIRequestContext) {
   expect(await response.json()).toEqual({ status: "ok" });
 }
 
-test("phase 15 axe sweep: public routes desktop + 360px, healthz", async ({ page, request }) => {
+test("phase 15 axe sweep: public routes desktop + 360px, healthz", async ({
+  page,
+  request,
+}) => {
   test.setTimeout(180_000);
   for (const route of PUBLIC_ROUTES) {
     await test.step(route.name, async () => {
@@ -525,7 +667,9 @@ test("phase 15 axe sweep: public routes desktop + 360px, healthz", async ({ page
   });
 });
 
-test("phase 15 axe sweep: all authenticated project routes desktop + 360px", async ({ browser }) => {
+test("phase 15 axe sweep: all authenticated project routes desktop + 360px", async ({
+  browser,
+}) => {
   test.setTimeout(300_000);
   const context = await browser.newContext();
   const page = await context.newPage();
@@ -547,7 +691,9 @@ test("phase 15 axe sweep: all authenticated project routes desktop + 360px", asy
         name: "invite valid token",
         path: `/invite/${fixtures.invitationToken}`,
         ready: async (p) => {
-          await expect(p.getByRole("heading", { name: "Accept invitation" })).toBeVisible();
+          await expect(
+            p.getByRole("heading", { name: "Accept invitation" }),
+          ).toBeVisible();
         },
       });
     } finally {
@@ -561,7 +707,9 @@ test("phase 15 axe sweep: all authenticated project routes desktop + 360px", asy
       name: "invite valid token signed in",
       path: `/invite/${fixtures.invitationToken}`,
       ready: async (p) => {
-        await expect(p.getByRole("heading", { name: "Accept invitation" })).toBeVisible();
+        await expect(
+          p.getByRole("heading", { name: "Accept invitation" }),
+        ).toBeVisible();
         await expect(p.getByText(/You are signed in as/)).toBeVisible();
       },
     });
@@ -569,4 +717,3 @@ test("phase 15 axe sweep: all authenticated project routes desktop + 360px", asy
 
   await context.close();
 });
-

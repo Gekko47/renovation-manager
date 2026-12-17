@@ -28,24 +28,24 @@ test("phase 11 journey: approve selection -> issue revision -> ready + downloads
   const revisionTitle = `E2E Revision ${stamp}`;
 
   await signIn(page);
-  await expect(page).toHaveURL(/\/account/);
+  await expect(page).toHaveURL(/\/projects/);
   await page.goto("/projects");
   await page.getByLabel("Project name").fill(projectName);
   await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/?$/);
+  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/rooms\/?$/);
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(projectId).toHaveLength(36);
 
   // Requirement + option + approved decision (snapshot source).
   await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByLabel("Requirement name").fill(reqName);
+  await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
   await page.getByLabel("Quantity").fill("1");
-  await page.getByRole("button", { name: "Create requirement" }).click();
+  await page.getByRole("button", { name: "Create item" }).click();
   await expect(page.getByRole("link", { name: reqName })).toBeVisible();
   await page.getByRole("link", { name: reqName }).click();
-  await page.getByLabel("Option name").fill(optionName);
-  await page.getByRole("button", { name: "Create option" }).click();
+  await page.getByLabel("Alternative name").fill(optionName);
+  await page.getByRole("button", { name: "Create alternative" }).click();
   await expect(page.getByRole("link", { name: optionName })).toBeVisible();
   await page.getByLabel("Option", { exact: true }).selectOption({ index: 1 });
   await page.getByRole("button", { name: "Propose decision" }).click();

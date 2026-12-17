@@ -1,5 +1,11 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -27,7 +33,9 @@ import { AcceptInvitationForm } from "@/features/projects";
 afterEach(() => cleanup());
 
 function wrapper({ children }: { children: ReactNode }) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
@@ -49,10 +57,23 @@ describe("AcceptInvitationForm", () => {
   });
 
   it("shows validation errors and does not call the API when fields are empty", async () => {
-    render(<AcceptInvitationForm token="token-1" preview={preview} signedInEmail={null} />, { wrapper });
-    fireEvent.click(screen.getByRole("button", { name: "Accept invitation and create account" }));
+    render(
+      <AcceptInvitationForm
+        token="token-1"
+        preview={preview}
+        signedInEmail={null}
+      />,
+      { wrapper },
+    );
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Accept invitation and create account",
+      }),
+    );
     expect(await screen.findByText("Enter your display name.")).toBeTruthy();
-    expect(screen.getByText("Use at least 12 characters for your password.")).toBeTruthy();
+    expect(
+      screen.getByText("Use at least 12 characters for your password."),
+    ).toBeTruthy();
     expect(postMock).not.toHaveBeenCalled();
   });
 
@@ -69,32 +90,81 @@ describe("AcceptInvitationForm", () => {
       },
       response: { ok: false, status: 409 },
     });
-    render(<AcceptInvitationForm token="token-1" preview={preview} signedInEmail={null} />, { wrapper });
-    fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "Sam Builder" } });
-    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "long-enough-password" } });
-    fireEvent.click(screen.getByRole("button", { name: "Accept invitation and create account" }));
+    render(
+      <AcceptInvitationForm
+        token="token-1"
+        preview={preview}
+        signedInEmail={null}
+      />,
+      { wrapper },
+    );
+    fireEvent.change(screen.getByLabelText("Display name"), {
+      target: { value: "Sam Builder" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "long-enough-password" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Accept invitation and create account",
+      }),
+    );
     await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toContain("You are already a member of this project."),
+      expect(screen.getByRole("alert").textContent).toContain(
+        "You are already a member of this project.",
+      ),
     );
   });
 
   it("redirects to login with next=project on successful new-account accept (backend starts no session)", async () => {
-    postMock.mockResolvedValue(okResponse({ id: "m1", project: "project-9", role: "builder" }));
-    render(<AcceptInvitationForm token="token-1" preview={preview} signedInEmail={null} />, { wrapper });
-    fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "Sam Builder" } });
-    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "long-enough-password" } });
-    fireEvent.click(screen.getByRole("button", { name: "Accept invitation and create account" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/login?next=%2Fprojects%2Fproject-9"));
+    postMock.mockResolvedValue(
+      okResponse({ id: "m1", project: "project-9", role: "builder" }),
+    );
+    render(
+      <AcceptInvitationForm
+        token="token-1"
+        preview={preview}
+        signedInEmail={null}
+      />,
+      { wrapper },
+    );
+    fireEvent.change(screen.getByLabelText("Display name"), {
+      target: { value: "Sam Builder" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "long-enough-password" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Accept invitation and create account",
+      }),
+    );
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith(
+        "/login?next=%2Fprojects%2Fproject-9%2Frooms",
+      ),
+    );
   });
 
   it("signed-in mode shows accept-only button without password fields", async () => {
-    postMock.mockResolvedValue(okResponse({ id: "m1", project: "project-9", role: "builder" }));
-    render(<AcceptInvitationForm token="token-1" preview={preview} signedInEmail="builder@example.com" />, {
-      wrapper,
-    });
+    postMock.mockResolvedValue(
+      okResponse({ id: "m1", project: "project-9", role: "builder" }),
+    );
+    render(
+      <AcceptInvitationForm
+        token="token-1"
+        preview={preview}
+        signedInEmail="builder@example.com"
+      />,
+      {
+        wrapper,
+      },
+    );
     expect(screen.queryByLabelText("Password")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Accept invitation" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/projects/project-9"));
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith("/projects/project-9/rooms"),
+    );
     const [, init] = postMock.mock.calls[0] as [string, { body: unknown }];
     expect(init.body).toEqual({ display_name: "", password: "" });
   });

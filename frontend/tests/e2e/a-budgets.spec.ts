@@ -1,4 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
+import { clickProjectTool } from "./project-tools";
 import { expect, test, type Page } from "@playwright/test";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
@@ -25,10 +26,7 @@ async function inviteBuilder(
   name: string,
   withBudget: boolean,
 ): Promise<void> {
-  await page
-    .getByRole("navigation", { name: "Project" })
-    .getByRole("link", { name: "Members" })
-    .click();
+  await clickProjectTool(page, "Members");
   const email = `${name}-${stamp}@example.com`;
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Role", { exact: true }).selectOption("builder");
@@ -59,7 +57,7 @@ async function inviteBuilder(
   await builderPage.getByLabel("Email").fill(email);
   await builderPage.getByLabel("Password").fill("builder-password-12345");
   await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(new RegExp(`/projects/${projectId}/?$`));
+  await expect(builderPage).toHaveURL(new RegExp(`/projects/${projectId}/rooms/?$`));
   await builderPage.goto(`/projects/${projectId}/budget`);
   if (withBudget) {
     await expect(
@@ -95,11 +93,11 @@ test("phase 10 journey 4b: allocation -> estimate -> approve priced option -> fo
   const optionName = `E2E Budget Option ${stamp}`;
 
   await signIn(page);
-  await expect(page).toHaveURL(/\/account/);
+  await expect(page).toHaveURL(/\/projects/);
   await page.goto("/projects");
   await page.getByLabel("Project name").fill(projectName);
   await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/?$/);
+  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/rooms\/?$/);
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(projectId).toHaveLength(36);
 
@@ -114,11 +112,11 @@ test("phase 10 journey 4b: allocation -> estimate -> approve priced option -> fo
 
   // Requirement qty 2 with estimated unit cost 10 -> estimated forecast 20.00.
   await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByLabel("Requirement name").fill(reqName);
+  await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
   await page.getByLabel("Quantity").fill("2");
   await page.getByLabel(/Estimated unit cost/).fill("10");
-  await page.getByRole("button", { name: "Create requirement" }).click();
+  await page.getByRole("button", { name: "Create item" }).click();
   await expect(page.getByRole("link", { name: reqName })).toBeVisible();
 
   // Set the project allocation (1000) with an internal note.
@@ -135,8 +133,8 @@ test("phase 10 journey 4b: allocation -> estimate -> approve priced option -> fo
   // Priced option (15 GBP) -> propose + approve.
   await page.goto(`/projects/${projectId}/requirements`);
   await page.getByRole("link", { name: reqName }).click();
-  await page.getByLabel("Option name").fill(optionName);
-  await page.getByRole("button", { name: "Create option" }).click();
+  await page.getByLabel("Alternative name").fill(optionName);
+  await page.getByRole("button", { name: "Create alternative" }).click();
   await expect(page.getByRole("link", { name: optionName })).toBeVisible();
   await page.getByRole("link", { name: optionName }).click();
   await page

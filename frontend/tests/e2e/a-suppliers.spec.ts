@@ -1,4 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
+import { clickProjectTool } from "./project-tools";
 import { expect, test, type Page } from "@playwright/test";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
@@ -23,7 +24,10 @@ async function expectNoAxeViolations(page: Page) {
   expect(results.violations).toEqual([]);
 }
 
-test("phase 5 journey: create supplier + branch, edit, archive/restore, axe desktop and 360px", async ({ page, browser }) => {
+test("phase 5 journey: create supplier + branch, edit, archive/restore, axe desktop and 360px", async ({
+  page,
+  browser,
+}) => {
   const stamp = Date.now();
   const projectName = `E2E Phase5 ${stamp}`;
   const supplierName = `E2E Supplier ${stamp}`;
@@ -35,24 +39,28 @@ test("phase 5 journey: create supplier + branch, edit, archive/restore, axe desk
   const builderPassword = "builder-password-12345";
 
   await signIn(page);
-  await expect(page).toHaveURL(/\/account/);
+  await expect(page).toHaveURL(/\/projects/);
   await page.goto("/projects");
   await page.getByLabel("Project name").fill(projectName);
   await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/?$/);
+  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/rooms\/?$/);
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(projectId).toHaveLength(36);
 
   // Shell nav exposes Suppliers to internal members.
   await expect(page.getByRole("link", { name: "Suppliers" })).toBeVisible();
-  await page.getByRole("link", { name: "Suppliers" }).click();
+  await clickProjectTool(page, "Suppliers");
   await expect(page.getByRole("heading", { name: "Suppliers" })).toBeVisible();
   await expectNoAxeViolations(page);
 
   // Create a supplier.
   await page.getByLabel("Supplier name").fill(supplierName);
-  await page.getByLabel("Supplier type", { exact: true }).selectOption("retailer");
-  await page.getByLabel("Website (optional)").fill("https://example.com/supplier");
+  await page
+    .getByLabel("Supplier type", { exact: true })
+    .selectOption("retailer");
+  await page
+    .getByLabel("Website (optional)")
+    .fill("https://example.com/supplier");
   await page.getByLabel("Phone (optional)").fill("0123456789");
   await page.getByLabel("Email (optional)").fill("sales@example.com");
   await page.getByRole("button", { name: "Create supplier" }).click();
@@ -68,21 +76,28 @@ test("phase 5 journey: create supplier + branch, edit, archive/restore, axe desk
   // Detail: contact details and safe website link.
   await supplierLink.click();
   await expect(page.getByRole("heading", { name: supplierName })).toBeVisible();
-  const supplierId = page.url().match(/\/suppliers\/([0-9a-f-]{36})/)?.[1] ?? "";
+  const supplierId =
+    page.url().match(/\/suppliers\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(supplierId).toHaveLength(36);
   await expect(page.getByText("0123456789")).toBeVisible();
   await expect(page.getByText("sales@example.com")).toBeVisible();
-  const website = page.getByRole("link", { name: "https://example.com/supplier" });
+  const website = page.getByRole("link", {
+    name: "https://example.com/supplier",
+  });
   await expect(website).toBeVisible();
   expect(await website.getAttribute("rel")).toContain("noopener");
   await expectNoAxeViolations(page);
 
   // L7: upload a photo on the supplier detail (creates a supplier media link).
-  await page.getByLabel("File").setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: PNG });
+  await page
+    .getByLabel("File")
+    .setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: PNG });
   await page.getByLabel("Label").fill(supplierPhotoLabel);
   await page.getByRole("button", { name: "Upload", exact: true }).click();
   await expect(page.getByText(supplierPhotoLabel)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Download" }).first()).toBeVisible({ timeout: 15_000 });
+  await expect(
+    page.getByRole("link", { name: "Download" }).first(),
+  ).toBeVisible({ timeout: 15_000 });
   await expectNoAxeViolations(page);
 
   // Create a branch.
@@ -97,7 +112,10 @@ test("phase 5 journey: create supplier + branch, edit, archive/restore, axe desk
 
   // Edit the branch inline.
   await page.getByRole("button", { name: "Edit branch" }).click();
-  await page.locator(`#branch-name-edit-branch-1, input[id^="branch-name-edit-"]`).first().fill(editedBranchName);
+  await page
+    .locator(`#branch-name-edit-branch-1, input[id^="branch-name-edit-"]`)
+    .first()
+    .fill(editedBranchName);
   await page.getByRole("button", { name: "Save branch" }).click();
   await expect(page.getByText(editedBranchName)).toBeVisible();
 
@@ -105,21 +123,27 @@ test("phase 5 journey: create supplier + branch, edit, archive/restore, axe desk
   await page.getByRole("button", { name: "Archive branch" }).click();
   const branchArchiveDialog = page.getByRole("dialog");
   await expect(branchArchiveDialog).toBeVisible();
-  await branchArchiveDialog.getByRole("button", { name: "Archive branch" }).click();
+  await branchArchiveDialog
+    .getByRole("button", { name: "Archive branch" })
+    .click();
   await expect(page.getByText(editedBranchName)).toBeHidden();
   await page.getByLabel(/Show archived branches/).check();
   await expect(page.getByText(editedBranchName)).toBeVisible();
   await page.getByRole("button", { name: "Restore branch" }).click();
   const branchRestoreDialog = page.getByRole("dialog");
   await expect(branchRestoreDialog).toBeVisible();
-  await branchRestoreDialog.getByRole("button", { name: "Restore branch" }).click();
+  await branchRestoreDialog
+    .getByRole("button", { name: "Restore branch" })
+    .click();
   await page.getByLabel(/Show archived branches/).uncheck();
   await expect(page.getByText(editedBranchName)).toBeVisible();
 
   // Edit the supplier.
   await page.locator("#supplier-name-edit").fill(editedSupplierName);
   await page.getByRole("button", { name: "Save supplier" }).click();
-  await expect(page.getByRole("heading", { name: editedSupplierName })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: editedSupplierName }),
+  ).toBeVisible();
   await expectNoAxeViolations(page);
 
   // Archive -> archived detail stays reachable -> restore.
@@ -127,43 +151,57 @@ test("phase 5 journey: create supplier + branch, edit, archive/restore, axe desk
   const archiveDialog = page.getByRole("dialog");
   await expect(archiveDialog).toBeVisible();
   await archiveDialog.getByRole("button", { name: "Archive supplier" }).click();
-  await expect(page.getByRole("button", { name: "Restore supplier" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: editedSupplierName })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Restore supplier" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: editedSupplierName }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Restore supplier" }).click();
   const restoreDialog = page.getByRole("dialog");
   await expect(restoreDialog).toBeVisible();
   await restoreDialog.getByRole("button", { name: "Restore supplier" }).click();
-  await expect(page.getByRole("button", { name: "Archive supplier" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Archive supplier" }),
+  ).toBeVisible();
   await expectNoAxeViolations(page);
 
   // L7: external-member denial in a second context (invite builder pattern
   // from a-projects.spec.ts). The builder must see no Suppliers nav link, no
   // supplier data, and the internal-only forbidden state on both routes.
-  await page.getByRole("navigation", { name: "Project" }).getByRole("link", { name: "Members" }).click();
+  await clickProjectTool(page, "Members");
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/members/?$`));
   await page.getByLabel("Email address").fill(builderEmail);
   await page.getByLabel("Role", { exact: true }).selectOption("builder");
   await page.getByRole("button", { name: "Send invitation" }).click();
   const linkBox = page.getByTestId("invitation-link");
   await expect(linkBox).toBeVisible();
-  const linkText = ((await linkBox.locator("p").nth(1).textContent()) ?? "").trim();
+  const linkText = (
+    (await linkBox.locator("p").nth(1).textContent()) ?? ""
+  ).trim();
   const invitePath = linkText.match(/\/invite\/[^\s]+/)?.[0] ?? "";
   expect(invitePath).toContain("/invite/");
 
   const builderContext = await browser.newContext();
   const builderPage = await builderContext.newPage();
   await builderPage.goto(invitePath);
-  await expect(builderPage.getByRole("heading", { name: "Accept invitation" })).toBeVisible();
+  await expect(
+    builderPage.getByRole("heading", { name: "Accept invitation" }),
+  ).toBeVisible();
   await builderPage.getByLabel("Display name").fill("E2E Supplier Builder");
   await builderPage.getByLabel("Password").fill(builderPassword);
-  await builderPage.getByRole("button", { name: "Accept invitation and create account" }).click();
+  await builderPage
+    .getByRole("button", { name: "Accept invitation and create account" })
+    .click();
   await expect(builderPage).toHaveURL(/\/login\/?\?next=/);
   await builderPage.getByLabel("Email").fill(builderEmail);
   await builderPage.getByLabel("Password").fill(builderPassword);
   await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(new RegExp(`/projects/${projectId}/?$`));
+  await expect(builderPage).toHaveURL(new RegExp(`/projects/${projectId}/rooms/?$`));
   // No Suppliers nav link for external members.
-  await expect(builderPage.getByRole("link", { name: "Suppliers" })).toHaveCount(0);
+  await expect(
+    builderPage.getByRole("link", { name: "Suppliers" }),
+  ).toHaveCount(0);
   // Directory route: forbidden state, no supplier data.
   await builderPage.goto(`/projects/${projectId}/suppliers`);
   await expect(builderPage.getByText(/only visible to internal/)).toBeVisible();
@@ -181,10 +219,14 @@ test("phase 5 journey: create supplier + branch, edit, archive/restore, axe desk
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto(`/projects/${projectId}/suppliers`);
   await expect(page.getByRole("heading", { name: "Suppliers" })).toBeVisible();
-  await expect(page.getByRole("link", { name: editedSupplierName })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: editedSupplierName }),
+  ).toBeVisible();
   await expectNoAxeViolations(page);
   await page.getByRole("link", { name: editedSupplierName }).click();
-  await expect(page.getByRole("heading", { name: editedSupplierName })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: editedSupplierName }),
+  ).toBeVisible();
   await expect(page.getByText(editedBranchName)).toBeVisible();
   await expectNoAxeViolations(page);
 });

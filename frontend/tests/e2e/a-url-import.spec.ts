@@ -1,4 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
+import { clickProjectTool } from "./project-tools";
 import { expect, test, type Page } from "@playwright/test";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
@@ -28,51 +29,62 @@ test("phase 14 journey: URL import suggestions, per-field Use this, no auto-save
   const jobId = "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f";
 
   await signIn(page);
-  await expect(page).toHaveURL(/\/account/);
+  await expect(page).toHaveURL(/\/projects/);
   await page.goto("/projects");
   await page.getByLabel("Project name").fill(projectName);
   await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/?$/);
+  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/rooms\/?$/);
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(projectId).toHaveLength(36);
 
   await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByLabel("Requirement name").fill(reqName);
+  await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
   await page.getByLabel("Quantity").fill("1");
-  await page.getByRole("button", { name: "Create requirement" }).click();
+  await page.getByRole("button", { name: "Create item" }).click();
   await expect(page.getByRole("link", { name: reqName })).toBeVisible();
   await page.getByRole("link", { name: reqName }).click();
   await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
 
-  await page.getByLabel("Option name", { exact: true }).fill(optionName);
-  await page.getByLabel("Manufacturer (optional)", { exact: true }).fill("Original Maker");
+  await page.getByLabel("Alternative name", { exact: true }).fill(optionName);
+  await page
+    .getByLabel("Manufacturer (optional)", { exact: true })
+    .fill("Original Maker");
   await page.getByLabel("SKU (optional)", { exact: true }).fill("ORIG-1");
-  await page.getByRole("button", { name: "Create option" }).click();
+  await page.getByRole("button", { name: "Create alternative" }).click();
   await expect(page.getByRole("link", { name: optionName })).toBeVisible();
   await page.getByRole("link", { name: optionName }).click();
   await expect(page.getByRole("heading", { name: optionName })).toBeVisible();
   const optId = page.url().match(/\/options\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(optId).toHaveLength(36);
 
-  const optionNameInput = page.getByLabel("Option name", { exact: true });
-  const manufacturerInput = page.getByLabel("Manufacturer (optional)", { exact: true });
+  const optionNameInput = page.getByLabel("Alternative name", { exact: true });
+  const manufacturerInput = page.getByLabel("Manufacturer (optional)", {
+    exact: true,
+  });
   const skuInput = page.getByLabel("SKU (optional)", { exact: true });
   const barcodeInput = page.getByLabel("Barcode (optional)", { exact: true });
-  const importUrlInput = page.getByLabel("Product page URL for import", { exact: true });
+  const importUrlInput = page.getByLabel("Product page URL for import", {
+    exact: true,
+  });
 
   const optionWrites: string[] = [];
   page.on("request", (request) => {
     const method = request.method();
     if (method !== "PATCH" && method !== "POST") return;
     const path = new URL(request.url()).pathname;
-    if (path.includes(`/projects/${projectId}/options/`)) optionWrites.push(`${method} ${path}`);
+    if (path.includes(`/projects/${projectId}/options/`))
+      optionWrites.push(`${method} ${path}`);
   });
 
   // Feature-off (the default): backend returns 404; the UI explains it and stays usable.
   await importUrlInput.fill(mockUrl);
-  await page.getByRole("button", { name: "Import from URL", exact: true }).click();
-  await expect(page.getByText("URL import is not enabled for this server.")).toBeVisible();
+  await page
+    .getByRole("button", { name: "Import from URL", exact: true })
+    .click();
+  await expect(
+    page.getByText("URL import is not enabled for this server."),
+  ).toBeVisible();
   await expect(optionNameInput).toHaveValue(optionName);
 
   // Happy path mocked at the browser boundary (no real third-party fetch).
@@ -120,21 +132,35 @@ test("phase 14 journey: URL import suggestions, per-field Use this, no auto-save
     }
     await route.continue();
   });
-  await page.route(new RegExp(`/api/v1/projects/${projectId}/imports/${jobId}/$`), async (route) => {
-    if (route.request().method() === "GET") {
-      importGetCalls += 1;
-      const payload =
-        importGetCalls === 1
-          ? { ...jobBase, status: "running" }
-          : { ...jobBase, status: "succeeded", result: succeededResult, completed_at: "2026-01-01T00:00:10Z" };
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(payload) });
-      return;
-    }
-    await route.continue();
-  });
+  await page.route(
+    new RegExp(`/api/v1/projects/${projectId}/imports/${jobId}/$`),
+    async (route) => {
+      if (route.request().method() === "GET") {
+        importGetCalls += 1;
+        const payload =
+          importGetCalls === 1
+            ? { ...jobBase, status: "running" }
+            : {
+                ...jobBase,
+                status: "succeeded",
+                result: succeededResult,
+                completed_at: "2026-01-01T00:00:10Z",
+              };
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(payload),
+        });
+        return;
+      }
+      await route.continue();
+    },
+  );
 
   await importUrlInput.fill(mockUrl);
-  await page.getByRole("button", { name: "Import from URL", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Import from URL", exact: true })
+    .click();
   await expect(page.getByText("Importing page…")).toBeVisible();
   await expect(page.getByText("Brushed Tap", { exact: true })).toBeVisible();
   expect(postedUrl).toBe(mockUrl);
@@ -149,12 +175,17 @@ test("phase 14 journey: URL import suggestions, per-field Use this, no auto-save
 
   // Price is displayed as an untrusted string only, with no Use this action.
   await expect(page.getByText(/129\.9900 EUR/)).toBeVisible();
-  await expect(page.getByRole("button", { name: /Suggested price/i })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: /Suggested price/i }),
+  ).toHaveCount(0);
 
   await expectNoAxeViolations(page);
 
   // Keyboard activation of a single "Use this" fills only that field and never saves.
-  const useManufacturer = page.getByRole("button", { name: "Use this for Manufacturer", exact: true });
+  const useManufacturer = page.getByRole("button", {
+    name: "Use this for Manufacturer",
+    exact: true,
+  });
   await useManufacturer.focus();
   await expect(useManufacturer).toBeFocused();
   await page.keyboard.press("Enter");
@@ -162,13 +193,17 @@ test("phase 14 journey: URL import suggestions, per-field Use this, no auto-save
   await expect(optionNameInput).toHaveValue(optionName);
   await expect(skuInput).toHaveValue("ORIG-1");
   await expect(barcodeInput).toHaveValue("");
-  await expect(page.getByText(/Filled Manufacturer in this form/)).toBeVisible();
+  await expect(
+    page.getByText(/Filled Manufacturer in this form/),
+  ).toBeVisible();
   expect(optionWrites).toEqual([]);
 
   // 360px: suggestions and controls remain usable and axe-clean with no overflow.
   await page.setViewportSize({ width: 360, height: 740 });
   await expect(useManufacturer).toBeVisible();
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
   expect(overflow).toBeLessThanOrEqual(1);
   await expectNoAxeViolations(page);
 
@@ -176,19 +211,27 @@ test("phase 14 journey: URL import suggestions, per-field Use this, no auto-save
   const patchResponse = page.waitForResponse(
     (response) =>
       response.request().method() === "PATCH" &&
-      new URL(response.url()).pathname === `/api/v1/projects/${projectId}/options/${optId}/`,
+      new URL(response.url()).pathname ===
+        `/api/v1/projects/${projectId}/options/${optId}/`,
   );
-  await page.getByRole("button", { name: "Save option", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Save alternative", exact: true })
+    .click();
   expect((await patchResponse).status()).toBe(200);
   await expect.poll(() => optionWrites.length).toBe(1);
 
   await page.reload();
-  await expect(page.getByRole("heading", { name: optionName, exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: optionName, exact: true }),
+  ).toBeVisible();
   await expect(manufacturerInput).toHaveValue("Suggested Brand");
   await expect(skuInput).toHaveValue("ORIG-1");
 });
 
-test("phase 14: URL import UI is not exposed to external builder", async ({ page, browser }) => {
+test("phase 14: URL import UI is not exposed to external builder", async ({
+  page,
+  browser,
+}) => {
   const stamp = Date.now();
   const projectName = `E2E Phase14 Builder ${stamp}`;
   const reqName = `E2E Import Builder Req ${stamp}`;
@@ -197,44 +240,46 @@ test("phase 14: URL import UI is not exposed to external builder", async ({ page
   const builderPassword = "builder-password-12345";
 
   await signIn(page);
-  await expect(page).toHaveURL(/\/account/);
+  await expect(page).toHaveURL(/\/projects/);
   await page.goto("/projects");
   await page.getByLabel("Project name").fill(projectName);
   await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/?$/);
+  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/rooms\/?$/);
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(projectId).toHaveLength(36);
 
   await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByLabel("Requirement name").fill(reqName);
+  await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
   await page.getByLabel("Quantity").fill("1");
-  await page.getByRole("button", { name: "Create requirement" }).click();
+  await page.getByRole("button", { name: "Create item" }).click();
   await expect(page.getByRole("link", { name: reqName })).toBeVisible();
   await page.getByRole("link", { name: reqName }).click();
   await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
   const reqId = page.url().match(/\/requirements\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(reqId).toHaveLength(36);
 
-  await page.getByLabel("Option name", { exact: true }).fill(optionName);
-  await page.getByRole("button", { name: "Create option" }).click();
+  await page.getByLabel("Alternative name", { exact: true }).fill(optionName);
+  await page.getByRole("button", { name: "Create alternative" }).click();
   await expect(page.getByRole("link", { name: optionName })).toBeVisible();
   await page.getByLabel("Option", { exact: true }).selectOption({ index: 1 });
   await page.getByRole("button", { name: "Propose decision" }).click();
   await page.getByRole("button", { name: "Approve" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Approve decision" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Approve decision" })
+    .click();
   await expect(page.getByText(/approved/).first()).toBeVisible();
 
-  await page
-    .getByRole("navigation", { name: "Project" })
-    .getByRole("link", { name: "Members" })
-    .click();
+  await clickProjectTool(page, "Members");
   await page.getByLabel("Email address").fill(builderEmail);
   await page.getByLabel("Role", { exact: true }).selectOption("builder");
   await page.getByRole("button", { name: "Send invitation" }).click();
   const linkBox = page.getByTestId("invitation-link");
   await expect(linkBox).toBeVisible();
-  const linkText = ((await linkBox.locator("p").nth(1).textContent()) ?? "").trim();
+  const linkText = (
+    (await linkBox.locator("p").nth(1).textContent()) ?? ""
+  ).trim();
   const invitePath = linkText.match(/\/invite\/[^\s]+/)?.[0] ?? "";
   expect(invitePath).toContain("/invite/");
 
@@ -247,24 +292,42 @@ test("phase 14: URL import UI is not exposed to external builder", async ({ page
   });
 
   await builderPage.goto(invitePath);
-  await expect(builderPage.getByRole("heading", { name: "Accept invitation" })).toBeVisible();
+  await expect(
+    builderPage.getByRole("heading", { name: "Accept invitation" }),
+  ).toBeVisible();
   await builderPage.getByLabel("Display name").fill("E2E Import Builder");
   await builderPage.getByLabel("Password").fill(builderPassword);
-  await builderPage.getByRole("button", { name: "Accept invitation and create account" }).click();
+  await builderPage
+    .getByRole("button", { name: "Accept invitation and create account" })
+    .click();
   await expect(builderPage).toHaveURL(/\/login\/?\?next=/);
   await builderPage.getByLabel("Email").fill(builderEmail);
   await builderPage.getByLabel("Password").fill(builderPassword);
   await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(new RegExp(`/projects/${projectId}/?$`));
+  await expect(builderPage).toHaveURL(new RegExp(`/projects/${projectId}/rooms/?$`));
 
   await builderPage.goto(`/projects/${projectId}/requirements/${reqId}`);
-  await expect(builderPage.getByRole("heading", { name: reqName })).toBeVisible();
-  await expect(builderPage.getByRole("heading", { name: "Options" })).toBeVisible();
-  await expect(builderPage.getByRole("heading", { name: "Import from URL" })).toHaveCount(0);
-  await expect(builderPage.getByRole("button", { name: "Import from URL" })).toHaveCount(0);
-  await expect(builderPage.getByLabel("Product page URL for import")).toHaveCount(0);
-  await expect(builderPage.getByRole("button", { name: "Create option" })).toHaveCount(0);
-  await expect(builderPage.getByRole("button", { name: "Save option" })).toHaveCount(0);
+  await expect(
+    builderPage.getByRole("heading", { name: reqName }),
+  ).toBeVisible();
+  await expect(
+    builderPage.getByRole("heading", { name: "Alternatives" }),
+  ).toBeVisible();
+  await expect(
+    builderPage.getByRole("heading", { name: "Import from URL" }),
+  ).toHaveCount(0);
+  await expect(
+    builderPage.getByRole("button", { name: "Import from URL" }),
+  ).toHaveCount(0);
+  await expect(
+    builderPage.getByLabel("Product page URL for import"),
+  ).toHaveCount(0);
+  await expect(
+    builderPage.getByRole("button", { name: "Create alternative" }),
+  ).toHaveCount(0);
+  await expect(
+    builderPage.getByRole("button", { name: "Save alternative" }),
+  ).toHaveCount(0);
   expect(builderImportRequests).toEqual([]);
   await expectNoAxeViolations(builderPage);
 

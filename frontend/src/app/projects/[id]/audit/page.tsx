@@ -18,7 +18,7 @@ export default function ProjectAuditPage({ params }: { params: Promise<{ id: str
   const { id } = use(params);
   return (
     <AuthGuard>
-      <main className="mx-auto max-w-3xl p-4 sm:p-6">
+      <main className="mx-auto max-w-7xl p-4 sm:p-6">
         <ProjectShell projectId={id}>
           <AuditSection projectId={id} />
         </ProjectShell>

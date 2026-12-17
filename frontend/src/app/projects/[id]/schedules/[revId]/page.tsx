@@ -14,7 +14,7 @@ export default function ScheduleDetailRoutePage({
   const { id, revId } = use(params);
   return (
     <AuthGuard>
-      <main className="mx-auto max-w-3xl p-4 sm:p-6">
+      <main className="mx-auto max-w-7xl p-4 sm:p-6">
         <ProjectShell projectId={id}>
           <ScheduleDetail projectId={id} revisionId={revId} />
         </ProjectShell>

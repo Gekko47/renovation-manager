@@ -10,7 +10,7 @@ export default function VisitDetailPage({ params }: { params: Promise<{ id: stri
   const { id, vid } = use(params);
   return (
     <AuthGuard>
-      <main className="mx-auto max-w-3xl p-4 sm:p-6">
+      <main className="mx-auto max-w-7xl p-4 sm:p-6">
         <ProjectShell projectId={id}>
           <VisitDetail projectId={id} visitId={vid} />
         </ProjectShell>

@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { push, postMock, fetchCsrfMock } = vi.hoisted(() => ({
@@ -41,23 +47,44 @@ describe("LoginForm", () => {
   it("shows generic error on bad credentials", async () => {
     postMock.mockResolvedValue({
       data: undefined,
-      error: { error: { code: "unauthenticated", message: "Invalid email or password", details: {}, request_id: "r1" } },
+      error: {
+        error: {
+          code: "unauthenticated",
+          message: "Invalid email or password",
+          details: {},
+          request_id: "r1",
+        },
+      },
       response: { ok: false, status: 401 },
     });
     render(<LoginForm />);
-    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "a@example.com" } });
-    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong-password-1" } });
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "a@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "wrong-password-1" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Invalid email or password."));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Invalid email or password.",
+      ),
+    );
   });
 
   it("redirects to MFA step when mfa_required", async () => {
     postMock.mockResolvedValue(okResponse({ mfa_required: true }));
     render(<LoginForm />);
-    fireEvent.change(screen.getByLabelText("Email"), { target: { value: "a@example.com" } });
-    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct-password-1" } });
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "a@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Password"), {
+      target: { value: "correct-password-1" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(push).toHaveBeenCalledWith("/mfa?next=%2Faccount"));
+    await waitFor(() =>
+      expect(push).toHaveBeenCalledWith("/mfa?next=%2Fprojects"),
+    );
   });
 });
 
@@ -70,12 +97,25 @@ describe("MfaForm", () => {
   it("shows generic error on bad code", async () => {
     postMock.mockResolvedValue({
       data: undefined,
-      error: { error: { code: "unauthenticated", message: "Invalid email or password", details: {}, request_id: "r2" } },
+      error: {
+        error: {
+          code: "unauthenticated",
+          message: "Invalid email or password",
+          details: {},
+          request_id: "r2",
+        },
+      },
       response: { ok: false, status: 401 },
     });
     render(<MfaForm />);
-    fireEvent.change(screen.getByLabelText("Code"), { target: { value: "000000" } });
+    fireEvent.change(screen.getByLabelText("Code"), {
+      target: { value: "000000" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Verify" }));
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Invalid or expired code."));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Invalid or expired code.",
+      ),
+    );
   });
 });

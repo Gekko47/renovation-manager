@@ -10,7 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { api, ApiError, fetchCsrf, queryClient, unwrap } from "@/lib/api/client";
+import {
+  api,
+  ApiError,
+  fetchCsrf,
+  queryClient,
+  unwrap,
+} from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 import { validateNext } from "@/lib/auth";
 
@@ -56,17 +62,38 @@ export function LoginForm() {
 
   return (
     <Card className="mx-auto w-full max-w-sm">
-      <h1 className="text-xl font-semibold">Sign in</h1>
-      <form className="mt-4 space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>
+      <h2 className="text-2xl font-medium">Sign in</h2>
+      <p className="mt-2 text-sm text-neutral-600">
+        Use your project account to continue
+      </p>
+      <form
+        className="mt-6 space-y-4"
+        onSubmit={handleSubmit(onSubmit)}
+        noValidate
+      >
         <div className="space-y-1">
           <Label htmlFor="email">Email</Label>
-          <Input id="email" type="email" autoComplete="email" {...register("email")} />
-          {errors.email ? <p className="text-sm text-red-700">{errors.email.message}</p> : null}
+          <Input
+            id="email"
+            type="email"
+            autoComplete="email"
+            {...register("email")}
+          />
+          {errors.email ? (
+            <p className="text-sm text-red-700">{errors.email.message}</p>
+          ) : null}
         </div>
         <div className="space-y-1">
           <Label htmlFor="password">Password</Label>
-          <Input id="password" type="password" autoComplete="current-password" {...register("password")} />
-          {errors.password ? <p className="text-sm text-red-700">{errors.password.message}</p> : null}
+          <Input
+            id="password"
+            type="password"
+            autoComplete="current-password"
+            {...register("password")}
+          />
+          {errors.password ? (
+            <p className="text-sm text-red-700">{errors.password.message}</p>
+          ) : null}
         </div>
         {formError ? (
           <p role="alert" className="text-sm text-red-700">

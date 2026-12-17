@@ -2,14 +2,19 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AssetUploader, PhotoGallery, useAssetsForTarget } from "@/features/media";
+import {
+  AssetUploader,
+  PhotoGallery,
+  useAssetsForTarget,
+} from "@/features/media";
 import { useOptions } from "@/features/products";
 import {
   ConfirmDialog,
@@ -21,7 +26,11 @@ import {
   hasCapability,
   useProject,
 } from "@/features/projects";
-import { useRequirements } from "@/features/requirements";
+import {
+  useCategories,
+  useRequirements,
+  useRooms,
+} from "@/features/requirements";
 import { useBranches, useSuppliers } from "@/features/suppliers";
 
 import { apiErrorMessage, type VisitAction } from "../api";
@@ -37,7 +46,12 @@ import {
   useVisitActions,
   useVisits,
 } from "../hooks";
-import { visitActionSchema, visitSchema, type VisitActionValues, type VisitValues } from "../schemas";
+import {
+  visitActionSchema,
+  visitSchema,
+  type VisitActionValues,
+  type VisitValues,
+} from "../schemas";
 
 const selectClass =
   "flex h-11 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900";
@@ -58,13 +72,24 @@ function VisitForm({
   projectId: string;
   initial?: VisitValues;
   visitId?: string;
-  onSaved?: () => void;
+  onSaved?: (visitId: string) => void;
 }) {
   const createVisit = useCreateVisit(projectId);
   const updateVisit = useUpdateVisit(projectId);
-  const { data: suppliersData } = useSuppliers(projectId, { ordering: "name", limit: 200 });
-  const { data: requirementsData } = useRequirements(projectId, { ordering: "name", limit: 200 });
-  const { data: optionsData } = useOptions(projectId, { ordering: "name", limit: 200 });
+  const { data: suppliersData } = useSuppliers(projectId, {
+    ordering: "name",
+    limit: 200,
+  });
+  const { data: roomsData } = useRooms(projectId);
+  const { data: categoriesData } = useCategories(projectId);
+  const { data: requirementsData } = useRequirements(projectId, {
+    ordering: "name",
+    limit: 200,
+  });
+  const { data: optionsData } = useOptions(projectId, {
+    ordering: "name",
+    limit: 200,
+  });
   const [formError, setFormError] = useState<string | null>(null);
   const {
     register,
@@ -81,9 +106,15 @@ function VisitForm({
       internal_notes: "",
       requirements: [],
       options: [],
+      room: "",
+      category: "",
     },
   });
   const selectedSupplier = useWatch({ control, name: "supplier" });
+  const selectedRoom = useWatch({ control, name: "room" });
+  const selectedCategory = useWatch({ control, name: "category" });
+  const selectedRequirements =
+    useWatch({ control, name: "requirements" }) ?? [];
   const { data: branchesData } = useBranches(
     projectId,
     selectedSupplier ?? "",
@@ -104,8 +135,10 @@ function VisitForm({
     try {
       if (visitId) {
         await updateVisit.mutateAsync({ id: visitId, body });
+        onSaved?.(visitId);
       } else {
-        await createVisit.mutateAsync(body);
+        const created = await createVisit.mutateAsync(body);
+        onSaved?.(created.id);
         reset({
           supplier: "",
           branch: "",
@@ -113,9 +146,10 @@ function VisitForm({
           internal_notes: "",
           requirements: [],
           options: [],
+          room: "",
+          category: "",
         });
       }
-      onSaved?.();
     } catch (err) {
       setFormError(apiErrorMessage(err, "Could not save the visit."));
     }
@@ -123,16 +157,40 @@ function VisitForm({
 
   const suffix = visitId ? "-edit" : "";
   const suppliers = suppliersData?.results ?? [];
+  const rooms = roomsData?.results ?? [];
+  const categories = categoriesData?.results ?? [];
   const branches = branchesData?.results ?? [];
   const requirements = requirementsData?.results ?? [];
   const options = optionsData?.results ?? [];
+  const filteredRequirements = requirements.filter(
+    (requirement) =>
+      (!selectedRoom || requirement.room === selectedRoom) &&
+      (!selectedCategory || requirement.category === selectedCategory),
+  );
+  const requirementIds = new Set(
+    filteredRequirements.map((requirement) => requirement.id),
+  );
+  const filteredOptions = options.filter((option) => {
+    const requirementId = option.requirement ?? "";
+    return selectedRequirements.length > 0
+      ? selectedRequirements.includes(requirementId)
+      : requirementIds.has(requirementId);
+  });
 
   return (
-    <form className="mt-3 space-y-3" noValidate onSubmit={handleSubmit(onSubmit)}>
+    <form
+      className="mt-3 space-y-3"
+      noValidate
+      onSubmit={handleSubmit(onSubmit)}
+    >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-1">
           <Label htmlFor={`visit-supplier${suffix}`}>Supplier</Label>
-          <select id={`visit-supplier${suffix}`} className={selectClass} {...register("supplier")}>
+          <select
+            id={`visit-supplier${suffix}`}
+            className={selectClass}
+            {...register("supplier")}
+          >
             <option value="">Choose a supplier</option>
             {suppliers.map((supplier) => (
               <option key={supplier.id} value={supplier.id}>
@@ -140,11 +198,17 @@ function VisitForm({
               </option>
             ))}
           </select>
-          {errors.supplier ? <p className="text-sm text-red-700">{errors.supplier.message}</p> : null}
+          {errors.supplier ? (
+            <p className="text-sm text-red-700">{errors.supplier.message}</p>
+          ) : null}
         </div>
         <div className="space-y-1">
           <Label htmlFor={`visit-branch${suffix}`}>Branch (optional)</Label>
-          <select id={`visit-branch${suffix}`} className={selectClass} {...register("branch")}>
+          <select
+            id={`visit-branch${suffix}`}
+            className={selectClass}
+            {...register("branch")}
+          >
             <option value="">No branch</option>
             {branches.map((branch) => (
               <option key={branch.id} value={branch.id}>
@@ -156,16 +220,66 @@ function VisitForm({
       </div>
       <div className="space-y-1">
         <Label htmlFor={`visit-date${suffix}`}>Visited on</Label>
-        <Input id={`visit-date${suffix}`} type="date" {...register("visited_on")} />
-        {errors.visited_on ? <p className="text-sm text-red-700">{errors.visited_on.message}</p> : null}
+        <Input
+          id={`visit-date${suffix}`}
+          type="date"
+          {...register("visited_on")}
+        />
+        {errors.visited_on ? (
+          <p className="text-sm text-red-700">{errors.visited_on.message}</p>
+        ) : null}
       </div>
       <div className="space-y-1">
-        <Label htmlFor={`visit-notes${suffix}`}>Internal notes (optional)</Label>
-        <textarea id={`visit-notes${suffix}`} className={textareaClass} rows={3} {...register("internal_notes")} />
+        <Label htmlFor={`visit-notes${suffix}`}>
+          Internal notes (optional)
+        </Label>
+        <textarea
+          id={`visit-notes${suffix}`}
+          className={textareaClass}
+          rows={3}
+          {...register("internal_notes")}
+        />
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-1">
-          <Label htmlFor={`visit-requirements${suffix}`}>Requirements</Label>
+          <Label htmlFor={`visit-room${suffix}`}>Room</Label>
+          <select
+            id={`visit-room${suffix}`}
+            className={selectClass}
+            {...register("room")}
+          >
+            <option value="">Any room</option>
+            {rooms.map((room) => (
+              <option key={room.id} value={room.id}>
+                {room.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor={`visit-category${suffix}`}>Renovation type</Label>
+          <select
+            id={`visit-category${suffix}`}
+            className={selectClass}
+            {...register("category")}
+          >
+            <option value="">Any type</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="space-y-1">
+          <Label htmlFor={`visit-requirements${suffix}`}>
+            Renovation items
+          </Label>
+          <p className="text-xs text-neutral-600">
+            Choose what you are shopping for on this visit.
+          </p>
           <select
             id={`visit-requirements${suffix}`}
             className={selectClass}
@@ -173,7 +287,7 @@ function VisitForm({
             size={4}
             {...register("requirements")}
           >
-            {requirements.map((requirement) => (
+            {filteredRequirements.map((requirement) => (
               <option key={requirement.id} value={requirement.id}>
                 {requirement.name}
               </option>
@@ -181,9 +295,17 @@ function VisitForm({
           </select>
         </div>
         <div className="space-y-1">
-          <Label htmlFor={`visit-options${suffix}`}>Options</Label>
-          <select id={`visit-options${suffix}`} className={selectClass} multiple size={4} {...register("options")}>
-            {options.map((option) => (
+          <Label htmlFor={`visit-options${suffix}`}>
+            Alternatives to compare
+          </Label>
+          <select
+            id={`visit-options${suffix}`}
+            className={selectClass}
+            multiple
+            size={4}
+            {...register("options")}
+          >
+            {filteredOptions.map((option) => (
               <option key={option.id} value={option.id}>
                 {option.name}
               </option>
@@ -197,7 +319,7 @@ function VisitForm({
         </p>
       ) : null}
       <Button type="submit" disabled={isSubmitting}>
-        {visitId ? "Save visit" : "Log visit"}
+        {visitId ? "Save visit" : "Create visit"}
       </Button>
     </form>
   );
@@ -213,6 +335,9 @@ export function VisitsList({
   initialOptionId?: string;
 }) {
   const { data: project } = useProject(projectId);
+  const router = useRouter();
+  const [createOpen, setCreateOpen] = useState(Boolean(initialSupplierId));
+  const createDialog = useRef<HTMLDialogElement>(null);
   const membership = getMyMembership(project);
   const canView = hasCapability(membership, "internal.view");
   const canWrite = hasCapability(membership, "catalog.write");
@@ -222,9 +347,21 @@ export function VisitsList({
   const [visitedFrom, setVisitedFrom] = useState("");
   const [visitedTo, setVisitedTo] = useState("");
   const [showArchived, setShowArchived] = useState(false);
-  const { data: suppliersData } = useSuppliers(projectId, { ordering: "name", limit: 200 }, canView);
-  const { data: requirementsData } = useRequirements(projectId, { ordering: "name", limit: 200 }, canView);
-  const { data: optionsData } = useOptions(projectId, { ordering: "name", limit: 200 }, canView);
+  const { data: suppliersData } = useSuppliers(
+    projectId,
+    { ordering: "name", limit: 200 },
+    canView,
+  );
+  const { data: requirementsData } = useRequirements(
+    projectId,
+    { ordering: "name", limit: 200 },
+    canView,
+  );
+  const { data: optionsData } = useOptions(
+    projectId,
+    { ordering: "name", limit: 200 },
+    canView,
+  );
   const { data, isLoading, error } = useVisits(
     projectId,
     {
@@ -238,6 +375,14 @@ export function VisitsList({
     canView,
   );
 
+  useEffect(() => {
+    if (!project || isLoading) return;
+    const dialog = createDialog.current;
+    if (!dialog) return;
+    if (createOpen && !dialog.open) dialog.showModal();
+    if (!createOpen && dialog.open) dialog.close();
+  }, [createOpen, isLoading, project]);
+
   if (!project) return <LoadingState label="Loading visits…" />;
   if (!canView) {
     return (
@@ -245,16 +390,36 @@ export function VisitsList({
     );
   }
   if (isLoading) return <LoadingState label="Loading visits…" />;
-  if (error) return <ErrorState message={apiErrorMessage(error, "Could not load visits.")} />;
+  if (error)
+    return (
+      <ErrorState message={apiErrorMessage(error, "Could not load visits.")} />
+    );
   const items = data?.results ?? [];
 
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-semibold">Supplier visits</h2>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-semibold">Store visits</h2>
+          <p className="mt-1 text-sm text-neutral-600">
+            Keep product photos, prices and follow-ups together by visit.
+          </p>
+        </div>
+        {canWrite ? (
+          <Button onClick={() => setCreateOpen(true)}>
+            Start a store visit
+          </Button>
+        ) : null}
+      </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-1">
           <Label htmlFor="visit-filter-supplier">Supplier filter</Label>
-          <select id="visit-filter-supplier" className={selectClass} value={supplierFilter} onChange={(e) => setSupplierFilter(e.target.value)}>
+          <select
+            id="visit-filter-supplier"
+            className={selectClass}
+            value={supplierFilter}
+            onChange={(e) => setSupplierFilter(e.target.value)}
+          >
             <option value="">Any supplier</option>
             {(suppliersData?.results ?? []).map((supplier) => (
               <option key={supplier.id} value={supplier.id}>
@@ -264,8 +429,15 @@ export function VisitsList({
           </select>
         </div>
         <div className="space-y-1">
-          <Label htmlFor="visit-filter-requirement">Requirement filter</Label>
-          <select id="visit-filter-requirement" className={selectClass} value={requirementFilter} onChange={(e) => setRequirementFilter(e.target.value)}>
+          <Label htmlFor="visit-filter-requirement">
+            Renovation item filter
+          </Label>
+          <select
+            id="visit-filter-requirement"
+            className={selectClass}
+            value={requirementFilter}
+            onChange={(e) => setRequirementFilter(e.target.value)}
+          >
             <option value="">Any requirement</option>
             {(requirementsData?.results ?? []).map((requirement) => (
               <option key={requirement.id} value={requirement.id}>
@@ -275,8 +447,13 @@ export function VisitsList({
           </select>
         </div>
         <div className="space-y-1">
-          <Label htmlFor="visit-filter-option">Option filter</Label>
-          <select id="visit-filter-option" className={selectClass} value={optionFilter} onChange={(e) => setOptionFilter(e.target.value)}>
+          <Label htmlFor="visit-filter-option">Alternative filter</Label>
+          <select
+            id="visit-filter-option"
+            className={selectClass}
+            value={optionFilter}
+            onChange={(e) => setOptionFilter(e.target.value)}
+          >
             <option value="">Any option</option>
             {(optionsData?.results ?? []).map((option) => (
               <option key={option.id} value={option.id}>
@@ -288,21 +465,35 @@ export function VisitsList({
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-1">
             <Label htmlFor="visit-filter-from">Visited from</Label>
-            <Input id="visit-filter-from" type="date" value={visitedFrom} onChange={(e) => setVisitedFrom(e.target.value)} />
+            <Input
+              id="visit-filter-from"
+              type="date"
+              value={visitedFrom}
+              onChange={(e) => setVisitedFrom(e.target.value)}
+            />
           </div>
           <div className="space-y-1">
             <Label htmlFor="visit-filter-to">Visited to</Label>
-            <Input id="visit-filter-to" type="date" value={visitedTo} onChange={(e) => setVisitedTo(e.target.value)} />
+            <Input
+              id="visit-filter-to"
+              type="date"
+              value={visitedTo}
+              onChange={(e) => setVisitedTo(e.target.value)}
+            />
           </div>
         </div>
       </div>
       <label className="flex min-h-11 items-center gap-2 text-sm">
-        <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show
-        archived visits
+        <input
+          type="checkbox"
+          checked={showArchived}
+          onChange={(e) => setShowArchived(e.target.checked)}
+        />{" "}
+        Show archived visits
       </label>
 
       {items.length === 0 ? (
-        <EmptyState message="No visits match. Log your first visit below." />
+        <EmptyState message="No visits match. Start a store visit to keep its products and notes together." />
       ) : (
         <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {items.map((visit) => (
@@ -318,7 +509,9 @@ export function VisitsList({
                   {visit.branch_name ? `${visit.branch_name} · ` : ""}
                   {visit.archived_at ? "archived" : "active"}
                 </p>
-                {visit.internal_notes ? <p className="mt-1 text-sm">{visit.internal_notes}</p> : null}
+                {visit.internal_notes ? (
+                  <p className="mt-1 text-sm">{visit.internal_notes}</p>
+                ) : null}
               </Card>
             </li>
           ))}
@@ -326,20 +519,46 @@ export function VisitsList({
       )}
 
       {canWrite ? (
-        <Card>
-          <h3 className="font-semibold">Log a visit</h3>
-          <VisitForm
-            projectId={projectId}
-            initial={{
-              supplier: initialSupplierId ?? "",
-              branch: "",
-              visited_on: todayIso(),
-              internal_notes: "",
-              requirements: [],
-              options: initialOptionId ? [initialOptionId] : [],
-            }}
-          />
-        </Card>
+        <dialog
+          ref={createDialog}
+          aria-labelledby="visit-create-title"
+          onClose={() => setCreateOpen(false)}
+          className="m-auto max-h-[90vh] w-[min(42rem,calc(100%-2rem))] overflow-y-auto rounded-lg border border-neutral-200 bg-white p-0 text-neutral-950 shadow-xl backdrop:bg-neutral-950/40"
+        >
+          <div className="p-5 sm:p-6">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h3 id="visit-create-title" className="text-lg font-semibold">
+                  Start a store visit
+                </h3>
+                <p className="mt-1 text-sm text-neutral-600">
+                  Choose a store, then narrow the list to a room and renovation
+                  type.
+                </p>
+              </div>
+              <Button variant="outline" onClick={() => setCreateOpen(false)}>
+                Close
+              </Button>
+            </div>
+            <VisitForm
+              projectId={projectId}
+              initial={{
+                supplier: initialSupplierId ?? "",
+                branch: "",
+                visited_on: todayIso(),
+                internal_notes: "",
+                requirements: [],
+                options: initialOptionId ? [initialOptionId] : [],
+                room: "",
+                category: "",
+              }}
+              onSaved={(id) => {
+                setCreateOpen(false);
+                router.push(`/projects/${projectId}/visits/${id}`);
+              }}
+            />
+          </div>
+        </dialog>
       ) : null}
     </div>
   );
@@ -373,7 +592,10 @@ function VisitActionForm({
 
   async function onSubmit(values: VisitActionValues) {
     setFormError(null);
-    const body = { description: values.description.trim(), due_on: values.due_on };
+    const body = {
+      description: values.description.trim(),
+      due_on: values.due_on,
+    };
     try {
       if (actionId) {
         await updateAction.mutateAsync({ visitId, id: actionId, body });
@@ -383,22 +605,37 @@ function VisitActionForm({
       }
       onSaved?.();
     } catch (err) {
-      setFormError(apiErrorMessage(err, "Could not save the follow-up action."));
+      setFormError(
+        apiErrorMessage(err, "Could not save the follow-up action."),
+      );
     }
   }
 
   const suffix = actionId ? `-edit-${actionId}` : "";
   return (
-    <form className="mt-3 space-y-3" noValidate onSubmit={handleSubmit(onSubmit)}>
+    <form
+      className="mt-3 space-y-3"
+      noValidate
+      onSubmit={handleSubmit(onSubmit)}
+    >
       <div className="space-y-1">
         <Label htmlFor={`action-description${suffix}`}>Description</Label>
-        <textarea id={`action-description${suffix}`} className={textareaClass} rows={2} {...register("description")} />
-        {errors.description ? <p className="text-sm text-red-700">{errors.description.message}</p> : null}
+        <textarea
+          id={`action-description${suffix}`}
+          className={textareaClass}
+          rows={2}
+          {...register("description")}
+        />
+        {errors.description ? (
+          <p className="text-sm text-red-700">{errors.description.message}</p>
+        ) : null}
       </div>
       <div className="space-y-1">
         <Label htmlFor={`action-due${suffix}`}>Due on</Label>
         <Input id={`action-due${suffix}`} type="date" {...register("due_on")} />
-        {errors.due_on ? <p className="text-sm text-red-700">{errors.due_on.message}</p> : null}
+        {errors.due_on ? (
+          <p className="text-sm text-red-700">{errors.due_on.message}</p>
+        ) : null}
       </div>
       {formError ? (
         <p role="alert" className="text-sm text-red-700">
@@ -447,13 +684,18 @@ function VisitActionCard({
               try {
                 await completeAction.mutateAsync({ visitId, id: action.id });
               } catch (err) {
-                setActionError(apiErrorMessage(err, "Could not complete this action."));
+                setActionError(
+                  apiErrorMessage(err, "Could not complete this action."),
+                );
               }
             }}
           >
             Complete action
           </Button>
-          <Button variant="outline" onClick={() => setEditing((value) => !value)}>
+          <Button
+            variant="outline"
+            onClick={() => setEditing((value) => !value)}
+          >
             Edit action
           </Button>
         </div>
@@ -476,21 +718,40 @@ function VisitActionCard({
   );
 }
 
-export function VisitDetail({ projectId, visitId }: { projectId: string; visitId: string }) {
+export function VisitDetail({
+  projectId,
+  visitId,
+}: {
+  projectId: string;
+  visitId: string;
+}) {
   const { data: project } = useProject(projectId);
   const membership = getMyMembership(project);
   const canView = hasCapability(membership, "internal.view");
   const canWrite = hasCapability(membership, "catalog.write");
   const canUpload = hasCapability(membership, "media.upload");
-  const { data: visit, isLoading, error } = useVisit(projectId, visitId, canView);
-  const { data: actionsData, isLoading: actionsLoading, error: actionsError } = useVisitActions(
+  const {
+    data: visit,
+    isLoading,
+    error,
+  } = useVisit(projectId, visitId, canView);
+  const {
+    data: actionsData,
+    isLoading: actionsLoading,
+    error: actionsError,
+  } = useVisitActions(projectId, visitId, canView);
+  const { data: requirementsData } = useRequirements(
     projectId,
+    { limit: 200 },
+    canView,
+  );
+  const { data: optionsData } = useOptions(projectId, { limit: 200 }, canView);
+  const { assets: visitAssets } = useAssetsForTarget(
+    projectId,
+    "supplier_visit",
     visitId,
     canView,
   );
-  const { data: requirementsData } = useRequirements(projectId, { limit: 200 }, canView);
-  const { data: optionsData } = useOptions(projectId, { limit: 200 }, canView);
-  const { assets: visitAssets } = useAssetsForTarget(projectId, "supplier_visit", visitId, canView);
   const archiveVisit = useArchiveVisit(projectId);
   const restoreVisit = useRestoreVisit(projectId);
   const [confirmArchive, setConfirmArchive] = useState(false);
@@ -505,13 +766,22 @@ export function VisitDetail({ projectId, visitId }: { projectId: string; visitId
     );
   }
   if (isLoading) return <LoadingState label="Loading visit…" />;
-  if (error) return <ErrorState message={apiErrorMessage(error, "Could not load this visit.")} />;
+  if (error)
+    return (
+      <ErrorState
+        message={apiErrorMessage(error, "Could not load this visit.")}
+      />
+    );
   if (!visit) return <ErrorState message="Visit not found." />;
 
   const archived = Boolean(visit.archived_at);
   const actions = actionsData?.results ?? [];
-  const requirementNames = new Map((requirementsData?.results ?? []).map((r) => [r.id, r.name]));
-  const optionNames = new Map((optionsData?.results ?? []).map((o) => [o.id, o.name]));
+  const requirementNames = new Map(
+    (requirementsData?.results ?? []).map((r) => [r.id, r.name]),
+  );
+  const optionNames = new Map(
+    (optionsData?.results ?? []).map((o) => [o.id, o.name]),
+  );
   const linkedRequirements = visit.requirements ?? [];
   const linkedOptions = visit.options ?? [];
 
@@ -606,10 +876,16 @@ export function VisitDetail({ projectId, visitId }: { projectId: string; visitId
               </Button>
             ) : (
               <>
-                <Button variant="outline" onClick={() => setEditing((value) => !value)}>
+                <Button
+                  variant="outline"
+                  onClick={() => setEditing((value) => !value)}
+                >
                   Edit visit
                 </Button>
-                <Button variant="outline" onClick={() => setConfirmArchive(true)}>
+                <Button
+                  variant="outline"
+                  onClick={() => setConfirmArchive(true)}
+                >
                   Archive visit
                 </Button>
               </>
@@ -648,16 +924,52 @@ export function VisitDetail({ projectId, visitId }: { projectId: string; visitId
           emptyMessage="No files linked to this visit yet."
         />
         {canUpload && canWrite && !archived ? (
-          <AssetUploader projectId={projectId} linkType="supplier_visit" linkId={visitId} />
+          <AssetUploader
+            projectId={projectId}
+            linkType="supplier_visit"
+            linkId={visitId}
+          />
         ) : null}
       </div>
+
+      {canWrite && !archived ? (
+        <Card>
+          <h3 className="font-semibold">Capture a product from this visit</h3>
+          <p className="mt-1 text-sm text-neutral-600">
+            Save a product photo as an alternative for one of this visit’s
+            renovation items and record its offer at {visit.supplier_name}.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {linkedRequirements.length > 0 ? (
+              linkedRequirements.map((id) => (
+                <Link
+                  key={id}
+                  className="inline-flex min-h-11 items-center rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white underline-offset-4 hover:bg-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
+                  href={`/projects/${projectId}/capture?requirement=${encodeURIComponent(id)}&supplier=${encodeURIComponent(visit.supplier)}`}
+                >
+                  Capture for {requirementNames.get(id) ?? "renovation item"}
+                </Link>
+              ))
+            ) : (
+              <Link
+                className="inline-flex min-h-11 items-center rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white underline-offset-4 hover:bg-neutral-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900 focus-visible:ring-offset-2"
+                href={`/projects/${projectId}/capture?supplier=${encodeURIComponent(visit.supplier)}`}
+              >
+                Capture a product
+              </Link>
+            )}
+          </div>
+        </Card>
+      ) : null}
 
       <div className="space-y-3">
         <h3 className="font-semibold">Follow-up actions</h3>
         {actionsLoading ? (
           <LoadingState label="Loading actions…" />
         ) : actionsError ? (
-          <ErrorState message={apiErrorMessage(actionsError, "Could not load actions.")} />
+          <ErrorState
+            message={apiErrorMessage(actionsError, "Could not load actions.")}
+          />
         ) : actions.length === 0 ? (
           <EmptyState message="No follow-up actions yet." />
         ) : (
@@ -697,7 +1009,9 @@ export function VisitDetail({ projectId, visitId }: { projectId: string; visitId
             setConfirmArchive(false);
           } catch (err) {
             setConfirmArchive(false);
-            setActionError(apiErrorMessage(err, "Could not archive the visit."));
+            setActionError(
+              apiErrorMessage(err, "Could not archive the visit."),
+            );
           }
         }}
       />
@@ -715,11 +1029,12 @@ export function VisitDetail({ projectId, visitId }: { projectId: string; visitId
             setConfirmRestore(false);
           } catch (err) {
             setConfirmRestore(false);
-            setActionError(apiErrorMessage(err, "Could not restore the visit."));
+            setActionError(
+              apiErrorMessage(err, "Could not restore the visit."),
+            );
           }
         }}
       />
     </div>
   );
 }
-

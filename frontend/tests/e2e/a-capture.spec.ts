@@ -1,4 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
+import { clickProjectTool } from "./project-tools";
 import { expect, test, type Page } from "@playwright/test";
 
 // Journey 7 (plan §13 / §10.3): mobile draft capture, resume, complete, builder
@@ -33,21 +34,21 @@ test("phase 13 journey 7: capture draft -> resume -> complete; builder denied; a
 
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
-  await expect(page).toHaveURL(/\/account/);
+  await expect(page).toHaveURL(/\/projects/);
   await page.goto("/projects");
   await page.getByLabel("Project name").fill(projectName);
   await page.getByLabel("Currency (optional)").fill("EUR");
   await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/?$/);
+  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/rooms\/?$/);
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(projectId).toHaveLength(36);
 
   // Requirement to complete the captured option onto.
   await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByLabel("Requirement name").fill(reqName);
+  await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
   await page.getByLabel("Quantity").fill("1");
-  await page.getByRole("button", { name: "Create requirement" }).click();
+  await page.getByRole("button", { name: "Create item" }).click();
   await expect(page.getByRole("link", { name: reqName })).toBeVisible();
   await page.getByRole("link", { name: reqName }).click();
   await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
@@ -56,9 +57,13 @@ test("phase 13 journey 7: capture draft -> resume -> complete; builder denied; a
 
   // Capture at 390px: photo + label + notes + manual barcode -> draft.
   await page.goto(`/projects/${projectId}/capture`);
-  await expect(page.getByRole("heading", { name: "Quick capture" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Capture an alternative" }),
+  ).toBeVisible();
   await page.getByLabel("Label").fill(label);
-  await page.getByLabel("Notes (optional)").fill("Captured on the showroom floor");
+  await page
+    .getByLabel("Notes (optional)")
+    .fill("Captured on the showroom floor");
   await page.getByLabel("Barcode (optional)").fill("5901234123457");
   await page
     .getByLabel("Photo (JPEG, PNG or WebP)")
@@ -73,7 +78,9 @@ test("phase 13 journey 7: capture draft -> resume -> complete; builder denied; a
   // Resume, assign the requirement and complete.
   await page.getByRole("button", { name: "Resume" }).click();
   await expect(page.getByLabel("Label")).toHaveValue(label);
-  await page.getByLabel("Requirement (optional)").selectOption({ label: reqName });
+  await page
+    .getByLabel("Requirement (optional)")
+    .selectOption({ label: reqName });
   await page.getByRole("button", { name: "Save and complete" }).click();
   await expect(page.getByText("Saved and completed.")).toBeVisible();
 
@@ -86,31 +93,36 @@ test("phase 13 journey 7: capture draft -> resume -> complete; builder denied; a
   // Desktop capture: axe clean.
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/projects/${projectId}/capture`);
-  await expect(page.getByRole("heading", { name: "Quick capture" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Capture an alternative" }),
+  ).toBeVisible();
   await expect(page.getByText("No drafts yet.")).toBeVisible();
   await expectNoAxeViolations(page);
 
   // 360px: no horizontal overflow.
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto(`/projects/${projectId}/capture`);
-  await expect(page.getByRole("heading", { name: "Quick capture" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Capture an alternative" }),
+  ).toBeVisible();
   const hasHorizontalOverflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    () =>
+      document.documentElement.scrollWidth >
+      document.documentElement.clientWidth,
   );
   expect(hasHorizontalOverflow).toBe(false);
 
   // Builder denial: invite, accept in a second context, no Capture nav / forbidden page.
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page
-    .getByRole("navigation", { name: "Project" })
-    .getByRole("link", { name: "Members" })
-    .click();
+  await clickProjectTool(page, "Members");
   await page.getByLabel("Email address").fill(builderEmail);
   await page.getByLabel("Role", { exact: true }).selectOption("builder");
   await page.getByRole("button", { name: "Send invitation" }).click();
   const linkBox = page.getByTestId("invitation-link");
   await expect(linkBox).toBeVisible();
-  const linkText = ((await linkBox.locator("p").nth(1).textContent()) ?? "").trim();
+  const linkText = (
+    (await linkBox.locator("p").nth(1).textContent()) ?? ""
+  ).trim();
   const invitePath = linkText.match(/\/invite\/[^\s]+/)?.[0] ?? "";
   expect(invitePath).toContain("/invite/");
 
@@ -129,10 +141,12 @@ test("phase 13 journey 7: capture draft -> resume -> complete; builder denied; a
   await builderPage.getByLabel("Email").fill(builderEmail);
   await builderPage.getByLabel("Password").fill(builderPassword);
   await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(new RegExp(`/projects/${projectId}/?$`));
+  await expect(builderPage).toHaveURL(new RegExp(`/projects/${projectId}/rooms/?$`));
 
   const builderNav = builderPage.getByRole("navigation", { name: "Project" });
-  await expect(builderNav.getByRole("link", { name: "Capture" })).toHaveCount(0);
+  await expect(
+    builderNav.getByRole("link", { name: "Capture a product" }),
+  ).toHaveCount(0);
   await builderPage.goto(`/projects/${projectId}/capture`);
   await expect(builderPage.getByText(/403 — Access denied/)).toBeVisible();
   await expect(

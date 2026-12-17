@@ -230,7 +230,7 @@ describe("import URL schema and result parsing", () => {
     };
     const suggestions = buildImportSuggestions(result);
     expect(suggestions.fields).toEqual([
-      { field: "name", label: "Option name", value: "Page title" },
+      { field: "name", label: "Alternative name", value: "Page title" },
       { field: "manufacturer", label: "Manufacturer", value: "Maker" },
     ]);
     expect(suggestions.price).toEqual({ amount: "0129.9900", currency: "USD" });
@@ -240,7 +240,7 @@ describe("import URL schema and result parsing", () => {
       ...result,
       product: { ...result.product, brand: "" },
     });
-    expect(ogFallback.fields[0]).toEqual({ field: "name", label: "Option name", value: "Page title" });
+    expect(ogFallback.fields[0]).toEqual({ field: "name", label: "Alternative name", value: "Page title" });
   });
 });
 
@@ -298,7 +298,7 @@ describe("Import from URL panel integration", () => {
     render(<OptionForm projectId="project-1" />, { wrapper });
     expect(await screen.findByRole("heading", { name: "Import from URL" })).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Typed Name" } });
+    fireEvent.change(screen.getByLabelText("Alternative name"), { target: { value: "Typed Name" } });
     fireEvent.change(screen.getByLabelText("Manufacturer (optional)"), { target: { value: "Typed Maker" } });
     fireEvent.change(screen.getByLabelText("SKU (optional)"), { target: { value: "TYPED-SKU" } });
     await submitImportUrl();
@@ -312,7 +312,7 @@ describe("Import from URL panel integration", () => {
     expect(detailCalls).toBeGreaterThanOrEqual(2);
 
     // Entered fields stay untouched after suggestions arrive.
-    expect((screen.getByLabelText("Option name") as HTMLInputElement).value).toBe("Typed Name");
+    expect((screen.getByLabelText("Alternative name") as HTMLInputElement).value).toBe("Typed Name");
     expect((screen.getByLabelText("Manufacturer (optional)") as HTMLInputElement).value).toBe("Typed Maker");
     expect((screen.getByLabelText("SKU (optional)") as HTMLInputElement).value).toBe("TYPED-SKU");
     expect(postMock.mock.calls.some((call) => String(call[0]).endsWith("/options/"))).toBe(false);
@@ -325,7 +325,7 @@ describe("Import from URL panel integration", () => {
     // Using one suggestion fills only that field.
     fireEvent.click(screen.getByRole("button", { name: "Use this for Barcode" }));
     expect((screen.getByLabelText("Barcode (optional)") as HTMLInputElement).value).toBe("5901234123457");
-    expect((screen.getByLabelText("Option name") as HTMLInputElement).value).toBe("Typed Name");
+    expect((screen.getByLabelText("Alternative name") as HTMLInputElement).value).toBe("Typed Name");
     expect((screen.getByLabelText("Manufacturer (optional)") as HTMLInputElement).value).toBe("Typed Maker");
     expect((screen.getByLabelText("SKU (optional)") as HTMLInputElement).value).toBe("TYPED-SKU");
     expect(screen.getByRole("status").textContent).toContain("Filled Barcode");
@@ -353,25 +353,25 @@ describe("Import from URL panel integration", () => {
 
     render(<OptionForm projectId="project-1" initial={baseOption} />, { wrapper });
     expect(await screen.findByRole("heading", { name: "Import from URL" })).toBeTruthy();
-    expect((screen.getByLabelText("Option name") as HTMLInputElement).value).toBe("Oak Worktop");
+    expect((screen.getByLabelText("Alternative name") as HTMLInputElement).value).toBe("Oak Worktop");
     expect((screen.getByLabelText("Manufacturer (optional)") as HTMLInputElement).value).toBe("Acme Timber");
 
     await submitImportUrl();
     expect(
       await screen.findByRole("button", { name: "Use this for Manufacturer" }, { timeout: 5000 }),
     ).toBeTruthy();
-    expect((screen.getByLabelText("Option name") as HTMLInputElement).value).toBe("Oak Worktop");
+    expect((screen.getByLabelText("Alternative name") as HTMLInputElement).value).toBe("Oak Worktop");
     expect((screen.getByLabelText("Manufacturer (optional)") as HTMLInputElement).value).toBe("Acme Timber");
     expect((screen.getByLabelText("SKU (optional)") as HTMLInputElement).value).toBe("SKU-1");
     expect(patchMock).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Use this for Manufacturer" }));
     expect((screen.getByLabelText("Manufacturer (optional)") as HTMLInputElement).value).toBe("Brushed Brand");
-    expect((screen.getByLabelText("Option name") as HTMLInputElement).value).toBe("Oak Worktop");
+    expect((screen.getByLabelText("Alternative name") as HTMLInputElement).value).toBe("Oak Worktop");
     expect((screen.getByLabelText("SKU (optional)") as HTMLInputElement).value).toBe("SKU-1");
     expect(patchMock).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole("button", { name: "Save option" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save alternative" }));
     await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
     const [path, init] = patchMock.mock.calls[0] as [string, { body: Record<string, unknown> }];
     expect(path).toBe("/api/v1/projects/{project_id}/options/{id}/");
@@ -447,7 +447,7 @@ describe("Import from URL panel integration", () => {
     expect(await screen.findByRole("heading", { name: "Import from URL" })).toBeTruthy();
     await submitImportUrl();
     expect(await screen.findByText(URL_IMPORT_DISABLED_MESSAGE)).toBeTruthy();
-    expect(screen.getByLabelText("Option name")).toBeTruthy();
+    expect(screen.getByLabelText("Alternative name")).toBeTruthy();
     expect(getMock.mock.calls.some((call) => String(call[0]).includes("/imports/"))).toBe(false);
   });
 
@@ -459,6 +459,6 @@ describe("Import from URL panel integration", () => {
     expect(await screen.findByRole("heading", { name: "Import from URL" })).toBeTruthy();
     await submitImportUrl();
     expect(await screen.findByText("Too many attempts. Please try again later.")).toBeTruthy();
-    expect(screen.getByLabelText("Option name")).toBeTruthy();
+    expect(screen.getByLabelText("Alternative name")).toBeTruthy();
   });
 });

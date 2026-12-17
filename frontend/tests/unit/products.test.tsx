@@ -1,9 +1,28 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
-const { getMock, postMock, patchMock } = vi.hoisted(() => ({ getMock: vi.fn(), postMock: vi.fn(), patchMock: vi.fn() }));
+const { getMock, postMock, patchMock } = vi.hoisted(() => ({
+  getMock: vi.fn(),
+  postMock: vi.fn(),
+  patchMock: vi.fn(),
+}));
 
 vi.mock("@/lib/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api/client")>();
@@ -13,7 +32,11 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
   };
 });
 
-import { ComparisonView, OptionDetail, RequirementOptionsSection } from "@/features/products";
+import {
+  ComparisonView,
+  OptionDetail,
+  RequirementOptionsSection,
+} from "@/features/products";
 import {
   gtinCheckDigitOk,
   isValidBarcode,
@@ -35,7 +58,9 @@ beforeAll(() => {
 });
 
 function wrapper({ children }: { children: ReactNode }) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
@@ -92,8 +117,18 @@ const baseOffer = {
   availability: "in_stock",
   lead_time_days: 5,
   internal_notes: "",
-  supplier_summary: { id: "supplier-1", name: "Acme Supplies", website: "", phone: "", email: "" },
-  branch_summary: { id: "branch-1", name: "Acme Dublin", address: "1 Main Street" },
+  supplier_summary: {
+    id: "supplier-1",
+    name: "Acme Supplies",
+    website: "",
+    phone: "",
+    email: "",
+  },
+  branch_summary: {
+    id: "branch-1",
+    name: "Acme Dublin",
+    address: "1 Main Street",
+  },
   archived_at: null,
   archived_by: null,
   created_at: "2026-01-01T00:00:00Z",
@@ -133,7 +168,13 @@ function comparisonOption(overrides: Record<string, unknown>) {
     depth: null,
     dimension_unit: "mm",
     preferred_offer_id: "offer-1",
-    supplier: { id: "supplier-1", name: "Acme Supplies", website: "", phone: "", email: "" },
+    supplier: {
+      id: "supplier-1",
+      name: "Acme Supplies",
+      website: "",
+      phone: "",
+      email: "",
+    },
     branch: { id: "branch-1", name: "Acme Dublin", address: "" },
     price: { ...basePrice },
     converted_unit_price: "120.0000",
@@ -186,7 +227,9 @@ function mockApi(capabilities: string[], opts: { external?: boolean } = {}) {
   };
   if (opts.external) {
     // Backend omits the price block entirely without prices.view.
-    currentComparison.options = (currentComparison.options as Record<string, unknown>[]).map((o) => ({
+    currentComparison.options = (
+      currentComparison.options as Record<string, unknown>[]
+    ).map((o) => ({
       ...o,
       price: null,
       converted_unit_price: null,
@@ -206,65 +249,105 @@ function mockApi(capabilities: string[], opts: { external?: boolean } = {}) {
           price_basis: "inclusive",
           created_at: "2026-01-01T00:00:00Z",
           updated_at: "2026-01-01T00:00:00Z",
-          my_membership: { id: "m1", role: opts.external ? "builder" : "owner", capabilities },
+          my_membership: {
+            id: "m1",
+            role: opts.external ? "builder" : "owner",
+            capabilities,
+          },
         }),
       );
     }
-    if (route.includes("/comparison/")) return Promise.resolve(ok(currentComparison));
+    if (route.includes("/comparison/"))
+      return Promise.resolve(ok(currentComparison));
     if (route.includes("/prices/")) {
-      return Promise.resolve(ok({ count: 1, next: null, previous: null, results: [basePrice] }));
+      return Promise.resolve(
+        ok({ count: 1, next: null, previous: null, results: [basePrice] }),
+      );
     }
     if (route.includes("/offers/")) {
-      return Promise.resolve(ok({ count: 1, next: null, previous: null, results: [baseOffer] }));
+      return Promise.resolve(
+        ok({ count: 1, next: null, previous: null, results: [baseOffer] }),
+      );
     }
-    if (route === "/api/v1/projects/{project_id}/options/{id}/") return Promise.resolve(ok(currentOption));
+    if (route === "/api/v1/projects/{project_id}/options/{id}/")
+      return Promise.resolve(ok(currentOption));
     if (route === "/api/v1/projects/{project_id}/options/") {
-      return Promise.resolve(ok({ count: optionsList.length, next: null, previous: null, results: optionsList }));
+      return Promise.resolve(
+        ok({
+          count: optionsList.length,
+          next: null,
+          previous: null,
+          results: optionsList,
+        }),
+      );
     }
     if (route.includes("/branches/")) {
       return Promise.resolve(
-        ok({ count: 1, next: null, previous: null, results: [{ id: "branch-1", name: "Acme Dublin" }] }),
+        ok({
+          count: 1,
+          next: null,
+          previous: null,
+          results: [{ id: "branch-1", name: "Acme Dublin" }],
+        }),
       );
     }
     if (route.includes("/suppliers/")) {
       return Promise.resolve(
-        ok({ count: 1, next: null, previous: null, results: [{ id: "supplier-1", name: "Acme Supplies" }] }),
+        ok({
+          count: 1,
+          next: null,
+          previous: null,
+          results: [{ id: "supplier-1", name: "Acme Supplies" }],
+        }),
       );
     }
     if (route.includes("/assets/")) {
-      return Promise.resolve(ok({ count: 0, next: null, previous: null, results: [] }));
+      return Promise.resolve(
+        ok({ count: 0, next: null, previous: null, results: [] }),
+      );
     }
     return Promise.resolve(ok({}));
   });
 
-  postMock.mockImplementation((path: string, init?: { body?: Record<string, unknown> }) => {
-    const route = String(path ?? "");
-    const body = init?.body ?? {};
-    if (route.includes("/status/")) {
-      currentOption = {
-        ...currentOption,
-        status: body.to,
-        rejection_reason: body.to === "rejected" ? String(body.reason ?? "") : "",
-        allowed_transitions: body.to === "rejected" ? ["candidate"] : ["shortlisted", "rejected"],
-      };
+  postMock.mockImplementation(
+    (path: string, init?: { body?: Record<string, unknown> }) => {
+      const route = String(path ?? "");
+      const body = init?.body ?? {};
+      if (route.includes("/status/")) {
+        currentOption = {
+          ...currentOption,
+          status: body.to,
+          rejection_reason:
+            body.to === "rejected" ? String(body.reason ?? "") : "",
+          allowed_transitions:
+            body.to === "rejected"
+              ? ["candidate"]
+              : ["shortlisted", "rejected"],
+        };
+        return Promise.resolve(ok(currentOption));
+      }
+      if (route.includes("/preferred-offer/")) {
+        currentOption = { ...currentOption, preferred_offer: body.offer };
+        return Promise.resolve(ok(currentOption));
+      }
+      if (route.includes("/prices/"))
+        return Promise.resolve(ok({ ...basePrice, ...body, id: "price-2" }));
+      if (route.includes("/offers/"))
+        return Promise.resolve(ok({ ...baseOffer, ...body, id: "offer-2" }));
+      if (route.includes("/archive/")) {
+        currentOption = {
+          ...currentOption,
+          archived_at: "2026-01-02T00:00:00Z",
+        };
+        return Promise.resolve(ok(currentOption));
+      }
+      if (route.includes("/restore/")) {
+        currentOption = { ...currentOption, archived_at: null };
+        return Promise.resolve(ok(currentOption));
+      }
       return Promise.resolve(ok(currentOption));
-    }
-    if (route.includes("/preferred-offer/")) {
-      currentOption = { ...currentOption, preferred_offer: body.offer };
-      return Promise.resolve(ok(currentOption));
-    }
-    if (route.includes("/prices/")) return Promise.resolve(ok({ ...basePrice, ...body, id: "price-2" }));
-    if (route.includes("/offers/")) return Promise.resolve(ok({ ...baseOffer, ...body, id: "offer-2" }));
-    if (route.includes("/archive/")) {
-      currentOption = { ...currentOption, archived_at: "2026-01-02T00:00:00Z" };
-      return Promise.resolve(ok(currentOption));
-    }
-    if (route.includes("/restore/")) {
-      currentOption = { ...currentOption, archived_at: null };
-      return Promise.resolve(ok(currentOption));
-    }
-    return Promise.resolve(ok(currentOption));
-  });
+    },
+  );
   patchMock.mockResolvedValue(ok(currentOption));
 }
 
@@ -287,20 +370,44 @@ describe("GTIN/barcode validation (ADR 0019 M9)", () => {
   it("barcode schema: GTIN lengths checked, other printable ≤64 accepted, blank allowed", () => {
     const base = { name: "Oak" };
     expect(optionSchema.safeParse({ ...base, barcode: "" }).success).toBe(true);
-    expect(optionSchema.safeParse({ ...base, barcode: "5901234123457" }).success).toBe(true);
-    expect(optionSchema.safeParse({ ...base, barcode: "5901234123458" }).success).toBe(false);
-    expect(optionSchema.safeParse({ ...base, barcode: "96385074" }).success).toBe(true);
-    expect(optionSchema.safeParse({ ...base, barcode: "96385075" }).success).toBe(false);
-    expect(optionSchema.safeParse({ ...base, barcode: "ABC-123" }).success).toBe(true);
-    expect(optionSchema.safeParse({ ...base, barcode: "12345" }).success).toBe(true);
-    expect(optionSchema.safeParse({ ...base, barcode: "123456789" }).success).toBe(true);
-    expect(optionSchema.safeParse({ ...base, barcode: "x".repeat(64) }).success).toBe(true);
-    expect(optionSchema.safeParse({ ...base, barcode: "x".repeat(65) }).success).toBe(false);
-    expect(optionSchema.safeParse({ ...base, barcode: "bad\u0001code" }).success).toBe(false);
+    expect(
+      optionSchema.safeParse({ ...base, barcode: "5901234123457" }).success,
+    ).toBe(true);
+    expect(
+      optionSchema.safeParse({ ...base, barcode: "5901234123458" }).success,
+    ).toBe(false);
+    expect(
+      optionSchema.safeParse({ ...base, barcode: "96385074" }).success,
+    ).toBe(true);
+    expect(
+      optionSchema.safeParse({ ...base, barcode: "96385075" }).success,
+    ).toBe(false);
+    expect(
+      optionSchema.safeParse({ ...base, barcode: "ABC-123" }).success,
+    ).toBe(true);
+    expect(optionSchema.safeParse({ ...base, barcode: "12345" }).success).toBe(
+      true,
+    );
+    expect(
+      optionSchema.safeParse({ ...base, barcode: "123456789" }).success,
+    ).toBe(true);
+    expect(
+      optionSchema.safeParse({ ...base, barcode: "x".repeat(64) }).success,
+    ).toBe(true);
+    expect(
+      optionSchema.safeParse({ ...base, barcode: "x".repeat(65) }).success,
+    ).toBe(false);
+    expect(
+      optionSchema.safeParse({ ...base, barcode: "bad\u0001code" }).success,
+    ).toBe(false);
     // MINOR 9: spaces/control chars rejected (Python isprintable() is False
     // for space); surrounding whitespace is trimmed first.
-    expect(optionSchema.safeParse({ ...base, barcode: "ABC 123" }).success).toBe(false);
-    expect(optionSchema.safeParse({ ...base, barcode: "ABC\t123" }).success).toBe(false);
+    expect(
+      optionSchema.safeParse({ ...base, barcode: "ABC 123" }).success,
+    ).toBe(false);
+    expect(
+      optionSchema.safeParse({ ...base, barcode: "ABC\t123" }).success,
+    ).toBe(false);
     expect(isValidBarcode("ABC 123")).toBe(false);
     expect(isValidBarcode(" 5901234123457 ")).toBe(true);
   });
@@ -310,73 +417,181 @@ describe("specifications, dimensions and product_url schemas", () => {
   it("specifications: ≤50 entries, strict keys, name/value required ≤200, unit ≤200", () => {
     const entry = { name: "Length", value: "2000", unit: "mm" };
     expect(specificationEntrySchema.safeParse(entry).success).toBe(true);
-    expect(specificationEntrySchema.safeParse({ name: "Length", value: "2000", extra: "x" }).success).toBe(false);
-    expect(specificationEntrySchema.safeParse({ name: "", value: "2000" }).success).toBe(false);
-    expect(specificationEntrySchema.safeParse({ name: "Length", value: "" }).success).toBe(false);
-    expect(specificationEntrySchema.safeParse({ name: "x".repeat(201), value: "v" }).success).toBe(false);
-    expect(specificationEntrySchema.safeParse({ name: "n", value: "v", unit: "x".repeat(201) }).success).toBe(false);
+    expect(
+      specificationEntrySchema.safeParse({
+        name: "Length",
+        value: "2000",
+        extra: "x",
+      }).success,
+    ).toBe(false);
+    expect(
+      specificationEntrySchema.safeParse({ name: "", value: "2000" }).success,
+    ).toBe(false);
+    expect(
+      specificationEntrySchema.safeParse({ name: "Length", value: "" }).success,
+    ).toBe(false);
+    expect(
+      specificationEntrySchema.safeParse({ name: "x".repeat(201), value: "v" })
+        .success,
+    ).toBe(false);
+    expect(
+      specificationEntrySchema.safeParse({
+        name: "n",
+        value: "v",
+        unit: "x".repeat(201),
+      }).success,
+    ).toBe(false);
     const fifty = Array.from({ length: 50 }, () => entry);
     const fiftyOne = Array.from({ length: 51 }, () => entry);
-    expect(optionSchema.safeParse({ name: "Oak", specifications: fifty }).success).toBe(true);
-    expect(optionSchema.safeParse({ name: "Oak", specifications: fiftyOne }).success).toBe(false);
+    expect(
+      optionSchema.safeParse({ name: "Oak", specifications: fifty }).success,
+    ).toBe(true);
+    expect(
+      optionSchema.safeParse({ name: "Oak", specifications: fiftyOne }).success,
+    ).toBe(false);
   });
 
   it("dimensions ≥0 and product_url http(s) ≤500", () => {
-    expect(optionSchema.safeParse({ name: "Oak", width: "0" }).success).toBe(true);
-    expect(optionSchema.safeParse({ name: "Oak", width: "12.5" }).success).toBe(true);
-    expect(optionSchema.safeParse({ name: "Oak", width: ".5" }).success).toBe(true);
-    expect(optionSchema.safeParse({ name: "Oak", width: "-1" }).success).toBe(false);
-    expect(optionSchema.safeParse({ name: "Oak", product_url: "https://example.com/x" }).success).toBe(true);
-    expect(optionSchema.safeParse({ name: "Oak", product_url: "javascript:alert(1)" }).success).toBe(false);
-    expect(optionSchema.safeParse({ name: "Oak", product_url: `https://example.com/${"x".repeat(500)}` }).success).toBe(false);
+    expect(optionSchema.safeParse({ name: "Oak", width: "0" }).success).toBe(
+      true,
+    );
+    expect(optionSchema.safeParse({ name: "Oak", width: "12.5" }).success).toBe(
+      true,
+    );
+    expect(optionSchema.safeParse({ name: "Oak", width: ".5" }).success).toBe(
+      true,
+    );
+    expect(optionSchema.safeParse({ name: "Oak", width: "-1" }).success).toBe(
+      false,
+    );
+    expect(
+      optionSchema.safeParse({
+        name: "Oak",
+        product_url: "https://example.com/x",
+      }).success,
+    ).toBe(true);
+    expect(
+      optionSchema.safeParse({
+        name: "Oak",
+        product_url: "javascript:alert(1)",
+      }).success,
+    ).toBe(false);
+    expect(
+      optionSchema.safeParse({
+        name: "Oak",
+        product_url: `https://example.com/${"x".repeat(500)}`,
+      }).success,
+    ).toBe(false);
   });
 
   it("short text fields ≤200 (manufacturer/sku), name required", () => {
     expect(optionSchema.safeParse({ name: "" }).success).toBe(false);
-    expect(optionSchema.safeParse({ name: "Oak", manufacturer: "x".repeat(201) }).success).toBe(false);
-    expect(optionSchema.safeParse({ name: "Oak", sku: "x".repeat(200) }).success).toBe(true);
+    expect(
+      optionSchema.safeParse({ name: "Oak", manufacturer: "x".repeat(201) })
+        .success,
+    ).toBe(false);
+    expect(
+      optionSchema.safeParse({ name: "Oak", sku: "x".repeat(200) }).success,
+    ).toBe(true);
   });
 });
 
 describe("offer and price schemas", () => {
-  const priceBase = { amount: "10.0000", currency: "EUR", captured_on: "2026-01-10" };
+  const priceBase = {
+    amount: "10.0000",
+    currency: "EUR",
+    captured_on: "2026-01-10",
+  };
 
   it("price: amount ≥0, currency 3-letter upper-cased, tax_rate 0–100 nullable", () => {
     expect(offerPriceSchema.safeParse(priceBase).success).toBe(true);
-    expect(offerPriceSchema.safeParse({ ...priceBase, amount: "0" }).success).toBe(true);
-    expect(offerPriceSchema.safeParse({ ...priceBase, amount: "-1" }).success).toBe(false);
+    expect(
+      offerPriceSchema.safeParse({ ...priceBase, amount: "0" }).success,
+    ).toBe(true);
+    expect(
+      offerPriceSchema.safeParse({ ...priceBase, amount: "-1" }).success,
+    ).toBe(false);
     // MINOR 9: decimal places capped to backend precision — amount ≤4dp
     // (DecimalField(12,4)), tax_rate ≤2dp (DecimalField(5,2)); ".5" accepted.
-    expect(offerPriceSchema.safeParse({ ...priceBase, amount: "10.1234" }).success).toBe(true);
-    expect(offerPriceSchema.safeParse({ ...priceBase, amount: "10.12345" }).success).toBe(false);
-    expect(offerPriceSchema.safeParse({ ...priceBase, amount: ".5" }).success).toBe(true);
-    expect(offerPriceSchema.safeParse({ ...priceBase, tax_rate: "10.12" }).success).toBe(true);
-    expect(offerPriceSchema.safeParse({ ...priceBase, tax_rate: "10.123" }).success).toBe(false);
-    expect(offerPriceSchema.safeParse({ ...priceBase, tax_rate: ".5" }).success).toBe(true);
-    const lowered = offerPriceSchema.safeParse({ ...priceBase, currency: "eur" });
+    expect(
+      offerPriceSchema.safeParse({ ...priceBase, amount: "10.1234" }).success,
+    ).toBe(true);
+    expect(
+      offerPriceSchema.safeParse({ ...priceBase, amount: "10.12345" }).success,
+    ).toBe(false);
+    expect(
+      offerPriceSchema.safeParse({ ...priceBase, amount: ".5" }).success,
+    ).toBe(true);
+    expect(
+      offerPriceSchema.safeParse({ ...priceBase, tax_rate: "10.12" }).success,
+    ).toBe(true);
+    expect(
+      offerPriceSchema.safeParse({ ...priceBase, tax_rate: "10.123" }).success,
+    ).toBe(false);
+    expect(
+      offerPriceSchema.safeParse({ ...priceBase, tax_rate: ".5" }).success,
+    ).toBe(true);
+    const lowered = offerPriceSchema.safeParse({
+      ...priceBase,
+      currency: "eur",
+    });
     expect(lowered.success).toBe(true);
     if (lowered.success) expect(lowered.data.currency).toBe("EUR");
-    expect(offerPriceSchema.safeParse({ ...priceBase, currency: "EU" }).success).toBe(false);
-    expect(offerPriceSchema.safeParse({ ...priceBase, currency: "EURO" }).success).toBe(false);
-    expect(offerPriceSchema.safeParse({ ...priceBase, tax_rate: "" }).success).toBe(true);
-    expect(offerPriceSchema.safeParse({ ...priceBase, tax_rate: "100" }).success).toBe(true);
-    expect(offerPriceSchema.safeParse({ ...priceBase, tax_rate: "100.01" }).success).toBe(false);
-    expect(offerPriceSchema.safeParse({ ...priceBase, tax_rate: "-1" }).success).toBe(false);
+    expect(
+      offerPriceSchema.safeParse({ ...priceBase, currency: "EU" }).success,
+    ).toBe(false);
+    expect(
+      offerPriceSchema.safeParse({ ...priceBase, currency: "EURO" }).success,
+    ).toBe(false);
+    expect(
+      offerPriceSchema.safeParse({ ...priceBase, tax_rate: "" }).success,
+    ).toBe(true);
+    expect(
+      offerPriceSchema.safeParse({ ...priceBase, tax_rate: "100" }).success,
+    ).toBe(true);
+    expect(
+      offerPriceSchema.safeParse({ ...priceBase, tax_rate: "100.01" }).success,
+    ).toBe(false);
+    expect(
+      offerPriceSchema.safeParse({ ...priceBase, tax_rate: "-1" }).success,
+    ).toBe(false);
   });
 
   it("price: valid_until ≥ captured_on and source_reference ≤200", () => {
-    expect(offerPriceSchema.safeParse({ ...priceBase, valid_until: "2026-01-10" }).success).toBe(true);
-    expect(offerPriceSchema.safeParse({ ...priceBase, valid_until: "2026-01-09" }).success).toBe(false);
-    expect(offerPriceSchema.safeParse({ ...priceBase, source_reference: "x".repeat(201) }).success).toBe(false);
-    expect(offerPriceSchema.safeParse({ ...priceBase, source_reference: "x".repeat(200) }).success).toBe(true);
+    expect(
+      offerPriceSchema.safeParse({ ...priceBase, valid_until: "2026-01-10" })
+        .success,
+    ).toBe(true);
+    expect(
+      offerPriceSchema.safeParse({ ...priceBase, valid_until: "2026-01-09" })
+        .success,
+    ).toBe(false);
+    expect(
+      offerPriceSchema.safeParse({
+        ...priceBase,
+        source_reference: "x".repeat(201),
+      }).success,
+    ).toBe(false);
+    expect(
+      offerPriceSchema.safeParse({
+        ...priceBase,
+        source_reference: "x".repeat(200),
+      }).success,
+    ).toBe(true);
   });
 
   it("offer: supplier required, lead_time_days whole ≥0", () => {
     expect(offerSchema.safeParse({ supplier: "s1" }).success).toBe(true);
     expect(offerSchema.safeParse({ supplier: "" }).success).toBe(false);
-    expect(offerSchema.safeParse({ supplier: "s1", lead_time_days: "3" }).success).toBe(true);
-    expect(offerSchema.safeParse({ supplier: "s1", lead_time_days: "-1" }).success).toBe(false);
-    expect(offerSchema.safeParse({ supplier: "s1", lead_time_days: "1.5" }).success).toBe(false);
+    expect(
+      offerSchema.safeParse({ supplier: "s1", lead_time_days: "3" }).success,
+    ).toBe(true);
+    expect(
+      offerSchema.safeParse({ supplier: "s1", lead_time_days: "-1" }).success,
+    ).toBe(false);
+    expect(
+      offerSchema.safeParse({ supplier: "s1", lead_time_days: "1.5" }).success,
+    ).toBe(false);
   });
 });
 
@@ -388,34 +603,54 @@ describe("option detail capability gating and price redaction", () => {
   });
 
   it("catalog.write + prices.view sees status actions, offers, prices with currency/tax label, and forms", async () => {
-    mockApi(["project.view", "internal.view", "catalog.write", "prices.view", "media.upload"]);
-    render(<OptionDetail projectId="project-1" optionId="option-1" />, { wrapper });
-    expect(await screen.findByRole("heading", { name: "Oak Worktop" })).toBeTruthy();
+    mockApi([
+      "project.view",
+      "internal.view",
+      "catalog.write",
+      "prices.view",
+      "media.upload",
+    ]);
+    render(<OptionDetail projectId="project-1" optionId="option-1" />, {
+      wrapper,
+    });
+    expect(
+      await screen.findByRole("heading", { name: "Oak Worktop" }),
+    ).toBeTruthy();
     expect(screen.getByText("internal only note")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Shortlist" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Reject" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Archive option" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Archive alternative" }),
+    ).toBeTruthy();
     expect(screen.getByText("Acme Supplies")).toBeTruthy();
     expect(screen.getByText(/120\.0000 EUR \(inc\. tax\)/)).toBeTruthy();
     expect(screen.getByText(/captured 2026-01-10/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Add price" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Create offer" })).toBeTruthy();
     expect(fetchedPaths().some((p) => p.includes("/prices/"))).toBe(true);
-    const url = screen.getByRole("link", { name: "https://example.com/oak-worktop" });
+    const url = screen.getByRole("link", {
+      name: "https://example.com/oak-worktop",
+    });
     expect(url.getAttribute("rel")).toContain("noopener");
     expect(url.getAttribute("rel")).toContain("noreferrer");
   });
 
   it("external member without prices.view: no price data, no write actions, no price fetch", async () => {
     mockApi(["project.view"], { external: true });
-    render(<OptionDetail projectId="project-1" optionId="option-1" />, { wrapper });
-    expect(await screen.findByRole("heading", { name: "Oak Worktop" })).toBeTruthy();
+    render(<OptionDetail projectId="project-1" optionId="option-1" />, {
+      wrapper,
+    });
+    expect(
+      await screen.findByRole("heading", { name: "Oak Worktop" }),
+    ).toBeTruthy();
     expect(screen.queryByText(/120\.0000/)).toBeNull();
     expect(screen.queryByText("Price history")).toBeNull();
     expect(screen.queryByText("internal only note")).toBeNull();
     expect(screen.queryByRole("button", { name: "Shortlist" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Archive option" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Archive alternative" }),
+    ).toBeNull();
     expect(screen.queryByRole("button", { name: "Add price" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Create offer" })).toBeNull();
     expect(screen.queryByLabelText("Supplier")).toBeNull();
@@ -424,7 +659,9 @@ describe("option detail capability gating and price redaction", () => {
 
   it("prices.view without catalog.write sees prices but no write actions", async () => {
     mockApi(["project.view", "internal.view", "prices.view"]);
-    render(<OptionDetail projectId="project-1" optionId="option-1" />, { wrapper });
+    render(<OptionDetail projectId="project-1" optionId="option-1" />, {
+      wrapper,
+    });
     expect(await screen.findByText(/120\.0000 EUR \(inc\. tax\)/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Shortlist" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add price" })).toBeNull();
@@ -433,14 +670,22 @@ describe("option detail capability gating and price redaction", () => {
 
   it("reject flow uses a confirmation dialog stating the consequence, then offers restore-to-candidate", async () => {
     mockApi(["project.view", "internal.view", "catalog.write", "prices.view"]);
-    render(<OptionDetail projectId="project-1" optionId="option-1" />, { wrapper });
+    render(<OptionDetail projectId="project-1" optionId="option-1" />, {
+      wrapper,
+    });
     fireEvent.click(await screen.findByRole("button", { name: "Reject" }));
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("Reject this option?");
-    expect(dialog.textContent).toContain("hides this option from comparisons by default");
+    expect(dialog.textContent).toContain("Reject this alternative?");
+    expect(dialog.textContent).toContain(
+      "hides this alternative from comparisons by default",
+    );
     fireEvent.click(within(dialog).getByRole("button", { name: "Reject" }));
-    expect(await screen.findByRole("button", { name: "Restore to candidate" })).toBeTruthy();
-    const statusCall = postMock.mock.calls.find((c) => String(c[0]).includes("/status/"));
+    expect(
+      await screen.findByRole("button", { name: "Restore to candidate" }),
+    ).toBeTruthy();
+    const statusCall = postMock.mock.calls.find((c) =>
+      String(c[0]).includes("/status/"),
+    );
     expect(statusCall).toBeTruthy();
   });
 });
@@ -454,38 +699,66 @@ describe("requirement options section and specifications editor", () => {
 
   it("lists options, shows rejected toggle, and the specifications editor adds/removes entries", async () => {
     mockApi(["project.view", "internal.view", "catalog.write", "prices.view"]);
-    render(<RequirementOptionsSection projectId="project-1" reqId="req-1" />, { wrapper });
-    expect(await screen.findByRole("link", { name: "Oak Worktop" })).toBeTruthy();
-    expect(screen.getByLabelText(/Show rejected options/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Compare options" })).toBeTruthy();
+    render(<RequirementOptionsSection projectId="project-1" reqId="req-1" />, {
+      wrapper,
+    });
+    expect(
+      await screen.findByRole("link", { name: "Oak Worktop" }),
+    ).toBeTruthy();
+    expect(screen.getByLabelText(/Show rejected alternatives/)).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Compare alternatives" }),
+    ).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Add specification" }));
     expect(await screen.findByLabelText("Specification name 1")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Specification name 1"), { target: { value: "Length" } });
-    fireEvent.change(screen.getByLabelText("Specification value 1"), { target: { value: "2000" } });
+    fireEvent.change(screen.getByLabelText("Specification name 1"), {
+      target: { value: "Length" },
+    });
+    fireEvent.change(screen.getByLabelText("Specification value 1"), {
+      target: { value: "2000" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Add specification" }));
     expect(await screen.findByLabelText("Specification name 2")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Remove specification 1" }));
-    await waitFor(() => expect(screen.queryByLabelText("Specification name 2")).toBeNull());
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove specification 1" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Specification name 2")).toBeNull(),
+    );
   });
 
   it("create form surfaces the GTIN check-digit error and does not POST", async () => {
     mockApi(["project.view", "internal.view", "catalog.write", "prices.view"]);
-    render(<RequirementOptionsSection projectId="project-1" reqId="req-1" />, { wrapper });
-    expect(await screen.findByLabelText("Option name")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Option name"), { target: { value: "Bad GTIN" } });
-    fireEvent.change(screen.getByLabelText("Barcode (optional)"), { target: { value: "5901234123458" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create option" }));
+    render(<RequirementOptionsSection projectId="project-1" reqId="req-1" />, {
+      wrapper,
+    });
+    expect(await screen.findByLabelText("Alternative name")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Alternative name"), {
+      target: { value: "Bad GTIN" },
+    });
+    fireEvent.change(screen.getByLabelText("Barcode (optional)"), {
+      target: { value: "5901234123458" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create alternative" }));
     expect(await screen.findByText(/GTIN check digit must pass/)).toBeTruthy();
-    expect(postMock.mock.calls.some((c) => String(c[0]).includes("/options/"))).toBe(false);
+    expect(
+      postMock.mock.calls.some((c) => String(c[0]).includes("/options/")),
+    ).toBe(false);
   });
 
   it("without catalog.write the create form is hidden", async () => {
     mockApi(["project.view", "internal.view", "prices.view"]);
-    render(<RequirementOptionsSection projectId="project-1" reqId="req-1" />, { wrapper });
-    expect(await screen.findByRole("link", { name: "Oak Worktop" })).toBeTruthy();
-    expect(screen.queryByLabelText("Option name")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Create option" })).toBeNull();
+    render(<RequirementOptionsSection projectId="project-1" reqId="req-1" />, {
+      wrapper,
+    });
+    expect(
+      await screen.findByRole("link", { name: "Oak Worktop" }),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText("Alternative name")).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Create alternative" }),
+    ).toBeNull();
   });
 });
 
@@ -499,9 +772,15 @@ describe("comparison rendering", () => {
   it("shows backend 4dp unit price and 2dp line total, unpriced and foreign-currency badges, picker hides columns", async () => {
     mockApi(["project.view", "internal.view", "catalog.write", "prices.view"]);
     render(<ComparisonView projectId="project-1" reqId="req-1" />, { wrapper });
-    expect(await screen.findByRole("heading", { name: /Compare options — Worktop/ })).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", {
+        name: /Compare alternatives — Worktop/,
+      }),
+    ).toBeTruthy();
     // Unit-price row and current-price row both show the converted amount.
-    expect(screen.getAllByText(/120\.0000 EUR \(inc\. tax\)/).length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(/120\.0000 EUR \(inc\. tax\)/).length,
+    ).toBeGreaterThan(0);
     expect(screen.getByText(/240\.00 EUR \(inc\. tax\)/)).toBeTruthy();
     expect(screen.getAllByText("Unpriced").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Foreign currency").length).toBeGreaterThan(0);
@@ -509,13 +788,19 @@ describe("comparison rendering", () => {
     expect(region.getAttribute("tabindex")).toBe("0");
     expect(screen.getByRole("link", { name: "Pine Worktop" })).toBeTruthy();
     fireEvent.click(screen.getByLabelText("Pine Worktop"));
-    await waitFor(() => expect(screen.queryByRole("link", { name: "Pine Worktop" })).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole("link", { name: "Pine Worktop" })).toBeNull(),
+    );
   });
 
   it("external member without prices.view sees no fabricated amounts and a role notice", async () => {
     mockApi(["project.view"], { external: true });
     render(<ComparisonView projectId="project-1" reqId="req-1" />, { wrapper });
-    expect(await screen.findByText("Price information is not available for your role.")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Price information is not available for your role.",
+      ),
+    ).toBeTruthy();
     expect(screen.queryByText(/120\.0000/)).toBeNull();
     expect(screen.queryByText(/240\.00/)).toBeNull();
     expect(screen.queryByText("Foreign currency")).toBeNull();

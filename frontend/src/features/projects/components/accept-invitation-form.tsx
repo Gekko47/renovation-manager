@@ -40,7 +40,7 @@ export function AcceptInvitationForm({ token, preview, signedInEmail = null }: A
     setNeedsLogin(false);
     try {
       const membership = await acceptInvitation.mutateAsync(body);
-      const projectPath = membership.project ? `/projects/${membership.project}` : "/projects";
+      const projectPath = membership.project ? `/projects/${membership.project}/rooms` : "/projects";
       if (isSignedIn) {
         router.push(projectPath);
       } else {

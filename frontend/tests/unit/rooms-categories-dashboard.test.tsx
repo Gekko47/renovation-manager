@@ -1,7 +1,22 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 const { getMock, postMock, patchMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
@@ -36,7 +51,9 @@ beforeAll(() => {
 });
 
 function wrapper({ children }: { children: ReactNode }) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
@@ -47,7 +64,9 @@ function ok(data: unknown) {
 function err(status: number, message: string) {
   return {
     data: undefined,
-    error: { error: { code: "error", message, details: {}, request_id: "req-1" } },
+    error: {
+      error: { code: "error", message, details: {}, request_id: "req-1" },
+    },
     response: { ok: false, status },
   };
 }
@@ -101,25 +120,73 @@ const categories = {
   archived: [{ id: "cat-3", project: "project-1", name: "Old category" }],
 };
 
-function mockRoomRoutes(opts: { capabilities?: string[]; rooms?: unknown[]; room?: unknown; assets?: unknown[] } = {}) {
-  getMock.mockImplementation((path: string, init?: { params?: { query?: Record<string, unknown>; path?: Record<string, string> } }) => {
-    const route = String(path ?? "");
-    if (route === "/api/v1/projects/{id}/") return Promise.resolve(projectResponse(opts.capabilities ?? ["project.view", "catalog.write", "media.upload"]));
-    if (route === "/api/v1/projects/{project_id}/rooms/") {
-      return Promise.resolve(ok(page(opts.rooms ?? [activeRoom, archivedRoom])));
-    }
-    if (route === "/api/v1/projects/{project_id}/rooms/{id}/") {
-      return Promise.resolve(ok(opts.room ?? activeRoom));
-    }
-    if (route === "/api/v1/projects/{project_id}/assets/") {
-      return Promise.resolve(ok(page(opts.assets ?? [])));
-    }
-    if (route === "/api/v1/projects/{project_id}/categories/") {
-      const archived = Boolean(init?.params?.query?.archived);
-      return Promise.resolve(ok(page(archived ? categories.archived : categories.active)));
-    }
-    return Promise.resolve(ok(page([])));
-  });
+function mockRoomRoutes(
+  opts: {
+    capabilities?: string[];
+    rooms?: unknown[];
+    room?: unknown;
+    assets?: unknown[];
+  } = {},
+) {
+  getMock.mockImplementation(
+    (
+      path: string,
+      init?: {
+        params?: {
+          query?: Record<string, unknown>;
+          path?: Record<string, string>;
+        };
+      },
+    ) => {
+      const route = String(path ?? "");
+      if (route === "/api/v1/projects/{id}/")
+        return Promise.resolve(
+          projectResponse(
+            opts.capabilities ?? [
+              "project.view",
+              "catalog.write",
+              "media.upload",
+            ],
+          ),
+        );
+      if (route === "/api/v1/projects/{project_id}/rooms/") {
+        return Promise.resolve(
+          ok(page(opts.rooms ?? [activeRoom, archivedRoom])),
+        );
+      }
+      if (route === "/api/v1/projects/{project_id}/rooms/{id}/") {
+        return Promise.resolve(ok(opts.room ?? activeRoom));
+      }
+      if (route === "/api/v1/projects/{project_id}/requirements/") {
+        return Promise.resolve(
+          ok(
+            page([
+              {
+                id: "item-1",
+                project: "project-1",
+                room: "room-1",
+                name: "Kitchen flooring",
+                status: "researching",
+                priority: "high",
+                quantity: "12",
+                unit: "m2",
+              },
+            ]),
+          ),
+        );
+      }
+      if (route === "/api/v1/projects/{project_id}/assets/") {
+        return Promise.resolve(ok(page(opts.assets ?? [])));
+      }
+      if (route === "/api/v1/projects/{project_id}/categories/") {
+        const archived = Boolean(init?.params?.query?.archived);
+        return Promise.resolve(
+          ok(page(archived ? categories.archived : categories.active)),
+        );
+      }
+      return Promise.resolve(ok(page([])));
+    },
+  );
 }
 
 beforeEach(() => {
@@ -132,24 +199,41 @@ describe("RoomsList", () => {
   it("lists rooms, creates one with trimmed fields, and archives through confirmation", async () => {
     mockRoomRoutes();
     postMock.mockImplementation((path: string) => {
-      if (path.includes("/archive/")) return Promise.resolve(ok({ ...activeRoom, archived_at: "2026-03-01T00:00:00Z" }));
+      if (path.includes("/archive/"))
+        return Promise.resolve(
+          ok({ ...activeRoom, archived_at: "2026-03-01T00:00:00Z" }),
+        );
       return Promise.resolve(ok({ ...activeRoom, id: "room-9" }));
     });
 
     render(<RoomsList projectId="project-1" />, { wrapper });
-    expect(await screen.findByRole("link", { name: "Main kitchen" })).toBeTruthy();
-    expect(screen.getByText(/kitchen · 1/)).toBeTruthy();
+    expect(
+      await screen.findByRole("link", { name: "Main kitchen" }),
+    ).toBeTruthy();
     expect(screen.getByText("Ground floor kitchen")).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText("Room name"), { target: { value: "  Dining room  " } });
-    fireEvent.change(screen.getByLabelText("Room type"), { target: { value: "dining_room" } });
-    fireEvent.change(screen.getByLabelText("Level (optional)"), { target: { value: "  2  " } });
-    fireEvent.change(screen.getByLabelText("Description (optional)"), { target: { value: "  Next to kitchen  " } });
-    fireEvent.change(screen.getByLabelText("Internal notes (optional)"), { target: { value: "  Door sticks  " } });
+    fireEvent.click(screen.getByRole("button", { name: "Create a room" }));
+    fireEvent.change(screen.getByLabelText("Room name"), {
+      target: { value: "  Dining room  " },
+    });
+    fireEvent.change(screen.getByLabelText("Room type"), {
+      target: { value: "dining_room" },
+    });
+    fireEvent.change(screen.getByLabelText("Level (optional)"), {
+      target: { value: "  2  " },
+    });
+    fireEvent.change(screen.getByLabelText("Description (optional)"), {
+      target: { value: "  Next to kitchen  " },
+    });
+    fireEvent.change(screen.getByLabelText("Internal notes (optional)"), {
+      target: { value: "  Door sticks  " },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Create room" }));
 
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
-    expect(postMock.mock.calls[0]?.[0]).toBe("/api/v1/projects/{project_id}/rooms/");
+    expect(postMock.mock.calls[0]?.[0]).toBe(
+      "/api/v1/projects/{project_id}/rooms/",
+    );
     expect(postMock.mock.calls[0]?.[1]?.body).toEqual({
       name: "Dining room",
       room_type: "dining_room",
@@ -158,45 +242,72 @@ describe("RoomsList", () => {
       internal_notes: "Door sticks",
     });
 
-    const roomCard = screen.getByRole("link", { name: "Main kitchen" }).closest("li") as HTMLElement;
-    fireEvent.click(within(roomCard).getByRole("button", { name: "Archive room" }));
+    const roomCard = screen
+      .getByRole("link", { name: "Main kitchen" })
+      .closest("li") as HTMLElement;
+    fireEvent.click(
+      within(roomCard).getByRole("button", { name: "Archive room" }),
+    );
     const dialog = await screen.findByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Archive room" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Archive room" }),
+    );
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(2));
-    expect(postMock.mock.calls[1]?.[0]).toBe("/api/v1/projects/{project_id}/rooms/{id}/archive/");
+    expect(postMock.mock.calls[1]?.[0]).toBe(
+      "/api/v1/projects/{project_id}/rooms/{id}/archive/",
+    );
   });
 
   it("shows validation, empty/read-only, error and archive failure states", async () => {
     mockRoomRoutes({ rooms: [], capabilities: ["project.view"] });
-    const { unmount } = render(<RoomsList projectId="project-1" />, { wrapper });
-    expect(await screen.findByText("No rooms yet. Create your first room below.")).toBeTruthy();
+    const { unmount } = render(<RoomsList projectId="project-1" />, {
+      wrapper,
+    });
+    expect(
+      await screen.findByText("No rooms yet. Create a room to start planning."),
+    ).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Create a room" })).toBeNull();
     unmount();
 
     mockRoomRoutes();
     const writer = render(<RoomsList projectId="project-1" />, { wrapper });
-    fireEvent.click(await screen.findByRole("button", { name: "Create room" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Create a room" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Create room" }));
     expect(await screen.findByText("Enter a room name.")).toBeTruthy();
     postMock.mockResolvedValueOnce(err(400, "Room name already used."));
-    fireEvent.change(screen.getByLabelText("Room name"), { target: { value: "Kitchen" } });
+    fireEvent.change(screen.getByLabelText("Room name"), {
+      target: { value: "Kitchen" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Create room" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Room name already used.");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Room name already used.",
+    );
     writer.unmount();
 
     mockRoomRoutes();
     postMock.mockResolvedValueOnce(err(409, "Cannot archive room."));
     render(<RoomsList projectId="project-1" />, { wrapper });
-    const card = (await screen.findByRole("link", { name: "Main kitchen" })).closest("li") as HTMLElement;
+    const card = (
+      await screen.findByRole("link", { name: "Main kitchen" })
+    ).closest("li") as HTMLElement;
     fireEvent.click(within(card).getByRole("button", { name: "Archive room" }));
     const dialog = await screen.findByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Archive room" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Cannot archive room.");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Archive room" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Cannot archive room.",
+    );
   });
 
   it("surfaces room load errors", async () => {
     getMock.mockImplementation((path: string) => {
-      if (path === "/api/v1/projects/{id}/") return Promise.resolve(projectResponse(["project.view"]));
-      if (path === "/api/v1/projects/{project_id}/rooms/") return Promise.resolve(err(500, "Rooms unavailable"));
+      if (path === "/api/v1/projects/{id}/")
+        return Promise.resolve(projectResponse(["project.view"]));
+      if (path === "/api/v1/projects/{project_id}/rooms/")
+        return Promise.resolve(err(500, "Rooms unavailable"));
       return Promise.resolve(ok(page([])));
     });
     render(<RoomsList projectId="project-1" />, { wrapper });
@@ -210,54 +321,94 @@ describe("RoomDetail", () => {
     patchMock.mockResolvedValue(ok(activeRoom));
 
     render(<RoomDetail projectId="project-1" roomId="room-1" />, { wrapper });
-    expect(await screen.findByRole("heading", { name: "Main kitchen" })).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: "Main kitchen" }),
+    ).toBeTruthy();
     expect(screen.getByText("Ground floor kitchen")).toBeTruthy();
     expect(screen.getByText("Fuse box behind cupboard")).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Photos and files" })).toBeTruthy();
+    expect(
+      await screen.findByRole("link", { name: "Kitchen flooring" }),
+    ).toBeTruthy();
+    expect(screen.getByText(/researching/)).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Add renovation item" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Photos and files" }),
+    ).toBeTruthy();
     expect(screen.getByText("No files linked to this room yet.")).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Upload a file" })).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText("Room name"), { target: { value: "Renamed kitchen" } });
+    fireEvent.change(screen.getByLabelText("Room name"), {
+      target: { value: "Renamed kitchen" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Save room" }));
     await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
-    expect(patchMock.mock.calls[0]?.[0]).toBe("/api/v1/projects/{project_id}/rooms/{id}/");
-    expect(patchMock.mock.calls[0]?.[1]?.body).toMatchObject({ name: "Renamed kitchen", room_type: "kitchen" });
+    expect(patchMock.mock.calls[0]?.[0]).toBe(
+      "/api/v1/projects/{project_id}/rooms/{id}/",
+    );
+    expect(patchMock.mock.calls[0]?.[1]?.body).toMatchObject({
+      name: "Renamed kitchen",
+      room_type: "kitchen",
+    });
   });
 
   it("archives and restores with confirmations and handles API errors", async () => {
     mockRoomRoutes();
     postMock.mockResolvedValue(ok(activeRoom));
-    const { unmount } = render(<RoomDetail projectId="project-1" roomId="room-1" />, { wrapper });
-    fireEvent.click(await screen.findByRole("button", { name: "Archive room" }));
+    const { unmount } = render(
+      <RoomDetail projectId="project-1" roomId="room-1" />,
+      { wrapper },
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Archive room" }),
+    );
     const dialog = await screen.findByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Archive room" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Archive room" }),
+    );
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
-    expect(postMock.mock.calls[0]?.[0]).toBe("/api/v1/projects/{project_id}/rooms/{id}/archive/");
+    expect(postMock.mock.calls[0]?.[0]).toBe(
+      "/api/v1/projects/{project_id}/rooms/{id}/archive/",
+    );
     unmount();
 
     mockRoomRoutes({ room: archivedRoom });
     postMock.mockResolvedValueOnce(err(409, "Could not restore."));
     render(<RoomDetail projectId="project-1" roomId="room-2" />, { wrapper });
-    expect(await screen.findByRole("heading", { name: "Old utility" })).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: "Old utility" }),
+    ).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Edit room" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Upload a file" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Restore room" }));
     const restoreDialog = await screen.findByRole("dialog");
-    fireEvent.click(within(restoreDialog).getByRole("button", { name: "Restore room" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Could not restore.");
+    fireEvent.click(
+      within(restoreDialog).getByRole("button", { name: "Restore room" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Could not restore.",
+    );
   });
 
   it("hides write controls without capabilities and handles missing/error room states", async () => {
     mockRoomRoutes({ capabilities: ["project.view"] });
-    const { unmount } = render(<RoomDetail projectId="project-1" roomId="room-1" />, { wrapper });
-    expect(await screen.findByRole("heading", { name: "Main kitchen" })).toBeTruthy();
+    const { unmount } = render(
+      <RoomDetail projectId="project-1" roomId="room-1" />,
+      { wrapper },
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Main kitchen" }),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Archive room" })).toBeNull();
     expect(screen.queryByRole("heading", { name: "Edit room" })).toBeNull();
     unmount();
 
     getMock.mockImplementation((path: string) => {
-      if (path === "/api/v1/projects/{id}/") return Promise.resolve(projectResponse(["project.view"]));
-      if (path === "/api/v1/projects/{project_id}/rooms/{id}/") return Promise.resolve(ok(null));
+      if (path === "/api/v1/projects/{id}/")
+        return Promise.resolve(projectResponse(["project.view"]));
+      if (path === "/api/v1/projects/{project_id}/rooms/{id}/")
+        return Promise.resolve(ok(null));
       return Promise.resolve(ok(page([])));
     });
     render(<RoomDetail projectId="project-1" roomId="room-1" />, { wrapper });
@@ -266,8 +417,10 @@ describe("RoomDetail", () => {
 
   it("renders room load errors", async () => {
     getMock.mockImplementation((path: string) => {
-      if (path === "/api/v1/projects/{id}/") return Promise.resolve(projectResponse(["project.view"]));
-      if (path === "/api/v1/projects/{project_id}/rooms/{id}/") return Promise.resolve(err(404, "Room missing"));
+      if (path === "/api/v1/projects/{id}/")
+        return Promise.resolve(projectResponse(["project.view"]));
+      if (path === "/api/v1/projects/{project_id}/rooms/{id}/")
+        return Promise.resolve(err(404, "Room missing"));
       return Promise.resolve(ok(page([])));
     });
     render(<RoomDetail projectId="project-1" roomId="room-1" />, { wrapper });
@@ -279,9 +432,13 @@ describe("CategoriesManager", () => {
   it("lists active and archived categories and supports create, archive and restore", async () => {
     mockRoomRoutes({ capabilities: ["project.view", "catalog.write"] });
     postMock.mockImplementation((path: string) => {
-      if (path.includes("/archive/")) return Promise.resolve(ok(categories.active[0]));
-      if (path.includes("/restore/")) return Promise.resolve(ok(categories.archived[0]));
-      return Promise.resolve(ok({ id: "cat-9", project: "project-1", name: "Garden" }));
+      if (path.includes("/archive/"))
+        return Promise.resolve(ok(categories.active[0]));
+      if (path.includes("/restore/"))
+        return Promise.resolve(ok(categories.archived[0]));
+      return Promise.resolve(
+        ok({ id: "cat-9", project: "project-1", name: "Garden" }),
+      );
     });
 
     render(<CategoriesManager projectId="project-1" />, { wrapper });
@@ -290,75 +447,137 @@ describe("CategoriesManager", () => {
     expect(screen.getByText("Archived categories")).toBeTruthy();
     expect(screen.getByText("Old category")).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText("New category name"), { target: { value: "  Garden  " } });
+    fireEvent.change(screen.getByLabelText("New category name"), {
+      target: { value: "  Garden  " },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Create category" }));
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
-    expect(postMock.mock.calls[0]?.[0]).toBe("/api/v1/projects/{project_id}/categories/");
+    expect(postMock.mock.calls[0]?.[0]).toBe(
+      "/api/v1/projects/{project_id}/categories/",
+    );
     expect(postMock.mock.calls[0]?.[1]?.body).toEqual({ name: "Garden" });
 
     const kitchenRow = screen.getByText("Kitchen").closest("li") as HTMLElement;
-    fireEvent.click(within(kitchenRow).getByRole("button", { name: "Archive" }));
+    fireEvent.click(
+      within(kitchenRow).getByRole("button", { name: "Archive" }),
+    );
     const archiveDialog = await screen.findByRole("dialog");
-    fireEvent.click(within(archiveDialog).getByRole("button", { name: "Archive category" }));
+    fireEvent.click(
+      within(archiveDialog).getByRole("button", { name: "Archive category" }),
+    );
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(2));
-    expect(postMock.mock.calls[1]?.[0]).toBe("/api/v1/projects/{project_id}/categories/{id}/archive/");
+    expect(postMock.mock.calls[1]?.[0]).toBe(
+      "/api/v1/projects/{project_id}/categories/{id}/archive/",
+    );
 
-    const archivedRow = screen.getByText("Old category").closest("li") as HTMLElement;
-    fireEvent.click(within(archivedRow).getByRole("button", { name: "Restore" }));
+    const archivedRow = screen
+      .getByText("Old category")
+      .closest("li") as HTMLElement;
+    fireEvent.click(
+      within(archivedRow).getByRole("button", { name: "Restore" }),
+    );
     const restoreDialog = await screen.findByRole("dialog");
-    fireEvent.click(within(restoreDialog).getByRole("button", { name: "Restore category" }));
+    fireEvent.click(
+      within(restoreDialog).getByRole("button", { name: "Restore category" }),
+    );
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(3));
-    expect(postMock.mock.calls[2]?.[0]).toBe("/api/v1/projects/{project_id}/categories/{id}/restore/");
+    expect(postMock.mock.calls[2]?.[0]).toBe(
+      "/api/v1/projects/{project_id}/categories/{id}/restore/",
+    );
   });
 
   it("shows validation/form errors and action errors", async () => {
     mockRoomRoutes({ capabilities: ["project.view", "catalog.write"] });
     render(<CategoriesManager projectId="project-1" />, { wrapper });
-    fireEvent.click(await screen.findByRole("button", { name: "Create category" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Create category" }),
+    );
     expect(await screen.findByText("Enter a category name.")).toBeTruthy();
 
     postMock.mockResolvedValueOnce(err(400, "Category exists."));
-    fireEvent.change(screen.getByLabelText("New category name"), { target: { value: "Kitchen" } });
+    fireEvent.change(screen.getByLabelText("New category name"), {
+      target: { value: "Kitchen" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Create category" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Category exists.");
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Category exists.",
+    );
 
     postMock.mockResolvedValueOnce(err(409, "Cannot archive category."));
     const kitchenRow = screen.getByText("Kitchen").closest("li") as HTMLElement;
-    fireEvent.click(within(kitchenRow).getByRole("button", { name: "Archive" }));
+    fireEvent.click(
+      within(kitchenRow).getByRole("button", { name: "Archive" }),
+    );
     const archiveDialog = await screen.findByRole("dialog");
-    fireEvent.click(within(archiveDialog).getByRole("button", { name: "Archive category" }));
+    fireEvent.click(
+      within(archiveDialog).getByRole("button", { name: "Archive category" }),
+    );
     await waitFor(() =>
-      expect(screen.getAllByRole("alert").some((a) => a.textContent?.includes("Cannot archive category."))).toBe(true),
+      expect(
+        screen
+          .getAllByRole("alert")
+          .some((a) => a.textContent?.includes("Cannot archive category.")),
+      ).toBe(true),
     );
 
     postMock.mockResolvedValueOnce(err(409, "Cannot restore category."));
-    const archivedRow = screen.getByText("Old category").closest("li") as HTMLElement;
-    fireEvent.click(within(archivedRow).getByRole("button", { name: "Restore" }));
+    const archivedRow = screen
+      .getByText("Old category")
+      .closest("li") as HTMLElement;
+    fireEvent.click(
+      within(archivedRow).getByRole("button", { name: "Restore" }),
+    );
     const restoreDialog = await screen.findByRole("dialog");
-    fireEvent.click(within(restoreDialog).getByRole("button", { name: "Restore category" }));
+    fireEvent.click(
+      within(restoreDialog).getByRole("button", { name: "Restore category" }),
+    );
     await waitFor(() =>
-      expect(screen.getAllByRole("alert").some((a) => a.textContent?.includes("Cannot restore category."))).toBe(true),
+      expect(
+        screen
+          .getAllByRole("alert")
+          .some((a) => a.textContent?.includes("Cannot restore category.")),
+      ).toBe(true),
     );
   });
 
   it("hides write controls for read-only members and renders empty/error states", async () => {
-    getMock.mockImplementation((path: string, init?: { params?: { query?: Record<string, unknown> } }) => {
-      const route = String(path ?? "");
-      if (route === "/api/v1/projects/{id}/") return Promise.resolve(projectResponse(["project.view"]));
-      if (route === "/api/v1/projects/{project_id}/categories/") {
-        return Promise.resolve(ok(page(init?.params?.query?.archived ? [] : [{ id: "cat-1", name: "Kitchen" }])));
-      }
-      return Promise.resolve(ok(page([])));
+    getMock.mockImplementation(
+      (
+        path: string,
+        init?: { params?: { query?: Record<string, unknown> } },
+      ) => {
+        const route = String(path ?? "");
+        if (route === "/api/v1/projects/{id}/")
+          return Promise.resolve(projectResponse(["project.view"]));
+        if (route === "/api/v1/projects/{project_id}/categories/") {
+          return Promise.resolve(
+            ok(
+              page(
+                init?.params?.query?.archived
+                  ? []
+                  : [{ id: "cat-1", name: "Kitchen" }],
+              ),
+            ),
+          );
+        }
+        return Promise.resolve(ok(page([])));
+      },
+    );
+    const { unmount } = render(<CategoriesManager projectId="project-1" />, {
+      wrapper,
     });
-    const { unmount } = render(<CategoriesManager projectId="project-1" />, { wrapper });
     expect(await screen.findByText("Kitchen")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
     expect(screen.queryByLabelText("New category name")).toBeNull();
     unmount();
 
     getMock.mockImplementation((path: string) => {
-      if (path === "/api/v1/projects/{id}/") return Promise.resolve(projectResponse(["project.view", "catalog.write"]));
-      if (path === "/api/v1/projects/{project_id}/categories/") return Promise.resolve(ok(page([])));
+      if (path === "/api/v1/projects/{id}/")
+        return Promise.resolve(
+          projectResponse(["project.view", "catalog.write"]),
+        );
+      if (path === "/api/v1/projects/{project_id}/categories/")
+        return Promise.resolve(ok(page([])));
       return Promise.resolve(ok(page([])));
     });
     render(<CategoriesManager projectId="project-1" />, { wrapper });
@@ -367,8 +586,10 @@ describe("CategoriesManager", () => {
 
   it("renders category load errors", async () => {
     getMock.mockImplementation((path: string) => {
-      if (path === "/api/v1/projects/{id}/") return Promise.resolve(projectResponse(["project.view"]));
-      if (path === "/api/v1/projects/{project_id}/categories/") return Promise.resolve(err(500, "Categories unavailable"));
+      if (path === "/api/v1/projects/{id}/")
+        return Promise.resolve(projectResponse(["project.view"]));
+      if (path === "/api/v1/projects/{project_id}/categories/")
+        return Promise.resolve(err(500, "Categories unavailable"));
       return Promise.resolve(ok(page([])));
     });
     render(<CategoriesManager projectId="project-1" />, { wrapper });
@@ -379,7 +600,8 @@ describe("CategoriesManager", () => {
 describe("DashboardSummary", () => {
   it("renders status/room counts, recent activity, and no budget block without budget.view", async () => {
     getMock.mockImplementation((path: string) => {
-      if (path === "/api/v1/projects/{id}/") return Promise.resolve(projectResponse(["project.view"]));
+      if (path === "/api/v1/projects/{id}/")
+        return Promise.resolve(projectResponse(["project.view"]));
       if (path === "/api/v1/projects/{project_id}/dashboard/") {
         return Promise.resolve(
           ok({
@@ -389,7 +611,11 @@ describe("DashboardSummary", () => {
               { room_id: null, room_name: null, count: 1 },
             ],
             recent_audit_events: [
-              { id: "ev-1", event_type: "project.updated", created_at: "2026-01-02T00:00:00Z" },
+              {
+                id: "ev-1",
+                event_type: "project.updated",
+                created_at: "2026-01-02T00:00:00Z",
+              },
               { event_type: "fallback-event" },
             ],
           }),
@@ -399,7 +625,9 @@ describe("DashboardSummary", () => {
     });
 
     render(<DashboardSummary projectId="project-1" />, { wrapper });
-    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: "Dashboard" }),
+    ).toBeTruthy();
     expect(screen.getByText("Kitchen")).toBeTruthy();
     expect(screen.getAllByText("No room").length).toBeGreaterThan(0);
     expect(screen.getByText(/project\.updated/)).toBeTruthy();
@@ -413,7 +641,10 @@ describe("DashboardSummary", () => {
 
   it("shows the budget block when permitted and handles empty/error/absent data", async () => {
     getMock.mockImplementation((path: string) => {
-      if (path === "/api/v1/projects/{id}/") return Promise.resolve(projectResponse(["project.view", "budget.view"]));
+      if (path === "/api/v1/projects/{id}/")
+        return Promise.resolve(
+          projectResponse(["project.view", "budget.view"]),
+        );
       if (path === "/api/v1/projects/{project_id}/budget/") {
         return Promise.resolve(
           ok({
@@ -432,12 +663,18 @@ describe("DashboardSummary", () => {
         );
       }
       if (path === "/api/v1/projects/{project_id}/dashboard/") {
-        return Promise.resolve(ok({ by_status: {}, by_room: [], recent_audit_events: [] }));
+        return Promise.resolve(
+          ok({ by_status: {}, by_room: [], recent_audit_events: [] }),
+        );
       }
       return Promise.resolve(ok(page([])));
     });
-    const { unmount } = render(<DashboardSummary projectId="project-1" />, { wrapper });
-    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeTruthy();
+    const { unmount } = render(<DashboardSummary projectId="project-1" />, {
+      wrapper,
+    });
+    expect(
+      await screen.findByRole("heading", { name: "Dashboard" }),
+    ).toBeTruthy();
     expect(screen.getByText("No requirements yet.")).toBeTruthy();
     expect(screen.getByText("No recent activity.")).toBeTruthy();
     expect(await screen.findByRole("heading", { name: "Budget" })).toBeTruthy();
@@ -445,20 +682,28 @@ describe("DashboardSummary", () => {
     unmount();
 
     getMock.mockImplementation((path: string) => {
-      if (path === "/api/v1/projects/{id}/") return Promise.resolve(projectResponse(["project.view"]));
-      if (path === "/api/v1/projects/{project_id}/dashboard/") return Promise.resolve(err(500, "Dashboard down"));
+      if (path === "/api/v1/projects/{id}/")
+        return Promise.resolve(projectResponse(["project.view"]));
+      if (path === "/api/v1/projects/{project_id}/dashboard/")
+        return Promise.resolve(err(500, "Dashboard down"));
       return Promise.resolve(ok(page([])));
     });
-    const errored = render(<DashboardSummary projectId="project-1" />, { wrapper });
+    const errored = render(<DashboardSummary projectId="project-1" />, {
+      wrapper,
+    });
     expect(await screen.findByText("Dashboard down")).toBeTruthy();
     errored.unmount();
 
     getMock.mockImplementation((path: string) => {
-      if (path === "/api/v1/projects/{id}/") return Promise.resolve(projectResponse(["project.view"]));
-      if (path === "/api/v1/projects/{project_id}/dashboard/") return Promise.resolve(ok(null));
+      if (path === "/api/v1/projects/{id}/")
+        return Promise.resolve(projectResponse(["project.view"]));
+      if (path === "/api/v1/projects/{project_id}/dashboard/")
+        return Promise.resolve(ok(null));
       return Promise.resolve(ok(page([])));
     });
     render(<DashboardSummary projectId="project-1" />, { wrapper });
-    expect(await screen.findByText("Could not load the dashboard.")).toBeTruthy();
+    expect(
+      await screen.findByText("Could not load the dashboard."),
+    ).toBeTruthy();
   });
 });

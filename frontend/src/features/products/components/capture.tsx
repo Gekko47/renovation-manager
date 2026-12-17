@@ -70,14 +70,18 @@ function emptyCheckpoint(): CaptureCheckpoint {
   };
 }
 
-function defaultValues(project: ProjectDetail): CaptureValues {
+function defaultValues(
+  project: ProjectDetail,
+  initialRequirementId = "",
+  initialSupplierId = "",
+): CaptureValues {
   return {
     name: "",
     description: "",
     barcode: "",
-    requirement_id: "",
+    requirement_id: initialRequirementId,
     room_id: "",
-    supplier_id: "",
+    supplier_id: initialSupplierId,
     price_amount: "",
     price_currency: project.currency ?? "",
   };
@@ -99,14 +103,29 @@ function FieldError({ message }: { message?: string }) {
   return message ? <p className="text-sm text-red-700">{message}</p> : null;
 }
 
-export function CaptureFlow({ projectId }: { projectId: string }) {
+export function CaptureFlow({
+  projectId,
+  initialRequirementId,
+  initialSupplierId,
+}: {
+  projectId: string;
+  initialRequirementId?: string;
+  initialSupplierId?: string;
+}) {
   const { data: project, isLoading, error } = useProject(projectId);
   if (isLoading) return <LoadingState label="Loading capture…" />;
   if (error) {
-    if (error instanceof ApiError && (error.status === 404 || error.status === 403)) {
+    if (
+      error instanceof ApiError &&
+      (error.status === 404 || error.status === 403)
+    ) {
       return <NotFoundState />;
     }
-    return <ErrorState message={apiErrorMessage(error, "Could not load this project.")} />;
+    return (
+      <ErrorState
+        message={apiErrorMessage(error, "Could not load this project.")}
+      />
+    );
   }
   if (!project) return <NotFoundState />;
   const membership = getMyMembership(project);
@@ -121,6 +140,8 @@ export function CaptureFlow({ projectId }: { projectId: string }) {
       project={project}
       canUpload={hasCapability(membership, "media.upload")}
       canViewSuppliers={hasCapability(membership, "internal.view")}
+      initialRequirementId={initialRequirementId}
+      initialSupplierId={initialSupplierId}
     />
   );
 }
@@ -130,11 +151,15 @@ function CaptureWorkspace({
   project,
   canUpload,
   canViewSuppliers,
+  initialRequirementId,
+  initialSupplierId,
 }: {
   projectId: string;
   project: ProjectDetail;
   canUpload: boolean;
   canViewSuppliers: boolean;
+  initialRequirementId?: string;
+  initialSupplierId?: string;
 }) {
   const queryClient = useQueryClient();
   const createOption = useCreateOption(projectId);
@@ -143,13 +168,18 @@ function CaptureWorkspace({
   const createOffer = useCreateOffer(projectId);
   const createOfferPrice = useCreateOfferPrice(projectId);
 
-  const { data: draftsData, isLoading: draftsLoading, error: draftsError } = useOptions(
-    projectId,
-    { is_draft: true, limit: 200 },
-  );
+  const {
+    data: draftsData,
+    isLoading: draftsLoading,
+    error: draftsError,
+  } = useOptions(projectId, { is_draft: true, limit: 200 });
   const { data: roomsData } = useRooms(projectId);
   const { data: requirementsData } = useRequirements(projectId, { limit: 200 });
-  const { data: suppliersData } = useSuppliers(projectId, { limit: 200 }, canViewSuppliers);
+  const { data: suppliersData } = useSuppliers(
+    projectId,
+    { limit: 200 },
+    canViewSuppliers,
+  );
 
   const {
     register,
@@ -161,7 +191,11 @@ function CaptureWorkspace({
     formState: { errors },
   } = useForm<CaptureValues>({
     resolver: zodResolver(captureSchema),
-    defaultValues: defaultValues(project),
+    defaultValues: defaultValues(
+      project,
+      initialRequirementId,
+      initialSupplierId,
+    ),
   });
   const roomId = useWatch({ control, name: "room_id" });
   const barcodeValue = useWatch({ control, name: "barcode" }) ?? "";
@@ -169,7 +203,9 @@ function CaptureWorkspace({
   const checkpointRef = useRef<CaptureCheckpoint>(emptyCheckpoint());
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [draftId, setDraftId] = useState<string | null>(null);
-  const [pendingIntent, setPendingIntent] = useState<"draft" | "complete" | null>(null);
+  const [pendingIntent, setPendingIntent] = useState<
+    "draft" | "complete" | null
+  >(null);
   const [pending, setPending] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -256,7 +292,9 @@ function CaptureWorkspace({
           );
           cp.uploaded = true;
           checkpointRef.current = cp;
-          void queryClient.invalidateQueries({ queryKey: ["projects", projectId, "assets"] });
+          void queryClient.invalidateQueries({
+            queryKey: ["projects", projectId, "assets"],
+          });
         } catch (err) {
           setFormError(
             apiErrorMessage(
@@ -285,14 +323,23 @@ function CaptureWorkspace({
           return;
         }
       }
-      if (cp.offerId && values.price_amount && !cp.priceAdded && currentDraftId) {
+      if (
+        cp.offerId &&
+        values.price_amount &&
+        !cp.priceAdded &&
+        currentDraftId
+      ) {
         try {
           await createOfferPrice.mutateAsync({
             optionId: currentDraftId,
             offerId: cp.offerId,
             body: {
               amount: values.price_amount,
-              currency: (values.price_currency?.trim() || project.currency || "").toUpperCase(),
+              currency: (
+                values.price_currency?.trim() ||
+                project.currency ||
+                ""
+              ).toUpperCase(),
               tax_basis: project.price_basis ?? "inclusive",
               tax_rate: null,
               captured_on: today,
@@ -326,8 +373,10 @@ function CaptureWorkspace({
         }
       }
 
-      setStatusMessage(completeIntent ? "Saved and completed." : "Draft saved.");
-      reset(defaultValues(project));
+      setStatusMessage(
+        completeIntent ? "Saved and completed." : "Draft saved.",
+      );
+      reset(defaultValues(project, initialRequirementId, initialSupplierId));
       setSelectedFile(null);
       checkpointRef.current = emptyCheckpoint();
       setDraftId(null);
@@ -340,7 +389,10 @@ function CaptureWorkspace({
 
   async function submit(values: CaptureValues, completeIntent: boolean) {
     if (completeIntent && !values.requirement_id) {
-      setFieldError("requirement_id", "Choose a requirement to complete, or save as draft.");
+      setFieldError(
+        "requirement_id",
+        "Choose a requirement to complete, or save as draft.",
+      );
       return;
     }
     await runPipeline(values, completeIntent);
@@ -365,7 +417,10 @@ function CaptureWorkspace({
       return;
     }
     if (pendingIntent === "complete" && !parsed.data.requirement_id) {
-      setFieldError("requirement_id", "Choose a requirement to complete, or save as draft.");
+      setFieldError(
+        "requirement_id",
+        "Choose a requirement to complete, or save as draft.",
+      );
       return;
     }
     // Resume PATCH is safely re-runnable; reset it so edits made after a failed
@@ -403,11 +458,11 @@ function CaptureWorkspace({
 
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-semibold">Quick capture</h2>
+      <h2 className="text-xl font-semibold">Capture an alternative</h2>
       <p className="text-sm text-neutral-600">
-        Snap a product photo, add a label and save it as a draft, or complete it onto a
-        requirement straight away. The room picker only narrows the requirement list; it is
-        not stored on the option.
+        Add a product photo and label, then save it as a draft or attach it to
+        the selected renovation item. Product details can be reviewed on the
+        alternative page.
       </p>
 
       <Card>
@@ -426,11 +481,15 @@ function CaptureWorkspace({
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
                 capture="environment"
-                onChange={(event) => setSelectedFile(event.target.files?.[0] ?? null)}
+                onChange={(event) =>
+                  setSelectedFile(event.target.files?.[0] ?? null)
+                }
                 className="flex min-h-11 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
               />
               {selectedFile ? (
-                <p className="text-sm text-neutral-600">Selected: {selectedFile.name}</p>
+                <p className="text-sm text-neutral-600">
+                  Selected: {selectedFile.name}
+                </p>
               ) : null}
               {uploadProgress !== null ? (
                 <div>
@@ -455,7 +514,8 @@ function CaptureWorkspace({
             </div>
           ) : (
             <p className="text-sm text-neutral-600">
-              Photo upload requires upload permission; you can still save the draft.
+              Photo upload requires upload permission; you can still save the
+              draft.
             </p>
           )}
 
@@ -467,7 +527,9 @@ function CaptureWorkspace({
               rows={3}
               {...register("description")}
             />
-            <FieldError message={fieldErrors.description ?? errors.description?.message} />
+            <FieldError
+              message={fieldErrors.description ?? errors.description?.message}
+            />
           </div>
 
           <BarcodeField
@@ -482,7 +544,11 @@ function CaptureWorkspace({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <Label htmlFor="capture-room">Room (filters requirements)</Label>
-              <select id="capture-room" className={selectClass} {...register("room_id")}>
+              <select
+                id="capture-room"
+                className={selectClass}
+                {...register("room_id")}
+              >
                 <option value="">All rooms</option>
                 {(roomsData?.results ?? []).map((room) => (
                   <option key={room.id} value={room.id}>
@@ -492,7 +558,9 @@ function CaptureWorkspace({
               </select>
             </div>
             <div className="space-y-1">
-              <Label htmlFor="capture-requirement">Requirement (optional)</Label>
+              <Label htmlFor="capture-requirement">
+                Requirement (optional)
+              </Label>
               <select
                 id="capture-requirement"
                 className={selectClass}
@@ -506,13 +574,17 @@ function CaptureWorkspace({
                 ))}
               </select>
               <FieldError
-                message={fieldErrors.requirement_id ?? errors.requirement_id?.message}
+                message={
+                  fieldErrors.requirement_id ?? errors.requirement_id?.message
+                }
               />
             </div>
           </div>
 
           <fieldset className="space-y-3 rounded-md border border-neutral-200 p-3">
-            <legend className="px-1 text-sm font-medium">Supplier and price (optional)</legend>
+            <legend className="px-1 text-sm font-medium">
+              Supplier and price (optional)
+            </legend>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label htmlFor="capture-supplier">Supplier (optional)</Label>
@@ -531,35 +603,49 @@ function CaptureWorkspace({
                       ))
                     : null}
                 </select>
-                <FieldError message={fieldErrors.supplier_id ?? errors.supplier_id?.message} />
+                <FieldError
+                  message={
+                    fieldErrors.supplier_id ?? errors.supplier_id?.message
+                  }
+                />
               </div>
               <div className="space-y-1">
-                <Label htmlFor="capture-price-amount">Price amount (optional)</Label>
+                <Label htmlFor="capture-price-amount">
+                  Price amount (optional)
+                </Label>
                 <Input
                   id="capture-price-amount"
                   inputMode="decimal"
                   {...register("price_amount")}
                 />
                 <FieldError
-                  message={fieldErrors.price_amount ?? errors.price_amount?.message}
+                  message={
+                    fieldErrors.price_amount ?? errors.price_amount?.message
+                  }
                 />
               </div>
               <div className="space-y-1">
-                <Label htmlFor="capture-price-currency">Currency (optional)</Label>
+                <Label htmlFor="capture-price-currency">
+                  Currency (optional)
+                </Label>
                 <Input
                   id="capture-price-currency"
                   maxLength={3}
                   {...register("price_currency")}
                 />
                 <FieldError
-                  message={fieldErrors.price_currency ?? errors.price_currency?.message}
+                  message={
+                    fieldErrors.price_currency ?? errors.price_currency?.message
+                  }
                 />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="capture-price-basis">Tax basis</Label>
                 <Input
                   id="capture-price-basis"
-                  value={project.price_basis === "exclusive" ? "ex. tax" : "inc. tax"}
+                  value={
+                    project.price_basis === "exclusive" ? "ex. tax" : "inc. tax"
+                  }
                   readOnly
                 />
                 <p className="text-sm text-neutral-600">
@@ -575,8 +661,12 @@ function CaptureWorkspace({
             </p>
           ) : null}
           {ambiguous ? (
-            <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-              Could not confirm whether this was saved. Check the draft list below or the{" "}
+            <p
+              role="alert"
+              className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+            >
+              Could not confirm whether this was saved. Check the draft list
+              below or the{" "}
               <Link className="underline" href={`/projects/${projectId}/files`}>
                 Files library
               </Link>{" "}
@@ -593,11 +683,21 @@ function CaptureWorkspace({
             <Button type="submit" disabled={pending}>
               {pending ? "Saving…" : "Save draft"}
             </Button>
-            <Button type="button" variant="outline" disabled={pending} onClick={() => void onSaveComplete()}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending}
+              onClick={() => void onSaveComplete()}
+            >
               {pending ? "Saving…" : "Save and complete"}
             </Button>
             {showRetry ? (
-              <Button type="button" variant="outline" disabled={pending} onClick={retry}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                onClick={retry}
+              >
                 Retry
               </Button>
             ) : null}
@@ -612,9 +712,14 @@ function CaptureWorkspace({
         {draftsLoading ? (
           <LoadingState label="Loading drafts…" />
         ) : draftsError ? (
-          <ErrorState message={apiErrorMessage(draftsError, "Could not load drafts.")} />
+          <ErrorState
+            message={apiErrorMessage(draftsError, "Could not load drafts.")}
+          />
         ) : drafts.length === 0 ? (
-          <p role="status" className="rounded-md border border-dashed border-neutral-300 p-4 text-sm text-neutral-700">
+          <p
+            role="status"
+            className="rounded-md border border-dashed border-neutral-300 p-4 text-sm text-neutral-700"
+          >
             No drafts yet.
           </p>
         ) : (
@@ -627,13 +732,21 @@ function CaptureWorkspace({
                 <div className="min-w-0">
                   <p className="break-words font-medium">{draft.name}</p>
                   {draft.barcode ? (
-                    <p className="text-sm text-neutral-600">Barcode: {draft.barcode}</p>
+                    <p className="text-sm text-neutral-600">
+                      Barcode: {draft.barcode}
+                    </p>
                   ) : null}
                   {draft.description ? (
-                    <p className="break-words text-sm text-neutral-600">{draft.description}</p>
+                    <p className="break-words text-sm text-neutral-600">
+                      {draft.description}
+                    </p>
                   ) : null}
                 </div>
-                <Button type="button" variant="outline" onClick={() => resumeDraft(draft)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => resumeDraft(draft)}
+                >
                   Resume
                 </Button>
               </li>
