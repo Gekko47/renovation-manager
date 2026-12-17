@@ -193,16 +193,31 @@ Local verification after iteration 2 fix and before push:
 - `make e2e` → **exit 0 — 20 Playwright tests passed (2.2m)**, including
   `a-url-import.spec.ts` builder test.
 
-### Observed CI outcome after iteration 2 push
+### Observed CI outcome after iteration 2 push — run #25 (SUCCESS)
 
-PENDING — to be updated with the new run ID, head SHA, observation time and
-conclusion after pushing `main` and observing the resulting run.
+Iteration-2 fix commit
+`2d88a585ed34605f4516fb18760b17b2947602792cf4d0e95dd947fc2458d4c2` was
+pushed to `main`. GitHub Actions run **#25** (`id 50029838239`, `run_number 25`,
+event `push`, created `2026-12-17T10:18:15Z`, completed `2026-12-17T10:22:26Z`)
+was observed **success** with **all 9 jobs success**:
+
+- `lint-typecheck-layers`, `test-frontend`, `schema-check`, `compose-check`,
+  `test-backend`, `security`, `integration`, `backup-restore`, `e2e`.
+
+This is the first fully green pushed run for the Phase 15 tree, observed on the
+current `main` head `2d88a58`. Additionally, the scheduled daily run **#24**
+(`id 50020232244`, event `schedule`, head `9e52df7`, created
+`2026-12-17T09:25:11Z`, completed `2026-12-17T09:31:01Z`) was observed
+**success** with all 9 jobs green on the iteration-1 commit, further confirming
+that run #23's `e2e` failure was timing-sensitive; run #25 removes the
+cumulative anonymous-throttle limitation deterministically for the faster CI
+runner.
 
 ## Release-tag implications
 
 `phase-15` and `v1.0.0-rc1` were already pushed to `origin` and point at
 `deda1b1` (the run #21 failing head). They are **not** moved, deleted or
-force-pushed. The fix is a new commit on `main`; the published release
-candidate tag therefore predates this CI fix. Whether to move/re-create the
-release-candidate tag or publish a new release tag is left to the operator and
-reported honestly in `docs/PROGRESS.md`.
+force-pushed. The green CI fixes are commits on `main` (`9e52df7`, `2d88a58`);
+the published release candidate tag therefore predates the CI fixes. Whether
+to move/re-create the release-candidate tag or publish a new release tag is
+left to the operator and reported honestly in `docs/PROGRESS.md`.

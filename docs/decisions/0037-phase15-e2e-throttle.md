@@ -49,4 +49,6 @@ now also overrides only `anon` to `6000/min`; production remains `anon: 60/min`
 and `user: 600/min`, scoped uploads/exports/imports are unchanged, and
 `backend/tests/infra/test_throttle_settings.py` pins all of these values.
 Wording above that "`anon` ... rates stay identical to base settings" is
-superseded for test settings only by ADR 0039.
+superseded for test settings only by ADR 0039. After the change, run #25
+(`50029838239`, head `2d88a58`) was observed green with all 9 jobs success
+(and scheduled run #24 on `9e52df7` also passed all 9 jobs).

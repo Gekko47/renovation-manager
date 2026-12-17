@@ -73,8 +73,10 @@ the agent has not independently observed that run. Evidence must remain honest.
    observed commands, output, commit SHA and date are recorded in
    `docs/PROGRESS.md` and `docs/TESTING.md`; any failed step still fails the
    verification. GitHub CI for these commits was unobserved at the time; later
-   observation of run #21 (head `deda1b1`) and the test-only CI fix are
-   recorded in ADR 0039.
+   observation of runs #21 (head `deda1b1`), #23 (`9e52df7`) and #24
+   (scheduled, `9e52df7`), the test-only CI fixes (`9e52df7`, `2d88a58`) and
+   the all-green run #25 (`50029838239`, head `2d88a58`) are recorded in
+   ADR 0039.
 2. **Release tags.** Only after every gate and review passes (`make ci`,
    `make e2e`, `make security`, restore test, fresh-clone verification,
    `check_register`, coverage gates, schema/migrations/layers and the §0.6/§16
@@ -87,10 +89,14 @@ the agent has not independently observed that run. Evidence must remain honest.
    observations); lightweight tags `phase-15` and `v1.0.0-rc1` were created
    locally on the final docs-evidence commit. Status (2026-12-17): `main` and
    both tags were pushed; GitHub CI run #21 (`49938703249`, head `deda1b1` =
-   tag commit) was observed **failure** on 3 jobs from test-only defects fixed
-   in a later commit on `main` (ADR 0039). The published tags were not moved;
-   the fix-run observation and any tag/release decision remain with the
-   operator (decision 3).
+   tag commit) was observed **failure** on 3 test-only issues; run #23
+   (`49945832124`, head `9e52df7`) observed 8/9 jobs success with the
+   remaining `e2e` cumulative anonymous-throttle failure; test-only fixes
+   were pushed (`9e52df7`, `2d88a58`), and **run #25 (`50029838239`, head
+   `2d88a58`) observed success with all 9 jobs success**. Scheduled run #24
+   (`50020232244`, head `9e52df7`) also passed all 9 jobs. The published tags
+   `phase-15`/`v1.0.0-rc1` remain at `deda1b1` and were not moved; the
+   tag/release decision remains with the operator (decision 3).
 3. **Push and CI observation rule.** The agent never claims observed GitHub
    green without a real observed run ID, head SHA and conclusion. The operator
    pushes `main` and tags and observes GitHub CI; once observed, the run ID,

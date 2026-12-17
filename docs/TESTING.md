@@ -100,25 +100,31 @@ backend suite and add/update them for every list endpoint.
   **fails instead of skipping** on `ScannerUnavailable`, so an unhealthy/misconfigured
   scanner cannot produce a false pass; outside CI/required mode it still skips honestly
   when no scanner is reachable. The GitHub CI `integration` job succeeded in observed
-  run #21 (head `deda1b1`, ADR 0039); production operator verification is still required
-  (see [`BLOCKERS.md`](BLOCKERS.md) and [`HANDOVER.md`](HANDOVER.md)).
-- **GitHub CI run #21 observed failure; fix-run observation pending.** Run #21
-  (`49938703249`, head `deda1b1`) had 6/9 jobs succeed (`lint-typecheck-layers`,
-  `test-frontend`, `schema-check`, `integration`, `backup-restore`, `security`) and 3
-  fail: `compose-check` and `test-backend` on the same Compose rendered-bind assertion,
-  and `e2e` on the invalid-invite `role="alert"` strict-mode locator collision with
-  Next.js's empty route announcer. Both test-only causes were fixed (ADR 0039), and local
-  `make ci` (backend **1880 passed / 8 skipped**, frontend **187**, **94.34 %/99 %**
-  coverage, **76.9 %** frontend lines, register **26/26, 236 occurrences**, `make security`
-  PASS 14/14) and full `make e2e` (**20 passed**, 2.2m, including both every-route axe
-  sweep tests) passed again before push. The pushed fix run must be observed before
-  claiming CI green; scripted fresh-clone verification from commit `ae7e862` (**20 passed**,
-  2.2m, exit 0; see below) remains a local observation recorded in
-  [`PROGRESS.md`](PROGRESS.md).
+  runs #21 (head `deda1b1`), #24 and #25 (head `2d88a58`, all 9 jobs success, ADR 0039);
+  production operator verification is still required (see [`BLOCKERS.md`](BLOCKERS.md) and
+  [`HANDOVER.md`](HANDOVER.md)).
+- **GitHub CI run #25 observed SUCCESS (all 9 jobs).** Run #21 (`49938703249`, head
+  `deda1b1`) had 6/9 jobs succeed and 3 fail: `compose-check`/`test-backend` on the
+  Compose rendered-bind assertion and `e2e` on the invalid-invite `role="alert"`
+  strict-mode locator; fixed in `9e52df7` (ADR 0039). Run #23 (`49945832124`, head
+  `9e52df7`) then had 8/9 jobs success, with `e2e` failing at test 15's `signIn` because
+  the test-stack `anon` 60/min throttle accumulated 89 anonymous requests from fresh
+  browser contexts (Redis MONITOR measured 55/60s locally; faster CI crossed 60); fixed
+  test-only (`anon` 6000/min, production pinned) in `2d88a58`. **Run #25 (`50029838239`,
+  head `2d88a585ed34605f4516fb18760b17b2947602792cf4d0e95dd947fc2458d4c2`, created
+  `2026-12-17T10:18:15Z`, completed `2026-12-17T10:22:26Z`) observed success with all 9
+  jobs success** (`lint-typecheck-layers`, `test-frontend`, `schema-check`, `compose-check`,
+  `test-backend`, `security`, `integration`, `backup-restore`, `e2e`), and scheduled run
+  #24 (`50020232244`, head `9e52df7`) also succeeded all 9 jobs. Local verification before
+  push: `make ci` exit 0 (backend 1880 passed / 8 skipped, frontend 187, 94.34 %/99 %
+  coverage, 76.9 % frontend lines, register 26/26 with 236 occurrences, security PASS
+  14/14) and full `make e2e` **20 passed (2.2m)**. Published tags still point at `deda1b1`;
+  scripted fresh-clone verification from `ae7e862` (20 passed, 2.2m) remains a local
+  observation recorded in [`PROGRESS.md`](PROGRESS.md).
 - S24 live PostgreSQL restore assertions require `S24_REAL_POSTGRES_RESTORE=1` (set by the
   CI `backup-restore` job; see [`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md)). Local
   real PostgreSQL S24 backup/restore verification was observed on 2026-12-16 and the CI
-  `backup-restore` job succeeded in observed run #21 (head `deda1b1`).
+  `backup-restore` job succeeded in observed runs #21 (head `deda1b1`), #24 and #25.
 - Local security scanning semantics: `make security` provisions nothing itself (run
   `make security-tools` once), skips genuinely missing scanners with an explicit message
   only outside CI, and treats missing tools/skips/errors/unallowlisted high or critical

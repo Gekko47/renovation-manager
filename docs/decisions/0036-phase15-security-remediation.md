@@ -163,9 +163,13 @@ against the pre-remediation tree surfaced release-blocking high/critical finding
 - **GitHub CI observation (updated 2026-12-17):** run #21 (`49938703249`, head `deda1b1`)
   observed **failure** overall with `security`, `integration` (real ClamAV) and
   `backup-restore` jobs succeeding, and `compose-check`/`test-backend`/`e2e` failing from
-  test-only defects fixed on `main` (ADR 0039). The resulting pushed fix-run observation is
-  pending. Real `DB_MODE=compose` backup/restore integration and production operator ClamAV
-  verification remain pending (see `docs/PROGRESS.md` and `docs/BLOCKERS.md`).
+  test-only defects fixed on `main` (`9e52df7`; ADR 0039). Run #23 (`49945832124`, head
+  `9e52df7`) observed 8/9 jobs success with the remaining `e2e` cumulative anonymous
+  throttle failure, fixed test-only in `2d88a58`; **run #25 (`50029838239`, head `2d88a58`)
+  observed SUCCESS with all 9 jobs success**, and scheduled run #24 (`50020232244`, head
+  `9e52df7`) also succeeded all 9 jobs. Published tags remain at `deda1b1`. Real
+  `DB_MODE=compose` backup/restore integration and production operator ClamAV verification
+  remain pending (see `docs/PROGRESS.md` and `docs/BLOCKERS.md`).
 - Local/CI toolchain note: CI pins Node 24.24.0 to match the frontend image; historical
   local Phase 15 observations used the local Node 24.11.0/npm 11.6.1 toolchain. Keep this
   difference explicit when reproducing results.

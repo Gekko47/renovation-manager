@@ -385,23 +385,25 @@ operator must still verify the runtime environment before exposing the service:
   its `clamdcheck.sh` healthcheck passed and an EICAR scan through the backend returned the
   expected infected verdict. The GitHub CI `integration` job (which sets
   `REQUIRE_CLAMAV=1` so an unavailable scanner fails rather than skips) succeeded in
-  observed run #21 (head `deda1b1`); before relying on production scanning, start the
-  `scan` profile, confirm `clamdcheck.sh` is healthy and confirm clean/EICAR verdicts
-  through the backend. Fail-closed scanning bounds the worst case (stuck `pending_scan`,
-  never unscanned serving). See [`BLOCKERS.md`](BLOCKERS.md).
+  observed runs #21, #24 and #25 (head `2d88a58`, all 9 jobs success); before relying on
+  production scanning, start the `scan` profile, confirm `clamdcheck.sh` is healthy and
+  confirm clean/EICAR verdicts through the backend. Fail-closed scanning bounds the worst
+  case (stuck `pending_scan`, never unscanned serving). See [`BLOCKERS.md`](BLOCKERS.md).
 - Phase 15 local verification is recorded in [`PROGRESS.md`](PROGRESS.md) (latest local
   `make ci`: backend 1880 passed / 8 skipped, 94.34 % overall / 99 % required paths,
   frontend 187 passed / 76.9 % lines, register 26/26 with 236 occurrences; full `make e2e`
-  20 passed in 2.4m; scripted fresh-clone verification from commit `ae7e862` PASS exit 0
-  with 20 e2e tests in 2.2m and cleanup verified; local real PostgreSQL S24 backup/restore
-  verification observed). `main` and lightweight tags `phase-15`/`v1.0.0-rc1` were pushed
-  (tags at `deda1b1`). GitHub CI run #21 (`49938703249`, head `deda1b1`) observed failure
-  on 3 jobs (`compose-check`, `test-backend`, `e2e`) with `security`, `integration`,
-  `backup-restore`, `schema-check`, `test-frontend` and `lint-typecheck-layers` green;
-  test-only root causes were fixed on `main` (ADR 0039) and the fix-run conclusion is
-  pending observation. Real `DB_MODE=compose` backup/restore integration and production
-  ClamAV verification remain operator actions/unobserved. Do not claim CI-verified release
-  status before the fix-run real run ID/head/conclusion is recorded.
+  20 passed in 2.2m on 2026-12-17; scripted fresh-clone verification from commit `ae7e862`
+  PASS exit 0 with 20 e2e tests in 2.2m and cleanup verified; local real PostgreSQL S24
+  backup/restore verification observed). `main` and lightweight tags `phase-15`/`v1.0.0-rc1`
+  were pushed (tags at `deda1b1`). GitHub CI run #21 (`49938703249`, head `deda1b1`)
+  observed failure on 3 test-only issues; run #23 (`49945832124`, head `9e52df7`) observed
+  8/9 jobs success with the `e2e` cumulative anonymous-throttle failure; **run #25
+  (`50029838239`, head `2d88a58`, completed `2026-12-17T10:22:26Z`) observed SUCCESS with
+  all 9 jobs success**, and scheduled run #24 (`50020232244`, head `9e52df7`) also
+  succeeded all 9 jobs (ADR 0039). Real `DB_MODE=compose` backup/restore integration and
+  production ClamAV verification remain operator actions/unobserved; the operator must
+  also decide the release-tag action because the published tags still point at the pre-fix
+  run #21 head `deda1b1`.
 - Residual Debian 12 base-image advisories with no fixed bookworm package are narrowly
   allowlisted until 2027-01-15. Review [`security-allowlist.md`](security-allowlist.md)
   before deployment and rebuild images after Debian publishes fixes.
