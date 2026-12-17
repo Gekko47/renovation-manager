@@ -37,3 +37,16 @@ and the test-only override so no other scope or production setting can drift.
 No security check, test assertion, coverage gate or production throttle was
 weakened; the test stack simulates a single user driving a whole suite rather
 than a security boundary.
+
+## Addendum 2026-12-17 (ADR 0039 iteration 2)
+
+The full e2e suite also drives multiple fresh browser contexts from one IP
+(owner sign-ins plus external builder preview/accept/login flows), making 89
+anonymous API requests; local Redis MONITOR measured 55 anonymous requests in
+one 60-second window and CI's faster run crossed the test stack's `anon`
+60/min limit at the 15th test's login (run #23, ADR 0039). `config.settings.test`
+now also overrides only `anon` to `6000/min`; production remains `anon: 60/min`
+and `user: 600/min`, scoped uploads/exports/imports are unchanged, and
+`backend/tests/infra/test_throttle_settings.py` pins all of these values.
+Wording above that "`anon` ... rates stay identical to base settings" is
+superseded for test settings only by ADR 0039.

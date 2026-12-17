@@ -128,7 +128,72 @@ No test, coverage gate, security check, retry or sleep was weakened or added.
   and all authenticated project routes at desktop + 360px); teardown removed
   the e2e containers and network.
 
-## Observed CI outcome after push
+## Observed CI outcome after push — run #23
+
+Fix commit `9e52df703f6f8ea4c815d2042674252e8772c3982b6abba76a321b8c02c7d4f3`
+was pushed to `main`; new run **#23** (`id 49945832124`, run number 23, created
+`2026-12-17T00:55:06Z`, completed `2026-12-17T00:59:26Z`) observed
+**failure** with 8/9 jobs `success` (`lint-typecheck-layers`, `test-frontend`,
+`schema-check`, `compose-check`, `test-backend`, `security`, `integration`,
+`backup-restore`) and only `e2e` failed.
+
+- **Fixed:** `compose-check` (job `153945187881`) and `test-backend`
+  (`153945188177`) both passed, confirming the Compose rendered-bind fix; the
+  axe-sweep invalid-invite route (previously failing in run #21) passed inside
+  `e2e`.
+- **Remaining `e2e` failure** (`job 153945187980`, step `Run make e2e`, real
+  log): `1) [chromium] › tests/e2e/a-url-import.spec.ts:191:1 › phase 14: URL
+  import UI is not exposed to external builder` failed at
+  `await expect(page).toHaveURL(/\/account/);` — `Expected pattern: /\/account/`,
+  `Received string: "http://localhost:3000/login/"`, timeout 15000ms.
+  `19 passed (1.8m)`.
+
+### Iteration 2 root cause — cumulative anonymous DRF throttle
+
+The full Playwright suite runs multiple owner sign-ins plus several external
+builder flows, each in a fresh browser context from the same IP. Every fresh
+context makes unauthenticated requests through the Next.js proxy: `/api/v1/auth/csrf/`,
+`/api/v1/auth/login/`, `/api/v1/auth/me/` (from `useMe` on invitation pages) and
+public invitation preview/accept endpoints. These all count toward DRF's
+`AnonRateThrottle` scope `anon`, still `60/min` even in `config.settings.test`
+(ADR 0037 had raised only `user`).
+
+Local Redis `MONITOR` measurement of a full faithful e2e run (127.6 s, all 20
+tests passed) observed **89 anonymous throttle `SET` events total and a peak of
+55 anonymous requests in a single 60-second window**, while the authenticated
+`user` scope peaked at 975/60s (under its 6000/min test override). CI's test run
+was ~15–20% faster (first 14 tests + the 15th `signIn` reached its 15 s timeout
+at 00:59:19 vs local first 14 tests taking ~115 s), pushing the same anonymous
+burst over 60/min precisely at the 15th test's owner `signIn`. The login POST
+returned the DRF 429 envelope (`throttled`), which the login form maps to
+"Too many attempts. Please try again later." and leaves the URL at `/login/`.
+No product/security change is involved; this is the same cumulative test-only
+single-IP artifact recorded for `user` in ADR 0037.
+
+### Iteration 2 fix
+
+- `backend/config/settings/test.py`: raise only the test-stack `anon` scope to
+  `6000/min` alongside the existing `user: 6000/min`; production base settings
+  remain `anon: 60/min` and `user: 600/min`, and scoped
+  `uploads`/`exports`/`imports` plus account service throttles are unchanged.
+- `backend/tests/infra/test_throttle_settings.py`: guard test renamed/updated to
+  pin production `anon == "60/min"` and `user == "600/min"`, test overrides
+  `6000/min` for both, and equality of the scoped rates.
+- ADR 0037's decision note is updated to record that the test-only override now
+  covers `anon` as well; production and security throttles are not weakened.
+
+Local verification after iteration 2 fix and before push:
+
+- `cd backend && ../.tools/bin/uv run pytest tests/infra/test_throttle_settings.py -q`
+  → **1 passed** (pins production `anon=60/min`/`user=600/min`, test
+  overrides `anon=6000/min`/`user=6000/min`, scoped rates unchanged).
+- `make ci` → **exit 0** — backend **1880 passed, 8 skipped** (145.63s),
+  coverage 94.34% overall + required paths gate; frontend **187 passed**
+  (25 files); layers 2 kept; register 26/26; security PASS 14/14.
+- `make e2e` → **exit 0 — 20 Playwright tests passed (2.2m)**, including
+  `a-url-import.spec.ts` builder test.
+
+### Observed CI outcome after iteration 2 push
 
 PENDING — to be updated with the new run ID, head SHA, observation time and
 conclusion after pushing `main` and observing the resulting run.
