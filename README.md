@@ -1,184 +1,651 @@
 # Renovation Manager
 
-Secure, self-hosted web app for managing the decisions and purchasing of a whole-home
-renovation: projects, rooms and requirements, suppliers and visits, product options with
-offers and dated prices, decisions, purchase orders and deliveries, budgets, private
-photos/documents and immutable schedule revisions.
+A self-hosted web app for running a home renovation project end to end: rooms and
+requirements, suppliers, product options and prices, decisions, purchase orders and deliveries,
+budgets, private photos/documents, and immutable schedule exports — with controlled access for
+external builders and viewers.
 
-**Release status: v1.0.0-rc1 / Phase 15 (hardening and release readiness).**
-Phases 0–14 are implemented and tagged locally; the Phase 15 hardening work is in the
-release-candidate tree. See [`docs/PROGRESS.md`](docs/PROGRESS.md) for the final report,
-verification evidence, limitations, blockers and operator actions, and
-[`CHANGELOG.md`](CHANGELOG.md) for the change history.
+## Why
+
+Home renovations spread decisions, quotes, supplier visits, receipts and photos across email
+threads, spreadsheets and messaging apps. Renovation Manager keeps all of it in one
+project-scoped place where every price and decision is traceable, money is handled with exact
+decimal arithmetic, and people outside the household see only what the owner explicitly shares.
+
+**Badges:** Python 3.13 · Django 5.2 · Next.js 16 · PostgreSQL 17 · Docker Compose
+(static technology badges; the project embeds no telemetry, coverage or hosted-service badges)
+
+## Table of Contents
+
+- [Features](#features)
+- [Non-Goals](#non-goals)
+- [Quick Start](#quick-start)
+- [Sample Docker Compose Stack](#sample-docker-compose-stack)
+- [Usage Examples](#usage-examples)
+- [Architecture](#architecture)
+- [Configuration](#configuration)
+- [Documentation](#documentation)
+- [Development and Contributing](#development-and-contributing)
+- [Security](#security)
+- [Licensing](#licensing)
 
 ## Features
 
-- **Self-hosted accounts:** no open registration; operator-created users, optional TOTP
-  MFA with recovery codes, session expiry/revocation, cache-backed throttling, password
-  reset and operator recovery commands.
-- **Projects and members:** owner/editor/builder/viewer roles, capability-checked
-  endpoints, invitations with expiring single-use hashed tokens, revoke/expiry effective on
-  the next request, append-only audit log, and a builder portal restricted to shared content.
-- **Rooms, categories, requirements and dashboard:** project-scoped CRUD with archive/restore,
-  requirement status workflow with history, filters/search/ordering/pagination and a
-  read-only dashboard.
-- **Suppliers, branches and visits:** supplier directory, branches and visit records with
-  linked requirements/options, follow-up actions and internal notes.
-- **Product options, offers and prices:** variants, specifications, dimensions, GTIN/barcode
-  checks, multiple offers per option, append-only dated price history, preferred offer,
-  side-by-side comparison, shortlist/reject/restore and draft mobile capture.
-- **Decisions and comments:** propose, approve, decline, revoke and supersede with
-  transactional concurrency protection, a unified requirement timeline and internal/shared
-  comments.
-- **Purchasing and budgets:** purchase orders from approved selections with frozen product
-  snapshots and idempotency keys, deliveries and partial receipts, and a server-side budget
-  summary separating planned, estimated, approved, committed and actual figures.
-- **Media and documents:** private JPEG/PNG/WebP/PDF uploads with signature checks,
-  quarantine, scanner integration (ClamAV in production; EICAR stub for development/tests),
-  Pillow re-encoding that strips EXIF/GPS, thumbnails, authorised serving and purge tasks.
-- **Schedule revisions and exports:** immutable, numbered revisions with snapshot checksums,
-  PDF/CSV downloads generated from the snapshot only, formula-safe CSV exports and live
-  budget/requirements/comparison reports.
-- **Optional URL import (off by default):** SSRF-safe, suggestions-only product import with
-  its own queue/worker profile; never overwrites saved fields automatically.
-- **Operations:** health endpoints, structured JSON logs with redaction, backup/restore
-  scripts with checksum manifests and row-count verification, storage/media audit checks,
-  operator commands and hardened production Compose.
+### Projects, rooms and requirements
+- Projects with rooms, categories and requirements; archive and restore instead of deletion.
+- Requirement lifecycle history, filters/search/ordering, pagination and a read-only project
+  dashboard.
 
-## Quick start
+### Roles and access control
+- Four project roles: `owner`, `editor`, `builder`, `viewer`. `builder` and `viewer` are
+  external members; `owner` and `editor` are internal.
+- Invitations use expiring, single-use, hashed tokens. Revoking a membership or letting it
+  expire denies the very next request.
+- Every endpoint is authenticated, project-scoped and capability-checked. Error policy:
+  anonymous gets `401`; no active membership, wrong project or hidden object gets `404`;
+  visible object without the required capability gets `403`.
+- External members never receive internal-only fields such as `internal_notes`, and price
+  fields are hidden unless their role includes `prices.view`.
+- Append-only business audit log and separate security event log; both keep ids/enums/amounts,
+  never note text, tokens or passwords.
 
-Prerequisites: Docker Engine with Compose v2, Python 3.13 with `uv`, Node.js 24 LTS with
-`npm`, GNU `make`, and a Bash-capable shell for the helper scripts. Run
-`./scripts/preflight.sh` (or `make preflight`) to check the local toolchain. For a fully
-clean-checkout validation, see [`docs/TESTING.md`](docs/TESTING.md); the committed
-`scripts/fresh_clone_test.sh` clones committed HEAD and runs `make setup` → dev stack →
-`seed_demo` → `make e2e-deps` → `make e2e` (observed PASS exit 0 on 2026-12-16 from commit
-`ae7e862`, 20 e2e tests in 2.2m; see [`docs/TESTING.md`](docs/TESTING.md) and
-[`scripts/fresh_clone_test.sh --help`](scripts/fresh_clone_test.sh)).
+### Accounts and sessions
+- No open registration: the operator creates accounts with `manage.py create_user`.
+- Argon2id password hashing, cache-backed throttling, optional TOTP MFA with recovery codes,
+  session idle/absolute expiry, "sign out everywhere" revocation, and password reset either
+  through SMTP or the operator `manage.py set_password` fallback.
+
+### Suppliers, branches and visits
+- Supplier directory with branches and visit records linked to requirements and options,
+  follow-up actions and internal notes.
+
+### Products, offers and prices
+- Product options with variants, specifications, dimensions and GTIN/barcode checks.
+- Multiple offers per option with append-only dated price history, preferred offer,
+  side-by-side comparison, shortlist/reject/restore and draft mobile capture (camera and
+  barcode entry).
+
+### Decisions and comments
+- Propose, approve, decline, revoke and supersede decisions with row-locked concurrency so
+  only one active approval wins per requirement.
+- Unified requirement timeline plus internal-only and shared comment threads.
+
+### Purchasing and deliveries
+- Purchase orders built from approved decisions, with frozen product snapshots and required
+  `Idempotency-Key` on create and place.
+- Deliveries and one-shot receipts; over-receipt is rejected and order/requirement states are
+  recomputed.
+
+### Budgets
+- Server-side budget summary separating planned, estimated, approved, committed and actual
+  figures, with allocations at project, category and room scope plus contingency.
+- `Decimal` arithmetic only; API money values are decimal strings; totals are computed by the
+  backend, never the browser. Foreign-currency prices are shown but excluded from totals and
+  counted separately (no FX conversion).
+
+### Media pipeline
+- Private JPEG/PNG/WebP/PDF uploads with signature-based type detection (not extension trust),
+  quarantine, fail-closed scanning (ClamAV in production, EICAR stub in development/tests),
+  Pillow re-encoding that strips EXIF/GPS, thumbnails, authorised serving and scheduled purge.
+
+### Schedule revisions and exports
+- Immutable, numbered schedule revisions with a `snapshot_sha256` checksum protected by a
+  database trigger; corrections are new revisions.
+- PDF and CSV downloads generated from the snapshot only; CSV cells are formula-safe; live
+  budget, requirements and comparison CSV reports are also available.
+- External members see only revisions explicitly shared with them (and priced revisions only
+  with `prices.view`).
+
+### Optional product URL import (off by default)
+- `FEATURE_URL_IMPORT=false` by default. When enabled, a suggestion-only import that never
+  overwrites saved fields automatically and runs in a separate `worker-imports` queue/profile.
+- Uses an SSRF-safe HTTP client that rejects loopback, private, link-local, metadata and
+  reserved destinations, revalidates redirects and enforces explicit size and time limits.
+
+### Operations
+- Health endpoints (`/healthz`, `/api/v1/health/live`, `/api/v1/health/ready`), structured JSON
+  logs with secret redaction, backup/restore scripts with checksum manifests and row-count
+  verification, media/storage checks and hardened production Compose files.
+
+## Non-Goals
+
+- **No FX conversion.** Foreign-currency prices are displayed and excluded from totals; there
+  is no exchange-rate service.
+- **Not a multi-tenant SaaS.** A deployment is a single self-hosted instance managed by its
+  operator; there is no hosted signup or shared cloud service.
+- **No open registration or social login.** Accounts are operator-created; access to projects
+  is by invitation.
+- **No telemetry or third-party calls.** The app sends no analytics or monitoring data to any
+  third party. The optional URL import is the sole, off-by-default, operator-enabled exception.
+- **No automated infrastructure.** Cloud provisioning, DNS, TLS/ACME, secret generation,
+  offsite backup replication, monitoring and a reverse proxy are operator responsibilities.
+- **No hard deletes of business records.** Records are archived/restored; audit rows, price
+  history and issued revision snapshots are immutable.
+- **No supplier integrations, payment processing or invoicing.** Purchase orders and deliveries
+  are tracked inside the app; ordering and payment happen outside it.
+- **No native mobile app.** The UI is a responsive web app, including the mobile capture flow.
+
+## Quick Start
+
+### Prerequisites
+
+- Docker Engine with the Compose v2 plugin
+- Python 3.13 with [`uv`](https://docs.astral.sh/uv/getting-started/installation/)
+- Node.js 24 with `npm`
+- GNU `make` and a Bash-capable shell
+
+Run `make doctor` (or `make preflight`) to confirm the toolchain.
+
+### Run the development stack
 
 ```sh
-make setup     # check tools, copy .env.example to .env if absent, frozen uv sync + npm ci
-make up        # dev stack (Docker): http://localhost:3000/ (localhost-only published ports)
+make setup     # check tools, copy .env.example to .env if absent, frozen uv sync, npm ci
+make up        # Compose dev stack: http://localhost:3000/
 ```
 
-The dev stack runs the frontend, backend, database, Redis, Celery worker, beat and
-Mailpit on loopback-only ports. In a second terminal, load the fictional demo data
-(`seed_demo` refuses production and creates only obviously fictional `example.invalid`
-data):
+The development override (`compose.yaml` + `compose.dev.yaml`) publishes loopback-only ports:
+frontend `3000`, backend `8000`, PostgreSQL `5433`, Redis `6379`, Mailpit SMTP `1025` and UI
+`8025`. It runs the frontend, backend, database, Redis, Celery worker, Celery beat and Mailpit
+with source bind mounts and the `eicar_stub` scanner.
+
+In a second terminal, load the fictional demo data (refuses production; uses `example.invalid`
+addresses and obviously fictional records):
 
 ```sh
-# Preferred against the running Compose dev stack:
 docker compose -f compose.yaml -f compose.dev.yaml exec backend python manage.py seed_demo
-
-# Host-side alternative when the dev-stack environment (APP_ENV, DATABASE_URL,
-# MEDIA_ROOT, DJANGO_SETTINGS_MODULE) is exported in your shell:
-make seed-demo
 ```
 
-`make e2e` starts its own isolated Compose test/e2e stack, runs Playwright and the axe
-sweep, and tears the stack down. Stop the dev stack first so localhost:3000 is free:
+`make logs` follows the dev-stack logs; `make down` stops it.
+
+### Run the tests
 
 ```sh
-make down
-make e2e
+make down                     # free localhost:3000 before the e2e stack
+make e2e-deps                 # install Playwright Chromium (non-root)
+make e2e                      # isolated Compose test/e2e stack + Playwright + axe sweep
+make ci                       # full local gate (see below)
 ```
 
-Other useful targets:
+Useful targets:
 
 ```sh
-make ci                  # full local gate: lint, types, layers, backend/frontend coverage,
-                         # schema-check, compose-check, check-register, check-production,
-                         # migrations-check, security
-make test-backend        # backend tests with coverage gates
-make test-frontend       # frontend tests with coverage gate
-make schema              # regenerate backend/openapi.yaml + frontend/src/lib/api/schema.d.ts
-make check-register      # verify all security register ids S01–S26 have named tests
-make check-production    # production-tagged checks + `manage.py check --deploy`
-make security-tools      # provision pinned gitleaks/trivy/semgrep binaries
-make security            # scanners, SBOMs and allowlist gate (CI=true never skips)
-make backup              # timestamped DB + manifest + row counts (non-destructive)
-make restore-test        # scratch-database restore verification (S24)
-make logs                # follow dev-stack logs
+make lint                     # ruff check/format-check + eslint
+make typecheck                # mypy strict + tsc --noEmit
+make layers                   # import-linter layering contracts
+make test-backend             # pytest + backend coverage gates
+make test-frontend            # Vitest + coverage gate
+make test-integration         # PostgreSQL lock/trigger + ClamAV integration (skips if absent)
+make schema                   # regenerate backend/openapi.yaml + frontend API types
+make schema-check             # fail if generated API artifacts drift
+make migrations-check         # makemigrations --check --dry-run
+make check-register           # verify security register ids have named tests
+make check-production         # production-tagged checks + check --deploy
+make compose-check            # validate the Compose configuration
+make security-tools           # one-time pinned scanner provisioning (SHA-256 verified)
+make security                 # scanners, SBOMs and allowlist gate
+make backup                   # timestamped DB dump, manifest and row counts
+make restore-test             # scratch-database restore verification
 ```
 
-`make backup` and `make restore-test` use the host `backend/.venv` created by `make setup`
-(local mode). For a Compose deployment, use `scripts/backup.sh`/`scripts/restore_test.sh`
-with `DB_MODE=compose` so database and `manage.py` commands run in containers with the
-service environment; see [`docs/BACKUP_AND_RECOVERY.md`](docs/BACKUP_AND_RECOVERY.md).
-`scripts/fresh_clone_test.sh --help` lists the clean-clone verification options.
+`make ci` runs lint, typecheck, layers, backend and frontend tests with coverage gates,
+schema-check, compose-check, check-register, check-production, migrations-check and security.
 
-Without Docker, backend tests can run against the documented local SQLite fallback
-(ADR 0005) and frontend tests use Node on `PATH`; see [`docs/TESTING.md`](docs/TESTING.md)
-and [`docs/BLOCKERS.md`](docs/BLOCKERS.md).
+## Sample Docker Compose Stack
 
-## Layout
+The repository ships a production-shaped [`compose.yaml`](compose.yaml). Below is a
+self-contained equivalent for reference, with fictional placeholders. It publishes **no host
+ports**: the database, Redis, backend, worker, beat and scanner stay on an internal network;
+only the `frontend` joins an operator-managed external proxy network.
 
-- `backend/` — Django 5.2 + DRF, apps in `backend/apps/` layered 0–11 and enforced by
-  import-linter (`backend/.importlinter`); OpenAPI schema in `backend/openapi.yaml`.
-- `frontend/` — Next.js 16 + TypeScript strict + Tailwind v4 + shadcn/ui (minimal),
-  features in `frontend/src/features/`, generated API types in
+> Never commit real secrets, hostnames or personal data. Values in `${...}` come from an
+> untracked `.env` (mode `600`); production startup refuses placeholder secrets.
+
+```yaml
+# compose.yaml (sample — mirrors the repository's production-shaped compose.yaml)
+x-app-hardening: &app-hardening
+  read_only: true
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp"]
+  pids_limit: 256
+  mem_limit: 512m
+  cpus: "1.0"
+  restart: unless-stopped
+
+x-backend-env: &backend-env
+  APP_ENV: production
+  DJANGO_SETTINGS_MODULE: config.settings.production
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY in .env}
+  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-app.example.com,backend}
+  PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://app.example.com}
+  DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-app}
+  REDIS_URL: redis://redis:6379/0
+  MEDIA_ROOT: /data/media
+  SCAN_BACKEND: ${SCAN_BACKEND:-clamav}
+  BACKEND_INTERNAL_URL: http://backend:8000
+  FEATURE_URL_IMPORT: ${FEATURE_URL_IMPORT:-false}
+  URL_IMPORT_MAX_BYTES: ${URL_IMPORT_MAX_BYTES:-2097152}
+  URL_IMPORT_TIMEOUT_SECONDS: ${URL_IMPORT_TIMEOUT_SECONDS:-10}
+
+services:
+  db:
+    image: postgres:17.4-alpine
+    user: "70:70"
+    read_only: true
+    tmpfs: ["/tmp", "/var/run/postgresql"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-app}
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    networks: [private]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-app} -d $${POSTGRES_DB:-app}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  redis:
+    image: redis:7.4.2-alpine
+    user: "999:1000"
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["redisdata:/data"]
+    networks: [private]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  backend:
+    <<: *app-hardening
+    build: { context: ./backend }
+    user: "10001:10001"
+    environment:
+      <<: *backend-env
+      APP_SERVICE_ROLE: backend
+    volumes: ["media:/data/media"]
+    networks: [private]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/live')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  worker:
+    <<: *app-hardening
+    build: { context: ./backend }
+    user: "10001:10001"
+    command: ["celery", "-A", "config", "worker", "-Q", "celery", "--loglevel=INFO"]
+    environment:
+      <<: *backend-env
+      APP_SERVICE_ROLE: worker
+    volumes: ["media:/data/media"]
+    networks: [private]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  beat:
+    <<: *app-hardening
+    build: { context: ./backend }
+    user: "10001:10001"
+    command: ["celery", "-A", "config", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+    environment:
+      <<: *backend-env
+      APP_SERVICE_ROLE: beat
+    networks: [private]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  frontend:
+    <<: *app-hardening
+    build: { context: ./frontend }
+    user: "10001:10001"
+    environment:
+      BACKEND_INTERNAL_URL: http://backend:8000
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://app.example.com}
+      UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-26214400}
+    # Only the frontend joins the operator proxy network; add routing/TLS with your
+    # reverse proxy (see deploy/examples/compose.traefik.example.yaml).
+    networks: [private, proxy]
+    depends_on:
+      backend: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/healthz').then(r=>{if(!r.ok)process.exit(1)})"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  clamav:
+    <<: *app-hardening
+    image: clamav/clamav:1.4.7
+    profiles: ["scan"]
+    read_only: true
+    cap_add: ["CHOWN", "FOWNER", "SETUID", "SETGID"]
+    tmpfs: ["/tmp", "/run", "/var/log/clamav"]
+    environment:
+      CLAMAV_NO_FRESHCLAMD: "true"
+    mem_limit: 2g
+    volumes: ["clamavdb:/var/lib/clamav"]
+    networks: [private]
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+
+  worker-imports:
+    <<: *app-hardening
+    build: { context: ./backend }
+    user: "10001:10001"
+    command: ["celery", "-A", "config", "worker", "-Q", "imports", "--loglevel=INFO"]
+    environment:
+      <<: *backend-env
+      APP_SERVICE_ROLE: worker-imports
+    profiles: ["imports"]
+    networks: [private, egress]
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+networks:
+  private:
+    internal: true
+  egress: {}          # non-internal; only the optional worker-imports service uses it
+  proxy:
+    external: true    # pre-created and managed by the operator's reverse proxy
+
+volumes:
+  pgdata:
+  redisdata:
+  media:
+  clamavdb:
+```
+
+### Sample stack
+
+| Service | Profile | Role | Network / storage |
+|---|---|---|---|
+| `frontend` | default | Next.js 16 standalone server on port 3000; same-origin proxy for `/api/v1/*` | `private` + external `proxy` (only service reachable from the proxy) |
+| `backend` | default | Django 5.2 + gunicorn on port 8000; REST API at `/api/v1/` | `private`; `media` volume at `/data/media` |
+| `worker` | default | Celery worker pinned to `-Q celery` (media processing, exports, email, cleanup) | `private`; `media` volume |
+| `beat` | default | Celery beat scheduler for periodic cleanup/expiry tasks | `private` |
+| `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`) | `private`; `pgdata` volume |
+| `redis` | default | Redis 7.4.2 with append-only persistence (broker, cache, throttles) | `private`; `redisdata` volume |
+| `clamav` | `scan` | ClamAV 1.4.7 scanner required by `SCAN_BACKEND=clamav` in production | `private`; `clamavdb` volume |
+| `worker-imports` | `imports` | Optional Celery worker for the URL import queue, off by default | `private` + non-internal `egress`; no media volume |
+
+### Adapting the sample
+
+- **Secrets:** copy [`deploy/examples/env.production.example`](deploy/examples/env.production.example)
+  to a mode-600 `.env` and replace every placeholder. `DJANGO_SECRET_KEY` must be at least 50
+  random characters; `POSTGRES_PASSWORD` must be a distinct strong value; known placeholder
+  strings are rejected at startup. `DJANGO_ALLOWED_HOSTS` must list explicit hosts (no `*`) and
+  `PUBLIC_APP_URL` must use `https://`.
+- **Media storage:** use the named `media` volume by default, or the host bind mount in
+  [`deploy/examples/compose.media-bind.example.yaml`](deploy/examples/compose.media-bind.example.yaml)
+  (set `MEDIA_HOST_PATH`, create the directory, and chown it to `10001:10001`; the mount fails
+  closed if the path is missing).
+- **Reverse proxy and TLS:** use [`deploy/examples/compose.traefik.example.yaml`](deploy/examples/compose.traefik.example.yaml)
+  as a starting point. It joins only `frontend` to the external network named by
+  `PROXY_NETWORK` and derives router labels from `PROXY_ROUTER_NAME`, `PROXY_HOST`,
+  `PROXY_ENTRYPOINT` and `PROXY_CERT_RESOLVER`. Keep `ENABLE_HSTS=false` until HTTPS is verified,
+  then set it to `true` and restart.
+- **First start bootstrap:** production processes run a fail-closed startup check and need the
+  media marker `.renovation-media-ok` under `MEDIA_ROOT`. Bootstrap with an entrypoint override:
+
+  ```sh
+  cp deploy/examples/env.production.example .env && chmod 600 .env   # then edit placeholders
+  docker compose --profile scan up -d db redis clamav
+  docker compose run --rm --no-deps --entrypoint /bin/sh backend \
+    -c "python manage.py init_media_marker"
+  docker compose run --rm --no-deps --entrypoint /bin/sh backend \
+    -c "python manage.py migrate --noinput"
+  docker compose run --rm -it --no-deps --entrypoint /bin/sh backend \
+    -c "python manage.py create_user admin@example.invalid 'Operator Name'"
+  docker compose --profile scan up -d --build
+  ```
+
+- **Optional URL import:** leave `FEATURE_URL_IMPORT=false` and the `imports` profile stopped
+  unless you have reviewed egress isolation. To enable, set `FEATURE_URL_IMPORT=true`, start
+  `docker compose --profile imports up -d worker-imports`, and keep explicit
+  `URL_IMPORT_MAX_BYTES` / `URL_IMPORT_TIMEOUT_SECONDS` values.
+
+For the full deployment guide, operator handover checklist and hardening notes, see
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md), [`docs/HANDOVER.md`](docs/HANDOVER.md) and the
+[`deploy/examples/`](deploy/examples/) directory.
+
+## Usage Examples
+
+All UI pages live under the frontend origin; the browser calls only the same-origin
+`/api/v1/*` proxy, which forwards to the backend. The API base path is `/api/v1/` (JSON,
+UUID ids, decimal money as strings, no `PUT`; state changes are `POST` verb actions). The
+complete contract is [`backend/openapi.yaml`](backend/openapi.yaml) and
+[`docs/API.md`](docs/API.md). State-changing API calls need the CSRF cookie/token from
+`GET /api/v1/auth/csrf/` and the `X-CSRFToken` header.
+
+### 1. Create a project and invite a builder
+
+1. Sign in at `/login` (accounts are created by the operator; there is no signup page).
+2. On `/projects`, create a project, then open `/projects/{id}/members`.
+3. Create an invitation for the builder's email. The invitee opens `/invite/{token}`, sets a
+   password and accepts. Invitation tokens are single-use, expire and are stored hashed.
+4. The builder is an external member: they see only shared content on the builder portal, not
+   `internal_notes` or hidden price fields. Revoking the membership or letting it expire denies
+   their next request (`404`).
+
+API equivalents: `POST /api/v1/projects/`,
+`POST /api/v1/projects/{pid}/invitations/`, then the public `GET /api/v1/invitations/{token}/`
+and `POST /api/v1/invitations/{token}/accept/`. Members and invitations are managed at
+`/api/v1/projects/{pid}/members/` and `/api/v1/projects/{pid}/invitations/`.
+
+### 2. Capture a supplier, compare options and approve a decision
+
+1. Open `/projects/{id}/suppliers` to add suppliers and branches, and log visits under
+   `/projects/{id}/visits`.
+2. On `/projects/{id}/requirements/{reqId}`, add product options with offers and dated prices
+   (or capture one on a phone at `/projects/{id}/capture`).
+3. Open `/projects/{id}/requirements/{reqId}/compare` for the side-by-side comparison
+   (`GET /api/v1/projects/{pid}/requirements/{id}/comparison/`). Prices are shown in the
+   project currency with tax basis label; foreign-currency prices are listed but excluded from
+   totals.
+4. Propose and approve a decision on the requirement. Approval is transactional with row
+   locks, so only one active approval wins per requirement; the project budget updates from
+   server-side calculations.
+
+### 3. Place a purchase order, receive a delivery and issue a schedule revision
+
+1. Create a purchase order from approved decisions at `/projects/{id}/orders`
+   (`POST /api/v1/projects/{pid}/purchase-orders/`) with a required `Idempotency-Key` header.
+   Repeating the same key and body replays the response; a different body returns `409
+   idempotency_conflict`.
+2. Add lines while the order is a draft, then `POST …/purchase-orders/{id}/place/` with an
+   `Idempotency-Key`. Schedule deliveries (`POST …/deliveries/`) and receive them with
+   `POST …/deliveries/{id}/receive/`; over-receipt returns `409 over_received`.
+3. Issue a schedule revision with `POST /api/v1/projects/{pid}/schedule-revisions/` and an
+   `Idempotency-Key`. The revision freezes a snapshot and checksum; download it from
+   `/projects/{id}/schedules/{revId}` or `GET …/schedule-revisions/{id}/pdf/` and `…/csv/`.
+   PDF/CSV files are rendered from the snapshot only, and CSV cells are formula-safe.
+
+### 4. Optional: fetch product suggestions from a URL (when enabled)
+
+With `FEATURE_URL_IMPORT=true` and `worker-imports` running, `POST
+/api/v1/projects/{pid}/imports/` with `{"url": "https://shop.example.com/item/123"}` returns
+`202` with a pending job. Poll `GET /api/v1/projects/{pid}/imports/{id}/`: the result contains
+untrusted suggestion strings (name, brand, SKU, GTIN, display-only price) that the user may
+copy into the option form field by field. Nothing is saved automatically.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  B["Browser"] -->|HTTPS| RP["Operator reverse proxy / TLS"]
+  RP --> F["frontend: Next.js 16 on :3000<br/>same-origin /api/v1/* Route Handler proxy"]
+  F -->|"BACKEND_INTERNAL_URL (fixed internal URL)"| BE["backend: Django 5.2 + gunicorn on :8000"]
+  BE --> DB[("db: PostgreSQL 17")]
+  BE --> R[("redis: Redis 7.4")]
+  BE --> M["media volume /data/media"]
+  BE -->|enqueue tasks| R
+  W["worker: Celery -Q celery"] --> DB
+  W --> R
+  W --> M
+  BT["beat: Celery beat"] --> R
+  WI["worker-imports: Celery -Q imports<br/>profile imports, egress network"] --> DB
+  WI --> R
+  W -->|SCAN_BACKEND=clamav| CV["clamav: ClamAV 1.4.7<br/>profile scan"]
+```
+
+- **Frontend:** Next.js 16 (App Router), TypeScript strict, Tailwind CSS v4 and a minimal
+  shadcn/ui setup, TanStack Query for server data, react-hook-form + zod for forms. Features
+  live in `frontend/src/features/`. Generated API types are in
   `frontend/src/lib/api/schema.d.ts`.
-- `compose.yaml` — production-shaped base (no published ports, hardened, private
-  network); `compose.dev.yaml`, `compose.test.yaml`, `compose.e2e.yaml` overrides.
-- `deploy/examples/` — operator-only Traefik, media bind-mount and production env examples
-  (placeholders only).
-- `scripts/` — preflight/e2e, backup/restore helpers, security scanner wrapper/reporting
-  and the security register checker.
-- `docs/` — implementation plan, operator documentation, architecture/data model/API,
-  security, testing, ADRs, progress and allowlist.
-- `Makefile` — local and CI entry points.
+- **Same-origin proxy:** the Route Handler at `frontend/src/app/api/[...path]/route.ts`
+  forwards only `/api/v1/*` to `BACKEND_INTERNAL_URL`, allowlists request and response headers,
+  rejects path traversal and oversized bodies, and adds request IDs and forwarded headers. The
+  backend validates authentication, CSRF, permissions and input independently.
+- **Backend:** Django 5.2 + Django REST Framework, apps in `backend/apps/` layered 0–11 and
+  enforced by import-linter (`make layers`): `core` (0), `accounts` (1), `audit` (2),
+  `projects` (3), `media` (4), `requirements`/`suppliers`/`imports` (5), `products` (6),
+  `decisions`/`comments`/`visits` (7), `purchasing` (8), `budgets` (9), `exports` (10),
+  `dashboard` (11). Inside each app: `models.py` holds data and constraints, `services.py`
+  holds all writes in `transaction.atomic()` with audit calls in the same transaction,
+  `selectors.py` holds reads (including `visible_to(member)`), and views only call services
+  and selectors.
+- **Async:** Celery workers handle media scanning/purge, PDF/CSV generation, email, cleanup and
+  optional URL import; Celery beat schedules periodic tasks. Tasks take ids, reload and
+  re-check state, and are safe to re-run.
+- **Data integrity:** PostgreSQL triggers make the audit log append-only and freeze issued
+  schedule revision snapshots; partial unique indexes and row locks protect approvals, order
+  placement and receipts; `Idempotency-Key` protects order creation/placement and revision
+  issuing.
+
+More detail, including request-flow and extension patterns, is in
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md).
+
+## Configuration
+
+All configuration is environment variables. Development placeholders are in
+[`.env.example`](.env.example); production placeholders are in
+[`deploy/examples/env.production.example`](deploy/examples/env.production.example). Never commit
+`.env`, real secrets, real hostnames or real personal data.
+
+| Variable | Example (fictional) | Purpose |
+|---|---|---|
+| `APP_ENV` | `production` | Selects environment behaviour; production enables the fail-closed startup gate |
+| `DJANGO_SETTINGS_MODULE` | `config.settings.production` | Django settings module |
+| `DJANGO_SECRET_KEY` | `<50+ random characters>` | Required production secret; placeholders rejected at startup |
+| `DJANGO_ALLOWED_HOSTS` | `app.example.com,backend` | Explicit allowed hosts; empty or `*` fails startup |
+| `PUBLIC_APP_URL` | `https://app.example.com` | Public frontend origin; must be `https://` in production |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `app` / `<strong password>` / `app` | Database credentials for the `db` service; Compose builds `DATABASE_URL` |
+| `DATABASE_URL` | `postgres://app:change-me@db:5432/app` | Full database URL for non-Compose/local runs |
+| `REDIS_URL` | `redis://redis:6379/0` | Broker, cache and throttle backend |
+| `MEDIA_ROOT` | `/data/media` | Private media directory (mounted volume) |
+| `MEDIA_MIN_FREE_MB` | `1024` | Minimum free media space checked at startup and by `storage_check` |
+| `UPLOAD_MAX_BYTES` / `UPLOAD_MAX_PIXELS` | `26214400` / `50000000` | Per-file size and image pixel limits |
+| `PROJECT_UPLOAD_QUOTA_BYTES` | `5368709120` | Per-project upload quota |
+| `ASSET_PURGE_DELAY_DAYS` | `30` | Retention delay before deleted asset bytes are purged |
+| `SCAN_BACKEND` | `clamav` | `clamav` in production; `eicar_stub` for development/test only |
+| `CLAMAV_HOST` / `CLAMAV_PORT` | `clamav` / `3310` | Scanner connection for the `clamav` backend |
+| `EMAIL_HOST` / `EMAIL_PORT` / `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` / `EMAIL_USE_TLS` / `DEFAULT_FROM_EMAIL` | `smtp.example.com` / `587` / `mailer@example.com` / `<password>` / `true` / `noreply@example.com` | Optional SMTP for password-reset email; disabled when unset |
+| `DEFAULT_CURRENCY` / `DEFAULT_TIME_ZONE` / `DEFAULT_LOCALE` | `GBP` / `Europe/London` / `en-GB` | Project defaults |
+| `SESSION_IDLE_SECONDS` / `SESSION_ABSOLUTE_SECONDS` | `43200` / `2592000` | Session idle and absolute expiry |
+| `SECURITY_EVENT_RETENTION_DAYS` | `180` | Security event retention |
+| `LOG_LEVEL` | `INFO` | Structured JSON log level |
+| `ENABLE_HSTS` | `false` | Set `true` only after HTTPS and redirects are verified |
+| `GUNICORN_WORKERS` | `3` | Backend worker count (keep within container limits) |
+| `FEATURE_URL_IMPORT` | `false` | Optional URL import, off by default |
+| `URL_IMPORT_MAX_BYTES` / `URL_IMPORT_TIMEOUT_SECONDS` | `2097152` / `10` | Explicit fetch limits when URL import is enabled |
+| `BACKEND_INTERNAL_URL` | `http://backend:8000` | Fixed backend URL used by the frontend proxy |
+| `CSRF_TRUSTED_ORIGINS` | `https://app.example.com` | Derived from `PUBLIC_APP_URL` by default; override only for another trusted HTTPS origin |
+| `TRUSTED_PROXY_COUNT` | `1` | Number of proxies in front of Django for client-IP throttling |
+| `APP_SERVICE_ROLE` | set per service | Set by Compose for each service (`backend`, `worker`, `beat`, `worker-imports`); do not override |
+| `BACKUP_DIR` | `./backups` | Output directory for backup bundles |
+
+Production processes run `manage.py check --tag production` before starting and refuse to run
+with debug on, a weak or placeholder secret, wildcard/empty allowed hosts, a non-HTTPS public
+URL, insecure cookies, a missing/unwritable media marker, or a scanner other than `clamav`.
 
 ## Documentation
 
-- [Deployment guide](docs/DEPLOYMENT.md)
-- [Backup and recovery](docs/BACKUP_AND_RECOVERY.md)
-- [Operations runbooks](docs/OPERATIONS.md)
-- [Operator handover](docs/HANDOVER.md) — human-only steps that are not automated
-- [Security](docs/SECURITY.md) and [scan allowlist](docs/security-allowlist.md)
+- [Deployment guide](docs/DEPLOYMENT.md) — Compose architecture, bootstrap, proxy/TLS examples, upgrades and rollback
+- [Operations runbook](docs/OPERATIONS.md) — health checks, logs, workers, media/storage checks, account runbooks, incidents
+- [Backup and recovery](docs/BACKUP_AND_RECOVERY.md) — bundle layout, checksums, restore procedures and verification
+- [Operator handover](docs/HANDOVER.md) — human-only steps the repository does not automate
+- [Architecture](docs/ARCHITECTURE.md) and [data model](docs/DATA_MODEL.md)
+- [API conventions](docs/API.md) and the generated [OpenAPI schema](backend/openapi.yaml)
+- [Security](docs/SECURITY.md) and the [scan allowlist](docs/security-allowlist.md)
 - [Testing](docs/TESTING.md)
-- [Architecture](docs/ARCHITECTURE.md), [data model](docs/DATA_MODEL.md) and
-  [API conventions](docs/API.md)
 - [Extending the codebase](docs/EXTENDING.md)
-- [Implementation plan](docs/IMPLEMENTATION_PLAN.md), [decisions (ADRs)](docs/decisions/)
-  and [changelog](CHANGELOG.md)
-- [Progress and final report](docs/PROGRESS.md)
+- [Architecture decision records](docs/decisions/)
+- [Changelog](CHANGELOG.md)
 
-## Configuration and security notes
+## Development and Contributing
 
-All configuration comes from environment variables (see `.env.example` for development
-placeholders and `deploy/examples/env.production.example` for production placeholders).
-Never commit `.env`, real secrets, real hostnames or real personal data. Production
-processes fail closed at startup unless the production checks pass: debug off, strong
-non-placeholder secret, explicit non-wildcard hosts, HTTPS public URL, database/Redis URLs,
-secure cookie/CSRF settings, the media marker, and the real ClamAV scanner setting.
+- Install the toolchain and run `make setup` once. `make doctor` checks the resolved `uv`,
+  `node` and `npm`.
+- Keep changes focused and use Conventional Commit messages. Include tests with every change:
+  service success/validation/permission cases (plus concurrency where relevant), each role and
+  anonymous/non-member access, and table-driven workflow transitions.
+- Run `make ci` before finishing a task. For user-visible changes also run `make e2e`.
+- When the API changes, run `make schema` and commit both `backend/openapi.yaml` and
+  `frontend/src/lib/api/schema.d.ts`. Never hand-write API types or endpoint lists.
+- Respect the layering: run `make layers`. A higher backend layer may import a lower one,
+  never the reverse, and same-layer apps do not import each other. Writes belong in
+  `services.py` inside `transaction.atomic()`; views only call services and selectors.
+- Never disable CSRF, authentication, throttling or permission checks; never weaken a test or
+  lower a coverage gate to pass.
+- Use fictional data only (`example.invalid` addresses, placeholder hostnames). Never commit
+  secrets, real personal data, real hostnames or `.env` files. `seed_demo` refuses production.
+- Do not add telemetry or call third-party services. The optional URL import is the only
+  exception and stays off by default.
 
-This application is designed to be deployed by the operator behind their own reverse
-proxy with no application ports published by default. Hosts, DNS, TLS, secrets, firewall
-egress isolation, backups/offsite copies, monitoring, real ClamAV verification and an
-independent penetration test before public exposure are operator responsibilities — see
-[`docs/HANDOVER.md`](docs/HANDOVER.md).
+See [`docs/TESTING.md`](docs/TESTING.md) for the test pyramid, coverage gates, query-count
+rules, accessibility sweep and fresh-clone verification instructions.
 
-Limitations and release-candidate notes (details in [`docs/SECURITY.md`](docs/SECURITY.md),
-[`docs/BLOCKERS.md`](docs/BLOCKERS.md) and [`docs/PROGRESS.md`](docs/PROGRESS.md)):
+## Security
 
-- The pinned `clamav/clamav:1.4.7` image was verified live locally (official
-  `clamdcheck.sh` healthcheck and EICAR scan passed); local/e2e default stacks still use
-  `eicar_stub`. The GitHub CI `integration` job (which sets `REQUIRE_CLAMAV=1` so an
-  unavailable scanner fails rather than skips) has not been observed for this tree, and the
-  operator must verify the real scanner in production before relying on it.
-- Local backend verification uses the SQLite fallback and skips PostgreSQL row-lock tests
-  honestly; local real PostgreSQL S24 backup/restore verification was observed in the
-  final-review fix pass, while the CI `backup-restore` job remains unobserved. Latest local
-  `make ci`: backend **1880 passed / 8 skipped**, **94.34 % overall / 99 % required-path**
-  coverage, frontend **187 passed / 76.9 % lines**, register **26/26 (236 occurrences)**.
-- Residual Debian 12 base-image advisories (no fixed bookworm package yet) are narrowly
-  allowlisted with an expiry of 2027-01-15 in
-  [`docs/security-allowlist.md`](docs/security-allowlist.md); allowlist rows must rank at
-  least as severe as the finding they match, and rebuild/review when Debian publishes fixes.
-- Optional URL import (`FEATURE_URL_IMPORT`) is off by default and requires an operator
-  egress-isolation review before enablement.
-- This release candidate has recorded local verification (including full `make e2e` 20
-  passed and scripted fresh-clone verification from commit `ae7e862`, 20 passed in 2.2m)
-  and local lightweight tags `phase-15`/`v1.0.0-rc1`; nothing was pushed. GitHub CI for the
-  Phase 15 commit, real `DB_MODE=compose` backup/restore integration and production ClamAV
-  verification must be observed by the operator before claiming CI-verified release status.
+- **Access model:** every endpoint is authenticated, project-scoped and capability-checked.
+  Anonymous requests get `401`; missing membership, wrong project or hidden objects get `404`;
+  visible objects without the required capability get `403`. External members (builder/viewer)
+  are redacted: internal-only fields and restricted price fields are stripped server-side, and
+  a guard test introspects every serializer to keep it that way.
+- **Uploads and media:** signature checks, size/pixel limits, fail-closed scanning, EXIF/GPS
+  stripping, quarantine, random storage keys and authorised serving only. Assets are served
+  only after reaching a ready state.
+- **Integrity:** append-only audit log and immutable issued revision snapshots are enforced by
+  database triggers; money uses `Decimal` everywhere; CSV exports neutralise spreadsheet
+  formulas; idempotency keys and row locks protect critical actions.
+- **Secrets:** configuration is environment-only, logs redact sensitive keys, and production
+  startup fails closed on weak or placeholder secrets. Never commit secrets or real hostnames;
+  grant the deployment user read access only to the `.env`/secret store.
+- **Reporting a vulnerability:** this is a self-hosted project with no public bug-bounty
+  programme or hosted service. Report suspected vulnerabilities privately to the maintainer or
+  operator through your agreed private channel. Include the affected commit/release, impact,
+  reproduction steps and placeholder configuration — never live secrets, cookies, tokens or
+  personal data — and do not test deployments you are not authorised to test.
+
+See [`docs/SECURITY.md`](docs/SECURITY.md) for the threat table, security test register,
+scanner setup and allowlist process.
+
+## Licensing
+
+No `LICENSE` file is included in this repository, so no open-source license is granted by
+default. Contact the maintainer before redistributing or reusing the code.
