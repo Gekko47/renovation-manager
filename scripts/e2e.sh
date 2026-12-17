@@ -1,5 +1,8 @@
 #!/bin/sh
 # Real e2e (Phase 1): test compose stack + seeded operator user + Playwright.
+# PostgreSQL-only (ADR 0041 decision 4): compose.yaml supplies the PostgreSQL
+# DATABASE_URL to the test-settings services; config.settings.test fails closed
+# if it is not PostgreSQL, and the guard below verifies the container env.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
@@ -40,6 +43,7 @@ until curl -fsS http://localhost:3000/healthz >/dev/null 2>&1; do
   if [ "$i" -gt 60 ]; then echo "e2e: frontend did not become healthy" >&2; compose logs --tail=50 frontend backend; exit 1; fi
   sleep 5
 done
+compose exec -T backend sh -c 'case "${DATABASE_URL:-}" in postgres://*|postgresql://*) exit 0 ;; *) echo "e2e: backend DATABASE_URL must be PostgreSQL (ADR 0041 decision 4)" >&2; exit 1 ;; esac'
 compose exec -T backend python manage.py migrate --noinput
 if ! compose exec -T -e E2E_PASSWORD="$E2E_PASSWORD" backend python manage.py create_user "$E2E_EMAIL" "E2E User" --password-env E2E_PASSWORD; then
   compose exec -T -e E2E_PASSWORD="$E2E_PASSWORD" backend python manage.py set_password "$E2E_EMAIL" --password-env E2E_PASSWORD

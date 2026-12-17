@@ -37,6 +37,8 @@ firewall/egress isolation, penetration testing and incident response are in
 
 ## 11.2 Security test register
 
+> **Canonical-source note (ADR 0041 decision 6; consolidation Phase 0):** the canonical register table is `## 11.2 Security test register` in [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md); this section is the required byte-identical mirror and currently contains S01–S26 only (the Phase 0 baseline). The historical `docs/IMPLEMENTATION_PLAN.md` §11.2 table is retained for traceability with a supersession marker. S12/S20/S22/S23 wording and named tests are intentionally unchanged in Phase 0 and are amended only with their behaviour-change phases (1B/3A/3B/6B).
+
 Tests named for the register live across `backend/tests/`, `backend/apps/*/tests/` and `frontend/tests/` (unit and e2e); `scripts/check_register.py` (`make check-register`) discovers them and fails if any S01–S26 id lacks a named test. Only real test modules/collected Python test definitions (`test_sNN_…`, for example `test_s03_cross_project_reference_rejected`) and executable frontend `it`/`test` titles containing the `sNN` token satisfy an id; helper classes, non-test modules, `describe`-only titles, comments and string literals do not, and unreadable/unparseable test sources fail the gate. Self-tests live in `backend/tests/infra/test_check_register.py`.
 
 | Id | Requirement | Phase |

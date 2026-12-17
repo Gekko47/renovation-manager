@@ -10,6 +10,9 @@
 # The dev stack uses compose.yaml + compose.dev.yaml in detached mode with an
 # isolated Compose project name. The e2e stack uses scripts/e2e.sh via make e2e
 # with a second isolated project name so it starts from a clean database.
+# Both stacks are PostgreSQL-only (ADR 0041 decision 4); make setup must create
+# a PostgreSQL DATABASE_URL in .env (checked below) and local backend tests use
+# the pinned local PostgreSQL started with `make test-db-up`.
 #
 # Teardown always attempts `docker compose ... down` for both stacks, captures
 # dev-stack logs on failure, and never masks a teardown failure: if any step
@@ -67,7 +70,10 @@ Environment:
 Requirements:
   git, make, curl, Docker Engine with Compose v2, uv, Node.js 24 with npm on
   PATH (or documented host-provisioned .tools/ toolchain in the source tree;
-  tools are never copied into the clone). Port 3000 must be free.
+  tools are never copied into the clone). Port 3000 must be free. PostgreSQL is
+  required (consolidated PostgreSQL-only target; ADR 0041 decision 4): the
+  dev/e2e stacks use the Compose db service and local backend tests use
+  `make test-db-up`.
 
 Safety:
   - Refuses a workdir inside, equal to, or containing the source/script repo.
@@ -503,6 +509,10 @@ run_cmd make -C "$CLONE_DIR" setup
 if [ ! -f "$CLONE_DIR/.env" ]; then
   fail "make setup did not create .env from .env.example"
 fi
+if ! grep -Eq '^DATABASE_URL=postgres(ql)?://' "$CLONE_DIR/.env"; then
+  fail "make setup .env is not PostgreSQL-only (ADR 0041 decision 4): expected DATABASE_URL=postgres://..."
+fi
+log "PostgreSQL-only .env verified (ADR 0041 decision 4)"
 
 log "phase 3/7: starting dev stack detached (compose.yaml + compose.dev.yaml, project $DEV_PROJECT)"
 DEV_UP_ATTEMPTED=1

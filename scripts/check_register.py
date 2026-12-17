@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Security test register checker (plan 11.2 / 15, ADR 0031).
+"""Security test register checker (consolidation plan 11.2 / 15, ADR 0031/0041).
 
-Parses the canonical S01-S26 register table from docs/IMPLEMENTATION_PLAN.md
-§11.2, cross-checks docs/SECURITY.md lists the same ids, and scans the real
-test locations for named tests carrying each register id.
+Parses the canonical S01-S26 register table from
+docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md §11.2, cross-checks that
+docs/SECURITY.md mirrors the exact normalized rows (id, requirement, phase cells
+and row order), and scans the real test locations for named tests carrying each
+register id.
 
 Discovery roots:
   - backend/tests/**/*.py
@@ -22,8 +24,11 @@ of being skipped silently.
 
 Stdlib only, deterministic (all output sorted). Exits non-zero if parsing
 yields anything other than exactly 26 unique ids S01-S26, if docs/SECURITY.md
-drifts from the plan, if a required discovery root is missing, if any test
-source cannot be read/parsed, or if any S-id has no named test.
+register rows drift from the canonical consolidation plan (changed id,
+requirement or phase cell, or changed row order), if a required discovery root
+is missing, if any test source cannot be read/parsed, or if any S-id has no
+named test. During consolidation EXPECTED_IDS stays S01-S26 until new
+registered named tests land in later phases (ADR 0041 decision 6).
 """
 
 from __future__ import annotations
@@ -34,10 +39,17 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PLAN_PATH = ROOT / "docs" / "IMPLEMENTATION_PLAN.md"
+PLAN_PATH = ROOT / "docs" / "CONSOLIDATION_IMPLEMENTATION_PLAN.md"
 SECURITY_PATH = ROOT / "docs" / "SECURITY.md"
 REGISTER_HEADING = "## 11.2 Security test register"
 EXPECTED_IDS = tuple(f"S{number:02d}" for number in range(1, 27))
+
+
+def _display(path: Path) -> str:
+    try:
+        return path.relative_to(ROOT).as_posix()
+    except ValueError:
+        return str(path)
 
 EXCLUDED_PARTS = {
     ".venv",
@@ -58,8 +70,14 @@ FRONTEND_TEST_FILE_RE = re.compile(r"\.(?:test|spec)\.(?:ts|tsx)$")
 PY_TEST_NAME_RE = re.compile(r"^test_s(\d{2})(?:_|$)", re.IGNORECASE)
 TOKEN_RE = re.compile(r"(?i)(?<![A-Za-z0-9])s(\d{2})(?![0-9])")
 
+RegisterRow = tuple[str, str, str]
 
-def _parse_register_ids(text: str, source: Path) -> list[str] | None:
+
+def _normalise_register_cell(cell: str) -> str:
+    return re.sub(r"\s+", " ", cell).strip()
+
+
+def _parse_register_rows(text: str, source: Path) -> list[RegisterRow] | None:
     lines = text.splitlines()
     start = None
     for index, line in enumerate(lines):
@@ -67,18 +85,47 @@ def _parse_register_ids(text: str, source: Path) -> list[str] | None:
             start = index
             break
     if start is None:
-        print(f"check_register: register heading {REGISTER_HEADING!r} not found in {source}")
+        print(
+            f"check_register: register heading {REGISTER_HEADING!r} "
+            f"not found in {_display(source)}"
+        )
         return None
 
-    ids: list[str] = []
+    rows: list[RegisterRow] = []
     for line in lines[start + 1 :]:
         stripped = line.strip()
         if re.match(r"^#{1,6}\s", line) or stripped.startswith("---"):
             break
-        match = re.match(r"^\|\s*(S\d{2})\s*\|", stripped)
-        if match:
-            ids.append(match.group(1))
-    return ids
+        if not stripped.startswith("|"):
+            continue
+        cells = [cell.strip() for cell in stripped.split("|")]
+        if cells and cells[0] == "":
+            cells = cells[1:]
+        if cells and cells[-1] == "":
+            cells = cells[:-1]
+        if not cells or not re.match(r"^S\d{2}$", cells[0]):
+            continue
+        if len(cells) != 3:
+            print(
+                f"check_register: malformed register row in {_display(source)}: "
+                f"{stripped}"
+            )
+            return None
+        rows.append(
+            (
+                cells[0],
+                _normalise_register_cell(cells[1]),
+                _normalise_register_cell(cells[2]),
+            )
+        )
+    return rows
+
+
+def _parse_register_ids(text: str, source: Path) -> list[str] | None:
+    rows = _parse_register_rows(text, source)
+    if rows is None:
+        return None
+    return [sid for sid, _requirement, _phase in rows]
 
 
 def _validate_ids(ids: list[str], source: Path) -> list[str] | None:
@@ -95,8 +142,44 @@ def _validate_ids(ids: list[str], source: Path) -> list[str] | None:
     if len(ids) != len(EXPECTED_IDS):
         problems.append(f"expected {len(EXPECTED_IDS)} ids, parsed {len(ids)}")
     for problem in problems:
-        print(f"check_register: {source} register parse error: {problem}")
+        print(f"check_register: {_display(source)} register parse error: {problem}")
     return problems or None
+
+
+def _describe_row_difference(
+    plan_row: RegisterRow, security_row: RegisterRow
+) -> str:
+    labels = ("id", "requirement", "phase")
+    differences = [
+        f"{label} plan={plan_value!r} security={security_value!r}"
+        for label, plan_value, security_value in zip(labels, plan_row, security_row)
+        if plan_value != security_value
+    ]
+    return "; ".join(differences)
+
+
+def _register_rows_match(
+    plan_rows: list[RegisterRow], security_rows: list[RegisterRow]
+) -> bool:
+    if plan_rows == security_rows:
+        return True
+    print(
+        f"check_register: {_display(SECURITY_PATH)} register rows drift from "
+        f"{_display(PLAN_PATH)}:"
+    )
+    max_rows = max(len(plan_rows), len(security_rows))
+    for index in range(max_rows):
+        row_number = index + 1
+        if index >= len(plan_rows):
+            print(f"  row {row_number}: only in security: {security_rows[index]}")
+        elif index >= len(security_rows):
+            print(f"  row {row_number}: only in plan: {plan_rows[index]}")
+        elif plan_rows[index] != security_rows[index]:
+            print(
+                f"  row {row_number}: "
+                f"{_describe_row_difference(plan_rows[index], security_rows[index])}"
+            )
+    return False
 
 
 def _is_excluded(path: Path) -> bool:
@@ -288,34 +371,36 @@ def _scan_frontend(
 
 
 def main() -> int:
-    for path, label in ((PLAN_PATH, "implementation plan"), (SECURITY_PATH, "security doc")):
+    for path, label in (
+        (PLAN_PATH, "consolidation plan"),
+        (SECURITY_PATH, "security doc"),
+    ):
         if not path.is_file():
-            print(f"check_register: {label} not found: {path}")
+            print(f"check_register: {label} not found: {_display(path)}")
             return 2
         try:
             path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
-            print(f"check_register: could not read {label} {path}: {exc}")
+            print(f"check_register: could not read {label} {_display(path)}: {exc}")
             return 2
 
-    plan_ids = _parse_register_ids(PLAN_PATH.read_text(encoding="utf-8"), PLAN_PATH)
-    if plan_ids is None:
+    plan_rows = _parse_register_rows(PLAN_PATH.read_text(encoding="utf-8"), PLAN_PATH)
+    if plan_rows is None:
         return 2
+    plan_ids = [sid for sid, _requirement, _phase in plan_rows]
     if _validate_ids(plan_ids, PLAN_PATH):
         return 2
 
-    security_ids = _parse_register_ids(SECURITY_PATH.read_text(encoding="utf-8"), SECURITY_PATH)
-    if security_ids is None:
+    security_rows = _parse_register_rows(
+        SECURITY_PATH.read_text(encoding="utf-8"), SECURITY_PATH
+    )
+    if security_rows is None:
         return 2
+    security_ids = [sid for sid, _requirement, _phase in security_rows]
     security_problems = _validate_ids(security_ids, SECURITY_PATH)
     if security_problems:
         return 2
-    if set(security_ids) != set(plan_ids):
-        print(
-            "check_register: docs/SECURITY.md register ids drift from "
-            f"docs/IMPLEMENTATION_PLAN.md: only in plan={sorted(set(plan_ids) - set(security_ids))}, "
-            f"only in security={sorted(set(security_ids) - set(plan_ids))}"
-        )
+    if not _register_rows_match(plan_rows, security_rows):
         return 2
 
     roots: list[tuple[Path, str, set[str]]] = []

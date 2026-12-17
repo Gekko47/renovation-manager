@@ -159,6 +159,14 @@ docker compose -f compose.yaml -f compose.dev.yaml exec backend python manage.py
 
 ### Run the tests
 
+Local backend tests require PostgreSQL (the consolidated target is PostgreSQL-only; ADR 0041 decision 4 supersedes the ADR 0005 SQLite fallback). Start the pinned local test database (container `renovation-test-db`, image `postgres:17.4-alpine`, loopback port `55432`, database `renovation_test`) with:
+
+```sh
+make test-db-up              # starts/reuses pinned postgres:17.4-alpine on 127.0.0.1:55432
+```
+
+The documented test URL is `postgres://postgres:postgres@127.0.0.1:55432/renovation_test` (override with `TEST_DB_PORT`/`TEST_DB_NAME`/`TEST_DB_USER`/`TEST_DB_PASSWORD`/`TEST_DATABASE_URL` or export your own `DATABASE_URL`). `make test-backend`, `make test-infra`, `make test-s24`, `make test-integration` and `make ci` default to that URL. `backend/config/settings/test.py` fails closed with the exact `make test-db-up` command/message when no PostgreSQL `DATABASE_URL` is configured; SQLite is not supported.
+
 ```sh
 make down                     # free localhost:3000 before the e2e stack
 make e2e-deps                 # install Playwright Chromium (non-root)
@@ -169,6 +177,7 @@ make ci                       # full local gate (see below)
 Useful targets:
 
 ```sh
+make test-db-up               # start local PostgreSQL for backend tests (PostgreSQL-only)
 make lint                     # ruff check/format-check + eslint
 make typecheck                # mypy strict + tsc --noEmit
 make layers                   # import-linter layering contracts
@@ -187,8 +196,7 @@ make backup                   # timestamped DB dump, manifest and row counts
 make restore-test             # scratch-database restore verification
 ```
 
-`make ci` runs lint, typecheck, layers, backend and frontend tests with coverage gates,
-schema-check, compose-check, check-register, check-production, migrations-check and security.
+`make ci` runs lint, typecheck, layers, backend and frontend tests with coverage gates, schema-check, compose-check, check-register, check-production, migrations-check and security. For the consolidated target it is PostgreSQL-backed: start the local test database with `make test-db-up` first; the test settings fail closed (with the exact command/URL) if no PostgreSQL connection is configured.
 
 ## Sample Docker Compose Stack
 

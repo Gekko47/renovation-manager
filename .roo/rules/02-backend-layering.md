@@ -1,4 +1,11 @@
 # Backend layering and services (always on, §3.3)
+Consolidation override (ADR 0041): source of truth during consolidation is
+`docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md` with ADR 0041 (the legacy
+`docs/IMPLEMENTATION_PLAN.md` is retained with a supersession marker). This
+layering remains in force unchanged. PostgreSQL-only target; local tests use
+`make test-db-up` (SQLite fallback superseded). Celery/Redis/ClamAV statements
+below describe the baseline and change only in the phases/ADRs that replace
+them (Phase 1/5 spikes and gates per ADR 0041).
 Apps in backend/apps/ layered 0-11: 0 core, 1 accounts, 2 audit, 3 projects,
 4 media, 5 requirements/suppliers/imports, 6 products,
 7 decisions/comments/visits, 8 purchasing, 9 budgets, 10 exports, 11 dashboard.

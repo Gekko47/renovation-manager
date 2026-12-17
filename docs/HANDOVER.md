@@ -20,8 +20,9 @@ The Phase 15 implementation and documentation work are committed and pushed on `
 `7aa0a67` (implementation, final-review fixes and docs), `ae7e862` (`make e2e-deps` local
 elevation fix, ADR 0038), `deda1b1` (docs evidence), `531ecc9` (README rewrite), `9e52df7`
 (CI run #21 fix: Compose rendered-bind assertion + axe-sweep alert locator) and `2d88a58`
-(CI run #23 test-only anonymous-throttle fix) — ADR 0039. Lightweight tags `phase-15` and
-`v1.0.0-rc1` are on `origin` at `deda1b1` (the run #21 head) and were not moved. GitHub CI
+(CI run #23 test-only anonymous-throttle fix) — ADR 0039. Lightweight tags `phase-15`
+(`deda1b1`, the run #21 head) and `v1.0.0-rc1` (`12e0902`; observed refs) are on `origin`
+and were not moved. GitHub CI
 run #21 (`49938703249`, head `deda1b1`) was observed **failure** (6/9 jobs green, 3
 test-only failures); run #23 (`49945832124`, head `9e52df7`) observed 8/9 jobs success
 with `e2e` failing on the test-stack cumulative anonymous `60/min` throttle; **run #25
@@ -34,10 +35,9 @@ Operator checklist:
 - [ ] Review the release diff, `docs/PROGRESS.md` final report, `docs/SECURITY.md`,
   `docs/TESTING.md`, this handover and `CHANGELOG.md`; confirm the §16 definition-of-done
   status honestly.
-- [ ] Decide the release-tag action: `phase-15` and `v1.0.0-rc1` point at `deda1b1`, whose
-  CI run #21 failed, while the fix is on a later `main` commit. Only move/re-create tags if
-  you deliberately accept rewriting published tags; otherwise tag the green fix commit as a
-  new release candidate.
+- [x] Release-tag action resolved by ADR 0041 decision 7: observed legacy tags
+  `phase-15` → `deda1b1` and `v1.0.0-rc1` → `12e0902` remain untouched (never move,
+  delete or re-create them); the next published revision is `v1.0.0-rc2` (Phase 8).
 - [x] CI workflow run observed for the final fix commit `2d88a58`: run **#25**
   (`50029838239`) completed `2026-12-17T10:22:26Z` with **all 9 jobs success** (recorded in
   `docs/PROGRESS.md`/ADR 0039); scheduled run #24 (`50020232244`, head `9e52df7`) also
@@ -300,7 +300,9 @@ scripts/fresh_clone_test.sh --help
 
 Host prerequisites: `git`, `make`, `curl`, Docker Engine with Compose v2, `uv`, Node.js 24
 with `npm` (or the documented host-provisioned `.tools/` toolchain, never copied into the
-clone), and port 3000 free. The script clones committed HEAD (or `--ref`) into an empty
+clone), local PostgreSQL via `make test-db-up` for backend tests (consolidated PostgreSQL-only
+target, ADR 0041 decision 4; pinned `postgres:17.4-alpine` container on `127.0.0.1:55432`,
+database `renovation_test`), and port 3000 free. The script clones committed HEAD (or `--ref`) into an empty
 temporary directory with no `.tools`/`.env`/caches, runs `make setup`, starts the detached
 dev stack (`compose.yaml` + `compose.dev.yaml`) with an isolated project name, applies
 migrations and `seed_demo` through the backend service, tears the dev stack down, runs
@@ -315,10 +317,11 @@ in `docs/PROGRESS.md`.
   (`49938703249`, head `deda1b1`) failed on 3 test-only issues; run #23 (`49945832124`,
   head `9e52df7`) failed only `e2e` on the cumulative anonymous throttle; **run #25
   (`50029838239`, head `2d88a58`) succeeded with all 9 jobs green** and scheduled run #24
-  (`50020232244`, head `9e52df7`) also succeeded all 9 jobs (ADR 0039). Tags
-  `phase-15`/`v1.0.0-rc1` still point at `deda1b1` and were not moved; the operator must
-  decide whether to move/re-create them or publish a new release tag
-  (`docs/PROGRESS.md`, ADR 0039).
+  (`50020232244`, head `9e52df7`) also succeeded all 9 jobs (ADR 0039). Observed legacy-tag
+  refs are `phase-15` → `deda1b1` and `v1.0.0-rc1` → `12e0902`; both remain untouched. ADR 0041
+  decision 7 resolves the legacy-tag policy: never move/delete/re-create or rewrite them, the
+  next published revision is `v1.0.0-rc2` (Phase 8), and the release workflow excludes both
+  legacy tags by name (`docs/PROGRESS.md`, `docs/BLOCKERS.md`).
 - **Fresh-clone verification observed locally (not yet on the operator host):**
   `scripts/fresh_clone_test.sh` passed from commit `ae7e862` on 2026-12-16 (exit 0; 20
   Playwright tests in 2.2m; cleanup verified; log retained at
@@ -335,17 +338,22 @@ in `docs/PROGRESS.md`.
   register 26/26 (236 occurrences); full `make e2e` passed 20/20 (2.2m) on 2026-12-17.
   GitHub CI run #25 (`50029838239`, head `2d88a58`) is the observed green workflow run.
 - **Full gate items still pending:** real `DB_MODE=compose` backup/restore integration and
-  production ClamAV verification remain pending, along with the operator tag/release
-  decision for `phase-15`/`v1.0.0-rc1` (still at `deda1b1`); fresh-clone verification was
-  observed locally on `ae7e862` (20 passed, 2.2m) and not re-run on `2d88a58`.
+  production ClamAV verification remain pending; the legacy-tag/release decision is resolved
+  by ADR 0041 decision 7 (legacy `phase-15` on `deda1b1` and `v1.0.0-rc1` on `12e0902`, both
+  untouched; next `v1.0.0-rc2`); fresh-clone verification was observed locally on `ae7e862`
+  (20 passed, 2.2m) and not re-run on `2d88a58`.
 - **Residual Debian 12 base-image advisories:** 13 distinct high/critical advisories with no
   fixed bookworm package are narrowly allowlisted per CVE through 2027-01-15 (plus one
   path-scoped synthetic gitleaks test-fixture entry through 2027-06-16). Rebuild images after
   Debian publishes fixes and review/remove rows before expiry; never widen/blanket the
   allowlist.
-- **Local SQLite fallback:** local backend verification uses SQLite where PostgreSQL is
-  absent; PostgreSQL row-lock and live restore tests run in CI/PostgreSQL and skip honestly
-  locally.
+- **PostgreSQL-only target:** the consolidated target is PostgreSQL-only (ADR 0041 decision 4);
+  local backend verification requires PostgreSQL started with `make test-db-up` (pinned
+  `postgres:17.4-alpine` container `renovation-test-db` on `127.0.0.1:55432`, documented URL
+  `postgres://postgres:postgres@127.0.0.1:55432/renovation_test`). `backend/config/settings/test.py`
+  fails closed with that exact `make test-db-up` command/URL message when no PostgreSQL
+  connection is configured (SQLite rejected). The ADR 0005 SQLite fallback is superseded for
+  consolidation; historical observations above used it.
 - **No FX conversion / optional URL import:** foreign-currency prices are displayed,
   excluded from totals and counted; URL import is off by default and requires the enablement
   review above.

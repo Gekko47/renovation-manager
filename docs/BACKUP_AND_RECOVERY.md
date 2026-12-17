@@ -425,9 +425,13 @@ marker, create it with the entrypoint override described in [`DEPLOYMENT.md`](DE
   make test-s24
   ```
 
-- The local default runs with SQLite fallback where applicable; PostgreSQL-backed restore
-  assertions skip honestly if PostgreSQL/real restore prerequisites are absent (ADR 0005).
-  Do not claim live PostgreSQL restore verification from a SQLite-only local run.
+- The consolidated target is PostgreSQL-only (ADR 0041 decision 4; ADR 0005 SQLite fallback
+  superseded for consolidation): local S24/backend verification requires PostgreSQL started
+  with `make test-db-up` (pinned `postgres:17.4-alpine` container on `127.0.0.1:55432`, URL
+  `postgres://postgres:postgres@127.0.0.1:55432/renovation_test`); `config.settings.test`
+  fails closed with the exact `make test-db-up` command/URL message without PostgreSQL.
+  Historical SQLite-fallback observations below remain history only; do not claim live
+  PostgreSQL restore verification from a SQLite-only local run.
 - Local real PostgreSQL S24 verification was observed on 2026-12-16 in the final-review
   fix pass (backup → scratch restore → `verify_restore` with real PostgreSQL). The GitHub
   CI `backup-restore` job succeeded in observed runs #21 (head `deda1b1`), #24 and #25

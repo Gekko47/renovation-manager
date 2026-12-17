@@ -1,8 +1,26 @@
 import os
 import tempfile
 
+from django.core.exceptions import ImproperlyConfigured
+
 from config.settings import base as _base_settings
 from config.settings.base import *  # noqa: F403
+
+TEST_DATABASE_URL = "postgres://postgres:postgres@127.0.0.1:55432/renovation_test"
+_test_database_url = os.environ.get("DATABASE_URL", "").strip()
+if not _test_database_url:
+    raise ImproperlyConfigured(
+        "config.settings.test requires PostgreSQL; the SQLite local test fallback is "
+        "closed for consolidation (ADR 0041 decision 4). Run `make test-db-up` and "
+        f"export DATABASE_URL={TEST_DATABASE_URL} (or point DATABASE_URL at your "
+        "PostgreSQL test database)."
+    )
+if _base_settings.DATABASES["default"]["ENGINE"] != "django.db.backends.postgresql":
+    raise ImproperlyConfigured(
+        "config.settings.test requires PostgreSQL; DATABASE_URL must use the "
+        "postgres:// or postgresql:// scheme (SQLite is not supported; ADR 0041 "
+        f"decision 4). Run `make test-db-up` and export DATABASE_URL={TEST_DATABASE_URL}."
+    )
 
 # Isolated private media root for tests (Phase 4); individual tests may
 # override MEDIA_ROOT with tmp_path via override_settings. An explicit
@@ -11,9 +29,9 @@ from config.settings.base import *  # noqa: F403
 MEDIA_ROOT = os.environ.get("MEDIA_ROOT") or tempfile.mkdtemp(prefix="renovation-test-media-")
 
 DEBUG = False
-# Local fallback (ADR 0005): SQLite when DATABASE_URL unset; CI/Docker set postgres URL.
-# Redis health not required in tests unless REDIS_URL explicitly provided.
-REDIS_HEALTH_REQUIRED = bool(__import__("os").environ.get("REDIS_URL"))
+# PostgreSQL-only consolidated target (ADR 0041 decision 4); local tests use
+# `make test-db-up`. Redis health not required in tests unless REDIS_URL set.
+REDIS_HEALTH_REQUIRED = bool(os.environ.get("REDIS_URL"))
 CELERY_TASK_ALWAYS_EAGER = True
 CELERY_TASK_EAGER_PROPAGATES = True
 # Test-only fast hasher (production base settings keep Argon2/PBKDF2);

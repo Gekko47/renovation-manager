@@ -1,4 +1,12 @@
 # Access control and redaction (always on, §5)
+Consolidation override (ADR 0041): source of truth during consolidation is
+`docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md` with ADR 0041 (legacy
+`docs/IMPLEMENTATION_PLAN.md` retained with a supersession marker). Public-set
+and error-policy rules remain in force. The canonical security register is the
+consolidation plan's `## 11.2 Security test register` mirrored in
+`docs/SECURITY.md` (S01–S26 baseline; S27–S45 and any S12/S20/S22/S23 wording
+or named-test changes land only in their registered phases with the checker and
+both register tables updated in the same commit).
 Every endpoint: authenticated, project-scoped, capability declared, external
 redaction considered.
 Default deny IsAuthenticated; public set exactly §5.3 (auth csrf/login/mfa/reset,

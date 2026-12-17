@@ -1,4 +1,4 @@
-.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra coverage-backend coverage-backend-paths e2e e2e-deps schema schema-check security security-tools build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-s24 backup restore-test install-pg-client-17 ci preflight doctor
+.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up coverage-backend coverage-backend-paths e2e e2e-deps schema schema-check security security-tools build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-s24 backup restore-test install-pg-client-17 ci preflight doctor
 
 ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 # Tool resolution (ADR 0008): PATH first (CI provisions uv + Node 24 via setup
@@ -15,6 +15,16 @@ ifeq ($(NODE_BIN),)
 endif
 export PATH := $(NODE_BIN):$(dir $(UV)):$(PATH)
 BACKUP_DIR ?= $(ROOT)backups
+# PostgreSQL-only local test database (ADR 0041 decision 4). Pinned to the
+# same image/version as CI and Compose. Test settings fail closed unless
+# DATABASE_URL is a PostgreSQL URL; test targets default to TEST_DATABASE_URL.
+TEST_DB_CONTAINER ?= renovation-test-db
+TEST_DB_PORT ?= 55432
+TEST_DB_NAME ?= renovation_test
+TEST_DB_USER ?= postgres
+TEST_DB_PASSWORD ?= postgres
+TEST_DATABASE_URL ?= postgres://$(TEST_DB_USER):$(TEST_DB_PASSWORD)@127.0.0.1:$(TEST_DB_PORT)/$(TEST_DB_NAME)
+TEST_ENV = DATABASE_URL="$${DATABASE_URL:-$(TEST_DATABASE_URL)}"
 
 doctor:
 	@command -v $(UV) >/dev/null 2>&1 || { echo "doctor: uv not executable: $(UV)" >&2; exit 1; }
@@ -48,13 +58,13 @@ format:
 	cd frontend && npx prettier --write 'src/**/*.{ts,tsx,css}' 'tests/**/*.ts' || true
 
 typecheck:
-	cd backend && $(UV) run mypy apps config
+	cd backend && $(TEST_ENV) $(UV) run mypy apps config
 	cd frontend && npx tsc --noEmit
 
 test-backend: coverage-backend
 
 coverage-backend:
-	cd backend && $(UV) run pytest -q --cov --cov-report=term-missing --cov-report=xml --cov-report=json
+	cd backend && $(TEST_ENV) $(UV) run pytest -q --cov --cov-report=term-missing --cov-report=xml --cov-report=json
 	$(MAKE) coverage-backend-paths
 
 coverage-backend-paths:
@@ -66,8 +76,54 @@ coverage-backend-paths:
 test-frontend:
 	cd frontend && npm run test:coverage
 
+test-db-up:
+	@set -eu; \
+	if ! command -v docker >/dev/null 2>&1; then \
+		echo 'test-db-up: docker is required to start the local PostgreSQL test database' >&2; exit 1; \
+	fi; \
+	if ! docker info >/dev/null 2>&1; then \
+		echo 'test-db-up: Docker daemon is not available' >&2; exit 1; \
+	fi; \
+	container="$(TEST_DB_CONTAINER)"; \
+	if docker inspect "$$container" >/dev/null 2>&1; then \
+		if [ "$$(docker inspect -f '{{.State.Running}}' "$$container")" != "true" ]; then \
+			echo "test-db-up: starting existing container $$container"; \
+			docker start "$$container" >/dev/null; \
+		else \
+			echo "test-db-up: container $$container already running"; \
+		fi; \
+	else \
+		echo "test-db-up: creating pinned PostgreSQL container $$container (postgres:17.4-alpine)"; \
+		docker run -d --name "$$container" \
+			-e POSTGRES_USER="$(TEST_DB_USER)" \
+			-e POSTGRES_PASSWORD="$(TEST_DB_PASSWORD)" \
+			-e POSTGRES_DB="$(TEST_DB_NAME)" \
+			-p "127.0.0.1:$(TEST_DB_PORT):5432" \
+			--health-cmd "pg_isready -U $(TEST_DB_USER) -d $(TEST_DB_NAME)" \
+			--health-interval 2s --health-timeout 3s --health-retries 30 \
+			postgres:17.4-alpine >/dev/null; \
+	fi; \
+	i=0; \
+	while [ "$$i" -lt 60 ]; do \
+		status="$$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$$container" 2>/dev/null || echo missing)"; \
+		if [ "$$status" = "healthy" ]; then \
+			echo "test-db-up: ready (DATABASE_URL=$(TEST_DATABASE_URL))"; \
+			exit 0; \
+		fi; \
+		if [ "$$status" = "unhealthy" ] || [ "$$status" = "missing" ]; then \
+			echo "test-db-up: PostgreSQL container failed to become healthy (status=$$status)" >&2; \
+			docker logs --tail=50 "$$container" >&2 || true; \
+			exit 1; \
+		fi; \
+		i=$$((i + 1)); \
+		sleep 1; \
+	done; \
+	echo "test-db-up: timed out waiting for PostgreSQL container $$container" >&2; \
+	docker logs --tail=50 "$$container" >&2 || true; \
+	exit 1
+
 test-infra:
-	cd backend && $(UV) run pytest tests/infra -q
+	cd backend && $(TEST_ENV) $(UV) run pytest tests/infra -q
 
 e2e:
 	./scripts/e2e.sh
@@ -131,13 +187,13 @@ seed-demo:
 # honestly skip on SQLite. CI supplies real PostgreSQL, Redis and ClamAV
 # services; the target is safe to run locally (skips honestly when absent).
 test-integration:
-	cd backend && $(UV) run pytest -q -m integration
-	cd backend && $(UV) run pytest -q -k "test_s16_"
+	cd backend && $(TEST_ENV) $(UV) run pytest -q -m integration
+	cd backend && $(TEST_ENV) $(UV) run pytest -q -k "test_s16_"
 
 # S24 backup/restore suite; in CI with S24_REAL_POSTGRES_RESTORE=1 this runs
 # the live PostgreSQL backup -> scratch-restore -> verify_restore test too.
 test-s24:
-	cd backend && $(UV) run pytest -q tests/security/test_s24_backup_restore.py
+	cd backend && $(TEST_ENV) $(UV) run pytest -q tests/security/test_s24_backup_restore.py
 
 # Backup/restore entry points (plan 12.2/14.1, ADR 0030). The scripts export
 # their own connection details; the backend venv python runs manage.py commands
@@ -252,7 +308,7 @@ security:
 	./scripts/security.sh
 
 compose-check:
-	@if command -v docker >/dev/null 2>&1; then docker compose -f compose.yaml config >/dev/null && echo 'compose-check: docker compose config OK'; else echo 'compose-check: docker unavailable - YAML parse via test-infra (written-not-executed)'; cd backend && $(UV) run pytest tests/infra/test_compose_render.py::test_s22_compose_no_published_ports_and_hardened -q; fi
+	@if command -v docker >/dev/null 2>&1; then docker compose -f compose.yaml config >/dev/null && echo 'compose-check: docker compose config OK'; else echo 'compose-check: docker unavailable - YAML parse via test-infra (written-not-executed)'; cd backend && $(TEST_ENV) $(UV) run pytest tests/infra/test_compose_render.py::test_s22_compose_no_published_ports_and_hardened -q; fi
 
 layers:
 	cd backend && $(UV) run lint-imports

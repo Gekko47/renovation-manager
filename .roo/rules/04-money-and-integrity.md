@@ -1,4 +1,13 @@
 # Money, history and integrity (always on, §4)
+Consolidation override (ADR 0041): source of truth during consolidation is
+`docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md` with ADR 0041 (legacy
+`docs/IMPLEMENTATION_PLAN.md` retained with a supersession marker). Money,
+append-only history, transaction and idempotency rules remain unchanged;
+PostgreSQL-only target (`make test-db-up`; SQLite fallback superseded). Backup
+retention exception: automatic retention deletion is approved only for the
+in-container verified-bundle path with the ADR 0041 decision 2 safety controls;
+host `scripts/backup.sh` remains non-destructive and never includes the secret
+key. No other backup deletion/rewrite is permitted.
 Money: Decimal only never float; unit prices DecimalField(12,4), amounts (14,2),
 quantities (12,3)>0; API decimals as strings, frontend display-only via
 lib/money.ts, totals from backend. quantize_money 2dp ROUND_HALF_UP; convert()

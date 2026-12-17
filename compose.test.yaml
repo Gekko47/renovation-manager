@@ -1,4 +1,7 @@
 # CI/e2e override (plan 12.1): seeded data hook + stub scanner.
+# PostgreSQL-only test settings (ADR 0041 decision 4): DATABASE_URL is inherited
+# from compose.yaml as postgres://...@db:5432/...; config.settings.test fails
+# closed without a PostgreSQL URL.
 services:
   backend:
     environment:

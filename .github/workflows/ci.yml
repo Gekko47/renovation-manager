@@ -201,9 +201,11 @@ jobs:
       - run: make setup
       # Real PostgreSQL/Redis/ClamAV integration coverage: integration-marked
       # ClamAV EICAR test plus PostgreSQL row-lock concurrency (test_s16_*)
-      # tests that honestly skip on SQLite. REQUIRE_CLAMAV=1 makes the ClamAV
-      # test fail (not skip) when the real scanner is unavailable, so an
-      # unhealthy/misconfigured service cannot produce a false pass.
+      # tests. The consolidated target is PostgreSQL-only (ADR 0041 decision 4;
+      # local tests use `make test-db-up`); no SQLite fallback exists.
+      # REQUIRE_CLAMAV=1 makes the ClamAV test fail (not skip) when the real
+      # scanner is unavailable, so an unhealthy/misconfigured service cannot
+      # produce a false pass.
       - run: make test-integration
   backup-restore:
     runs-on: ubuntu-24.04

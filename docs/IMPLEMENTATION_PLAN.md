@@ -1,5 +1,7 @@
 # Renovation Manager — Implementation Plan (Agent Edition)
 
+> **Consolidation supersession marker (ADR 0041 decision 6, 2026-12-17).** For consolidation work, [`docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md) supersedes this plan (with ADR 0041: [`docs/decisions/0041-consolidation-owner-decisions.md`](decisions/0041-consolidation-owner-decisions.md)); where scope or fixed decisions conflict, the consolidation plan and ADR 0041 win. This historical text is retained unchanged for traceability. The canonical `## 11.2 Security test register` now lives in the consolidation plan and is mirrored in [`docs/SECURITY.md`](SECURITY.md); this plan's §11.2 table is retained unchanged as history.
+
 **Document version:** 2.0
 **Purpose:** The single source of truth for an autonomous coding agent to build version 1 of Renovation Manager, from an empty repository to a release candidate, without human intervention.
 **How to read it:** Section 0 first. Then sections 1–14 are reference material that phases link to. Section 15 holds the phases. Section 16 is the definition of done.
@@ -710,6 +712,8 @@ Security applies to every phase. The register below is the contract; each row na
 | Container breakout or exposure | Non-root, read-only filesystems, dropped capabilities, no published ports, no Docker socket |
 
 ## 11.2 Security test register
+
+> **Supersession marker (ADR 0041 decision 6; consolidation Phase 0).** The canonical register is now `## 11.2 Security test register` in [`docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md), mirrored byte-for-byte in [`docs/SECURITY.md`](SECURITY.md). This historical §11.2 table is retained unchanged for traceability; S12/S20/S22/S23 amendments land only with their behaviour-change phases (1B/3A/3B/6B).
 
 Tests live in `backend/tests/security/` (backend), `backend/tests/infra/` (Compose and container checks) or `frontend/tests/e2e/`. Name test functions with the register id (for example `test_s03_cross_project_reference_rejected`).
 

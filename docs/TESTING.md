@@ -6,6 +6,8 @@
 > fresh-clone instructions are below; later sections preserve the historical per-phase test
 > additions and review evidence. See [`PROGRESS.md`](PROGRESS.md) for the release-candidate
 > verification record.
+>
+> Consolidation Phase 0 (ADR 0041 decision 4, 2026-12-17): the consolidated target is PostgreSQL-only. Local backend tests use `make test-db-up`; the ADR 0005 SQLite fallback is superseded for consolidation. Historical observations below that mention the SQLite local fallback are retained as phase history only.
 
 # 13. Testing strategy
 
@@ -39,8 +41,9 @@ Standards:
 | Frontend unit/component | Vitest + Testing Library + `@vitest/coverage-v8` | forms/components, zod schemas, `lib/money.ts` strings, capability gating/no-fetch, confirm dialogs, imports/capture/media/schedules/purchasing/budgets/decisions/visits/suppliers/projects |
 | End to end | Playwright + `@axe-core/playwright` | full Compose test/e2e stack journeys (auth, projects/invitations, rooms/requirements, media, products, decisions, budgets, purchasing, schedules, builder portal, capture, URL import) plus route-enumerated axe sweep at desktop and 360 px |
 
-Standards from plan §13 remain in force: use real PostgreSQL in CI (local SQLite fallback
-ADR 0005 only); tests use fictional data only (`seed_demo` uses `example.invalid` and
+Standards from plan §13 remain in force: use real PostgreSQL in local tests, CI and production
+(ADR 0041 decision 4; local tests start/documented with `make test-db-up`; ADR 0005 SQLite fallback
+superseded for consolidation); tests use fictional data only (`seed_demo` uses `example.invalid` and
 unusable demo passwords); every service has success/validation/permission tests and
 concurrency coverage where relevant; never lower a coverage gate or weaken a test to pass;
 CI calls `make` targets only with pinned uv 0.13.15 / Node 24.24.0 and frozen installs;
@@ -59,8 +62,10 @@ CI actions use `actions/checkout@v6` (SHA-256 repo, ADR 0013).
   (`vitest run --coverage` with `@vitest/coverage-v8`, v8 provider, lines threshold 70,
   includes `src/**/*.{ts,tsx}`, excludes only generated `src/lib/api/schema.d.ts` and test
   files; statements/functions/branches are also reported). CI uploads `frontend/coverage/`.
+The Phase 15 observation below is historical and used the now-superseded SQLite local fallback; it is not a current baseline for the consolidated PostgreSQL-only target.
+
 - **Observed locally on the Phase 15 tree after final-review and ADR 0037 fixes
-  (2026-12-16):** backend **1880 passed, 8 skipped** (SQLite local fallback; PostgreSQL
+  (2026-12-16):** backend **1880 passed, 8 skipped** (historical SQLite local fallback; PostgreSQL
   row-lock and real-ClamAV integration tests skip honestly in the default local run) with
   **94.34 % overall coverage** and **99 %** on the required
   `services.py`/`selectors.py`/permission paths; frontend **187 passed** with **76.9 %
@@ -86,10 +91,16 @@ backend suite and add/update them for every list endpoint.
 
 ### Integration, PostgreSQL and ClamAV caveats
 
-- Local `make ci` can use SQLite when `DATABASE_URL` is unset (ADR 0005); SQLite skips the
-  PostgreSQL-backed two-thread S16/S24 row-lock tests honestly and does not verify trigger/
-  lock semantics. CI's `test-backend` job runs against real PostgreSQL 17.4 and Redis 7.4.2
-  services; `make test-integration` runs the `integration`-marked ClamAV EICAR test plus
+- For the consolidated target, local `make ci` requires PostgreSQL started with
+  `make test-db-up` (ADR 0041 decision 4); the ADR 0005 SQLite fallback is superseded and
+  `backend/config/settings/test.py` fails closed with the exact `make test-db-up`
+  command/URL message when no PostgreSQL connection is configured (SQLite and other schemes
+  are rejected). `make test-db-up` starts/reuses the pinned `postgres:17.4-alpine` container
+  `renovation-test-db` on `127.0.0.1:55432` (database `renovation_test`); the documented URL
+  is `postgres://postgres:postgres@127.0.0.1:55432/renovation_test`, and the Make test
+  targets default to it unless `DATABASE_URL` is already set. CI's `test-backend` job runs
+  against real PostgreSQL 17.4 and Redis 7.4.2 services (existing service containers kept);
+  `make test-integration` runs the `integration`-marked ClamAV EICAR test plus
   `-k test_s16_` tests against real PostgreSQL/Redis, and the CI `integration` job (nightly,
   manual dispatch, and pushes to `main`) pins `clamav/clamav:1.4.7` (1.4.2 has no runnable
   Docker Hub tag) and uses the image's official `clamdcheck.sh` healthcheck.
@@ -177,6 +188,7 @@ Commands (from the repository root; CI uses the same Make targets):
 ```sh
 make doctor                 # check resolved uv/node/npm
 make setup                  # frozen uv sync + strict npm ci + .env from example if absent
+make test-db-up             # start the local PostgreSQL test database (PostgreSQL-only target)
 make preflight              # scripts/preflight.sh tool inventory (optional)
 make lint                   # ruff check/format-check + eslint
 make typecheck              # mypy strict + tsc --noEmit
@@ -217,8 +229,9 @@ cd frontend && npm run test:coverage
 
 ### Fresh-clone verification instructions and observed result
 
-The repository commits `scripts/fresh_clone_test.sh` (ADRs 0034, 0038). **Observed result
-(2026-12-16): PASS, exit 0** from commit
+The repository commits `scripts/fresh_clone_test.sh` (ADRs 0034, 0038). **Consolidation note (Phase 0, ADR 0041 decision 4):** the consolidated target is PostgreSQL-only; `make test-db-up` starts the pinned local test database, test settings fail closed without PostgreSQL, and `scripts/fresh_clone_test.sh` verifies `make setup` created a PostgreSQL `DATABASE_URL` and its `scripts/e2e.sh` stack asserts the backend test container uses PostgreSQL. The observed results below are Phase 15 history where the superseded SQLite fallback applied.
+
+**Observed result (2026-12-16): PASS, exit 0** from commit
 `ae7e86205c1eedfb7872e002f21b223e4a3a81877145f14d01285da2b74cc5fb` (`ae7e862`, Phase 15
 plus the ADR 0038 `e2e-deps` fix).
 
@@ -280,7 +293,8 @@ scripts/fresh_clone_test.sh --help
 
 Host prerequisites: `git`, `make`, `curl`, Docker Engine with Compose v2, `uv`, Node.js 24
 with `npm` (or the documented host-provisioned `.tools/` toolchain, never copied into the
-clone), and port 3000 free. The script:
+clone), local PostgreSQL via `make test-db-up` for backend tests (consolidated PostgreSQL-only
+target, ADR 0041 decision 4), and port 3000 free. The script:
 
 1. clones committed HEAD (or `--ref`) into an empty temporary directory with no `.tools`,
    `.env` or caches (fictional/placeholder configuration only), with `--workdir` refused if
@@ -338,13 +352,13 @@ cd frontend && npx vitest run
 
 ## Phase 8 additions (ADR 0021)
 
-- Backend `apps/decisions/tests/test_decisions.py` + `apps/comments/tests/test_comments.py`: decision workflow all-pairs (independent oracle), system-transition tables for options and requirements (B2), propose/approve/decline/revoke success + validation (blocked statuses, duplicate 409, option draft/rejected/archived/wrong-requirement), supersede flow with original-approver audit metadata, multi-selection approve/revoke, editor-without-`can_approve` capability pin (M2), reject auto-decline + option/requirement archive guards + `allow_multiple_selections` immutability (B3/M6/M7), `decision_in_use` fake-guard stub (B4), S02/S03 cross-project, S05 external decisions/comments, S15 inert note/body/reason absent from audit, timeline kinds + query counts (timeline ≤4 selector queries), S16 concurrent approvals (`transaction=True`, barrier threads; same-decision race PostgreSQL/CI-backed, skipped on SQLite).
+- Backend `apps/decisions/tests/test_decisions.py` + `apps/comments/tests/test_comments.py`: decision workflow all-pairs (independent oracle), system-transition tables for options and requirements (B2), propose/approve/decline/revoke success + validation (blocked statuses, duplicate 409, option draft/rejected/archived/wrong-requirement), supersede flow with original-approver audit metadata, multi-selection approve/revoke, editor-without-`can_approve` capability pin (M2), reject auto-decline + option/requirement archive guards + `allow_multiple_selections` immutability (B3/M6/M7), `decision_in_use` fake-guard stub (B4), S02/S03 cross-project, S05 external decisions/comments, S15 inert note/body/reason absent from audit, timeline kinds + query counts (timeline ≤4 selector queries), S16 concurrent approvals (`transaction=True`, barrier threads; same-decision race PostgreSQL/CI-backed, skipped only in historical SQLite runs).
 - S04 permission matrix extended with 7 decision/comment routes × 8 actors (history route now owned by `RequirementTimelineViewSet`).
 - Frontend `decisions.test.tsx` (6 tests: quantity-string zod validation, owner approve-via-confirm-dialog, external no-decisions-query gating, builder shared-only comment visibility options) and e2e `a-decisions.spec.ts` (journey 4 first half: propose → approve → approved visible; builder sees approved + shared comment only, no Decisions section; axe desktop + 360px).
 
 ## Phase 12 additions (ADR 0025)
 
-- Backend `apps/projects/tests/test_membership_expiry.py`: expiry task once-only + idempotent + revoked/future skipped + re-expiry re-notes, last-owner expiry matrix (sole/staggered/demote/accept blocked/allowed/revoke blocked), S10 next-request denial, and two-thread S16 owner-change races (expiry-vs-expiry, demote-vs-expiry; `transaction=True` barrier threads, skipped on SQLite, run on PostgreSQL in CI).
+- Backend `apps/projects/tests/test_membership_expiry.py`: expiry task once-only + idempotent + revoked/future skipped + re-expiry re-notes, last-owner expiry matrix (sole/staggered/demote/accept blocked/allowed/revoke blocked), S10 next-request denial, and two-thread S16 owner-change races (expiry-vs-expiry, demote-vs-expiry; `transaction=True` barrier threads, run on PostgreSQL in the consolidated target/CI instead of historical SQLite).
 - Backend `backend/tests/security/test_s05_full_sweep.py`: builder/viewer x all 8 flag combinations GET sweep over the enumerated route families with sentinel response-body assertions, verb sweep with mutation counts across membership/invitation/catalog/orders/budget/media/revisions/audit, owner positive control, `issued_by_name` shareable-attribution sentinel test, and fail-closed `MembershipSerializer` test.
 - Frontend nav unit tests (+3) and e2e journey 6 (`a-builder-portal.spec.ts`: shared revision + invite builder + shared-only view + PDF download + revoke denial; axe desktop + 360px).
 
