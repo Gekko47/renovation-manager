@@ -25,25 +25,22 @@ ROOT = Path(__file__).resolve().parents[3]
 
 EXPECTED_SERVICES = {
     "db",
-    "backend",
+    "app",
     "worker",
     "importer",
-    "frontend",
 }
-APP_SERVICES = ("frontend", "backend", "worker", "importer")
+APP_SERVICES = ("app", "worker", "importer")
 EXPECTED_PROFILES = {"importer": ["imports"]}
 EXPECTED_DEPENDENCIES = {
     "db": set(),
-    "backend": {"db"},
-    "worker": {"db", "backend"},
-    "importer": {"db", "backend"},
-    "frontend": {"backend"},
+    "app": {"db"},
+    "worker": {"db", "app"},
+    "importer": {"db", "app"},
 }
 EXPECTED_NETWORKS = {
     "db": {"private"},
-    "backend": {"private"},
+    "app": {"private"},
     "worker": {"private"},
-    "frontend": {"private"},
     "importer": {"private", "egress"},
 }
 EXPECTED_IMAGES = {
@@ -206,15 +203,15 @@ def _assert_single_web_port(services: dict[str, Any]) -> None:
         for name, service in services.items()
         if service.get("ports")
     }
-    assert set(published) == {"frontend"}, f"unexpected published ports: {set(published)}"
-    assert len(published["frontend"]) == 1, published["frontend"]
-    port = published["frontend"][0]
+    assert set(published) == {"app"}, f"unexpected published ports: {set(published)}"
+    assert len(published["app"]) == 1, published["app"]
+    port = published["app"][0]
     if isinstance(port, str):
         # Raw YAML form: loopback default and the single approved port only.
-        assert port == "${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:3000", port
+        assert port == "${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000", port
     else:
         assert port.get("host_ip") == "127.0.0.1", port
-        assert int(port.get("target", 0)) == 3000, port
+        assert int(port.get("target", 0)) == 8000, port
 
 
 def _assert_full_s22_posture(services: dict[str, Any]) -> None:
@@ -244,10 +241,8 @@ def _assert_full_s22_posture(services: dict[str, Any]) -> None:
         retries = healthcheck.get("retries")
         assert isinstance(retries, int) and not isinstance(retries, bool) and retries > 0, name
         command = _unescape_dollars(" ".join(test))
-        if name == "backend":
+        if name == "app":
             assert "api/v1/health/ready" in command
-        elif name == "frontend":
-            assert "/healthz" in command
         elif name == "db":
             assert "pg_isready" in command
         elif name == "worker":
@@ -271,7 +266,7 @@ def _assert_full_s22_posture(services: dict[str, Any]) -> None:
     assert _is_non_root_user(services["db"].get("user"))
 
     targets = {name: set(_volume_targets(service)) for name, service in services.items()}
-    assert "/data" in targets["backend"]
+    assert "/data" in targets["app"]
     assert "/data" in targets["worker"]
     assert "/data" not in targets["importer"]
     assert "/var/lib/postgresql/data" in targets["db"]
@@ -289,7 +284,7 @@ def _assert_full_s22_posture(services: dict[str, Any]) -> None:
 
     # S23 (ADR 0029): production processes use the image ENTRYPOINT rather than
     # a Compose entrypoint override.
-    for name in ("backend", "worker", "importer"):
+    for name in ("app", "worker", "importer"):
         assert services[name].get("entrypoint") is None, name
 
 
@@ -320,21 +315,21 @@ def test_s22_compose_no_published_ports_and_hardened() -> None:
     # ADR 0042: no bundled ClamAV service/profile/volume is shipped.
     assert "clamav" not in services
     assert "scan" not in str(compose.get("profiles") or "")
-    backend_env = services["backend"]["environment"]
-    assert backend_env.get("SCAN_BACKEND") == "${SCAN_BACKEND:-none}"
-    assert backend_env.get("CLAMAV_HOST") == "${CLAMAV_HOST:-}"
-    # S22 amendment (ADR 0041 decision 3): exactly ONE published port on the
-    # web/app entry point (`frontend` at Phase 3), loopback default; db,
-    # backend, worker and importer publish nothing.
-    assert services["frontend"]["ports"] == ["${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:3000"]
+    app_env = services["app"]["environment"]
+    assert app_env.get("SCAN_BACKEND") == "${SCAN_BACKEND:-none}"
+    assert app_env.get("CLAMAV_HOST") == "${CLAMAV_HOST:-}"
+    # S22 amendment (ADR 0041 decision 3, Phase 6B ADR 0048): exactly ONE
+    # published port on the app entry point, loopback default; db, worker and
+    # importer publish nothing.
+    assert services["app"]["ports"] == ["${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000"]
     for name, svc in services.items():
-        if name != "frontend":
+        if name != "app":
             assert "ports" not in svc, f"{name} publishes ports"
         assert svc.get("privileged") is not True
         assert svc.get("network_mode") != "host"
         blob = str(svc)
         assert "/var/run/docker.sock" not in blob
-    for name in ("frontend", "backend", "worker", "importer"):
+    for name in ("app", "worker", "importer"):
         svc = services[name]
         assert svc.get("cap_drop") == ["ALL"], name
         assert svc.get("read_only") is True, name
@@ -349,7 +344,7 @@ def test_s22_compose_no_published_ports_and_hardened() -> None:
 def test_s22_compose_url_import_env_defaults_and_dev_override() -> None:
     compose = _load("compose.yaml")
     services = compose["services"]
-    for name in ("backend", "worker", "importer"):
+    for name in ("app", "worker", "importer"):
         env = services[name]["environment"]
         assert env.get("FEATURE_URL_IMPORT") == "${FEATURE_URL_IMPORT:-false}", name
         assert env.get("URL_IMPORT_MAX_BYTES") == "${URL_IMPORT_MAX_BYTES:-2097152}", name
@@ -396,7 +391,7 @@ def test_s22_compose_url_import_env_defaults_and_dev_override() -> None:
         assert "APP_BIND=127.0.0.1" in text, example
         assert "APP_PORT=8080" in text, example
         assert "ALLOW_DIRECT_EXPOSURE=false" in text, example
-        assert "TRUSTED_PROXY_CIDRS=" in text or "BACKEND_TRUSTED_PROXY_CIDRS=" in text, example
+        assert "TRUSTED_PROXY_CIDRS=" in text or "APP_TRUSTED_PROXY_CIDRS=" in text, example
         assert "TRUSTED_PROXY_COUNT" not in text, example
         assert "BOOTSTRAP_ADMIN_PASSWORD_FILE=" in text, example
         assert "BOOTSTRAP_ADMIN_CREDENTIALS_FILE=" in text, example
@@ -412,18 +407,13 @@ def test_s27_compose_loopback_default_and_pinned_proxy_hops() -> None:
     services = compose["services"]
     # Backend trusts only the pinned private subnet containing frontend; never
     # a wildcard CIDR.
-    backend_env = services["backend"]["environment"]
-    assert backend_env["APP_BIND"] == "${APP_BIND:-127.0.0.1}"
-    assert backend_env["APP_PORT"] == "${APP_PORT:-8080}"
-    assert backend_env["ALLOW_DIRECT_EXPOSURE"] == "${ALLOW_DIRECT_EXPOSURE:-false}"
-    backend_cidrs = backend_env["TRUSTED_PROXY_CIDRS"]
-    assert "BACKEND_TRUSTED_PROXY_CIDRS" in backend_cidrs
-    assert "0.0.0.0/0" not in backend_cidrs and "::/0" not in backend_cidrs
-    frontend_env = services["frontend"]["environment"]
-    assert frontend_env["APP_BIND"] == "${APP_BIND:-127.0.0.1}"
-    assert frontend_env["APP_PORT"] == "${APP_PORT:-8080}"
-    assert frontend_env["ALLOW_DIRECT_EXPOSURE"] == "${ALLOW_DIRECT_EXPOSURE:-false}"
-    assert frontend_env["TRUSTED_PROXY_CIDRS"] == "${FRONTEND_TRUSTED_PROXY_CIDRS:-}"
+    app_env = services["app"]["environment"]
+    assert app_env["APP_BIND"] == "${APP_BIND:-127.0.0.1}"
+    assert app_env["APP_PORT"] == "${APP_PORT:-8080}"
+    assert app_env["ALLOW_DIRECT_EXPOSURE"] == "${ALLOW_DIRECT_EXPOSURE:-false}"
+    app_cidrs = app_env["TRUSTED_PROXY_CIDRS"]
+    assert "APP_TRUSTED_PROXY_CIDRS" in app_cidrs
+    assert "0.0.0.0/0" not in app_cidrs and "::/0" not in app_cidrs
     # Pinned network subnets (no implicit random subnet).
     private_cfg = compose["networks"]["private"]["ipam"]["config"][0]
     assert private_cfg["subnet"] == "${PRIVATE_NETWORK_SUBNET:-172.30.0.0/24}"
@@ -431,12 +421,12 @@ def test_s27_compose_loopback_default_and_pinned_proxy_hops() -> None:
     assert egress_cfg["subnet"] == "${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}"
     # Traefik overlay clears the published port and pins its own trusted hop.
     traefik = _load("compose.traefik.yaml")
-    assert traefik["services"]["frontend"]["ports"] == []
+    assert traefik["services"]["app"]["ports"] == []
     assert (
         "TRAEFIK_TRUSTED_PROXY_CIDRS"
-        in traefik["services"]["frontend"]["environment"]["TRUSTED_PROXY_CIDRS"]
+        in traefik["services"]["app"]["environment"]["TRUSTED_PROXY_CIDRS"]
     )
-    labels = "\n".join(traefik["services"]["frontend"]["labels"])
+    labels = "\n".join(traefik["services"]["app"]["labels"])
     assert "security.headers" in labels
     assert "maxRequestBodyBytes" in (ROOT / "compose.traefik.yaml").read_text()
     # No wildcard trusted CIDRs anywhere in compose/example files.
@@ -449,10 +439,11 @@ def test_s27_compose_loopback_default_and_pinned_proxy_hops() -> None:
 def test_s27_env_examples_allow_compose_healthcheck_and_proxy_hosts() -> None:
     compose = _load("compose.yaml")
     services = compose["services"]
-    backend_health = " ".join(str(part) for part in services["backend"]["healthcheck"]["test"])
-    assert "http://localhost:8000/api/v1/health/ready" in backend_health
-    assert services["frontend"]["environment"]["BACKEND_INTERNAL_URL"] == "http://backend:8000"
-    assert services["backend"]["environment"]["BACKEND_INTERNAL_URL"] == "http://backend:8000"
+    app_health = " ".join(str(part) for part in services["app"]["healthcheck"]["test"])
+    assert "http://localhost:8000/api/v1/health/ready" in app_health
+    compose_source = (ROOT / "compose.yaml").read_text()
+    assert "BACKEND_INTERNAL_URL" not in compose_source
+    assert "frontend" not in services
 
     def _allowed_hosts(path: str) -> set[str]:
         for line in (ROOT / path).read_text().splitlines():
@@ -465,7 +456,7 @@ def test_s27_env_examples_allow_compose_healthcheck_and_proxy_hosts() -> None:
     for example in (".env.example", "deploy/examples/env.production.example"):
         hosts = _allowed_hosts(example)
         assert "localhost" in hosts, example
-        assert "backend" in hosts, example
+        assert "app" in hosts, example
         assert "*" not in hosts, example
 
 
@@ -478,17 +469,17 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
         assert network.get("external") is not True
     # Release base is image-only with pinned third-party digests and local-disk
     # long-syntax bind mounts using create_host_path: false (ADR 0044).
-    assert "build" not in base["services"]["backend"]
-    assert "build" not in base["services"]["frontend"]
+    assert "build" not in base["services"]["app"]
+    assert "frontend" not in base["services"]
     for name, image in EXPECTED_IMAGES.items():
         assert base["services"][name]["image"] == image, name
-    for name in ("backend", "worker", "importer", "frontend"):
+    for name in ("app", "worker", "importer"):
         assert ":${APP_VERSION:-v1.0.0-rc2}" in base["services"][name]["image"], name
-    backend_volume = base["services"]["backend"]["volumes"][0]
-    assert backend_volume["type"] == "bind"
-    assert backend_volume["source"] == "${DATA_LOCATION:-./data}"
-    assert backend_volume["target"] == "/data"
-    assert backend_volume["bind"] == {"create_host_path": False}
+    app_volume = base["services"]["app"]["volumes"][0]
+    assert app_volume["type"] == "bind"
+    assert app_volume["source"] == "${DATA_LOCATION:-./data}"
+    assert app_volume["target"] == "/data"
+    assert app_volume["bind"] == {"create_host_path": False}
     db_volume = base["services"]["db"]["volumes"][0]
     assert db_volume["type"] == "bind"
     assert db_volume["source"] == "${DB_DATA_LOCATION:-./postgres}"
@@ -500,9 +491,9 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
     assert "/postgres/" in gitignore
     # compose.build.yaml holds the build contexts.
     build = _load("compose.build.yaml")
-    for name in ("backend", "worker", "importer"):
-        assert build["services"][name]["build"] == {"context": "./backend"}
-    assert build["services"]["frontend"]["build"] == {"context": "./frontend"}
+    for name in ("app", "worker", "importer"):
+        assert build["services"][name]["build"] == {"context": ".", "dockerfile": "Dockerfile"}
+    assert "frontend" not in build["services"]
 
     dev = _load("compose.dev.yaml")
     _assert_no_dangerous_container_settings(dev["services"])
@@ -510,7 +501,7 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
     dev_ports = {
         name: service["ports"] for name, service in dev["services"].items() if service.get("ports")
     }
-    assert set(dev_ports) == {"db", "backend", "frontend", "mailpit"}
+    assert set(dev_ports) == {"db", "app", "mailpit"}
     for name, ports in dev_ports.items():
         for port in ports:
             assert isinstance(port, str) and port.startswith("127.0.0.1:"), (
@@ -521,12 +512,11 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
     _assert_no_dangerous_container_settings(test_override["services"])
     assert set(test_override["services"]) == {
         "db",
-        "backend",
+        "app",
         "worker",
         "importer",
-        "frontend",
     }
-    for name in ("backend", "worker", "importer"):
+    for name in ("app", "worker", "importer"):
         env = test_override["services"][name]["environment"]
         assert env["APP_ENV"] == "test", f"{name} must not use production settings in test stack"
         assert env["DJANGO_SETTINGS_MODULE"] == "config.settings.test", name
@@ -536,19 +526,19 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
 
     e2e = _load("compose.e2e.yaml")
     _assert_no_dangerous_container_settings(e2e["services"])
-    assert set(e2e["services"]) == {"frontend"}
-    assert e2e["services"]["frontend"].get("ports") == ["127.0.0.1:3000:3000"]
+    assert set(e2e["services"]) == {"app"}
+    assert e2e["services"]["app"].get("ports") == ["127.0.0.1:3000:8000"]
     assert e2e["networks"]["private"]["internal"] is False
 
     traefik = _load("deploy/examples/compose.traefik.example.yaml")
     _assert_no_dangerous_container_settings(traefik["services"])
-    assert set(traefik["services"]) == {"frontend"}
-    assert traefik["services"]["frontend"].get("ports") == []
+    assert set(traefik["services"]) == {"app"}
+    assert traefik["services"]["app"].get("ports") == []
     proxy = traefik["networks"]["proxy"]
     assert proxy.get("external") is True
     assert "${PROXY_NETWORK" in proxy["name"]
-    assert set(traefik["services"]["frontend"]["networks"]) == {"private", "proxy"}
-    labels = "\n".join(traefik["services"]["frontend"]["labels"])
+    assert set(traefik["services"]["app"]["networks"]) == {"private", "proxy"}
+    labels = "\n".join(traefik["services"]["app"]["labels"])
     for variable in (
         "PROXY_ROUTER_NAME",
         "PROXY_HOST",
@@ -556,15 +546,15 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
         "PROXY_CERT_RESOLVER",
     ):
         assert "${" + variable in labels
-    assert "loadbalancer.server.port=3000" in labels
+    assert "loadbalancer.server.port=8000" in labels
     for name, service in base["services"].items():
-        if name != "frontend":
+        if name != "app":
             assert "proxy" not in (service.get("networks") or []), name
 
     media = _load("deploy/examples/compose.media-bind.example.yaml")
     _assert_no_dangerous_container_settings(media["services"])
-    assert set(media["services"]) == {"backend", "worker"}
-    for name in ("backend", "worker"):
+    assert set(media["services"]) == {"app", "worker"}
+    for name in ("app", "worker"):
         service = media["services"][name]
         assert "ports" not in service
         volumes = service["volumes"]
@@ -597,13 +587,21 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
         ignore = context / ".dockerignore"
         assert ignore.is_file(), ignore
         assert ignore.read_text().strip(), ignore
-    backend_ignore = {
+    root_ignore = {
         line.strip()
-        for line in (ROOT / "backend" / ".dockerignore").read_text().splitlines()
+        for line in (ROOT / ".dockerignore").read_text().splitlines()
         if line.strip() and not line.strip().startswith("#")
     }
-    for pattern in (".env", ".env.*", "tests", "**/tests", "docs", "**/docs"):
-        assert pattern in backend_ignore, pattern
+    for pattern in (
+        ".env",
+        ".env.*",
+        "backend/.venv",
+        "frontend/node_modules",
+        "frontend/.dist",
+        "frontend/tests",
+        "docs",
+    ):
+        assert pattern in root_ignore, pattern
 
 
 def test_s22_compose_config_when_docker_available() -> None:
@@ -616,42 +614,37 @@ def test_s22_compose_config_when_docker_available() -> None:
         assert network.get("external") is not True
     # Rendered bind mounts: local disk, create_host_path false (Compose may
     # elide the false field; never true).
-    for name, target in (("backend", "/data"), ("db", "/var/lib/postgresql/data")):
+    for name, target in (("app", "/data"), ("db", "/var/lib/postgresql/data")):
         volume = next(v for v in services[name]["volumes"] if v.get("target") == target)
         assert volume.get("type") == "bind", name
         bind = volume.get("bind") or {}
         assert set(bind) <= {"create_host_path"}, (name, bind)
         assert bind.get("create_host_path", False) is False, name
-    for name in ("backend", "worker", "importer"):
+    for name in ("app", "worker", "importer"):
         env = services[name]["environment"]
         assert env["APP_ENV"] == "production", name
         assert env["APP_SERVICE_ROLE"] == name, name
         assert env["DJANGO_SETTINGS_MODULE"] == "config.settings.production", name
-        assert env["DJANGO_ALLOWED_HOSTS"] == "backend", name
+        assert env["DJANGO_ALLOWED_HOSTS"] == "app", name
         assert env["MEDIA_ROOT"] == "/data/media", name
         assert env["SCAN_BACKEND"] == "none", name
         assert env["CLAMAV_HOST"] == "", name
         assert env["FEATURE_URL_IMPORT"] == "false", name
         assert env["URL_IMPORT_MAX_BYTES"] == "2097152", name
         assert env["URL_IMPORT_TIMEOUT_SECONDS"] == "10", name
-        assert env["BACKEND_INTERNAL_URL"] == "http://backend:8000", name
         assert env["APP_BIND"] == "127.0.0.1", name
         assert env["APP_PORT"] == "8080", name
         assert env["ALLOW_DIRECT_EXPOSURE"] == "false", name
         assert env["ALLOW_INSECURE_HTTP"] == "false", name
-    backend_env = services["backend"]["environment"]
-    assert backend_env["TRUSTED_PROXY_CIDRS"] == "172.30.0.0/24"
-    assert backend_env["RUN_BOOTSTRAP"] == "true"
+        assert env["FRONTEND_DIST_DIR"] == "/app/frontend-dist", name
+        assert "BACKEND_INTERNAL_URL" not in env, name
+    app_env = services["app"]["environment"]
+    assert app_env["TRUSTED_PROXY_CIDRS"] == ""
+    assert app_env["RUN_BOOTSTRAP"] == "true"
     for name in ("worker", "importer"):
         assert services[name]["environment"]["RUN_BOOTSTRAP"] == "false", name
     assert "clamav" not in services
-    frontend_env = services["frontend"]["environment"]
-    assert frontend_env["PUBLIC_APP_URL"] == "https://example.invalid"
-    assert frontend_env["UPLOAD_MAX_BYTES"] == "26214400"
-    assert frontend_env["APP_BIND"] == "127.0.0.1"
-    assert frontend_env["APP_PORT"] == "8080"
-    assert frontend_env["ALLOW_DIRECT_EXPOSURE"] == "false"
-    assert frontend_env["TRUSTED_PROXY_CIDRS"] == ""
+    assert "frontend" not in services
     assert services["db"]["environment"]["POSTGRES_USER"] == "app"
     assert services["db"]["environment"]["POSTGRES_DB"] == "app"
 
@@ -665,13 +658,14 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
         for name, service in dev["services"].items()
         if service.get("ports")
     }
-    assert set(dev_ports) == {"db", "backend", "frontend", "mailpit"}
+    assert set(dev_ports) == {"db", "app", "mailpit"}
     for name, ports in dev_ports.items():
         for port in ports:
             assert port.get("host_ip") == "127.0.0.1", f"{name} dev port not loopback: {port}"
-    # Only localhost:3000 remains on frontend (base 8080 replaced by !override).
-    assert len(dev_ports["frontend"]) == 1
-    assert str(dev_ports["frontend"][0]["published"]) == "3000"
+    # Dev app UI stays on localhost:3000 (base 8080 replaced by !override).
+    assert len(dev_ports["app"]) == 1
+    assert str(dev_ports["app"][0]["published"]) == "3000"
+    assert int(dev_ports["app"][0]["target"]) == 8000
 
     test_only = _render_compose("compose.yaml", "compose.test.yaml")
     _assert_no_dangerous_container_settings(test_only["services"])
@@ -680,18 +674,18 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
         name: service.get("ports") or [] for name, service in test_only["services"].items()
     }
     for name, ports in published.items():
-        if name == "frontend":
+        if name == "app":
             assert len(ports) == 1, ports
             assert ports[0].get("host_ip") == "127.0.0.1"
         else:
             assert not ports, f"{name} publishes ports in test stack"
-    for name in ("backend", "worker", "importer"):
+    for name in ("app", "worker", "importer"):
         env = test_only["services"][name]["environment"]
         assert env["APP_ENV"] == "test", name
         assert env["DJANGO_SETTINGS_MODULE"] == "config.settings.test", name
         assert env["SCAN_BACKEND"] == "eicar_stub", name
     # Test override replaces host binds with named volumes.
-    for name in ("backend", "worker"):
+    for name in ("app", "worker"):
         volume = test_only["services"][name]["volumes"][0]
         assert volume.get("type") == "volume", name
 
@@ -699,19 +693,19 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
     _assert_no_dangerous_container_settings(e2e["services"])
     for name, service in e2e["services"].items():
         ports = service.get("ports") or []
-        if name == "frontend":
+        if name == "app":
             assert len(ports) == 1, ports
             port = ports[0]
             assert port.get("host_ip") == "127.0.0.1", port
             assert str(port.get("published")) == "3000", port
-            assert int(port.get("target", 0)) == 3000, port
+            assert int(port.get("target", 0)) == 8000, port
         else:
             assert not ports, f"{name} unexpectedly publishes ports in e2e stack"
-    frontend_env = e2e["services"]["frontend"]["environment"]
-    assert frontend_env["PUBLIC_APP_URL"] == "http://localhost:3000"
-    assert frontend_env["BACKEND_INTERNAL_URL"] == "http://backend:8000"
-    assert frontend_env["NODE_ENV"] == "production"
-    for name in ("backend", "worker", "importer"):
+    app_env = e2e["services"]["app"]["environment"]
+    assert app_env["PUBLIC_APP_URL"] == "http://localhost:3000"
+    assert app_env["TRUSTED_PROXY_CIDRS"] == ""
+    assert "BACKEND_INTERNAL_URL" not in app_env
+    for name in ("app", "worker", "importer"):
         env = e2e["services"][name]["environment"]
         assert env["APP_ENV"] == "test", name
         assert env["DJANGO_SETTINGS_MODULE"] == "config.settings.test", name
@@ -725,30 +719,27 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
     traefik = _render_compose("compose.yaml", "compose.traefik.yaml")
     _assert_no_dangerous_container_settings(traefik["services"])
     for name, service in traefik["services"].items():
-        if name == "frontend":
-            assert not service.get("ports"), "traefik overlay must clear the published port"
-        else:
-            assert not service.get("ports"), f"{name} publishes ports via traefik overlay"
+        assert not service.get("ports"), f"{name} publishes ports via traefik overlay"
     proxy = traefik["networks"]["proxy"]
     assert proxy.get("external") is True
     assert proxy.get("name") == "proxy-placeholder"
-    assert "proxy" in traefik["services"]["frontend"]["networks"]
+    assert "proxy" in traefik["services"]["app"]["networks"]
     for name, service in traefik["services"].items():
-        if name != "frontend":
+        if name != "app":
             assert "proxy" not in (service.get("networks") or {}), name
-    labels = traefik["services"]["frontend"].get("labels") or {}
+    labels = traefik["services"]["app"].get("labels") or {}
     assert labels.get("traefik.enable") == "true"
     assert labels.get("traefik.http.routers.rm-router-placeholder.rule") == (
         "Host(`app.example.invalid`)"
     )
     assert (
-        labels.get("traefik.http.services.rm-router-placeholder.loadbalancer.server.port") == "3000"
+        labels.get("traefik.http.services.rm-router-placeholder.loadbalancer.server.port") == "8000"
     )
 
     media = _render_compose("compose.yaml", "deploy/examples/compose.media-bind.example.yaml")
     _assert_no_dangerous_container_settings(media["services"])
     _assert_single_web_port(media["services"])
-    for name in ("backend", "worker"):
+    for name in ("app", "worker"):
         volumes = media["services"][name].get("volumes") or []
         assert len(volumes) == 1, name
         volume = volumes[0]
@@ -758,7 +749,7 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
         bind = volume.get("bind") or {}
         assert set(bind) <= {"create_host_path"}, (name, bind)
         assert bind.get("create_host_path", False) is False, name
-    for name in ("frontend", "importer"):
+    for name in ("importer",):
         for volume in media["services"][name].get("volumes") or []:
             assert volume.get("type") != "bind", f"{name} unexpectedly has bind mount"
     # Base local-disk bind stays in place for db (/var/lib/postgresql/data) with

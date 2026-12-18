@@ -14,17 +14,16 @@ Related: [`DEPLOYMENT.md`](DEPLOYMENT.md), [`BACKUP_AND_RECOVERY.md`](BACKUP_AND
 
 | Endpoint / check | Where | Meaning |
 |---|---|---|
-| `GET /healthz` on frontend :3000 (public `https://<host>/healthz`) | Next.js frontend | Process alive; frontend healthcheck uses it |
-| `GET /api/v1/health/live` (also slash variant) | Django backend :8000 | Process liveness |
-| `GET /api/v1/health/ready` (also slash variant) | Django backend; also reachable same-origin through the frontend proxy | `200 {"status":"ok"}` only when the PostgreSQL database, pending migrations and (for `APP_ENV=production`) the media marker are available; otherwise `503 {"status":"unavailable"}`. No Redis (Phase 5 GO); no configuration details returned |
+| `GET /healthz` (public `https://<host>/healthz`) | Django app :8000 (liveness JSON alias) | Process alive; same payload as `/api/v1/health/live` |
+| `GET /api/v1/health/live` (also slash variant) | Django app :8000 | Process liveness |
+| `GET /api/v1/health/ready` (also slash variant) | Django app :8000 (same origin as the SPA/API) | `200 {"status":"ok"}` only when the PostgreSQL database, pending migrations and (for `APP_ENV=production`) the media marker are available; otherwise `503 {"status":"unavailable"}`. No Redis (Phase 5 GO); no configuration details returned |
 | Compose `healthcheck` on `db` | `pg_isready ...` | PostgreSQL accepting connections (also holds Procrastinate queue + `renovation_cache`) |
-| Compose `healthcheck` on `backend` | Python urllib fetch of `/api/v1/health/ready` | Gunicorn process up and ready |
-| Compose `healthcheck` on `frontend` | Node fetch of `/healthz` | Next.js standalone server up |
+| Compose `healthcheck` on `app` | Python urllib fetch of `/api/v1/health/ready` | Gunicorn process up and ready (API + static SPA on one origin) |
 | Compose `healthcheck` on `worker` | `manage.py worker_heartbeat --queue default --max-age 900` | Durable `core.WorkerHeartbeat` row for queue `default` is fresh |
 | Compose `healthcheck` on `importer` | `manage.py worker_heartbeat --queue imports --max-age 900` | Durable heartbeat for queue `imports` is fresh |
 
 Production startup is separate from readiness: `backend/entrypoint.sh` runs
-`manage.py check --tag production --fail-level ERROR` before executing backend, worker
+`manage.py check --tag production --fail-level ERROR` before executing app, worker
 and importer when `APP_ENV=production` **or**
 `DJANGO_SETTINGS_MODULE=config.settings.production`. A misconfigured process refuses to
 start rather than serving with a weak secret, rejected `SCAN_BACKEND` (`eicar_stub`/empty/unknown, or `clamav` without an explicit non-default `CLAMAV_HOST`), missing media marker or unsafe hosts. Default `SCAN_BACKEND=none` logs one startup line and still enforces image-only validation and sandbox decode. `APP_SERVICE_ROLE` is set per Compose service; only `importer` (no
@@ -36,16 +35,15 @@ Useful checks:
 
 ```sh
 docker compose ps
-docker compose ps
-docker compose exec -T backend python -c \
+docker compose exec -T app python -c \
   "import urllib.request; print(urllib.request.urlopen('http://localhost:8000/api/v1/health/ready').read().decode())"
-docker compose exec -T frontend node -e \
-  "fetch('http://localhost:3000/healthz').then(r=>r.text()).then(console.log)"
+docker compose exec -T app python -c \
+  "import urllib.request; print(urllib.request.urlopen('http://localhost:8000/healthz').read().decode())"
 ```
 
 ## 2. Logs
 
-- Application/backend/worker/importer logs are structured JSON to stdout; Compose captures
+- Application/app/worker/importer logs are structured JSON to stdout; Compose captures
   them as container logs. There are no log files inside containers (read-only root
   filesystems).
 - `LOG_LEVEL` controls the root level (default `INFO`). Logs include `request_id` for
@@ -63,10 +61,10 @@ Commands:
 ```sh
 # Development stack (compose.yaml + compose.dev.yaml):
 make logs
-docker compose logs -f --tail=200 backend worker frontend
+docker compose logs -f --tail=200 app worker
 
 # Production-style stack:
-docker compose logs -f --tail=200 backend worker frontend db
+docker compose logs -f --tail=200 app worker db
 docker compose --profile imports logs -f --tail=200 importer
 ```
 
@@ -103,8 +101,8 @@ docker compose restart worker
 # If URL import is enabled and its worker is running:
 docker compose --profile imports restart importer
 
-# Restart backend-family processes after changing environment/secret values:
-docker compose up -d --force-recreate backend worker
+# Restart app-family processes after changing environment/secret values:
+docker compose up -d --force-recreate app worker
 ```
 
 Workers are safe to restart: tasks are idempotent/re-runnable and reload state by id
@@ -117,15 +115,15 @@ scanning and `SCAN_BACKEND=clamav`, confirm the external scanner is reachable (d
 
 ## 4. Media and storage operations
 
-Commands are Django management commands; in production run them inside the backend
+Commands are Django management commands; in production run them inside the `app`
 container (which has the media volume and environment):
 
 ```sh
-docker compose exec backend python manage.py storage_check
-docker compose exec backend python manage.py media_audit
-docker compose exec backend python manage.py verify_media
-docker compose exec backend python manage.py verify_media --write-manifest /tmp/media-manifest.json
-docker compose exec backend python manage.py report_legacy_pdfs   # read-only legacy PDF listing
+docker compose exec app python manage.py storage_check
+docker compose exec app python manage.py media_audit
+docker compose exec app python manage.py verify_media
+docker compose exec app python manage.py verify_media --write-manifest /tmp/media-manifest.json
+docker compose exec app python manage.py report_legacy_pdfs   # read-only legacy PDF listing
 ```
 
 - **`storage_check`** verifies the media marker `.renovation-media-ok` exists, `MEDIA_ROOT`
@@ -215,10 +213,11 @@ There is no built-in telemetry or third-party monitoring call. Wire the followin
 into the operator's own monitoring/alerting system:
 
 - **Health:** `/api/v1/health/ready` returning 503 or slow (DB/migrations/media marker),
-  frontend `/healthz` failing, Docker/Compose container health status `unhealthy`,
-  backend/worker/importer healthcheck failures (including `manage.py worker_heartbeat
-  --queue default|imports --max-age 900`), any health monitoring you configure for an
-  optional external ClamAV daemon, and `docker compose ps` unexpected restarts.
+  `/healthz` or `/api/v1/health/live` failing, Docker/Compose container health status
+  `unhealthy`, app/worker/importer healthcheck failures (including
+  `manage.py worker_heartbeat --queue default|imports --max-age 900`), any health
+  monitoring you configure for an optional external ClamAV daemon, and
+  `docker compose ps` unexpected restarts.
 - **Storage:** `storage_check` non-zero exit, free space approaching `MEDIA_MIN_FREE_MB`,
   `verify_media` mismatches, growing counts from `media_audit` (missing/orphan), media
   volume errors, upload failures.
@@ -259,7 +258,11 @@ Account/MFA/login/reset/invitation endpoints also have dedicated throttles; repe
 should be investigated as possible abuse or a misbehaving client rather than disabled.
 Other defaults: `UPLOAD_MAX_BYTES` 25 MiB, `UPLOAD_MAX_PIXELS`, `PROJECT_UPLOAD_QUOTA_BYTES`
 5 GiB, `SESSION_IDLE_SECONDS` 12 h, `SESSION_ABSOLUTE_SECONDS` 30 days,
-`ASSET_PURGE_DELAY_DAYS` 30, `MEDIA_MIN_FREE_MB` 1024.
+`ASSET_PURGE_DELAY_DAYS` 30, `MEDIA_MIN_FREE_MB` 1024. Request bodies larger than
+`MAX_REQUEST_BODY_BYTES` (`UPLOAD_MAX_BYTES` + 1 MiB) are rejected with `413`
+`payload_too_large` before parsing; gunicorn runs `gthread` (2 workers × 4 threads,
+120 s timeout, 30 s graceful, 5 s keepalive, request line/field limits, `/dev/shm`
+tmpdir) and the reverse proxy must set body/timeout limits above those values.
 
 ## 8. Backups in daily operations (Phase 4A/4B, ADR 0045)
 
@@ -275,11 +278,11 @@ mismatched run id refuses pruning and is recorded in `/data/backups/.backup-stat
 Operator commands (run through the service entrypoint; see Make wrappers too):
 
 ```sh
-docker compose exec backend python manage.py backup_bundle
-docker compose exec backend python manage.py backup_verify
-docker compose exec backend python manage.py backup_status
-docker compose exec backend python manage.py backup_prune --dry-run      # status-only report
-docker compose exec backend python manage.py backup_prune                # same-run gated only
+docker compose exec app python manage.py backup_bundle
+docker compose exec app python manage.py backup_verify
+docker compose exec app python manage.py backup_status
+docker compose exec app python manage.py backup_prune --dry-run      # status-only report
+docker compose exec app python manage.py backup_prune                # same-run gated only
 ```
 
 Retention keeps the newest verified bundle, daily/weekly/monthly representatives
@@ -315,7 +318,7 @@ session rows only; `verify_media`/`media_audit` never auto-delete orphans;
 `/api/v1/health/live` and `/api/v1/health/ready` (slash forms included). Restore with:
 
 ```sh
-docker compose run --rm backend python manage.py restore_bundle /data/backups \
+docker compose run --rm app python manage.py restore_bundle /data/backups \
   --timestamp <TS> --confirm [--restore-secret] [--force-secret] [--force --confirm-force]
 ```
 
@@ -351,7 +354,7 @@ and never auto-pruned.
 
 ```sh
 # Production container (the media marker/startup checks already passed at container start):
-docker compose exec -it backend python manage.py create_user admin@example.invalid 'Operator Name'
+docker compose exec -it app python manage.py create_user admin@example.invalid 'Operator Name'
 ```
 
 The command prompts for and confirms the password without echo, runs Django password
@@ -372,13 +375,13 @@ development/test only.
   `password_changed`):
 
   ```sh
-  docker compose exec -it backend python manage.py set_password user@example.invalid
+  docker compose exec -it app python manage.py set_password user@example.invalid
   ```
 
 - Revoke sessions for a user (increments `session_epoch`, records `sessions_revoked`):
 
   ```sh
-  docker compose exec -T backend python manage.py revoke_sessions user@example.invalid
+  docker compose exec -T app python manage.py revoke_sessions user@example.invalid
   ```
 
   Users can also use “Sign out everywhere” / `POST /api/v1/auth/sessions/revoke-all/`.
@@ -390,9 +393,9 @@ There is no separate deactivation command in this release; offboard with `anonym
 (email or UUID identifier). It never deletes the user row or historical/business records:
 
 ```sh
-docker compose exec -it backend python manage.py anonymise_user user@example.invalid
+docker compose exec -it app python manage.py anonymise_user user@example.invalid
 # or by UUID:
-docker compose exec -it backend python manage.py anonymise_user <user-uuid>
+docker compose exec -it app python manage.py anonymise_user <user-uuid>
 ```
 
 Effects (ADR 0035 / `backend/apps/accounts/services.py` and `projects/services.py`): sets
@@ -420,7 +423,7 @@ retained per `SECURITY_EVENT_RETENTION_DAYS` (default 180 days).
 
 ```sh
 docker compose restart worker
-docker compose up -d --force-recreate backend
+docker compose up -d --force-recreate app
 # Start or restart the optional importer with its profile only:
 docker compose --profile imports up -d importer
 ```
@@ -435,8 +438,8 @@ exits immediately at startup is failing the S23 check; read its logs for the che
 
 1. Generate a new `DJANGO_SECRET_KEY` of at least 50 random characters (not a placeholder
    or marker string) and update your secret store / `.env` (mode 600).
-2. Recreate all backend-family processes so every one uses the same new value:
-   `docker compose up -d --force-recreate backend worker` (and `importer` if running).
+2. Recreate all app-family processes so every one uses the same new value:
+   `docker compose up -d --force-recreate app worker` (and `importer` if running).
    The production startup gate validates the new secret on each process.
 3. Rotating `DJANGO_SECRET_KEY` invalidates existing Django authenticated sessions and
    pending email-link tokens (derived from `SECRET_KEY` + row nonce; Phase 5 ADR 0046).
@@ -509,7 +512,7 @@ To enable (operator decision after reviewing egress isolation):
    destinations, and jobs complete as suggestions only (no product fields change without an
    explicit user action; audit event `import.requested` is ids-only and never stores the URL).
 4. To disable: set `FEATURE_URL_IMPORT=false`, stop/remove the `importer` service and
-   restart API workers/backend; pending jobs fail closed (`feature_disabled`), API returns
+   restart API/app and worker; pending jobs fail closed (`feature_disabled`), API returns
    404, and no fetches occur. See [`API.md`](API.md), ADR 0027 and [`HANDOVER.md`](HANDOVER.md).
 
 ## Consolidation Phase 3 operations notes
@@ -517,9 +520,10 @@ To enable (operator decision after reviewing egress isolation):
 - Health paths stay canonical: `GET /api/v1/health/live` and
   `GET /api/v1/health/ready` (Phase 5 GO: readiness checks PostgreSQL, pending
   migrations and the production media marker; no Redis). The published web origin
-  proxies `/api/v1/...`; the backend healthcheck probes `/api/v1/health/ready`.
+  serves `/api/v1/...` on the same origin; the app healthcheck probes
+  `/api/v1/health/ready` and `/healthz` is the liveness alias.
   Worker/importer healthchecks call `manage.py worker_heartbeat --queue ... --max-age 900`.
-- Bootstrap/secret ordering and `RUN_BOOTSTRAP` (backend/app only), generated
+- Bootstrap/secret ordering and `RUN_BOOTSTRAP` (app only), generated
   `/data/secrets/secret_key`, one-time bootstrap credentials
   (`/data/secrets/bootstrap/admin-credentials.txt`, 0700/0600, consumed on first
   password change) and the forced `/change-password` flow are documented in
@@ -532,10 +536,34 @@ To enable (operator decision after reviewing egress isolation):
  S23 production check for explicit operator `manage.py` backup/restore/
  maintenance verbs (`restore_bundle`, `maintenance_mode`, `backup_bundle`,
  `backup_verify`, `backup_status`, `backup_prune`); normal listener/worker
- startup still runs bootstrap (backend/app only) and all production checks.
-- `worker` and `importer` depend on backend health and never run bootstrap; they
+ startup still runs bootstrap (app only) and all production checks.
+- `worker` and `importer` depend on app health and never run bootstrap; they
   still run their production checks with the generated key file (mounted `/data`)
   or `IMPORTER_SECRET_KEY[_FILE]`. `beat` and `redis` no longer exist (Phase 5 GO).
 - Compose storage is local-disk only with `create_host_path: false`; `/data/`
   and `/postgres/` are gitignored. Verify with `make compose-check`,
   `make test-infra` and `make prod-boot`.
+
+## Consolidation Phase 6 operations notes (ADR 0048/0049)
+
+- **Single origin:** the `app` service serves the exported static frontend and
+  `/api/v1/...` on `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`; the Node
+  `frontend` service/proxy is gone. `docker compose exec app ...` replaces the
+  old `backend` service in operator commands (`worker` and `importer` are
+  unchanged; backup scripts default `COMPOSE_BACKEND_SERVICE=app` with a legacy
+  `backend` alias).
+- **Health:** `/api/v1/health/live`, `/api/v1/health/ready` and the `/healthz`
+  liveness alias are Django JSON responses; `/health/ready` does not exist.
+  HTML/API responses on the app port carry the CSP nonce and security headers;
+  `/_next/static/*` is immutable-cached by WhiteNoise and HTML is `no-store`.
+- **Limits:** gunicorn (`backend/gunicorn.conf.py`) uses `gthread` 2×4 with a
+  120 s timeout/30 s graceful/5 s keepalive, request line/field limits and
+  `/dev/shm`; bodies over `MAX_REQUEST_BODY_BYTES` return the 413 envelope
+  before parsing. Keep the reverse proxy's body limit `>= UPLOAD_MAX_BYTES` and
+  proxy timeouts above gunicorn's timeout.
+- **Rebuilds:** frontend changes require rebuilding the single app image (or
+  `make frontend-build` before `make up` in dev) so `frontend/.dist` is refreshed;
+  there is no Node runtime in the app image. Security scans skip generated
+  `.dist`/`out` directories and the app-image allowlist has 15 reviewed entries
+  (including the no-fix krb5 advisory pulled by `postgresql-client-17`, expiry
+  2027-01-15).

@@ -28,35 +28,40 @@ def _allowlist_rows() -> list[list[str]]:
 
 
 def test_s36_dockerfiles_base_images_oci_labels_match_allowlist_policy() -> None:
-    backend = (ROOT / "backend" / "Dockerfile").read_text()
-    frontend = (ROOT / "frontend" / "Dockerfile").read_text()
+    # Phase 6B (ADR 0048): one root multi-stage Dockerfile replaces the two
+    # per-context Dockerfiles (Node static build stage -> Python runtime).
+    assert not (ROOT / "backend" / "Dockerfile").exists()
+    assert not (ROOT / "frontend" / "Dockerfile").exists()
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    runtime = dockerfile.split(" AS runtime", 1)[1]
     # Debian 13 (trixie) tags verified available and digest-pinned; apt-get
     # upgrade kept (measured Trivy evidence recorded in docs/SECURITY.md/ADR).
-    assert "python:3.13.18-slim-trixie@sha256:" in backend
-    assert "node:24.24.0-trixie-slim@sha256:" in frontend
-    assert "apt-get upgrade -y" in backend
-    assert "apt-get upgrade -y" in frontend
+    assert "python:3.13.18-slim-trixie@sha256:" in dockerfile
+    assert "node:24.24.0-trixie-slim@sha256:" in dockerfile
+    assert "apt-get upgrade -y" in dockerfile
+    # Debian upgrades run in the shared base stage inherited by runtime.
+    assert "apt-get upgrade -y --no-install-recommends" in dockerfile
     # Phase 4A S43: matching PostgreSQL 17 client tools in the runtime image.
-    assert "postgresql-client-17" in backend
-    for text, title in (
-        (backend, "renovation-manager-backend"),
-        (frontend, "renovation-manager-frontend"),
-    ):
-        assert f'org.opencontainers.image.title="{title}"' in text
-        assert "org.opencontainers.image.version" in text
-        assert "org.opencontainers.image.revision" in text
-        assert "org.opencontainers.image.licenses" in text
-        assert "ARG APP_VERSION" in text
-        assert "USER app" in text
-    # Backend runtime never ships Node/npm; frontend drops npm/corepack tooling.
-    assert "node_modules" not in backend
-    assert "npm" not in backend.lower().replace("nodemon", "")
-    assert "rm -rf /usr/local/lib/node_modules/npm" in frontend
+    assert "postgresql-client-17" in runtime
+    assert 'org.opencontainers.image.title="renovation-manager-app"' in dockerfile
+    assert "org.opencontainers.image.version" in dockerfile
+    assert "org.opencontainers.image.revision" in dockerfile
+    assert "org.opencontainers.image.licenses" in dockerfile
+    assert "ARG APP_VERSION" in dockerfile
+    assert "USER app" in dockerfile
+    # Runtime never installs/copies Node or npm (build stage only) and fails
+    # the build if node/npm were present; pip tooling is removed.
+    assert "node_modules" not in dockerfile
+    assert "npm ci" not in runtime
+    assert "npm install" not in runtime
+    assert "COPY --from=frontend-build /frontend/.dist /app/frontend-dist" in runtime
+    assert "command -v node" in runtime and "command -v npm" in runtime
+    assert "FROM node:" in dockerfile
+    assert "rm -rf /usr/local/lib/python3.13/site-packages/pip" in runtime
     # No suspicious privileged runtime or root CMD.
-    for text in (backend, frontend):
-        assert "USER root" not in text
-        assert "privileged" not in text
-        assert "/var/run/docker.sock" not in text
+    assert "USER root" not in dockerfile
+    assert "privileged" not in dockerfile
+    assert "/var/run/docker.sock" not in dockerfile
 
 
 def test_s36_allowlist_rows_scoped_and_not_weakened_when_trivy_unavailable() -> None:
@@ -94,12 +99,9 @@ def test_s36_allowlist_rows_scoped_and_not_weakened_when_trivy_unavailable() -> 
 
 
 def test_s36_no_apt_upgrade_removal_without_measured_evidence_marker() -> None:
-    backend = (ROOT / "backend" / "Dockerfile").read_text()
-    frontend = (ROOT / "frontend" / "Dockerfile").read_text()
-    assert "apt-get upgrade -y --no-install-recommends" in backend
-    assert "apt-get upgrade -y --no-install-recommends" in frontend
-    assert "rm -rf /var/lib/apt/lists/*" in backend
-    assert "rm -rf /var/lib/apt/lists/*" in frontend
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    assert "apt-get upgrade -y --no-install-recommends" in dockerfile
+    assert "rm -rf /var/lib/apt/lists/*" in dockerfile
     # Base image tags are pinned by tag+digest and OCI labels carry the version.
-    assert re.search(r"FROM python:3\.13\.18-slim-trixie@sha256:[0-9a-f]{64}", backend)
-    assert re.search(r"FROM node:24\.24\.0-trixie-slim@sha256:[0-9a-f]{64}", frontend)
+    assert re.search(r"FROM python:3\.13\.18-slim-trixie@sha256:[0-9a-f]{64}", dockerfile)
+    assert re.search(r"FROM node:24\.24\.0-trixie-slim@sha256:[0-9a-f]{64}", dockerfile)

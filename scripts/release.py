@@ -56,10 +56,7 @@ def validate_tag(tag: str) -> str:
 
 def image_refs(registry: str, version: str) -> dict[str, str]:
     base = registry.rstrip("/")
-    return {
-        "backend": f"{base}/renovation-backend:{version}",
-        "frontend": f"{base}/renovation-frontend:{version}",
-    }
+    return {"app": f"{base}/renovation-app:{version}"}
 
 
 def render_compose(version: str) -> Path:

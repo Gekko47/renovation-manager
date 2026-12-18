@@ -1,7 +1,6 @@
 "use client";
 
-import { use } from "react";
-
+import { useRouteParams } from "@/lib/route-params";
 import { useMe } from "@/components/auth-guard";
 import {
   AcceptInvitationForm,
@@ -11,8 +10,8 @@ import {
   useInvitationPreview,
 } from "@/features/projects";
 
-export default function InvitePage({ params }: { params: Promise<{ token: string }> }) {
-  const { token } = use(params);
+export default function InvitePage() {
+  const { token } = useRouteParams();
   const { data: preview, isLoading, error } = useInvitationPreview(token);
   const { data: me } = useMe();
 

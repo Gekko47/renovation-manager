@@ -6,7 +6,8 @@
 - `169.254.169.254` (link-local/cloud metadata), `10/8`, `172.16/12`, `192.168/16`,
   `100.64/10` (CGNAT), multicast, reserved ranges — IPv4 and IPv6
 - Decimal (`2130706433`), octal, and hex forms of `127.0.0.1`
-- `localhost`, internal service names (`db`, `backend`, `frontend`), trailing-dot variants
+- `localhost`, internal service names (`db`, `app`, `worker`, `backend`, `frontend`),
+  trailing-dot variants
 - Public hostname resolving to a private address (all resolved addresses must be global)
 - Redirect (≤3 allowed) to a private address or non-http(s) scheme — revalidate each hop
 - DNS rebinding: resolver answers public on check, private on connect — defeated only by

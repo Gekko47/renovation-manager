@@ -1,8 +1,10 @@
 # Extending
 
-> Current state: v1.0.0-rc1 / Phase 15. The application is a layered Django backend plus a
-> Next.js frontend, built phase by phase from [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md)
-> and [`AGENTS.md`](../AGENTS.md). This guide describes the implemented extension points;
+> Current state: v1.0.0-rc2 release-candidate work / Consolidation Phase 6
+> (ADR 0048/0049, 2026-12-18). The application is a layered Django backend plus a
+> statically exported Next.js frontend served by Django on the single app origin,
+> built phase by phase from [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) and
+> [`AGENTS.md`](../AGENTS.md). This guide describes the implemented extension points;
 > follow the phase loop and ADR process for anything new.
 
 ## 1. Current architecture at a glance
@@ -53,6 +55,14 @@ Frontend features live in `frontend/src/features/<name>/` (`api.ts`, `hooks.ts`,
 `schemas.ts`, `components/`, `index.ts` public surface) behind thin `frontend/src/app/`
 routes. API types are generated from `backend/openapi.yaml` into
 `frontend/src/lib/api/schema.d.ts`; never hand-write endpoint types or endpoint lists.
+The frontend is a Next static export served on the single Django origin (Phase 6 GO,
+ADR 0048/0049): each dynamic segment has a server `layout.tsx` with
+`generateStaticParams` returning `_`, route shapes are listed in
+`frontend/src/lib/route-table.json` (used by `route-params.ts` and
+`scripts/generate-routes.mjs`), and the build emits gitignored `frontend/.dist/`
+(`static/`, `templates/` with `__CSP_NONCE__` placeholders, `rsc/`, `routes.json`).
+Django `apps/core/spa.py` serves only manifest shapes and substitutes a fresh CSP
+nonce per HTML response; do not add a Node runtime or proxy.
 
 For the full runtime diagram and request flow see [`ARCHITECTURE.md`](ARCHITECTURE.md); for
 models see [`DATA_MODEL.md`](DATA_MODEL.md); for API conventions see [`API.md`](API.md).
@@ -72,7 +82,7 @@ models see [`DATA_MODEL.md`](DATA_MODEL.md); for API conventions see [`API.md`](
 | An external integration | Add a provider interface and a disabled-by-default flag; run only in a dedicated worker; use the SSRF-safe client pattern (ADR 0027) and record an ADR. |
 | A storage backend | Add an entry to Django `STORAGES` selected by environment variable; application code uses only the storage API (`apps.media.storage`). |
 | A Django/Next major upgrade | Upgrade on a branch, run `make ci`, fix, record an ADR; update pinned base images/CI pins together and re-run security scans. |
-| A new frontend page | Add a thin `app/` route + `features/<name>/` module using generated types, TanStack Query, react-hook-form+zod, capability-gated UI; add unit tests + e2e/axe and register the route in `frontend/tests/e2e/a-axe-sweep.spec.ts`. |
+| A new frontend page | Add a thin `app/` route + `features/<name>/` module using generated types, TanStack Query, react-hook-form+zod, capability-gated UI; use `useRouteParams()` for params (add any dynamic segment to `route-table.json` and a `layout.tsx` `generateStaticParams`) and Suspense for searchParams; add unit tests + e2e/axe and register the route in `frontend/tests/e2e/a-axe-sweep.spec.ts`. |
 
 ## 3. Adding a new backend vertical slice
 
@@ -266,17 +276,19 @@ make layers                 # import-linter contracts
 make test-backend           # pytest + backend coverage gates (>=85% overall, >=95% paths)
 make coverage-backend-paths # required services/selectors/permission-path >=95% path gate
 make test-frontend          # Vitest + >=70% lines coverage gate
+make frontend-build         # Next static export + route manifest + nonce placeholders -> frontend/.dist
+make test-phase6            # Phase 6 SPA/CSP/S20/S37/S38 single-origin tests
 make schema                 # regenerate backend/openapi.yaml + frontend types
 make schema-check           # fail on generated schema drift
 make migrations-check       # makemigrations --check --dry-run
-make check-register         # S01–S26 named-test register check
+make check-register         # S01–S38 + S42–S45 named-test register check
 make check-production       # production-tagged check + check --deploy
 make security-tools         # provision pinned scanner binaries (SHA-256 verified)
 make security               # gitleaks/semgrep/pip-audit/npm audit/trivy/SBOM + allowlist
 make test-infra             # S22 Compose render/hardening tests
 make test-integration       # integration-marked optional ClamAV + PostgreSQL row-lock tests
 make test-s24               # backup/restore/verify_restore suite
-make e2e                    # Compose test/e2e stack + Playwright + axe sweep
+make e2e                    # Compose test/e2e stack + Playwright + axe sweep (single origin)
 make ci                     # full local gate (all of the above except e2e/integration)
 ```
 
@@ -294,7 +306,7 @@ For migrations: `cd backend && uv run python manage.py makemigrations` then
 - Each phase: read the phase section and referenced plan sections; check existing code/tests;
   write the phase task list into `docs/PROGRESS.md`; build a vertical slice (models/
   migrations → services → serializers/views → permission declarations → backend tests →
-  `make schema` → frontend → frontend tests → e2e → docs); run `make ci` and `make e2e` for
+  `make schema` → frontend → frontend-build → frontend tests → e2e → docs); run `make ci` and `make e2e` for
   user-visible changes and fix until green; complete the §0.6 checklist; update PROGRESS and
   CHANGELOG; commit on `main` and tag `phase-N`; only then move on.
 - Ambiguity/blockers/dependencies: choose the simplest secure option and record a short ADR
@@ -323,3 +335,12 @@ For migrations: `cd backend && uv run python manage.py makemigrations` then
   `backend/tests/infra/test_compose_render.py`; new third-party images must be
   tag+digest pinned. Release image/version changes go through
   `scripts/release.sh`/`.github/workflows/release.yml` (never legacy tags).
+- **Phase 6 single-origin extensions:** new frontend route shapes must be added
+  to `frontend/src/lib/route-table.json` and exported by `npm run build`; if
+  you change nonce/header handling keep `inject-nonce-placeholder.mjs`,
+  `prepare-dist.mjs`, `apps/core/spa.py` and the S37/S20 tests in step. Do not
+  add `src/proxy.ts`, route handlers, `headers()` or Node to the app image.
+  New Compose services must reuse the single `APP_IMAGE`/root `Dockerfile`
+  (Node build stage, Python runtime) and preserve the one published `app` port
+  and `worker_tmp_dir=/dev/shm`; update `test_compose_render.py` and
+  `test_phase6_s38_server_hardening.py`.

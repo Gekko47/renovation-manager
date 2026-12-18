@@ -12,6 +12,9 @@ E2E_PASSWORD="${E2E_PASSWORD:-e2e-password-12345}"
 # Phase 3B e2e user for the forced first-login password change journey.
 E2E_CHANGE_EMAIL="${E2E_CHANGE_EMAIL:-change@example.com}"
 E2E_CHANGE_PASSWORD="${E2E_CHANGE_PASSWORD:-change-password-12345}"
+# Phase 6 single-origin SPA journey user (no MFA; sorts after auth.spec.ts).
+E2E_SPA_EMAIL="${E2E_SPA_EMAIL:-spa@example.com}"
+E2E_SPA_PASSWORD="${E2E_SPA_PASSWORD:-spa-password-12345}"
 
 # Quote every path through a function so workspace paths with spaces work.
 compose() {
@@ -41,27 +44,31 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 # Migrations must run before the full stack starts: the backend readiness probe
 # (/api/v1/health/ready) returns 503 while migrations are pending, and
-# worker/importer/frontend wait on backend: service_healthy.
+# worker/importer wait on app: service_healthy.
 compose build
 compose up -d --wait db
-compose run --rm --no-deps backend python manage.py migrate --noinput
+compose run --rm --no-deps app python manage.py migrate --noinput
 compose up -d
-echo "e2e: waiting for frontend..."
+echo "e2e: waiting for single-origin app..."
 i=0
 until curl -fsS http://localhost:3000/healthz >/dev/null 2>&1; do
   i=$((i+1))
-  if [ "$i" -gt 60 ]; then echo "e2e: frontend did not become healthy" >&2; compose logs --tail=50 frontend backend; exit 1; fi
+  if [ "$i" -gt 60 ]; then echo "e2e: app did not become healthy" >&2; compose logs --tail=50 app; exit 1; fi
   sleep 5
 done
-compose exec -T backend sh -c 'case "${DATABASE_URL:-}" in postgres://*|postgresql://*) exit 0 ;; *) echo "e2e: backend DATABASE_URL must be PostgreSQL (ADR 0041 decision 4)" >&2; exit 1 ;; esac'
-compose exec -T backend python manage.py migrate --noinput
-if ! compose exec -T -e E2E_PASSWORD="$E2E_PASSWORD" backend python manage.py create_user "$E2E_EMAIL" "E2E User" --password-env E2E_PASSWORD; then
-  compose exec -T -e E2E_PASSWORD="$E2E_PASSWORD" backend python manage.py set_password "$E2E_EMAIL" --password-env E2E_PASSWORD
+compose exec -T app sh -c 'case "${DATABASE_URL:-}" in postgres://*|postgresql://*) exit 0 ;; *) echo "e2e: backend DATABASE_URL must be PostgreSQL (ADR 0041 decision 4)" >&2; exit 1 ;; esac'
+compose exec -T app python manage.py migrate --noinput
+if compose exec -T app sh -c 'command -v node >/dev/null 2>&1'; then echo "e2e: runtime image must not contain node" >&2; exit 1; fi
+if ! compose exec -T -e E2E_PASSWORD="$E2E_PASSWORD" app python manage.py create_user "$E2E_EMAIL" "E2E User" --password-env E2E_PASSWORD; then
+  compose exec -T -e E2E_PASSWORD="$E2E_PASSWORD" app python manage.py set_password "$E2E_EMAIL" --password-env E2E_PASSWORD
+fi
+if ! compose exec -T -e E2E_PASSWORD="$E2E_SPA_PASSWORD" app python manage.py create_user "$E2E_SPA_EMAIL" "E2E SPA User" --password-env E2E_PASSWORD; then
+  compose exec -T -e E2E_PASSWORD="$E2E_SPA_PASSWORD" app python manage.py set_password "$E2E_SPA_EMAIL" --password-env E2E_PASSWORD
 fi
 # Reruns: clear any MFA devices from a previous journey so sign-in lands on /account.
-compose exec -T -e E2E_EMAIL="$E2E_EMAIL" backend python manage.py shell -c 'import os; from apps.accounts.models import User; from django_otp.plugins.otp_totp.models import TOTPDevice; from django_otp.plugins.otp_static.models import StaticDevice; u=User.objects.get(email=os.environ["E2E_EMAIL"]); TOTPDevice.objects.filter(user=u).delete(); StaticDevice.objects.filter(user=u).delete()'
+compose exec -T -e E2E_EMAIL="$E2E_EMAIL" app python manage.py shell -c 'import os; from apps.accounts.models import User; from django_otp.plugins.otp_totp.models import TOTPDevice; from django_otp.plugins.otp_static.models import StaticDevice; u=User.objects.get(email=os.environ["E2E_EMAIL"]); TOTPDevice.objects.filter(user=u).delete(); StaticDevice.objects.filter(user=u).delete()'
 # Phase 3B: deterministic forced-first-login change user, reset every run.
-compose exec -T -e E2E_CHANGE_EMAIL="$E2E_CHANGE_EMAIL" -e E2E_CHANGE_PASSWORD="$E2E_CHANGE_PASSWORD" backend python manage.py shell -c 'import os; from apps.accounts.models import User; from django_otp.plugins.otp_totp.models import TOTPDevice; from django_otp.plugins.otp_static.models import StaticDevice; email=os.environ["E2E_CHANGE_EMAIL"].lower(); u=User.objects.filter(email=email).first(); u=u or User(email=email, display_name="Change Me"); u.email=email; u.display_name="Change Me"; u.is_active=True; u.can_create_projects=True; u.must_change_password=True; u.set_password(os.environ["E2E_CHANGE_PASSWORD"]); u.save(); TOTPDevice.objects.filter(user=u).delete(); StaticDevice.objects.filter(user=u).delete()'
+compose exec -T -e E2E_CHANGE_EMAIL="$E2E_CHANGE_EMAIL" -e E2E_CHANGE_PASSWORD="$E2E_CHANGE_PASSWORD" app python manage.py shell -c 'import os; from apps.accounts.models import User; from django_otp.plugins.otp_totp.models import TOTPDevice; from django_otp.plugins.otp_static.models import StaticDevice; email=os.environ["E2E_CHANGE_EMAIL"].lower(); u=User.objects.filter(email=email).first(); u=u or User(email=email, display_name="Change Me"); u.email=email; u.display_name="Change Me"; u.is_active=True; u.can_create_projects=True; u.must_change_password=True; u.set_password(os.environ["E2E_CHANGE_PASSWORD"]); u.save(); TOTPDevice.objects.filter(user=u).delete(); StaticDevice.objects.filter(user=u).delete()'
 cd frontend
 # Never mask browser provisioning failures: CI runs make e2e-deps before this.
 if ! npx playwright install chromium; then
@@ -70,4 +77,5 @@ if ! npx playwright install chromium; then
 fi
 E2E_EMAIL="$E2E_EMAIL" E2E_PASSWORD="$E2E_PASSWORD" \
   E2E_CHANGE_EMAIL="$E2E_CHANGE_EMAIL" E2E_CHANGE_PASSWORD="$E2E_CHANGE_PASSWORD" \
+  E2E_SPA_EMAIL="$E2E_SPA_EMAIL" E2E_SPA_PASSWORD="$E2E_SPA_PASSWORD" \
   PLAYWRIGHT_BASE_URL=http://localhost:3000 npx playwright test

@@ -1,6 +1,6 @@
 # API conventions
 
-> Current status: v1.0.0-rc1 / Phase 15 (2026-12-16). These conventions follow plan §6; the endpoint sections below document behaviour pinned by each phase, and the generated [`backend/openapi.yaml`](../backend/openapi.yaml) (mirrored in `frontend/src/lib/api/schema.d.ts`) is the API contract. Regenerate with `make schema` and check drift with `make schema-check`.
+> Current status: v1.0.0-rc2 release-candidate work / Consolidation Phase 6 (ADR 0048/0049, 2026-12-18). These conventions follow plan §6; the endpoint sections below document behaviour pinned by each phase, and the generated [`backend/openapi.yaml`](../backend/openapi.yaml) (mirrored in `frontend/src/lib/api/schema.d.ts`) is the API contract. Regenerate with `make schema` and check drift with `make schema-check`.
 
 - Base path `/api/v1/`. JSON only (plus multipart for uploads). UUID ids. Decimals are strings. Timestamps ISO 8601 UTC. Dates `YYYY-MM-DD`.
 - **Resource shape:** `/projects/{pid}/<resource>/` (list, create), `/projects/{pid}/<resource>/{id}/` (retrieve, partial update with `PATCH`). **No `PUT`.** State changes are `POST …/{id}/<verb>/` actions (`transition`, `archive`, `restore`, `approve`, `place`, `receive`, …). `DELETE` exists only for assets and asset links.
@@ -11,10 +11,11 @@
   {"error": {"code": "validation_error", "message": "Human readable summary",
              "details": {"field": ["message"]}, "request_id": "…"}}
   ```
-  Codes in use: `unauthenticated`, `permission_denied`, `not_found`, `validation_error`, `invalid_transition`, `conflict`, `decision_in_use`, `over_received`, `throttled`, `payload_too_large`, `unsupported_media_type`, `idempotency_conflict`, `server_error`. Status codes: 400, 401, 403, 404, 409, 413, 415, 429, 500. Never include stack traces or internal details.
+  Codes in use: `unauthenticated`, `permission_denied`, `not_found`, `method_not_allowed`, `validation_error`, `invalid_transition`, `conflict`, `decision_in_use`, `over_received`, `throttled`, `payload_too_large`, `unsupported_media_type`, `idempotency_conflict`, `server_error`. Status codes: 400, 401, 403, 404, 405, 409, 413, 415, 429, 500. Non-GET/HEAD requests to SPA routes return the standard `405` `method_not_allowed` envelope with `Allow: GET, HEAD`. Never include stack traces or internal details.
 - **Idempotency:** `Idempotency-Key` header is **required** on `POST` to create a purchase order, place an order, and issue a schedule revision. Same key and same body → the stored response is replayed. Same key and different body → 409 `idempotency_conflict`. Missing key → 400.
 - **Throttle scopes** (DRF scoped throttles, values configurable): anonymous 60/min per IP; authenticated 600/min per user; uploads 60/hour per user; exports 30/hour per user; URL import 20/hour per user.
-- **Response headers** from Django: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Cache-Control: no-store` on JSON API responses.
+- **Request body cap (Phase 6, S20/S38):** Content-Length above `MAX_REQUEST_BODY_BYTES` (`UPLOAD_MAX_BYTES` + 1 MiB; default 27,262,976) returns `413` with code `payload_too_large` before parsing. Bodies without a Content-Length header (for example chunked transfer) cannot be rejected by that pre-parse check; Django's matching `DATA_UPLOAD_MAX_MEMORY_SIZE` read cap (`RequestDataTooBig` mapped to the same `413` envelope) and the operator reverse-proxy body limit bound them. The lack of pre-parse rejection for chunked bodies is a documented residual risk; configure the proxy limit `>= UPLOAD_MAX_BYTES`.
+- **Response headers** from Django: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Cache-Control: no-store` on JSON API responses. HTML SPA responses also carry the fresh per-response CSP nonce and `Permissions-Policy: camera=(self)`.
 - **OpenAPI:** `drf-spectacular`; the schema endpoint is enabled only in development and test. `make schema` writes `backend/openapi.yaml` and regenerates `frontend/src/lib/api/schema.d.ts`; CI fails if either differs from the committed copy.
 - **Concurrency:** ordinary edits are last-write-wins. Operations with invariants (approval, order placement, revision issue, receiving deliveries) are transactional with row locks.
 
@@ -67,7 +68,7 @@ All under `/api/v1/projects/{pid}/`. Reads (`project.view`) are filtered by `vis
 - `GET|POST options/{option_id}/offers/{offer_id}/prices/` — append-only (no PATCH/DELETE); list ordering `-captured_on, -created_at`; `amount` Decimal(12,4) ≥0, `tax_rate` Decimal(5,2) nullable 0–100 (null = project default), `currency` 3-letter, `valid_until ≥ captured_on`. A hidden offer → 404.
 - `GET requirements/{id}/comparison/?include_rejected=false` — side-by-side comparison. Response: `{requirement_id, requirement_name, quantity, unit, project_currency, price_basis, foreign_currency_prices, options[]}` where each option is `{id, name, manufacturer, model_number, sku, barcode, status, product_url, specifications, width, height, depth, dimension_unit, preferred_offer_id, supplier{id,name,website,phone,email}|null, branch{id,name,address}|null, price{amount,currency,tax_basis,tax_rate,captured_on,valid_until,source}|null, converted_unit_price|null, line_total|null, unpriced}`. Ordering: approved, shortlisted, candidate, then created; rejected excluded unless `include_rejected=true` (internal only); drafts always excluded. `unpriced=true` when there is no preferred offer, no current price, or the current price is in a foreign currency (raw price still shown, converted/line totals null, counted in `foreign_currency_prices`). Without `prices.view` (external): approved options only, `price`/`converted_unit_price`/`line_total` are null, `unpriced` is neutral `false` for every option and `foreign_currency_prices` is 0.
 
-Frontend consumes these via generated types only (`features/products/api.ts`); the browser talks only to the frontend origin through the existing `/api/v1/…` proxy.
+Frontend consumes these via generated types only (`features/products/api.ts`); the browser talks only to the single app origin (Django serves the static SPA and `/api/v1/…`).
 
 ## Phase 5: suppliers and branches (ADR 0018)
 
@@ -78,7 +79,7 @@ All under `/api/v1/projects/{pid}/`. Reads require `internal.view`; writes requi
 - `GET|POST suppliers/{supplier_id}/branches/` — branch `supplier` comes from the URL (read-only in the body); list filters `archived`, searches by name, ordering `name`.
 - `GET|PATCH suppliers/{supplier_id}/branches/{id}/`, `POST …/branches/{id}/archive/`, `POST …/branches/{id}/restore/`.
 
-Frontend consumes these via generated types only (`features/suppliers/api.ts`); the browser talks only to the frontend origin through the existing `/api/v1/…` proxy.
+Frontend consumes these via generated types only (`features/suppliers/api.ts`); the browser talks only to the single app origin (Django serves the static SPA and `/api/v1/…`).
 
 ## Phase 1: accounts and authentication (ADR 0007)
 
@@ -239,10 +240,13 @@ the existing option create/PATCH.
   consumes the generated bootstrap credentials file. No new project endpoints
   were added.
 - Canonical health paths remain `GET /api/v1/health/live` and
-  `GET /api/v1/health/ready` (the frontend proxies them; backend healthcheck uses
-  readiness). Phase 5 GO (ADR 0046): readiness checks DB, pending migrations and
-  the production media marker (no Redis); `/api/v1/health/live` remains process
-  liveness; worker/importer containers expose durable heartbeat healthchecks.
+  `GET /api/v1/health/ready` (Django serves them on the single origin; the app
+  healthcheck uses readiness). Phase 6 GO (ADR 0048/0049) adds `GET /healthz` as
+  a liveness JSON alias identical to `/api/v1/health/live` and deliberately does
+  not add `/health/ready`. Phase 5 GO (ADR 0046): readiness checks DB, pending
+  migrations and the production media marker (no Redis); `/api/v1/health/live`
+  remains process liveness; worker/importer containers expose durable heartbeat
+  healthchecks. No project/API resource shape changed in Phase 6.
 - Media `RejectReason` adds `processing_failed` (`media/0003`), returned when
   `process_asset` exhausts its 3 scanner-unavailable retries; OpenAPI and
   frontend types/`rejectText` include it. Existing `scan_unavailable` remains for

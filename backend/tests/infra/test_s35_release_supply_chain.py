@@ -212,8 +212,7 @@ def test_s35_release_targets_scan_before_push_and_sign_by_digest() -> None:
         "upload_assets()",
     ):
         assert function in script, function
-    assert 'cosign_bin" sign --yes "${BACKEND_IMAGE}@${BACKEND_DIGEST}"' in script
-    assert 'cosign_bin" sign --yes "${FRONTEND_IMAGE}@${FRONTEND_DIGEST}"' in script
+    assert 'cosign_bin" sign --yes "${APP_IMAGE}@${APP_DIGEST}"' in script
     assert "security_report.py" in script
     assert "--allowlist" in script
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text()
@@ -280,7 +279,7 @@ def test_s35_release_build_once_digest_bound_and_fail_closed() -> None:
     assert "scan-evidence.env missing or empty" in push
     assert "scan evidence incomplete" in push
     assert 'docker push "$image"' in push
-    assert "BACKEND_SCANNED_IMAGE_ID" in push and "FRONTEND_SCANNED_IMAGE_ID" in push
+    assert "APP_SCANNED_IMAGE_ID" in push
     assert "does not match scanned evidence" in push
     assert "pushed digest" in push
     assert "_DIGEST=" in push and "_IMAGE_ID=" in push
@@ -353,19 +352,19 @@ def test_s35_third_party_images_digest_pinned_and_oci_metadata_steps_conditional
     assert "redis:" not in compose
     dev = (ROOT / "compose.dev.yaml").read_text()
     assert "axllent/mailpit:v1.27.1@sha256:" in dev
-    backend_dockerfile = (ROOT / "backend" / "Dockerfile").read_text()
-    frontend_dockerfile = (ROOT / "frontend" / "Dockerfile").read_text()
-    for text in (backend_dockerfile, frontend_dockerfile):
-        froms = re.findall(r"^FROM\s+(\S+)", text, flags=re.MULTILINE)
-        assert froms
-        for image in froms:
-            if image in {"base", "builder", "runtime", "dev", "deps"}:
-                continue
-            assert "@sha256:" in image, image
-        assert "org.opencontainers.image.title" in text
-        assert "org.opencontainers.image.version" in text
-        assert "org.opencontainers.image.revision" in text
-    assert "ghcr.io/astral-sh/uv:0.13.15@sha256:" in backend_dockerfile
+    assert not (ROOT / "backend" / "Dockerfile").exists()
+    assert not (ROOT / "frontend" / "Dockerfile").exists()
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    froms = re.findall(r"^FROM\s+(\S+)", dockerfile, flags=re.MULTILINE)
+    assert froms
+    for image in froms:
+        if image in {"base", "python-builder", "runtime", "frontend-build"}:
+            continue
+        assert "@sha256:" in image, image
+    assert "org.opencontainers.image.title" in dockerfile
+    assert "org.opencontainers.image.version" in dockerfile
+    assert "org.opencontainers.image.revision" in dockerfile
+    assert "ghcr.io/astral-sh/uv:0.13.15@sha256:" in dockerfile
     # Dependabot covers actions/docker/npm/uv.
     dependabot = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text())
     ecosystems = {entry["package-ecosystem"] for entry in dependabot["updates"]}
@@ -732,19 +731,14 @@ def test_s35_release_script_requires_scan_evidence_and_matching_digests(tmp_path
     (report / "digests.env").write_text(
         "\n".join(
             [
-                "BACKEND_IMAGE=ghcr.io/example/renovation-backend:v1.0.0-rc2",
-                "BACKEND_DIGEST=sha256:backenddigest",
-                "BACKEND_IMAGE_ID=sha256:aaa",
-                "FRONTEND_IMAGE=ghcr.io/example/renovation-frontend:v1.0.0-rc2",
-                "FRONTEND_DIGEST=sha256:frontenddigest",
-                "FRONTEND_IMAGE_ID=sha256:bbb",
+                "APP_IMAGE=ghcr.io/example/renovation-app:v1.0.0-rc2",
+                "APP_DIGEST=sha256:appdigest",
+                "APP_IMAGE_ID=sha256:aaa",
             ]
         )
         + "\n"
     )
-    (report / "scan-evidence.env").write_text(
-        "BACKEND_SCANNED_IMAGE_ID=sha256:different\nFRONTEND_SCANNED_IMAGE_ID=sha256:bbb\n"
-    )
+    (report / "scan-evidence.env").write_text("APP_SCANNED_IMAGE_ID=sha256:different\n")
     identity = "https://github.com/example/repo/.github/workflows/release.yml@refs/tags/v1.0.0-rc2"
     mismatch = _run_release(
         "verify",
@@ -757,9 +751,7 @@ def test_s35_release_script_requires_scan_evidence_and_matching_digests(tmp_path
     assert "pushed image IDs do not match scanned image IDs" in mismatch.stderr
 
     # Matching evidence but missing identity fails before invoking cosign.
-    (report / "scan-evidence.env").write_text(
-        "BACKEND_SCANNED_IMAGE_ID=sha256:aaa\nFRONTEND_SCANNED_IMAGE_ID=sha256:bbb\n"
-    )
+    (report / "scan-evidence.env").write_text("APP_SCANNED_IMAGE_ID=sha256:aaa\n")
     no_identity = _run_release(
         "verify",
         RELEASE_MODE="release",
@@ -777,19 +769,14 @@ def test_s35_release_script_verify_parses_json_result(tmp_path: Path) -> None:
     (report / "digests.env").write_text(
         "\n".join(
             [
-                "BACKEND_IMAGE=ghcr.io/example/renovation-backend:v1.0.0-rc2",
-                "BACKEND_DIGEST=sha256:backenddigest",
-                "BACKEND_IMAGE_ID=sha256:aaa",
-                "FRONTEND_IMAGE=ghcr.io/example/renovation-frontend:v1.0.0-rc2",
-                "FRONTEND_DIGEST=sha256:frontenddigest",
-                "FRONTEND_IMAGE_ID=sha256:bbb",
+                "APP_IMAGE=ghcr.io/example/renovation-app:v1.0.0-rc2",
+                "APP_DIGEST=sha256:appdigest",
+                "APP_IMAGE_ID=sha256:aaa",
             ]
         )
         + "\n"
     )
-    (report / "scan-evidence.env").write_text(
-        "BACKEND_SCANNED_IMAGE_ID=sha256:aaa\nFRONTEND_SCANNED_IMAGE_ID=sha256:bbb\n"
-    )
+    (report / "scan-evidence.env").write_text("APP_SCANNED_IMAGE_ID=sha256:aaa\n")
     identity = "https://github.com/example/repo/.github/workflows/release.yml@refs/tags/v1.0.0-rc2"
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -805,8 +792,8 @@ def test_s35_release_script_verify_parses_json_result(tmp_path: Path) -> None:
 
     verified = _run_release("verify", RELEASE_MODE="release", **base_env)
     assert verified.returncode == 0, verified.stderr
-    assert verified.stdout.count('"status": "verified"') == 2
-    assert verified.stdout.count('"by_digest": true') == 2
+    assert verified.stdout.count('"status": "verified"') == 1
+    assert verified.stdout.count('"by_digest": true') == 1
 
     # Local mode accepts a clean skipped result when release.py exits 0.
     fake_cosign.write_text(
@@ -814,7 +801,7 @@ def test_s35_release_script_verify_parses_json_result(tmp_path: Path) -> None:
     )
     skipped = _run_release("verify", RELEASE_MODE="local", **base_env)
     assert skipped.returncode == 0, skipped.stderr
-    assert skipped.stdout.count('"status": "skipped"') == 2
+    assert skipped.stdout.count('"status": "skipped"') == 1
 
     # A failing cosign verification must fail closed in release mode.
     fake_cosign.write_text("#!/bin/sh\nexit 1\n")

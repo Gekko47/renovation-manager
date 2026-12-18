@@ -53,22 +53,26 @@ Operator checklist:
 - [ ] Choose the public hostname (placeholder `app.example.com`), create the DNS record and
   point it at your reverse proxy/host.
 - [ ] Provision TLS certificates/ACME through your reverse proxy (for example the Traefik v3
-  example in `deploy/examples/compose.traefik.example.yaml`). The example joins only
-  `frontend` to the operator-managed external proxy network named by `${PROXY_NETWORK}` and
-  builds router labels from `${PROXY_ROUTER_NAME}`, `${PROXY_HOST}`, `${PROXY_ENTRYPOINT}`
-  and `${PROXY_CERT_RESOLVER}`. It is an example, never applied by the agent.
+  example in `deploy/examples/compose.traefik.example.yaml`). The example clears the base
+  published port (`!reset []`), joins only `app` to the operator-managed external proxy
+  network named by `${PROXY_NETWORK}`, routes to `app:8000`, pins
+  `TRUSTED_PROXY_CIDRS` from `TRAEFIK_TRUSTED_PROXY_CIDRS` and builds router labels from
+  `${PROXY_ROUTER_NAME}`, `${PROXY_HOST}`, `${PROXY_ENTRYPOINT}` and
+  `${PROXY_CERT_RESOLVER}`. Configure the proxy body limit
+  (`maxRequestBodyBytes >= UPLOAD_MAX_BYTES`) and read/write/idle timeouts above
+  gunicorn's 120 s timeout. It is an example, never applied by the agent.
 - [ ] Set the real host/proxy values in the host's untracked `.env` (never in git):
   `PROXY_HOST`, `PROXY_NETWORK`, `PROXY_ROUTER_NAME`, `PROXY_ENTRYPOINT`,
-  `PROXY_CERT_RESOLVER`, `DJANGO_ALLOWED_HOSTS=<public-host>,backend`,
-  `PUBLIC_APP_URL=https://<public-host>`.
+  `PROXY_CERT_RESOLVER`, `DJANGO_ALLOWED_HOSTS=<public-host>,app,localhost`,
+  `PUBLIC_APP_URL=https://<public-host>`, `TRAEFIK_TRUSTED_PROXY_CIDRS=<proxy-subnet>`.
 - [ ] If using a host media directory, create it and set ownership for container uid/gid
   `10001:10001`, set `MEDIA_HOST_PATH` and apply
   `deploy/examples/compose.media-bind.example.yaml` alongside the base file. The example
   has `create_host_path: false` and fails closed if the directory is absent.
 - [ ] Confirm host firewall/Docker forwarding exposes only the reverse proxy TLS port(s)
-  and never database, backend, worker, importer or scanner ports. Complete the network
+  and never database, app, worker, importer or scanner ports. Complete the network
   isolation checklist in [`DEPLOYMENT.md`](DEPLOYMENT.md) §8, including a test that
-  containers cannot reach LAN/NAS administration interfaces and that only `frontend` is
+  containers cannot reach LAN/NAS administration interfaces and that only `app` is
   attached to the proxy network.
 - [ ] Keep `ENABLE_HSTS=false` until HTTPS and redirects are verified; then set it `true`
   and restart the stack.
@@ -84,14 +88,14 @@ Operator checklist:
   `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `PUBLIC_APP_URL`, `POSTGRES_USER`,
   `POSTGRES_PASSWORD`, `POSTGRES_DB`, `SCAN_BACKEND=none` (or `clamav` with an explicit non-default `CLAMAV_HOST`), `FEATURE_URL_IMPORT=false`,
   `APP_BIND=127.0.0.1`, `APP_PORT=8080`, `ALLOW_DIRECT_EXPOSURE=false`,
-  `TRUSTED_PROXY_CIDRS=` (empty trust-none; pin proxy CIDRs only per
+  `APP_TRUSTED_PROXY_CIDRS=` (empty trust-none; pin the proxy hop only per
   [`NETWORKING.md`](NETWORKING.md)), optional limits and email settings. Do not use the
   example placeholder secret — it is rejected by startup checks.
 - [ ] Configure optional SMTP (`EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`,
   `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL`) if password-reset email is
   desired; otherwise document the operator `manage.py set_password` fallback.
-- [ ] Keep `NEXT_PUBLIC_*` free of secrets/deployment values; browser traffic only talks to
-  the frontend origin and its `/api/v1/` proxy.
+- [ ] Keep secrets/deployment values out of browser-visible configuration; the browser
+  talks only to the single app origin, which serves the exported static SPA and `/api/v1/`.
 - [ ] Back up `.env`/secret-store entries separately from database/media backups under
   restricted access and key custody.
 
@@ -104,16 +108,23 @@ entrypoint override until the marker exists (see [`DEPLOYMENT.md`](DEPLOYMENT.md
 - [ ] Start bootstrap dependencies (no bundled scanner or Redis service):
   `docker compose up -d db`.
 - [ ] Create the media marker with the override:
-  `docker compose run --rm --no-deps --entrypoint /bin/sh backend -c "python manage.py init_media_marker"`.
+  `docker compose run --rm --no-deps --entrypoint /bin/sh app -c "python manage.py init_media_marker"`.
 - [ ] Apply migrations with the override:
-  `docker compose run --rm --no-deps --entrypoint /bin/sh backend -c "python manage.py migrate --noinput"`.
+  `docker compose run --rm --no-deps --entrypoint /bin/sh app -c "python manage.py migrate --noinput"`.
 - [ ] Create the first operator account (interactive no-echo prompt; no open registration):
-  `docker compose run --rm -it --no-deps --entrypoint /bin/sh backend -c "python manage.py create_user admin@example.invalid 'Operator Name'"`.
+  `docker compose run --rm -it --no-deps --entrypoint /bin/sh app -c "python manage.py create_user admin@example.invalid 'Operator Name'"`.
+  (On an empty database first boot normally generates one-time credentials at
+  `/data/secrets/bootstrap/admin-credentials.txt` instead; read once and change on
+  first sign-in.)
 - [ ] Start the production stack:
   `docker compose up -d --build` (default `SCAN_BACKEND=none`; add `--profile imports` only after reviewing optional URL import enablement in §8).
-- [ ] Confirm no base service publishes ports (`docker compose config` shows no `ports:`),
-  all healthchecks become healthy (`docker compose ps`), and `/api/v1/health/live`,
-  `/api/v1/health/ready`, `/healthz` respond via internal exec/proxy checks.
+- [ ] Confirm `docker compose config` shows exactly one `ports:` entry, on `app`, and
+  that it matches the approved port `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`
+  (the loopback default, or an explicit `APP_BIND` only with
+  `ALLOW_DIRECT_EXPOSURE=true`; see `DEPLOYMENT.md`); `db`, `worker` and `importer`
+  publish no ports. Confirm all healthchecks become healthy (`docker compose ps`) and
+  `/api/v1/health/live`, `/api/v1/health/ready`, `/healthz` respond via internal
+  exec/proxy checks.
 - [ ] **Never run `seed_demo` in production.** It is development/test only and refuses
   production; create real accounts with `create_user` and invite members from the app.
 - [ ] If the media volume/marker is ever replaced, recreate `.renovation-media-ok` with the
@@ -143,8 +154,9 @@ Host prerequisites for the backup/restore scripts:
   `docker compose run --rm --no-deps -T` using that service's environment, temporarily
   bind-mounting host summary/manifest/media paths. Host Docker/Compose and Python 3
   (stdlib, for manifest/checksum helpers) are required, but no host backend virtualenv or
-  PostgreSQL client is needed. `COMPOSE_BACKEND_SERVICE` defaults to `backend` and is
-  validated; `MANAGE_CMD` overrides both modes and runs on the host.
+  PostgreSQL client is needed. `COMPOSE_BACKEND_SERVICE` defaults to `app` (legacy
+  `backend` maps to `app`) and is validated; `MANAGE_CMD` overrides both modes and runs on
+  the host.
 
 - [ ] Decide retention/RPO/RTO and confirm the in-container defaults
   (`BACKUP_SCHEDULE=0 3 * * *`, `BACKUP_RETENTION_ENABLED=true`, `BACKUP_KEEP_DAILY=7`,
@@ -238,7 +250,7 @@ network isolation and accepting the SSRF-safe client limits (ADR 0027):
   migration/ADR notes, keep the previous release checkout/images, and confirm rollback steps
   in [`DEPLOYMENT.md`](DEPLOYMENT.md) §7.
 - [ ] Rebuild images with `docker compose build --pull`; apply migrations
-  (`docker compose run --rm --no-deps backend python manage.py migrate --noinput`
+  (`docker compose run --rm --no-deps app python manage.py migrate --noinput`
   when the marker/env are healthy, or with the entrypoint override if needed); recreate
   services; verify healthchecks and a sign-in/page smoke test.
 - [ ] Never delete `pgdata`, `media` or backup directories as a rollback step. (Phase 5
@@ -323,9 +335,10 @@ with `npm` (or the documented host-provisioned `.tools/` toolchain, never copied
 clone), local PostgreSQL via `make test-db-up` for backend tests (consolidated PostgreSQL-only
 target, ADR 0041 decision 4; pinned `postgres:17.4-alpine` container on `127.0.0.1:55432`,
 database `renovation_test`), and port 3000 free. The script clones committed HEAD (or `--ref`) into an empty
-temporary directory with no `.tools`/`.env`/caches, runs `make setup`, starts the detached
-dev stack (`compose.yaml` + `compose.dev.yaml`) with an isolated project name, applies
-migrations and `seed_demo` through the backend service, tears the dev stack down, runs
+temporary directory with no `.tools`/`.env`/caches, runs `make setup`, builds the static
+frontend (`make frontend-build`) and starts the detached dev stack (`compose.yaml` +
+`compose.build.yaml` + `compose.dev.yaml`) with an isolated project name, applies
+migrations and `seed_demo` through the `app` service, tears the dev stack down, runs
 `make e2e-deps` (non-root Chromium plus OS dependencies when elevation is available, ADR
 0038) and then `make e2e` in a second isolated stack, always tearing down and never masking
 teardown or browser-install failures. Record the exact commit, commands, outputs and date
@@ -360,11 +373,11 @@ in `docs/PROGRESS.md`.
   by ADR 0041 decision 7 (legacy `phase-15` on `deda1b1` and `v1.0.0-rc1` on `12e0902`, both
   untouched; next `v1.0.0-rc2`); fresh-clone verification was observed locally on `ae7e862`
   (20 passed, 2.2m) and not re-run on `2d88a58`.
-- **Residual Debian 12 base-image advisories:** 13 distinct high/critical advisories with no
-  fixed bookworm package are narrowly allowlisted per CVE through 2027-01-15 (plus one
-  path-scoped synthetic gitleaks test-fixture entry through 2027-06-16). Rebuild images after
-  Debian publishes fixes and review/remove rows before expiry; never widen/blanket the
-  allowlist.
+- **Residual Debian 13 base-image advisories:** 15 distinct high/critical advisories with no
+  fixed trixie package (including the krb5 packages pulled by `postgresql-client-17`) are
+  narrowly allowlisted per CVE through 2027-01-15 (plus one path-scoped synthetic gitleaks
+  test-fixture entry through 2027-06-16). Rebuild images after Debian publishes fixes and
+  review/remove rows before expiry; never widen/blanket the allowlist.
 - **PostgreSQL-only target:** the consolidated target is PostgreSQL-only (ADR 0041 decision 4);
   local backend verification requires PostgreSQL started with `make test-db-up` (pinned
   `postgres:17.4-alpine` container `renovation-test-db` on `127.0.0.1:55432`, documented URL
@@ -376,12 +389,12 @@ in `docs/PROGRESS.md`.
   excluded from totals and counted; URL import is off by default and requires the enablement
   review above.
 - **Local toolchain parity note:** CI pins Node `24.24.0` and uv `0.13.15` (matching the
-  frontend base image `node:24.24.0-bookworm-slim`); historical local Phase 15 observations
+  frontend build stage `node:24.24.0-trixie-slim`); historical local Phase 15 observations
   used the local Node 24.11.0/npm 11.6.1 toolchain recorded in `docs/SECURITY.md`/`docs/TESTING.md`.
   Keep CI parity when reproducing release evidence.
 - **`make seed-demo` note:** the Make target runs the host `backend/.venv` Django command and
   does not source `.env` or route through Compose; against a Compose dev stack use
-  `docker compose ... exec backend python manage.py seed_demo` (as shown in README/DEPLOYMENT)
+  `docker compose ... exec app python manage.py seed_demo` (as shown in README/DEPLOYMENT)
   or export the dev-stack environment first.
 
 ## Consolidation Phase 3 operator steps (release `v1.0.0-rc2`)
@@ -391,19 +404,45 @@ in `docs/PROGRESS.md`.
   Compose uses `create_host_path: false` and fails clearly if skipped.
 - First boot generates `/data/secrets/secret_key` (0600) and one-time bootstrap
   admin credentials at `/data/secrets/bootstrap/admin-credentials.txt`
-  (0700/0600). Read them once with `docker compose exec backend cat
+  (0700/0600). Read them once with `docker compose exec app cat
   /data/secrets/bootstrap/admin-credentials.txt`, sign in and complete the forced
   password change; the file is then removed. Never commit the file or paste
   credentials into tickets. If you supply `DJANGO_SECRET_KEY` from an external
   secret store instead of the generated file it must be backed up separately (Phase 4
   in-container bundles include only the generated `/data/secrets/secret_key`).
-- Set `TRUSTED_PROXY_CIDRS` per hop: `BACKEND_TRUSTED_PROXY_CIDRS` must match
-  your pinned internal frontend subnet; for the Traefik overlay set
-  `TRAEFIK_TRUSTED_PROXY_CIDRS` to your proxy network CIDR (never `0.0.0.0/0`
-  or `::/0`). The default single published port is loopback-only; a non-loopback
-  `APP_BIND` requires explicit `ALLOW_DIRECT_EXPOSURE=true` (core.E013).
+- Set `TRUSTED_PROXY_CIDRS` per hop: `APP_TRUSTED_PROXY_CIDRS` is empty for the
+  direct trust-nothing edge; for the Traefik overlay set `TRAEFIK_TRUSTED_PROXY_CIDRS`
+  to your proxy network CIDR (never `0.0.0.0/0` or `::/0`). The default single
+  published port is loopback-only; a non-loopback `APP_BIND` requires explicit
+  `ALLOW_DIRECT_EXPOSURE=true` (core.E013).
 - Local/LAN/SSH-tunnel plain HTTP requires explicit `ALLOW_INSECURE_HTTP=true`
   and a noisy startup warning; set `TRUSTED_ORIGINS` with schemes and never
   wildcard hosts. Publish release tags only through `.github/workflows/release.yml`
   (it excludes legacy `phase-15` and `v1.0.0-rc1`); run the `prod-boot` job and
   the operator host checks before announcing a release.
+
+## Consolidation Phase 6 operator steps (single-origin app, `v1.0.0-rc2`)
+
+- Compose services are now `db`, `app`, `worker` and optional `importer`; the
+  Node `frontend` service/image and proxy are gone. Use `docker compose exec app
+  ...` for `manage.py` commands and read generated bootstrap credentials with
+  `docker compose exec app cat /data/secrets/bootstrap/admin-credentials.txt`.
+  Host backup scripts default `COMPOSE_BACKEND_SERVICE=app` (legacy `backend`
+  is accepted as an alias).
+- The single published port is `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`.
+  Behind Traefik, apply `compose.traefik.yaml` (clears the base port, pins
+  `TRAEFIK_TRUSTED_PROXY_CIDRS` to your proxy subnet, routes to port 8000) and
+  configure the proxy body limit (`maxRequestBodyBytes >= UPLOAD_MAX_BYTES`,
+  default 26 MiB) and read/write/idle timeouts above gunicorn's 120 s timeout.
+  The direct edge keeps trust-nothing (`APP_TRUSTED_PROXY_CIDRS=` empty).
+- Health checks: `GET /api/v1/health/ready` (DB/migrations/media marker) and
+  `GET /api/v1/health/live` / `GET /healthz` (liveness alias). HTML responses
+  carry a fresh CSP nonce and `Cache-Control: no-store`; `/_next/static/*` is
+  immutable-cached. Verify a deep link refresh on a dynamic route (for example
+  a project detail or compare page) and an unknown route returning 404 after
+  upgrades.
+- Rebuild the single root `Dockerfile` image on upgrade; the runtime must have
+  no `node` binary. Review the 15-entry allowlist and expiry dates before
+  release; never widen or blanket the allowlist. Run `make prod-boot` (needs
+  privilege to chown temp dirs) and the GitHub CI/release jobs before
+  announcing a release.

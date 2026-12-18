@@ -7,6 +7,10 @@ from typing import Any
 
 SENSITIVE_KEYS = ("password", "token", "secret", "authorization", "cookie", "csrf", "session")
 REDACTED = "***"
+# Token-bearing URL path segments (for example `/invite/<token>/` and
+# `/api/v1/invitations/<token>/`). Query-string tokens are covered by the
+# key=value pattern; path tokens need this explicit form.
+_TOKEN_PATH_RE = re.compile(r"(?i)(/(?:invite|invitations)/)([^/\s?#]+)")
 # Task queue trace records can attach the raw task call as string extras
 # (legacy keys: "args"/"kwargs" — the former collides with the standard
 # LogRecord attribute). They have no sensitive key names, so scrub them
@@ -58,7 +62,8 @@ def redact_text(text: str) -> str:
     pattern = re.compile(
         r"(?i)(password|token|secret|authorization|cookie|csrf|session)(\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|[^\s,;]+)"
     )
-    return pattern.sub(r"\1\2***", text)
+    text = pattern.sub(r"\1\2***", text)
+    return _TOKEN_PATH_RE.sub(r"\1***", text)
 
 
 class RedactionFilter(logging.Filter):

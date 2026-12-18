@@ -4,6 +4,8 @@
 # the deps-stage node_modules. Exclude generated/host-only paths only.
 node_modules
 .next
+.dist
+out
 cache
 .turbo
 coverage

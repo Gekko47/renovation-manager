@@ -10,7 +10,7 @@ services:
       - type: volume
         source: test-pgdata
         target: /var/lib/postgresql/data
-  backend:
+  app:
     environment:
       APP_ENV: test
       DJANGO_SETTINGS_MODULE: config.settings.test
@@ -33,9 +33,6 @@ services:
       APP_ENV: test
       DJANGO_SETTINGS_MODULE: config.settings.test
       SCAN_BACKEND: eicar_stub
-  frontend:
-    environment:
-      BACKEND_INTERNAL_URL: http://backend:8000
 
 volumes:
   test-data:

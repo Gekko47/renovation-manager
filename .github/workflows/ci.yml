@@ -136,7 +136,7 @@ jobs:
       - run: make setup
       # Pinned gitleaks 8.30.1, trivy 0.77.0 (SHA-256 verified) + semgrep 1.189.0.
       - run: make security-tools
-      # Builds renovation-backend:ci and renovation-frontend:ci for trivy image scans/SBOMs.
+      # Builds the single renovation-app:ci image for trivy image scans/SBOMs.
       - run: make build-images
       # `make security` runs gitleaks, semgrep, pip-audit, npm audit --omit=dev,
       # trivy fs + image scans, writes CycloneDX SBOMs and enforces the allowlist.

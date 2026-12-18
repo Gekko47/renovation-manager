@@ -145,20 +145,24 @@ Run `make doctor` (or `make preflight`) to confirm the toolchain.
 
 ```sh
 make setup     # check tools, copy .env.dev.example to .env if absent, frozen uv sync, npm ci
-make up        # Compose dev stack: http://localhost:3000/
+make up        # builds frontend/.dist, then Compose dev stack: http://localhost:3000/
 ```
 
-The development override (`compose.yaml` + `compose.dev.yaml`) publishes loopback-only ports:
-frontend `3000`, backend `8000`, PostgreSQL `5433`, Mailpit SMTP `1025` and UI `8025`. It runs
-the frontend, backend, PostgreSQL database (Procrastinate queue + `renovation_cache` table),
-Procrastinate `worker` and the optional `importer`, plus Mailpit, with source bind mounts and
-the `eicar_stub` scanner. Redis and Celery beat are removed (Phase 5 GO, ADR 0046).
+The development override (`compose.yaml` + `compose.build.yaml` + `compose.dev.yaml`)
+publishes loopback-only ports: `app` (Django serving the exported static frontend and API
+on one origin) `3000`, PostgreSQL `5433`, Mailpit SMTP `1025` and UI `8025`. `make up`
+runs `make frontend-build` first and mounts `frontend/.dist` read-only at
+`/app/frontend-dist`; there is no Node dev server or proxy. It runs the `app` service,
+PostgreSQL database (Procrastinate queue + `renovation_cache` table), Procrastinate
+`worker` and the optional `importer`, plus Mailpit, with source bind mounts and the
+`eicar_stub` scanner. Redis and Celery beat are removed (Phase 5 GO, ADR 0046); the Node
+frontend service/image is removed (Phase 6 GO, ADR 0048/0049).
 
 In a second terminal, load the fictional demo data (refuses production; uses `example.invalid`
 addresses and obviously fictional records):
 
 ```sh
-docker compose -f compose.yaml -f compose.dev.yaml exec backend python manage.py seed_demo
+docker compose -f compose.yaml -f compose.build.yaml -f compose.dev.yaml exec app python manage.py seed_demo
 ```
 
 `make logs` follows the dev-stack logs; `make down` stops it.
@@ -171,7 +175,7 @@ Local backend tests require PostgreSQL (the consolidated target is PostgreSQL-on
 make test-db-up              # starts/reuses pinned postgres:17.4-alpine on 127.0.0.1:55432
 ```
 
-The documented test URL is `postgres://postgres:postgres@127.0.0.1:55432/renovation_test` (override with `TEST_DB_PORT`/`TEST_DB_NAME`/`TEST_DB_USER`/`TEST_DB_PASSWORD`/`TEST_DATABASE_URL` or export your own `DATABASE_URL`). `make test-backend`, `make test-infra`, `make test-s24`, `make test-integration`, `make test-queue`, `make test-phase5` and `make ci` default to that URL. `backend/config/settings/test.py` fails closed with the exact `make test-db-up` command/message when no PostgreSQL `DATABASE_URL` is configured; SQLite is not supported.
+The documented test URL is `postgres://postgres:postgres@127.0.0.1:55432/renovation_test` (override with `TEST_DB_PORT`/`TEST_DB_NAME`/`TEST_DB_USER`/`TEST_DB_PASSWORD`/`TEST_DATABASE_URL` or export your own `DATABASE_URL`). `make test-backend`, `make test-infra`, `make test-s24`, `make test-integration`, `make test-queue`, `make test-phase5`, `make test-phase6` and `make ci` default to that URL. `backend/config/settings/test.py` fails closed with the exact `make test-db-up` command/message when no PostgreSQL `DATABASE_URL` is configured; SQLite is not supported.
 
 ```sh
 make down                     # free localhost:3000 before the e2e stack
@@ -184,6 +188,7 @@ Useful targets:
 
 ```sh
 make test-db-up               # start local PostgreSQL for backend tests (PostgreSQL-only)
+make frontend-build           # export frontend/.dist (Next static export + routes + nonce placeholders)
 make lint                     # ruff check/format-check + eslint
 make typecheck                # mypy strict + tsc --noEmit
 make layers                   # import-linter layering contracts
@@ -192,6 +197,7 @@ make test-frontend            # Vitest + coverage gate
 make test-integration         # PostgreSQL lock/trigger + optional real-ClamAV integration (skips if absent; CI has a separate clamav-integration job)
 make test-queue               # Procrastinate queue/isolation/retry/heartbeat + S42 DatabaseCache/throttle concurrency tests
 make test-phase5              # targeted Phase 5 suites (queue, S42, S23/S26/S27/S45, tokens, health, Compose)
+make test-phase6              # Phase 6 SPA/CSP/S20/S37/S38 and single-origin app tests
 make schema                   # regenerate backend/openapi.yaml + frontend API types
 make schema-check             # fail if generated API artifacts drift
 make migrations-check         # makemigrations --check --dry-run
@@ -210,10 +216,11 @@ make restore-test             # scratch-database restore verification
 
 The repository ships a production-shaped [`compose.yaml`](compose.yaml). Below is a
 condensed equivalent for reference, with fictional placeholders. Exactly **one** host port
-is published (the web/app entry point on `frontend`, loopback default); the database,
-backend, worker and importer stay unpublished on the internal network. Phase 5 GO
-(ADR 0046) uses PostgreSQL for the Procrastinate queue and `DatabaseCache`; Redis and
-Celery beat are removed.
+is published (the web/app entry point on `app`, loopback default); the database, worker and
+importer stay unpublished on the internal network. Phase 5 GO (ADR 0046) uses PostgreSQL
+for the Procrastinate queue and `DatabaseCache`; Phase 6 GO (ADR 0048/0049) removed the
+Node `frontend` service/image and the proxy, so `app` serves both the API and the exported
+static SPA on one origin.
 
 > Never commit real secrets, hostnames or personal data. Values in `${...}` come from an
 > untracked `.env` (mode `600`); production startup refuses placeholder secrets.
@@ -230,20 +237,21 @@ x-app-hardening: &app-hardening
   cpus: "1.0"
   restart: unless-stopped
 
-x-backend-env: &backend-env
+x-app-env: &app-env
   APP_ENV: production
   DJANGO_SETTINGS_MODULE: config.settings.production
   DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-}
   DJANGO_SECRET_KEY_FILE: ${DJANGO_SECRET_KEY_FILE:-}
-  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-app.example.com,backend}
+  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-app.example.com,app,localhost}
   PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://app.example.com}
   DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-app}
   MEDIA_ROOT: /data/media
   DATA_DIR: /data
+  FRONTEND_DIST_DIR: /app/frontend-dist
+  TRUSTED_PROXY_CIDRS: ${APP_TRUSTED_PROXY_CIDRS:-}
   SCAN_BACKEND: ${SCAN_BACKEND:-none}
   CLAMAV_HOST: ${CLAMAV_HOST:-}
   CLAMAV_PORT: ${CLAMAV_PORT:-3310}
-  BACKEND_INTERNAL_URL: http://backend:8000
   FEATURE_URL_IMPORT: ${FEATURE_URL_IMPORT:-false}
   URL_IMPORT_MAX_BYTES: ${URL_IMPORT_MAX_BYTES:-2097152}
   URL_IMPORT_TIMEOUT_SECONDS: ${URL_IMPORT_TIMEOUT_SECONDS:-10}
@@ -270,13 +278,14 @@ services:
       retries: 5
       start_period: 15s
 
-  backend:
+  app:
     <<: *app-hardening
-    image: ${BACKEND_IMAGE:-ghcr.io/renovation-manager/renovation-backend}:${APP_VERSION:-v1.0.0-rc2}
+    image: ${APP_IMAGE:-ghcr.io/renovation-manager/renovation-app}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
+    ports: ["${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000"]
     environment:
-      <<: *backend-env
-      APP_SERVICE_ROLE: backend
+      <<: *app-env
+      APP_SERVICE_ROLE: app
       RUN_BOOTSTRAP: "true"
     volumes: ["media:/data"]
     networks: [private]
@@ -291,19 +300,19 @@ services:
 
   worker:
     <<: *app-hardening
-    image: ${BACKEND_IMAGE:-ghcr.io/renovation-manager/renovation-backend}:${APP_VERSION:-v1.0.0-rc2}
+    image: ${APP_IMAGE:-ghcr.io/renovation-manager/renovation-app}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
     command: ["python", "manage.py", "worker", "--queue", "default", "--concurrency", "2", "--name", "worker"]
     stop_grace_period: 60s
     environment:
-      <<: *backend-env
+      <<: *app-env
       APP_SERVICE_ROLE: worker
       DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
     volumes: ["media:/data"]
     networks: [private]
     depends_on:
       db: { condition: service_healthy }
-      backend: { condition: service_healthy }
+      app: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "python", "manage.py", "worker_heartbeat", "--queue", "default", "--max-age", "900"]
       interval: 30s
@@ -313,19 +322,19 @@ services:
 
   importer:
     <<: *app-hardening
-    image: ${BACKEND_IMAGE:-ghcr.io/renovation-manager/renovation-backend}:${APP_VERSION:-v1.0.0-rc2}
+    image: ${APP_IMAGE:-ghcr.io/renovation-manager/renovation-app}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
     command: ["python", "manage.py", "worker", "--queue", "imports", "--concurrency", "1", "--name", "importer"]
     stop_grace_period: 60s
     environment:
-      <<: *backend-env
+      <<: *app-env
       APP_SERVICE_ROLE: importer
       DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
     profiles: ["imports"]
     networks: [private, egress]
     depends_on:
       db: { condition: service_healthy }
-      backend: { condition: service_healthy }
+      app: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "python", "manage.py", "worker_heartbeat", "--queue", "imports", "--max-age", "900"]
       interval: 30s
@@ -333,31 +342,10 @@ services:
       retries: 3
       start_period: 20s
 
-  frontend:
-    <<: *app-hardening
-    image: ${FRONTEND_IMAGE:-ghcr.io/renovation-manager/renovation-frontend}:${APP_VERSION:-v1.0.0-rc2}
-    user: "10001:10001"
-    ports: ["${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:3000"]
-    environment:
-      BACKEND_INTERNAL_URL: http://backend:8000
-      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://app.example.com}
-      UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-26214400}
-    networks: [private, proxy]
-    depends_on:
-      backend: { condition: service_healthy }
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/healthz').then(r=>{if(!r.ok)process.exit(1)})"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-
 networks:
   private:
     internal: true
   egress: {}          # non-internal; only the optional importer service uses it
-  proxy:
-    external: true    # pre-created and managed by the operator's reverse proxy
 
 volumes:
   pgdata:
@@ -368,13 +356,12 @@ volumes:
 
 | Service | Profile | Role | Network / storage |
 |---|---|---|---|
-| `frontend` | default | Next.js 16 standalone server on port 3000; same-origin proxy for `/api/v1/*`; the only published port (loopback default) | `private` + external `proxy` (only service reachable from the proxy) |
-| `backend` | default | Django 5.2 + gunicorn on port 8000; REST API at `/api/v1/` | `private`; media volume at `/data` |
+| `app` | default | Django 5.2 + gunicorn on port 8000 serving the REST API at `/api/v1/` and the exported Next.js static frontend on one origin; the only published port (loopback default) | `private` (only service eligible for the operator proxy network via the Traefik example); media volume at `/data` |
 | `worker` | default | Procrastinate worker pinned to queue `default` (concurrency 2) + durable heartbeat | `private`; media volume at `/data` |
 | `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`); stores business data, Procrastinate queue tables and `renovation_cache` | `private`; `pgdata` volume |
 | `importer` | `imports` | Optional Procrastinate worker for the URL import queue, off by default; no media volume | `private` + non-internal `egress` |
 
-Redis and Celery beat are not part of the stack (Phase 5 GO, ADR 0046).
+Redis, Celery beat and the Node `frontend` service are not part of the stack (Phase 5/6 GO, ADR 0046/0048/0049).
 
 ### Adapting the sample
 
@@ -388,21 +375,24 @@ Redis and Celery beat are not part of the stack (Phase 5 GO, ADR 0046).
   (set `MEDIA_HOST_PATH`, create the directory, and chown it to `10001:10001`; the mount fails
   closed if the path is missing).
 - **Reverse proxy and TLS:** use [`deploy/examples/compose.traefik.example.yaml`](deploy/examples/compose.traefik.example.yaml)
-  as a starting point. It joins only `frontend` to the external network named by
-  `PROXY_NETWORK` and derives router labels from `PROXY_ROUTER_NAME`, `PROXY_HOST`,
-  `PROXY_ENTRYPOINT` and `PROXY_CERT_RESOLVER`. Keep `ENABLE_HSTS=false` until HTTPS is verified,
-  then set it to `true` and restart.
+  as a starting point. It clears the base published port (`!reset []`), joins only `app`
+  to the external network named by `PROXY_NETWORK`, routes to port 8000 and pins
+  `TRUSTED_PROXY_CIDRS` from `TRAEFIK_TRUSTED_PROXY_CIDRS`; router labels come from
+  `PROXY_ROUTER_NAME`, `PROXY_HOST`, `PROXY_ENTRYPOINT` and `PROXY_CERT_RESOLVER`.
+  Configure the proxy body limit (`>= UPLOAD_MAX_BYTES`) and timeouts above gunicorn's
+  120 s. Keep `ENABLE_HSTS=false` until HTTPS is verified, then set it to `true` and
+  restart.
 - **First start bootstrap:** production processes run a fail-closed startup check and need the
   media marker `.renovation-media-ok` under `MEDIA_ROOT`. Bootstrap with an entrypoint override:
 
   ```sh
   cp deploy/examples/env.production.example .env && chmod 600 .env   # then edit placeholders
   docker compose up -d db
-  docker compose run --rm --no-deps --entrypoint /bin/sh backend \
+  docker compose run --rm --no-deps --entrypoint /bin/sh app \
     -c "python manage.py init_media_marker"
-  docker compose run --rm --no-deps --entrypoint /bin/sh backend \
+  docker compose run --rm --no-deps --entrypoint /bin/sh app \
     -c "python manage.py migrate --noinput"
-  docker compose run --rm -it --no-deps --entrypoint /bin/sh backend \
+  docker compose run --rm -it --no-deps --entrypoint /bin/sh app \
     -c "python manage.py create_user admin@example.invalid 'Operator Name'"
   docker compose up -d --build
   ```
@@ -418,8 +408,8 @@ For the full deployment guide, operator handover checklist and hardening notes, 
 
 ## Usage Examples
 
-All UI pages live under the frontend origin; the browser calls only the same-origin
-`/api/v1/*` proxy, which forwards to the backend. The API base path is `/api/v1/` (JSON,
+All UI pages and API calls share the single app origin (Django serves the exported static
+SPA and `/api/v1/*`; there is no Node proxy). The API base path is `/api/v1/` (JSON,
 UUID ids, decimal money as strings, no `PUT`; state changes are `POST` verb actions). The
 complete contract is [`backend/openapi.yaml`](backend/openapi.yaml) and
 [`docs/API.md`](docs/API.md). State-changing API calls need the CSRF cookie/token from
@@ -481,28 +471,29 @@ copy into the option form field by field. Nothing is saved automatically.
 
 ```mermaid
 flowchart LR
-  B["Browser"] -->|HTTPS| RP["Operator reverse proxy / TLS"]
-  RP --> F["frontend: Next.js 16 on :3000<br/>same-origin /api/v1/* Route Handler proxy"]
-  F -->|"BACKEND_INTERNAL_URL (fixed internal URL)"| BE["backend: Django 5.2 + gunicorn on :8000"]
-  BE --> DB[("db: PostgreSQL 17<br/>business data + Procrastinate queue + DatabaseCache")]
-  BE --> M["media volume /data/media"]
+  B["Browser"] -->|HTTPS| RP["Operator reverse proxy / TLS or direct loopback edge"]
+  RP --> APP["app: Django 5.2 + gunicorn on :8000<br/>API /api/v1/* + exported Next.js static SPA via WhiteNoise"]
+  APP --> DB[("db: PostgreSQL 17<br/>business data + Procrastinate queue + DatabaseCache")]
+  APP --> M["media volume /data/media"]
   W["worker: Procrastinate queue default<br/>heartbeat + periodic schedules"] --> DB
   W --> M
   WI["importer: Procrastinate queue imports<br/>profile imports, egress network"] --> DB
   W -. optional SCAN_BACKEND=clamav .-> EXT["external ClamAV daemon (optional; not bundled)"]
 ```
 
-- **Frontend:** Next.js 16 (App Router), TypeScript strict, Tailwind CSS v4 and a minimal
-  shadcn/ui setup, TanStack Query for server data, react-hook-form + zod for forms. Features
-  live in `frontend/src/features/`. Generated API types are in
-  `frontend/src/lib/api/schema.d.ts`.
-- **Same-origin proxy:** the Route Handler at `frontend/src/app/api/[...path]/route.ts`
-  forwards only `/api/v1/*` to `BACKEND_INTERNAL_URL`, allowlists request and response headers,
-  rejects path traversal and oversized bodies, and adds request IDs plus fixed `PUBLIC_APP_URL`-
-  derived forwarded proto/host. It never forwards inbound `X-Forwarded-For` (the Next.js 16
-  handler cannot see the TCP peer; ADR 0043 NO-GO); Django strips forwarded headers from
-  untrusted peers and defaults `TRUSTED_PROXY_CIDRS` to empty (trust none). The backend
-  validates authentication, CSRF, permissions and input independently.
+- **Frontend:** Next.js 16 (App Router) statically exported (`output: "export"`,
+  `trailingSlash: true`), TypeScript strict, Tailwind CSS v4 and a minimal shadcn/ui setup,
+  TanStack Query for server data, react-hook-form + zod for forms. Features live in
+  `frontend/src/features/`; generated API types are in `frontend/src/lib/api/schema.d.ts`.
+  The build emits `frontend/.dist/` (static assets, nonce-placeholder HTML templates, RSC
+  payloads and `routes.json`), which the single app image copies to `/app/frontend-dist`.
+- **Single-origin serving:** there is no Next.js proxy, route handler or Node runtime.
+  `apps/core/spa.py` serves known route shapes from `routes.json`, maps RSC payloads, returns
+  404 for unknown paths, never falls back to the SPA for `/api`, `/healthz` or `/media`, and
+  substitutes a fresh per-response CSP nonce into the placeholder on every HTML response.
+  WhiteNoise serves `/_next/static/*` immutable. Django validates authentication, CSRF,
+  permissions and input at the edge; forwarded headers are trusted only from
+  `TRUSTED_PROXY_CIDRS` (empty by default = trust none).
 - **Backend:** Django 5.2 + Django REST Framework, apps in `backend/apps/` layered 0–11 and
   enforced by import-linter (`make layers`): `core` (0), `accounts` (1), `audit` (2),
   `projects` (3), `media` (4), `requirements`/`suppliers`/`imports` (5), `products` (6),
@@ -539,8 +530,8 @@ for releases and `make prod-boot`); production placeholders are in
 | `APP_ENV` | `production` | Selects environment behaviour; production enables the fail-closed startup gate |
 | `DJANGO_SETTINGS_MODULE` | `config.settings.production` | Django settings module |
 | `DJANGO_SECRET_KEY` | `<50+ random characters>` | Required production secret; placeholders rejected at startup |
-| `DJANGO_ALLOWED_HOSTS` | `app.example.com,backend` | Explicit allowed hosts; empty or `*` fails startup |
-| `PUBLIC_APP_URL` | `https://app.example.com` | Public frontend origin; must be `https://` in production |
+| `DJANGO_ALLOWED_HOSTS` | `app.example.com,app,localhost` | Explicit allowed hosts; empty or `*` fails startup |
+| `PUBLIC_APP_URL` | `https://app.example.com` | Public app/static-frontend origin; must be `https://` in production |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `app` / `<strong password>` / `app` | Database credentials for the `db` service; Compose builds `DATABASE_URL`. PostgreSQL also holds the Procrastinate queue and `renovation_cache` table (no Redis) |
 | `DATABASE_URL` | `postgres://app:change-me@db:5432/app` | Full database URL for non-Compose/local runs (PostgreSQL only) |
 | `DB_STATEMENT_TIMEOUT_MS` / `EMAIL_TIMEOUT` | `60000` / `20` | Worker/importer-only PostgreSQL statement timeout (ms; 0 disables) and email send timeout (seconds) |
@@ -560,15 +551,16 @@ for releases and `make prod-boot`); production placeholders are in
 | `SECURITY_EVENT_RETENTION_DAYS` | `180` | Security event retention |
 | `LOG_LEVEL` | `INFO` | Structured JSON log level |
 | `ENABLE_HSTS` | `false` | Set `true` only after HTTPS and redirects are verified |
-| `GUNICORN_WORKERS` | `3` | Backend worker count (keep within container limits) |
+| `GUNICORN_WORKERS` / `GUNICORN_THREADS` | `2` / `4` | Gunicorn `gthread` worker/thread counts (validated 1–64); keep within container limits |
+| `FRONTEND_DIST_DIR` | `/app/frontend-dist` | Exported static frontend directory served by Django (local default `frontend/.dist`) |
 | `FEATURE_URL_IMPORT` | `false` | Optional URL import, off by default |
 | `URL_IMPORT_MAX_BYTES` / `URL_IMPORT_TIMEOUT_SECONDS` | `2097152` / `10` | Explicit fetch limits when URL import is enabled |
-| `BACKEND_INTERNAL_URL` | `http://backend:8000` | Fixed backend URL used by the frontend proxy |
 | `CSRF_TRUSTED_ORIGINS` | `https://app.example.com` | Derived from `PUBLIC_APP_URL` by default; override only for another trusted HTTPS origin |
 | `APP_BIND` / `APP_PORT` | `127.0.0.1` / `8080` | Single approved web/app port (loopback default; added in Phase 3A) |
 | `ALLOW_DIRECT_EXPOSURE` | `false` | Explicit opt-in for non-loopback `APP_BIND` (`core.E013`); forces trust-nothing mode |
 | `TRUSTED_PROXY_CIDRS` | empty | Immediate proxy peer CIDRs trusted for forwarded headers; empty = trust none; never wildcard |
-| `APP_SERVICE_ROLE` | set per service | Set by Compose for each service (`backend`, `worker`, `importer`); do not override |
+| `APP_SERVICE_ROLE` | set per service | Set by Compose for each service (`app`, `worker`, `importer`); do not override |
+| `APP_TRUSTED_PROXY_CIDRS` / `TRAEFIK_TRUSTED_PROXY_CIDRS` | empty / `172.29.0.0/24` (placeholder) | Direct-edge trust-nothing default vs pinned Traefik proxy hop CIDR; never wildcard |
 | `BACKUP_DIR` | `./backups` (host scripts) | Output directory for backup bundles. Host scripts default to `./backups`; in-container/backup settings default to `<DATA_DIR>/backups` (`/data/backups` in Compose). |
 
 Production processes run `manage.py check --tag production` before starting and refuse to run
@@ -647,10 +639,12 @@ default. Contact the maintainer before redistributing or reusing the code.
 
 The consolidated release is `v1.0.0-rc2`. `compose.yaml` is the image-only release
 file (build contexts are in `compose.build.yaml`), with exactly one published
-web port on `frontend` at `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}`. `db`,
-`backend`, `worker` and `importer` publish nothing. Phase 5 GO (ADR 0046) removed
-Redis and Celery beat; the queue/cache are PostgreSQL-only (`worker` consumes
-`default`, optional `importer` consumes `imports`).
+web port on `app` at `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`. `db`,
+`worker` and `importer` publish nothing. Phase 5 GO (ADR 0046) removed Redis and
+Celery beat (the queue/cache are PostgreSQL-only: `worker` consumes `default`,
+optional `importer` consumes `imports`); Phase 6 GO (ADR 0048/0049) removed the
+Node `frontend` service/image and proxy so `app` serves the exported SPA and API
+on one origin from the single Node-free runtime image.
 
 ### One-time host directory prep (local disk only — no SMB/NFS)
 
@@ -682,7 +676,7 @@ the build overlay: `docker compose -f compose.yaml -f compose.build.yaml -f comp
 
 ### Bootstrap admin (unique per deployment — no literal secrets)
 
-On the first production start with zero users, backend `RUN_BOOTSTRAP=true`
+On the first production start with zero users, `app` `RUN_BOOTSTRAP=true`
 generates the Django secret key (if no `DJANGO_SECRET_KEY`/`DJANGO_SECRET_KEY_FILE`
 is supplied), creates `/data` layout + media marker, applies migrations and
 creates one unique admin:
@@ -697,7 +691,7 @@ atomically to that local-only file (directory 0700, file 0600, never logged,
 never overwritten, gitignored). Read them once while the file exists:
 
 ```bash
-docker compose exec backend cat /data/secrets/bootstrap/admin-credentials.txt
+docker compose exec app cat /data/secrets/bootstrap/admin-credentials.txt
 ```
 
 The first sign-in is forced to `/change-password`; every other API route returns
@@ -709,7 +703,7 @@ credentials are always generated per deployment or supplied by the operator.
 ### Secret key resolution and backup semantics
 
 `DJANGO_SECRET_KEY` wins; otherwise `DJANGO_SECRET_KEY_FILE` (0600, validated,
-missing/empty/unreadable/insecure fails closed); otherwise the backend preflight
+missing/empty/unreadable/insecure fails closed); otherwise the app preflight
 generates `/data/secrets/secret_key` (dir 0700, file 0600) before production
 checks run. Losing the key breaks HMAC email correlation/throttle keys, CSRF and
 signing; Phase 4 in-container backup bundles include the generated
@@ -721,8 +715,8 @@ excludes the key. `IMPORTER_SECRET_KEY` (or
 `IMPORTER_SECRET_KEY_FILE`) is a separate optional key for the profile-gated
 `importer` service.
 
-`RUN_BOOTSTRAP=true` applies only to `backend`/`app`; `worker` and `importer`
-never bootstrap, wait on backend health, and still run their production checks.
+`RUN_BOOTSTRAP=true` applies only to `app`; `worker` and `importer`
+never bootstrap, wait on app health, and still run their production checks.
 Rotating `DJANGO_SECRET_KEY` invalidates existing sessions and pending
 password-reset/invitation links (derived from `SECRET_KEY` + row nonce); re-issue
 them after rotation.

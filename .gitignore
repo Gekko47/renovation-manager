@@ -22,6 +22,7 @@ celerybeat.pid
 node_modules/
 .next/
 out/
+.dist/
 .turbo/
 coverage/
 *.tsbuildinfo

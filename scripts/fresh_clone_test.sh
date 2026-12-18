@@ -515,15 +515,16 @@ if ! grep -Eq '^DATABASE_URL=postgres(ql)?://' "$CLONE_DIR/.env"; then
 fi
 log "PostgreSQL-only .env verified (ADR 0041 decision 4)"
 
-log "phase 3/7: starting dev stack detached (compose.yaml + compose.dev.yaml, project $DEV_PROJECT)"
+log "phase 3/7: building frontend static export + starting dev stack detached (compose.yaml + compose.dev.yaml, project $DEV_PROJECT)"
+run_cmd make -C "$CLONE_DIR" frontend-build
 DEV_UP_ATTEMPTED=1
 run_cmd dev_compose up -d --build
 log "waiting for http://localhost:3000/healthz"
 wait_for_health "http://localhost:3000/healthz" 60 5
 
 log "phase 4/7: applying migrations and seeding fictional demo data"
-run_cmd dev_compose exec -T backend python manage.py migrate --noinput
-run_cmd dev_compose exec -T backend python manage.py seed_demo
+run_cmd dev_compose exec -T app python manage.py migrate --noinput
+run_cmd dev_compose exec -T app python manage.py seed_demo
 
 log "phase 5/7: tearing down dev stack before e2e"
 teardown_dev

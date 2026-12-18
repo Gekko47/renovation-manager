@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import type { ReactNode } from "react";
 
 import "./globals.css";
@@ -11,10 +10,7 @@ export const metadata: Metadata = {
   description: "Self-hosted renovation planning.",
 };
 
-export default async function RootLayout({ children }: { children: ReactNode }) {
-  // Reading the proxy nonce opts pages out of static prerendering so Next
-  // stamps per-request nonces on its scripts (ADR 0007 CSP nonce).
-  await headers();
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en-GB">
       <body>

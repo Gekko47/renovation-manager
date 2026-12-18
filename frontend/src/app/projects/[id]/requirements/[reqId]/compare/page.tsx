@@ -1,13 +1,12 @@
 "use client";
 
-import { use } from "react";
-
+import { useRouteParams } from "@/lib/route-params";
 import { AuthGuard } from "@/components/auth-guard";
 import { ComparisonView } from "@/features/products";
 import { ProjectShell } from "@/features/projects";
 
-export default function RequirementComparePage({ params }: { params: Promise<{ id: string; reqId: string }> }) {
-  const { id, reqId } = use(params);
+export default function RequirementComparePage() {
+  const { id, reqId } = useRouteParams();
   return (
     <AuthGuard>
       <main className="mx-auto max-w-6xl p-4 sm:p-6">

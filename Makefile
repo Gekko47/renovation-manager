@@ -1,4 +1,4 @@
-.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up coverage-backend coverage-backend-paths e2e e2e-deps schema schema-check security security-tools build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-queue test-s24 test-phase4 test-phase5 backup restore-test install-pg-client-17 backup-bundle backup-verify backup-status backup-prune restore-bundle maintenance-mode apply-import-retention finalize-pending-assets export-audit ci-backup-restore-container ci preflight doctor prod-boot release-validate release-login release-build release-scan release-push release-sign release-verify release-compose release-upload release-dry-run
+.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up coverage-backend coverage-backend-paths frontend-build e2e e2e-deps schema schema-check security security-tools build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-queue test-s24 test-phase4 test-phase5 test-phase6 backup restore-test install-pg-client-17 backup-bundle backup-verify backup-status backup-prune restore-bundle maintenance-mode apply-import-retention finalize-pending-assets export-audit ci-backup-restore-container ci preflight doctor prod-boot release-validate release-login release-build release-scan release-push release-sign release-verify release-compose release-upload release-dry-run
 
 ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 # Tool resolution (ADR 0008): PATH first (CI provisions uv + Node 24 via setup
@@ -40,7 +40,12 @@ setup: doctor
 	cd backend && $(UV) sync --frozen --python 3.13
 	cd frontend && npm ci --no-audit --no-fund
 
-up:
+frontend-build:
+	cd frontend && npm run build
+
+# Phase 6 (ADR 0048): dev stack serves the exported static frontend from Django
+# (single origin); build frontend/.dist before starting compose.dev.yaml.
+up: frontend-build
 	docker compose -f compose.yaml -f compose.build.yaml -f compose.dev.yaml up --build
 
 down:
@@ -157,8 +162,7 @@ e2e-deps:
 	fi
 
 build-images:
-	docker build --build-arg APP_VERSION="$${APP_VERSION:-v1.0.0-rc2}" -t renovation-backend:ci ./backend
-	docker build --build-arg APP_VERSION="$${APP_VERSION:-v1.0.0-rc2}" -t renovation-frontend:ci ./frontend
+	docker build --build-arg APP_VERSION="$${APP_VERSION:-v1.0.0-rc2}" -t renovation-app:ci .
 
 schema:
 	cd backend && $(UV) run python manage.py spectacular --file openapi.yaml --validate
@@ -198,6 +202,11 @@ test-queue:
 # Phase 5 targeted suites (tasks/token/heartbeat/health/cache + S23/S26/S27/S45).
 test-phase5:
 	cd backend && $(TEST_ENV) $(UV) run pytest -q tests/queue tests/security/test_s42_database_cache.py tests/security/test_s23_production_startup.py tests/security/test_s26_url_import.py tests/security/test_s27_trusted_proxy.py tests/security/test_s45_backup_retention.py apps/accounts/tests/test_password_reset.py apps/projects/tests/test_invitations.py apps/core/tests/test_health_and_envelope.py tests/infra/test_throttle_settings.py tests/infra/test_compose_render.py
+
+# Phase 6 targeted suites (SPA serving/CSP nonce S37, single-origin S20,
+# server hardening S38, health aliases).
+test-phase6:
+	cd backend && $(TEST_ENV) $(UV) run pytest -q tests/security/test_phase6_spa.py tests/security/test_phase6_s38_server_hardening.py apps/core/tests/test_health_and_envelope.py
 
 # S24 backup/restore suite; in CI with S24_REAL_POSTGRES_RESTORE=1 this runs
 # the live PostgreSQL backup -> scratch-restore -> verify_restore test too.

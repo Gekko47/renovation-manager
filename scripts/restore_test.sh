@@ -28,7 +28,7 @@
 #                    (default: ./backups)
 #   DATABASE_URL or PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE  source connection
 #   DB_MODE=local|compose (default local), COMPOSE_CMD, COMPOSE_DB_SERVICE,
-#   COMPOSE_BACKEND_SERVICE (default backend)
+#   COMPOSE_BACKEND_SERVICE (default app; legacy backend accepted)
 #   PSQL_CMD, PG_RESTORE_CMD, MANAGE_CMD (host override; precedence), PYTHON_BIN
 #                    (default backend/.venv/bin/python when present, else python3)
 #   RESTORE_TEST_SEED_IF_MISSING=1  alternative to --seed-if-missing
@@ -89,7 +89,7 @@ Options:
 
 Environment:
   SCRATCH_DB, BACKUP_DIR, DATABASE_URL or PG* variables, DB_MODE=local|compose,
-  COMPOSE_CMD, COMPOSE_DB_SERVICE, COMPOSE_BACKEND_SERVICE (default backend),
+  COMPOSE_CMD, COMPOSE_DB_SERVICE, COMPOSE_BACKEND_SERVICE (default app; legacy backend accepted),
   PSQL_CMD, PG_RESTORE_CMD, MANAGE_CMD (host override), PYTHON_BIN (default
   backend/.venv/bin/python when present, else python3). Local mode needs
   DJANGO_SETTINGS_MODULE/APP_ENV and manage.py settings; compose mode uses the

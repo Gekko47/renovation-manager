@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from django.core.exceptions import RequestDataTooBig
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import exception_handler as drf_exception_handler
@@ -26,8 +27,20 @@ def _request_id(request: Any) -> str:
 
 
 def exception_handler(exc: Exception, context: dict[str, Any]) -> Response:
-    response = drf_exception_handler(exc, context)
     request = context.get("request")
+    if isinstance(exc, RequestDataTooBig):
+        return Response(
+            {
+                "error": {
+                    "code": "payload_too_large",
+                    "message": "Payload too large.",
+                    "details": {},
+                    "request_id": _request_id(request),
+                }
+            },
+            status=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        )
+    response = drf_exception_handler(exc, context)
     if response is None:
         return Response(
             {

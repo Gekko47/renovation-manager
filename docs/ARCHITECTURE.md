@@ -1,51 +1,42 @@
 # Architecture
 
-> Current status: v1.0.0-rc1 / Phase 15 (2026-12-16) plus Consolidation Phases 2–5 (ADRs 0043–0046, 2026-12-18; Phase 5 GO replaced Celery/Redis/beat with Procrastinate + atomic DatabaseCache). The runtime and layering rules from plan §§3.1–3.3 are implemented; the diagram and layer list below reflect Phases 0–14 plus the Phase 15 hardening state, trusted-proxy model and Phase 5 PostgreSQL-only runtime. Full plan: [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md). Deployment architecture and hardening are documented in [`DEPLOYMENT.md`](DEPLOYMENT.md); network trust/exposure in [`NETWORKING.md`](NETWORKING.md); extension patterns are in [`EXTENDING.md`](EXTENDING.md).
+> Current status: v1.0.0-rc2 release-candidate work plus Consolidation Phases 2–6 (ADRs 0043–0049, 2026-12-18; Phase 5 GO replaced Celery/Redis/beat with Procrastinate + atomic DatabaseCache; Phase 6 GO moved the exported Next.js static frontend into the single Django `app` origin and removed the Node proxy/runtime). The runtime and layering rules from plan §§3.1–3.3 are implemented; the diagram and layer list below reflect Phases 0–14 plus the Phase 15 hardening state, trusted-proxy model, Phase 5 PostgreSQL-only runtime and Phase 6 single-origin static export. Full plan: [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md). Deployment architecture and hardening are documented in [`DEPLOYMENT.md`](DEPLOYMENT.md); network trust/exposure in [`NETWORKING.md`](NETWORKING.md); extension patterns are in [`EXTENDING.md`](EXTENDING.md).
 
 ## 3.1 Runtime components
 
 ```text
-Browser ──HTTPS──> [operator's reverse proxy — outside this repository]
+Browser ──HTTPS──> [operator's reverse proxy or direct edge]
                           │
                           ▼
-                    frontend (Next.js :3000)
-                          │  same-origin /api/v1/* proxied to a fixed internal URL
-                          ▼
-                    backend (Django + gunicorn :8000) ──> db (PostgreSQL)
-                          │                          ├─ Procrastinate queue schema
-                          │                          └─ DatabaseCache (renovation_cache)
+                    app (Django + gunicorn :8000)
+                    ├─ REST API /api/v1/*
+                    ├─ exported Next.js static SPA (HTML/RSC/static via WhiteNoise)
+                    ├─ Procrastinate queue schema
+                    └─ DatabaseCache (renovation_cache)
+                          │
+                          ├──> db (PostgreSQL)
                           │
                     worker (Procrastinate worker, queue `default`) ──> external clamd (optional; no bundled service)
                     importer (Procrastinate worker, queue `imports`; optional profile `imports`)
                                     ──> non-internal `egress` network
 
-Private media volume: mounted into backend and worker only.
+Private media volume: mounted into app and worker only.
 ```
 
-Only `frontend` may ever join an external proxy network. `backend`, `worker`, `db` stay on the private (internal) Compose network. `importer` (Compose profile `imports`, queue `imports`, optional URL import per ADR 0027) is the sole service that also joins the non-internal `egress` network; it is off unless the profile is started, has no media volume and no published ports, and the default `worker` consumes only the `default` queue so it never consumes `imports` tasks. Redis and Celery beat are removed on Phase 5 GO (ADR 0046); periodic schedules are registered with Procrastinate and run through the worker.
+Only `app` owns the single published port (`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`) and may join an external proxy network (Traefik overlay). `worker` and `db` stay on the private (internal) Compose network. `importer` (Compose profile `imports`, queue `imports`, optional URL import per ADR 0027) is the sole service that also joins the non-internal `egress` network; it is off unless the profile is started, has no media volume and no published ports, and the default `worker` consumes only the `default` queue so it never consumes `imports` tasks. Redis and Celery beat are removed on Phase 5 GO (ADR 0046); periodic schedules are registered with Procrastinate and run through the worker. Phase 6 GO (ADR 0048/0049) removed the Node `frontend` service/image, the Next.js proxy/route handlers and all Node runtime from the app image; the static frontend is exported at image build time.
 
-## 3.2 Frontend-to-backend request flow
+## 3.2 Single-origin request flow
 
-The browser only talks to the frontend origin. The frontend forwards API calls using a Next.js Route Handler at `frontend/src/app/api/[...path]/route.ts` (not `rewrites`, because the backend URL must be read at runtime, not baked in at build time).
+The browser talks only to the app origin. Django serves both the exported Next.js static build and the `/api/v1/…` API on that single origin (`apps/core/spa.py`, `apps/core/middleware.py`, `config/urls.py`); there is no Next.js proxy, route handler or `headers()` in production or dev.
 
-The handler must:
-
-- Forward **only** paths that start with `/api/v1/`. Reject anything else (404), including paths containing `..`, encoded dots or encoded slashes.
-- Send requests to `BACKEND_INTERNAL_URL` (environment variable, validated at startup). Never build the destination from request data.
-- Support `GET`, `POST`, `PATCH`, `DELETE`. Stream request and response bodies (`duplex: "half"`), set `redirect: "manual"`.
-- **Allowlist request headers:** `accept`, `accept-language`, `content-type`, `content-length`, `cookie`, `x-csrftoken`, `idempotency-key`, `if-none-match`. Drop everything else, including `host`, `x-forwarded-*` and hop-by-hop headers.
-- Add `X-Request-ID` (generated), `X-Forwarded-Proto` and `X-Forwarded-Host` derived from `PUBLIC_APP_URL` (never from incoming headers). **Never forward inbound `X-Forwarded-For`** (ADR 0043 NO-GO: the Next.js 16 route handler cannot obtain the real TCP peer).
-- **Allowlist response headers:** `content-type`, `content-length`, `content-disposition`, `cache-control`, `etag`, `set-cookie`, `retry-after`, `x-request-id`. Drop the rest.
-- Reject request bodies larger than `UPLOAD_MAX_BYTES` + 1 MiB with 413 before forwarding. Use a 30 s timeout, or 120 s for upload and export paths.
-- Expose its own health route at `/healthz` (outside `/api`).
-
-The backend validates authentication, CSRF, permissions and input independently of the proxy. Django settings that make this work behind the proxy (all in section 12.3):
-
-- `CSRF_TRUSTED_ORIGINS` includes the origin of `PUBLIC_APP_URL`.
-- `SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")` in production only, safe because untrusted forwarded headers are stripped first.
-- `ALLOWED_HOSTS` contains the public host and the internal backend service name.
-- `apps.core.trusted_proxy.TrustedProxyMiddleware` is first in `MIDDLEWARE`: it trusts forwarded headers only from peers in `TRUSTED_PROXY_CIDRS` (default empty = trust none), resolves `request.client_ip`, and deletes unused forwarded headers. `ALLOW_DIRECT_EXPOSURE=true` forces trust-nothing mode; `core.E013` rejects non-loopback `APP_BIND` without it.
-- DRF default and scoped throttles (`apps/core/throttling.py`) and account IP throttles use `request.client_ip`; `NUM_PROXIES`/`TRUSTED_PROXY_COUNT` are gone. See [`NETWORKING.md`](NETWORKING.md).
+- **Static build pipeline (`frontend/`):** `next build` exports static HTML with `output: "export"` and `trailingSlash: true`; server `layout.tsx` files provide `generateStaticParams` placeholders `_` for every dynamic segment. `scripts/generate-routes.mjs` emits `routes.json` from the shared `frontend/src/lib/route-table.json` and validates exported templates; `scripts/inject-nonce-placeholder.mjs` tags every `<script>` and `<link rel="preload" as="script">` with `__CSP_NONCE__` and fails if a script cannot be tagged; `scripts/prepare-dist.mjs` separates `static/`, `templates/`, `rsc/` and `routes.json` into `frontend/.dist/` and fails if an HTML template lacks the placeholder.
+- **Serving rules:** `apps/core/spa.py` serves only known `routes.json` shapes, maps Next RSC payload requests (including real filenames containing `$d$id`/`$d$reqId`) through the route table to the placeholder directory, returns 404 for unknown paths, and never falls back to the SPA shell for `/api/`, `/healthz`, `/api/v1/health/*` or `/media/`. Non-GET/HEAD requests get a 405 envelope. WhiteNoise serves `/_next/static/*` with immutable caching; HTML is `Cache-Control: no-store`.
+- **CSP and headers:** every HTML response substitutes a fresh per-response nonce into the placeholder and sends `script-src 'self' 'nonce-…' 'strict-dynamic'` (no `unsafe-inline` in script-src), `Permissions-Policy: camera=(self)`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and HSTS when enabled. An exported script or script-preload link without the placeholder fails the build/tests (S37).
+- **Request hardening (S20/S38):** `PathSafetyMiddleware` rejects encoded traversal, backslash and double-slash paths (404); `RequestBodyLimitMiddleware` rejects Content-Length above `MAX_REQUEST_BODY_BYTES` with a 413 `payload_too_large` envelope before parsing; `DATA_UPLOAD_MAX_MEMORY_SIZE` matches the cap and `RequestDataTooBig` maps to the same envelope. Gunicorn (`backend/gunicorn.conf.py`) runs `gthread`, 2 workers × 4 threads, 120 s timeout, 30 s graceful timeout, 5 s keepalive, request line/field/size limits and `worker_tmp_dir=/dev/shm`; `GUNICORN_WORKERS`/`GUNICORN_THREADS` are validated overrides. Worker/importer retain the PostgreSQL `DB_STATEMENT_TIMEOUT_MS`; URL-import fetch deadlines stay in `safe_http.py`. Reverse-proxy body/timeout limits must be configured above these app values.
+- **Health:** `/api/v1/health/live` and `/healthz` report liveness (same JSON payload); `/api/v1/health/ready` checks DB, pending migrations and the production media marker; `/health/ready` is deliberately absent.
+- **Trust:** `apps.core.trusted_proxy.TrustedProxyMiddleware` is first in `MIDDLEWARE`: it trusts forwarded headers only from peers in `TRUSTED_PROXY_CIDRS` (default empty = trust none), resolves `request.client_ip`, and deletes unused forwarded headers. `ALLOW_DIRECT_EXPOSURE=true` forces trust-nothing mode; `core.E013` rejects non-loopback `APP_BIND` without it. `CSRF_TRUSTED_ORIGINS` includes the `PUBLIC_APP_URL` origin; `SECURE_PROXY_SSL_HEADER` applies only behind a pinned trusted proxy; `ALLOWED_HOSTS` contains the public host and `app`.
+- **Throttles:** DRF default/scoped throttles (`apps/core/throttling.py`) and account IP throttles use `request.client_ip`; `NUM_PROXIES`/`TRUSTED_PROXY_COUNT` are gone. See [`NETWORKING.md`](NETWORKING.md).
+- **Dev/e2e:** `make up` builds `frontend/.dist` first and Django serves it on `http://localhost:3000`; Playwright e2e runs single-origin against the same served build on `http://localhost:3000`.
 
 ## 3.3 Backend layering rules
 
@@ -80,7 +71,9 @@ Rules:
 - `media.AssetLink` uses a constrained `target_type` + `target_id` pair precisely so `media` can stay below the apps it serves (section 4.4).
 - No signals for business logic. Side effects are explicit service calls.
 
-## Implemented layers (Phases 2–14; current Phase 15 release candidate)
+## Implemented layers (historical Phases 2–14 notes; current runtime rules in §§3.1–3.2)
+
+> Historical phase notes below describe the original product Phases 2–14. References to `src/proxy.ts`, proxy S20 tests or Next.js headers/CSP in the Phase 4/13 notes are pre-consolidation history: consolidation Phase 6 (ADR 0048/0049) removed the Next.js proxy and routes; Django now serves the SPA and sets CSP/security headers.
 
 - Layer 2 `audit` and layer 3 `projects` are implemented and registered in `backend/.importlinter` (`projects (3) > audit (2) > accounts (1) > core (0)`). Later phases added layers 4–11 and strict sub-layers as recorded below; the current contract state is 2 kept, 0 broken (`phase14-layers`, `phase14-imports-independence`).
 - Phase 7 adds layer 7 `visits` at its nominal layer (SupplierVisit/VisitAction, no workflow; ADR 0020). Single contract now `dashboard (11) > visits (7) > products (6) > requirements (5) > suppliers (5 sub-layer) > media (4) > projects (3) > audit (2) > accounts (1) > core (0)`, 1 contract kept. `visits` registers the `supplier_visit` media target from `AppConfig.ready()` (internal + non-archived only; external fail-closed). Frontend: `features/visits/` behind thin routes `/projects/[id]/visits` and `/projects/[id]/visits/[vid]`, plus log-a-visit shortcuts on supplier and option detail pages; UI gated on `internal.view`/`catalog.write`.
@@ -88,7 +81,7 @@ Rules:
 - **`option_counts` lazy-lookup mechanism (ADR B3):** the requirement representation carries per-status option counts, but `requirements` (layer 5) must never import `products` (layer 6). The requirements selectors therefore resolve the model lazily via the app registry — `apps.get_model("products", "ProductOption")` inside a guarded `try/except LookupError` — and annotate one grouped query over the requirement queryset (no N+1; external members get approved-only counts, drafts/archived excluded). The same guarded-lookup pattern is used by the project currency-lock probe (`apps.get_model("products", "OfferPrice")`). Rule: a lower layer may *probe* a higher layer's model through the registry when the higher app is installed, but must never import it; absence degrades to zero counts / unlocked currency, never an error.
 - Phase 5 adds `suppliers` as a strict sub-layer between `requirements` and `media` (Supplier/SupplierBranch, archive-guard registry stub, `supplier` media target registered from `suppliers.ready()` with an internal-and-not-archived visibility hook; ADR 0018). Single contract now `dashboard (11) > requirements (5) > suppliers (5 sub-layer) > media (4) > projects (3) > audit (2) > accounts (1) > core (0)`. Frontend: `features/suppliers/` (generated types, TanStack Query, zod) behind thin routes `/projects/[id]/suppliers` and `/projects/[id]/suppliers/[sid]`; the project-shell Suppliers link and all supplier UI are gated on `internal.view` (writes on `catalog.write`), and supplier detail reuses the media `PhotoGallery`/`AssetUploader` with `target_type=supplier`.
 - Frontend feature import cycle (accepted, ADR 0018 addendum): `features/media` (`files-library.tsx`) imports `useSuppliers` from `features/suppliers`, while `features/suppliers` imports `AssetUploader`/`PhotoGallery`/`useAssetsForTarget` from `features/media` — a media↔suppliers cycle mirroring the pre-existing media↔requirements cycle. Accepted deliberately: both directions go through the features' public `index.ts` surfaces, no module-initialisation order dependency has been observed (unit + e2e green), and a restructure (e.g. moving the files-library supplier picker into the suppliers feature) is higher-risk than the cycle. Revisit only if a cycle-related failure appears.
-- Phase 4 adds layer 4 `media` (MediaAsset/AssetLink, `targets.py` registry resolved lazily via `apps.get_model` with owning-app visibility hooks registered from `AppConfig.ready()` — `requirements` registers `room`/`requirement` in Phase 4; `PrivateFileSystemStorage` via the Django storage API only; image-only magic-byte detection, quarantine, explicit `SCAN_BACKEND` (`none`/optional external `clamav`/dev-test `eicar_stub` fail-closed), sandboxed decode/re-encode/thumbnails stripping EXIF/GPS, authorised content serving with safe headers/CORP, purge/stale periodic tasks). Single contract now `dashboard (11) > requirements (5) > media (4) > projects (3) > audit (2) > accounts (1) > core (0)`.
+- Historical Phase 4 note: adds layer 4 `media` (MediaAsset/AssetLink, `targets.py` registry resolved lazily via `apps.get_model` with owning-app visibility hooks registered from `AppConfig.ready()` — `requirements` registers `room`/`requirement` in Phase 4; `PrivateFileSystemStorage` via the Django storage API only; image-only magic-byte detection, quarantine, explicit `SCAN_BACKEND` (`none`/optional external `clamav`/dev-test `eicar_stub` fail-closed), sandboxed decode/re-encode/thumbnails stripping EXIF/GPS, authorised content serving with safe headers/CORP, purge/stale periodic tasks). Single contract now `dashboard (11) > requirements (5) > media (4) > projects (3) > audit (2) > accounts (1) > core (0)`.
 - Phase 3 adds layer 5 `requirements` (Category/Room/Requirement/RequirementStatusEvent, `workflow.py` transition table + archive-guard registry, Appendix B seeding hook + backfill migration) and layer 11 `dashboard` (read-only, no models; imports requirements/projects/audit selectors only). Single contract now `dashboard (11) > requirements (5) > projects (3) > audit (2) > accounts (1) > core (0)`.
 - Request flow for project-owned resources: URL `/api/v1/projects/{pid}/…` → `ProjectScopedViewSet` (`projects/scoping.py`) resolves the project and the caller's active `Membership` from the DB on every request → the viewset's declared `capability_map` (action → capability in `projects/capabilities.py`; a missing entry is a system-check error via `projects/checks.py`) gates the action → querysets come from `selectors.visible_to(member)` → views call services only; services perform writes in `transaction.atomic()` and call `audit.record()` in the same transaction.
 - Error policy (§5.3): anonymous → 401; no active membership / wrong project / hidden-from-role → 404; visible but lacking the capability → 403. Malformed UUIDs return the 404 `not_found` envelope, never 500.
@@ -97,7 +90,7 @@ Rules:
 
 - Phase 8 adds layer 7 sub-layers `decisions > comments > visits` (ADR 0021 B1): `Decision` (5-state workflow in `decisions/workflow.py`, partial uniques, lock order requirement → decision → option) and `Comment` (exactly-one-target CHECK). Single contract now `dashboard (11) > decisions (7) > comments (7 sub-layer) > visits (7) > products (6) > requirements (5) > suppliers (5 sub-layer) > media (4) > projects (3) > audit (2) > accounts (1) > core (0)`, 1 contract kept. System-only status transitions live in the owning apps (`set_option_status_system`, `set_requirement_status_system`, ADR 0021 B2); cross-app hooks/guards are registries in the owning app's `workflow.py` (option reject/archive hooks, requirement archive/update guards, `decision_in_use` seam defaulting False until Phase 9), registered from `DecisionsConfig.ready()`. The unified requirement timeline (`GET …/requirements/{id}/history/`) is owned by `decisions` (decisions URLs precede requirements in `config/urls.py`). Frontend: `features/decisions/` + `features/comments/` (Decision section + comment threads on requirement detail, option comment thread on option detail; external members fire no decisions query).
 - Phase 12 adds no app or layer (ADR 0025): external access is an extension of layer 3 `projects` (expiry-noting daily task in `projects/tasks.py`, `Membership.expired_noted_at` dedupe marker, last-owner invariant in `services.py` with project-row locking for concurrent owner changes), the unified S05 sweep in `backend/tests/security/test_s05_full_sweep.py`, and builder-portal navigation/labelling in `features/projects/`. `MembershipSerializer` redacts member identity for external actors and fails closed without a matching member context; `issued_by_name` on shared revisions is shareable document attribution.
-- Phase 13 adds no app, layer or migration (ADR 0026): layer 6 `products` gains `complete_option()` (atomic row lock; requirement-only payload; clears `is_draft`; keeps `candidate`) plus the `complete` POST action and `Post /options/{id}/complete/` URL, and `CompleteOptionSerializer`; layer 4 `media` gains `MediaAssetFilterSet` with a declared `unassigned` method filter that composes the existing `visible_to` queryset (including external visibility, `schedule_export` and deleted exclusions) without importing any higher layer. Frontend adds the thin `/projects/[id]/capture` route composing `CaptureFlow` and `BarcodeField` in `features/products/components/` (native `BarcodeDetector` progressive fallback to lazily-imported `barcode-detector`, camera on tap only, upload retry reusing `uploadAssetXhr`, draft list with Resume), Capture nav gated on `catalog.write`, `Permissions-Policy: camera=(self)` in `src/proxy.ts`, and the "Unassigned only" toggle in the Files library.
+- Historical Phase 13 note: adds no app, layer or migration (ADR 0026): layer 6 `products` gains `complete_option()` (atomic row lock; requirement-only payload; clears `is_draft`; keeps `candidate`) plus the `complete` POST action and `Post /options/{id}/complete/` URL, and `CompleteOptionSerializer`; layer 4 `media` gains `MediaAssetFilterSet` with a declared `unassigned` method filter that composes the existing `visible_to` queryset (including external visibility, `schedule_export` and deleted exclusions) without importing any higher layer. Frontend adds the thin `/projects/[id]/capture` route composing `CaptureFlow` and `BarcodeField` in `features/products/components/` (native `BarcodeDetector` progressive fallback to lazily-imported `barcode-detector`, camera on tap only, upload retry reusing `uploadAssetXhr`, draft list with Resume), Capture nav gated on `catalog.write`, and the "Unassigned only" toggle in the Files library. `Permissions-Policy: camera=(self)` is now set by Django on SPA responses (consolidation Phase 6 removed `frontend/src/proxy.ts`).
 - Phase 14 adds layer 5 sub-layer `imports` (ADR 0027, off by default): standalone `ImportJob` (project FK, no FK to `ProductOption`; `imports` never imports `products`), `safe_http.py` SSRF-safe stdlib client (validation and connect inside the socket-creation hook, pinned validated IP, TLS against the original IDNA hostname, one monotonic 10 s deadline across DNS/connect/non-blocking TLS handshake/send/headers/body), suggestions-only `extraction.py`, fail-closed views (`FEATURE_URL_IMPORT` default false; `catalog.write`; imports throttle 20/hour on POST only), and `importer` (Compose profile `imports`, Procrastinate queue `imports`, private + non-internal `egress` networks, no media volume/ports; default `worker` consumes only `default`). `.importlinter` holds 2 contracts: `phase14-layers` (`imports` sub-layer between `suppliers` and `media`) and `phase14-imports-independence` (`requirements`/`suppliers` same layer must not import `imports`). Frontend: `features/imports/` panel in `OptionForm` with per-field "Use this" (no auto-save/overwrite) and polling that stops on terminal/error.
 
 ## Consolidation Phase 3 architecture notes
@@ -190,3 +183,37 @@ Rules:
 - **Removed:** `redis`/`beat` services, `celery`/`redis` dependencies,
   `config/celery.py`, `CELERY_*`/`REDIS_URL`/`REDIS_HEALTH_REQUIRED`, `core.E006`
   and Redis readiness/CI service entries. No new published port or network.
+
+## Consolidation Phase 6 architecture notes (ADR 0048/0049)
+
+- **Frontend static export:** `frontend/next.config.ts` uses static export;
+  `frontend/src/lib/route-table.json` and `route-params.ts` replace Next params
+  (`useRouteParams`), the 9 dynamic-segment `layout.tsx` files return `_`
+  placeholders, and the build scripts generate `routes.json`, inject
+  `__CSP_NONCE__` into `<script>` and script-preload `<link>` tags, and
+  separate `static/`, `templates/`, `rsc/` and `routes.json` into
+  gitignored `frontend/.dist/`. The Next proxy, route handlers and `headers()`
+  are removed.
+- **Django serving:** `backend/apps/core/spa.py` validates/serves only manifest
+  route shapes with fresh per-response nonce substitution, security headers,
+  no-store HTML, RSC payload mapping (including `$d$id` filenames) and strict
+  `/api`/`/healthz`/`/media`/`/_next/static` boundaries; `WhiteNoise 6.12.0`
+  serves immutable static assets. `/healthz` is a Django liveness alias for
+  `/api/v1/health/live`; `/health/ready` does not exist.
+- **Hardening:** `PathSafetyMiddleware` + `RequestBodyLimitMiddleware` (413
+  before parse, aligned `DATA_UPLOAD_MAX_MEMORY_SIZE`/`RequestDataTooBig`
+  mapping) and `backend/gunicorn.conf.py` (`gthread`, 2×4, timeouts, request
+  limits, `/dev/shm` tmpdir, validated worker/thread env overrides). S20 is
+  retargeted from the removed Node proxy; S37/S38 named tests cover nonce and
+  request limits; `.roo/rules/05-frontend-api-testing.md` amended atomically.
+- **Single image and service rename:** root `Dockerfile` builds the static
+  frontend in a Node stage and copies only `.dist` into the Python runtime
+  (`/app/frontend-dist`), which fails the build if `node`/`npm` is present.
+  `backend/Dockerfile` and `frontend/Dockerfile` are removed. Compose services
+  are `db`, `app`, `worker`, `importer`; the single published port is on `app`
+  (`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`). Traefik clears the base
+  port via `!reset []`, routes to 8000 and pins `TRUSTED_PROXY_CIDRS`. Dev and
+  e2e build `frontend/.dist` and publish `127.0.0.1:3000:8000`.
+- **Tooling:** release/security/prod-boot/backup scripts operate on the single
+  `APP_IMAGE`/`app` service (legacy `backend` backup alias maps to `app`).
+  Generated `.dist`/`out` directories are excluded from lint/security scans.

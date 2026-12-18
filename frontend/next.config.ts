@@ -1,19 +1,12 @@
 import type { NextConfig } from "next";
 
-const securityHeaders = [
-  { key: "X-Content-Type-Options", value: "nosniff" },
-  { key: "Referrer-Policy", value: "same-origin" },
-  { key: "Permissions-Policy", value: "camera=(self)" },
-];
-
+// Phase 6A/6B (ADR 0048): the frontend is a static export served by Django on
+// the single origin. Security headers and CSP nonces are set by Django; the
+// build pipeline injects the CSP nonce placeholder into exported HTML.
 const nextConfig: NextConfig = {
-  output: "standalone",
-  // API route handlers must keep Django's trailing-slash URLs without a
-  // Next 308 -> Django 301 redirect loop (Phase 1 e2e finding).
+  output: "export",
   trailingSlash: true,
-  async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
-  },
+  images: { unoptimized: true },
 };
 
 export default nextConfig;

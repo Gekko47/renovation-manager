@@ -1,17 +1,17 @@
-# Traefik overlay (Phase 3A, ADR 0041 decision 3). Requires Compose >= 2.24
-# for `!reset`/`!override`. The overlay clears the single base published port
-# so the web entry point is reached only through the external proxy network.
+# Traefik overlay (Phase 3A/6B, ADR 0041 decision 3, ADR 0048). Requires
+# Compose >= 2.24 for `!reset`/`!override`. The overlay clears the single base
+# published port so the app entry point is reached only through the external
+# proxy network.
 #
-# Pinned proxy hop: frontend trusts forwarded headers only from the Traefik
+# Pinned proxy hop: the app trusts forwarded headers only from the Traefik
 # proxy network CIDR (set TRAEFIK_TRUSTED_PROXY_CIDRS to your proxy subnet;
-# never 0.0.0.0/0 or ::/0). Backend still trusts only the pinned frontend
-# private subnet (RIGHT-to-left walk in apps/core/trusted_proxy.py).
+# never 0.0.0.0/0 or ::/0). The direct-edge default is trust-nothing.
 #
 # Security-headers example labels are included below; configure the proxy body
 # limit/buffering (maxRequestBodyBytes >= UPLOAD_MAX_BYTES, default 26 MiB) at
 # the proxy so streaming uploads and 413 rejections behave as documented.
 services:
-  frontend:
+  app:
     ports: !reset []
     networks:
       private: {}
@@ -25,7 +25,7 @@ services:
       - "traefik.http.routers.${PROXY_ROUTER_NAME:-renovation-manager}.entrypoints=${PROXY_ENTRYPOINT:-websecure}"
       - "traefik.http.routers.${PROXY_ROUTER_NAME:-renovation-manager}.tls.certresolver=${PROXY_CERT_RESOLVER:-letsencrypt}"
       - "traefik.http.routers.${PROXY_ROUTER_NAME:-renovation-manager}.middlewares=${PROXY_ROUTER_NAME:-renovation-manager}-security@docker"
-      - "traefik.http.services.${PROXY_ROUTER_NAME:-renovation-manager}.loadbalancer.server.port=3000"
+      - "traefik.http.services.${PROXY_ROUTER_NAME:-renovation-manager}.loadbalancer.server.port=8000"
       # Security headers example middleware.
       - "traefik.http.middlewares.${PROXY_ROUTER_NAME:-renovation-manager}-security.headers.stsSeconds=31536000"
       - "traefik.http.middlewares.${PROXY_ROUTER_NAME:-renovation-manager}-security.headers.contentTypeNosniff=true"

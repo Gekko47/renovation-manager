@@ -1,9 +1,12 @@
-"""Health endpoints (ADR 0003, ADR 0029, ADR 0046): readiness checks the DB,
-pending migrations and the production media storage marker (no Redis)."""
+"""Health endpoints (ADR 0003, ADR 0029, ADR 0046, ADR 0048): readiness checks
+the DB, pending migrations and the production media storage marker (no Redis).
+The canonical liveness/readiness endpoints are /api/v1/health/live and
+/api/v1/health/ready; /healthz is a Django liveness JSON alias."""
 
 from django.conf import settings
 from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
+from django.http import HttpRequest, JsonResponse
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -33,6 +36,12 @@ def _migrations_ok() -> bool:
 
 def _live_response() -> Response:
     return Response({"status": "ok"}, status=status.HTTP_200_OK)
+
+
+def healthz_live(request: HttpRequest) -> JsonResponse:
+    """Liveness alias on /healthz (same JSON/status as /api/v1/health/live)."""
+    del request
+    return JsonResponse({"status": "ok"}, status=200)
 
 
 @extend_schema(responses={200: HealthSerializer}, auth=[])

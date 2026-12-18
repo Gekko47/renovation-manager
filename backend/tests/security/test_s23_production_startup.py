@@ -568,12 +568,15 @@ def test_s23_entrypoint_leaves_dev_and_test_startup_unaffected(
 
 
 def test_s23_dockerfile_uses_startup_entrypoint() -> None:
-    dockerfile = (BACKEND_DIR / "Dockerfile").read_text()
-    assert "COPY entrypoint.sh" in dockerfile
+    # Phase 6B (ADR 0048): single root Dockerfile.
+    dockerfile = (BACKEND_DIR.parent / "Dockerfile").read_text()
+    assert "COPY backend/entrypoint.sh ./entrypoint.sh" in dockerfile
     assert 'ENTRYPOINT ["/app/entrypoint.sh"]' in dockerfile
     assert "ghcr.io/astral-sh/uv:0.13.15" in dockerfile
-    assert "GUNICORN_WORKERS" in dockerfile
-    assert "--workers" in dockerfile
+    assert "gunicorn.conf.py" in dockerfile
+    assert "--config" in dockerfile
+    gunicorn = (BACKEND_DIR / "gunicorn.conf.py").read_text()
+    assert "GUNICORN_WORKERS" in gunicorn
     assert os.access(ENTRYPOINT, os.X_OK)
     script = ENTRYPOINT.read_text()
     assert "APP_ENV:-" in script and "production" in script

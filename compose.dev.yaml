@@ -1,5 +1,8 @@
 # Dev override: localhost-only ports, source mounts, Mailpit (plan 12.1).
 # Layer with: docker compose -f compose.yaml -f compose.build.yaml -f compose.dev.yaml
+# Phase 6 (ADR 0048): no Node frontend service or proxy; Django serves the
+# exported static frontend on the single origin (make up builds frontend/.dist
+# first and mounts it read-only at /app/frontend-dist).
 # Dev/test use named volumes for /data and postgres data so local runs need no
 # host chown; the release compose.yaml keeps the operator-owned bind mounts.
 services:
@@ -11,8 +14,9 @@ services:
       - type: volume
         source: dev-pgdata
         target: /var/lib/postgresql/data
-  backend:
-    ports: ["127.0.0.1:8000:8000"]
+  app:
+    # Local UI on http://localhost:3000 served by Django (single origin).
+    ports: !override ["127.0.0.1:3000:8000"]
     environment:
       APP_ENV: development
       DJANGO_SETTINGS_MODULE: config.settings.development
@@ -21,12 +25,20 @@ services:
       SCAN_BACKEND: eicar_stub
       EMAIL_HOST: mailpit
       EMAIL_PORT: "1025"
+      PUBLIC_APP_URL: http://localhost:3000
+      TRUSTED_PROXY_CIDRS: ""
+      FRONTEND_DIST_DIR: /app/frontend-dist
     volumes:
       - type: bind
         source: ./backend
         target: /app
         bind: { create_host_path: false }
       - /app/.venv
+      - type: bind
+        source: ./frontend/.dist
+        target: /app/frontend-dist
+        read_only: true
+        bind: { create_host_path: false }
       - type: volume
         source: dev-data
         target: /data
@@ -62,25 +74,6 @@ services:
         bind: { create_host_path: false }
       - /app/.venv
     read_only: false
-  frontend:
-    build:
-      target: dev
-    # Dev only: match host dev uid so bind-mounted source (next-env.d.ts,
-    # .next) is writable; adjust locally if your uid differs. Prod stays 10001.
-    user: "1000:1000"
-    ports: !override ["127.0.0.1:3000:3000"]
-    environment:
-      BACKEND_INTERNAL_URL: http://backend:8000
-      PUBLIC_APP_URL: http://localhost:3000
-    volumes:
-      - type: bind
-        source: ./frontend
-        target: /app
-        bind: { create_host_path: false }
-      - /app/node_modules
-      - /app/.next
-    read_only: false
-    command: ["npm", "run", "dev"]
   mailpit:
     image: axllent/mailpit:v1.27.1@sha256:986b14ff7b253e62883ea19fd3112806f116e5e2f221e03f12fb81c7312ff532
     ports: ["127.0.0.1:8025:8025", "127.0.0.1:1025:1025"]

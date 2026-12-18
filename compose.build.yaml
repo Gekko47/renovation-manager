@@ -1,11 +1,10 @@
-# Build contexts (Phase 3A): the release compose.yaml is image-only. Dev,
-# test, e2e and CI layer this file to build the services locally.
+# Build contexts (Phase 3A/6B): the release compose.yaml is image-only. Dev,
+# test, e2e and CI layer this file to build services locally from the single
+# root multi-stage Dockerfile (Node static export -> Python Django runtime).
 services:
-  backend:
-    build: { context: ./backend }
+  app:
+    build: { context: ., dockerfile: Dockerfile }
   worker:
-    build: { context: ./backend }
+    build: { context: ., dockerfile: Dockerfile }
   importer:
-    build: { context: ./backend }
-  frontend:
-    build: { context: ./frontend }
+    build: { context: ., dockerfile: Dockerfile }

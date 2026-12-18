@@ -1,13 +1,13 @@
 # Testing
 
-> Current status: v1.0.0-rc1 / Phase 15 (2026-12-16) plus Consolidation Phases 0–5 (ADRs 0041–0046, 2026-12-18). The plan §13 strategy is implemented and
+> Current status: v1.0.0-rc2 release-candidate work plus Consolidation Phases 0–6 (ADRs 0041–0049, 2026-12-18; Phase 6 GO added S37/S38, retargeted S20 and removed the frontend proxy/Node runtime). The plan §13 strategy is implemented and
 > coverage gates from ADR 0028 are enforced. The final Phase 15 test pyramid, commands,
 > observed metrics, integration caveats, query-count convention, axe/keyboard coverage and
 > fresh-clone instructions are below; later sections preserve the historical per-phase test
 > additions and review evidence. See [`PROGRESS.md`](PROGRESS.md) for the release-candidate
 > verification record.
 >
-> Consolidation Phase 0 (ADR 0041 decision 4, 2026-12-17): the consolidated target is PostgreSQL-only. Local backend tests use `make test-db-up`; the ADR 0005 SQLite fallback is superseded for consolidation. Historical observations below that mention the SQLite local fallback are retained as phase history only. Consolidation Phase 5 GO (ADR 0046, 2026-12-18) replaced Celery/Redis/beat with Procrastinate and PostgreSQL `AtomicDatabaseCache`; queue/cache/S42 tests run with `make test-queue` and `make test-phase5`.
+> Consolidation Phase 0 (ADR 0041 decision 4, 2026-12-17): the consolidated target is PostgreSQL-only. Local backend tests use `make test-db-up`; the ADR 0005 SQLite fallback is superseded for consolidation. Historical observations below that mention the SQLite local fallback are retained as phase history only. Consolidation Phase 5 GO (ADR 0046, 2026-12-18) replaced Celery/Redis/beat with Procrastinate and PostgreSQL `AtomicDatabaseCache`; queue/cache/S42 tests run with `make test-queue` and `make test-phase5`. Consolidation Phase 6 GO (ADR 0048/0049, 2026-12-18) removed the Next.js proxy/route handlers and Node frontend runtime; `make test-phase6` covers single-origin SPA/CSP/S20 and S37/S38, and `make e2e` runs single-origin against `http://localhost:3000`.
 
 # 13. Testing strategy
 
@@ -15,7 +15,7 @@
 |---|---|---|
 | Unit | pytest | models, constraints, services, money, workflows (table-driven), csv_safe |
 | API | pytest + DRF test client | auth, permissions, validation, error envelope, pagination, idempotency |
-| Security | pytest (`security` marker) | register S01–S36 plus S42–S45 (S27 trusted proxy, S28–S31 Phase 1B, S32–S36 release/local mode, S42 DatabaseCache/throttles, S43–S45 backup/restore/retention) |
+| Security | pytest (`security` marker) | register S01–S38 plus S42–S45 (S27 trusted proxy, S28–S31 Phase 1B, S32–S36 release/local mode, S37 CSP nonce, S38 request limits, S42 DatabaseCache/throttles, S43–S45 backup/restore/retention) |
 | Integration | pytest (`integration` marker) + `tests/queue` | PostgreSQL triggers/locks, Procrastinate queue schema/isolation/retry/heartbeat, DatabaseCache atomic throttle concurrency, optional external ClamAV |
 | Infra | pytest (`backend/tests/infra`) | `docker compose config --format json` assertions (S22), startup checks (S23) |
 | Frontend unit | Vitest + Testing Library | forms, components, `lib/money.ts` formatting, capability gating |
@@ -35,9 +35,9 @@ Standards:
 | Layer | Tooling | What it covers |
 |---|---|---|
 | Backend unit/API | pytest + DRF test client (Django 5.2 + DRF 3.18.3) | models, constraints, services, money/tax (`core/money.py`), table-driven workflows, auth, permissions, validation, error envelope, pagination, idempotency, audit metadata, `csv_safe`, operator commands |
-| Backend security | pytest (`backend/tests/security/`, app `tests/`) | S01–S36 plus S42–S45 named tests (40/40 mapped by `scripts/check_register.py`), permission matrix (every project route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired), visibility guard introspection, S05 full sweep, S23 startup/check tests, S24 backup/restore tests, S25 hostile address table, S27 trusted-proxy unit + real-socket IPv4/IPv6 spoof/bucket tests, S42 DatabaseCache/throttle concurrency tests |
+| Backend security | pytest (`backend/tests/security/`, app `tests/`) | S01–S38 plus S42–S45 named tests (42/42 mapped by `scripts/check_register.py`), permission matrix (every project route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired), visibility guard introspection, S05 full sweep, S20 single-origin request hardening, S23 startup/check tests, S24 backup/restore tests, S25 hostile address table, S27 trusted-proxy unit + real-socket IPv4/IPv6 spoof/bucket tests, S37 CSP nonce placeholder/substitution, S38 gunicorn/request limits, S42 DatabaseCache/throttle concurrency tests |
 | Backend integration | pytest `-m integration` + PostgreSQL-only S16 tests + `tests/queue` | real PostgreSQL row locks/triggers, Procrastinate queue/isolation/retry/stalled-recovery/heartbeat/token payloads, DatabaseCache atomic increments/throttle limits, optional external ClamAV EICAR/INSTANCE test when a scanner is reachable (separate optional `clamav-integration` CI job; skips honestly locally) |
-| Infra | pytest (`backend/tests/infra/test_compose_render.py`) | Compose YAML and rendered JSON hardening invariants (S22), profiles, single published port, no Redis/beat, heartbeat healthchecks, URL-import defaults |
+| Infra | pytest (`backend/tests/infra/test_compose_render.py`) | Compose YAML and rendered JSON hardening invariants (S22), profiles, single published `app` port, root multi-stage `Dockerfile` with absent runtime Node, no Redis/beat, heartbeat healthchecks, URL-import defaults |
 | Frontend unit/component | Vitest + Testing Library + `@vitest/coverage-v8` | forms/components, zod schemas, `lib/money.ts` strings, capability gating/no-fetch, confirm dialogs, imports/capture/media/schedules/purchasing/budgets/decisions/visits/suppliers/projects |
 | End to end | Playwright + `@axe-core/playwright` | full Compose test/e2e stack journeys (auth, projects/invitations, rooms/requirements, media, products, decisions, budgets, purchasing, schedules, builder portal, capture, URL import) plus route-enumerated axe sweep at desktop and 360 px |
 
@@ -102,8 +102,10 @@ tests explicitly override test rates (`anon` 2/min in the test) so the
 remain pinned by `backend/tests/infra/test_throttle_settings.py`.
 `test_s23_production_startup.py` covers `core.E013`/entrypoint non-loopback
 refusal and `core.W001`; `test_compose_render.py` covers loopback defaults and
-env wiring. The Next.js route handler tests assert inbound forwarded headers are
-never forwarded.
+env wiring. Phase 6 removed the Next.js proxy/route handler and its tests; Django
+is the single origin and the e2e `z-phase6-spa.spec.ts` proves direct untrusted
+`X-Forwarded-*` headers share one throttle bucket (the pinned-hop distinct-bucket
+logic remains covered by the S27 real-socket tests).
 
 ### Integration, PostgreSQL and optional ClamAV caveats
 
@@ -188,13 +190,15 @@ guard test is `backend/tests/infra/test_throttle_settings.py`.
 
 ### E2E stack and commands
 
-`scripts/e2e.sh` starts `docker compose -f compose.yaml -f compose.test.yaml -f
-compose.e2e.yaml up -d --build` (production standalone frontend on `127.0.0.1:3000`,
-test-settings backend/worker/importer, explicit `SCAN_BACKEND=eicar_stub`, no bundled ClamAV
-service, URL import off by default), waits for
-`http://localhost:3000/healthz`, migrates, seeds the e2e operator user via `create_user
---password-env` (falling back to `set_password`), clears stale MFA devices for reruns, and
-runs `npx playwright test` with `PLAYWRIGHT_BASE_URL=http://localhost:3000`. Cleanup always
+`scripts/e2e.sh` builds the single root image and starts `docker compose -f compose.yaml
+-f compose.build.yaml -f compose.test.yaml -f compose.e2e.yaml up -d --build` (the
+single-origin Django `app` serving the exported static SPA on `127.0.0.1:3000`, with
+test-settings `app`/`worker`/`importer`, explicit `SCAN_BACKEND=eicar_stub`, no bundled
+ClamAV service, URL import off by default), checks `command -v node` is absent in the
+running app container, waits for `http://localhost:3000/healthz`, migrates, seeds the e2e
+operator user and a Phase 6 SPA user via `create_user --password-env` (falling back to
+`set_password`), clears stale MFA devices for reruns, and runs `npx playwright test` with
+`PLAYWRIGHT_BASE_URL=http://localhost:3000`. Cleanup always
 attempts Compose teardown; a teardown failure overrides a successful test run and is never
 masked. Every path is quoted through a `compose()` helper so workspace paths with spaces
 work. The Playwright Chromium install is not masked: `if ! npx playwright install chromium`
@@ -220,19 +224,21 @@ make test-backend           # pytest + backend coverage gates (overall >=85%, pa
 make coverage-backend       # same coverage invocation and path gate
 make coverage-backend-paths # coverage report --fail-under=95 over required paths
 make test-frontend          # Vitest coverage with >=70% lines gate
+make frontend-build         # Next static export + route manifest + nonce placeholders -> frontend/.dist
+make test-phase6            # Phase 6 SPA/CSP/S20/S37/S38 single-origin tests
 make test-infra             # S22 Compose YAML/rendered JSON tests
 make test-integration       # integration-marked optional ClamAV + PostgreSQL S16 tests (skips if absent outside CI; default CI job uses SCAN_BACKEND=eicar_stub, optional clamav-integration job uses REQUIRE_CLAMAV=1)
 make test-queue             # Phase 5 Procrastinate queue/isolation/retry/heartbeat + S42 DatabaseCache/throttle concurrency (real PostgreSQL)
 make test-phase5            # targeted Phase 5 suites (queue, S42, S23/S26/S27/S45, password reset, invitations, health, throttle, Compose)
 make test-s24               # S24 backup/restore/verify suite (live PG when enabled)
 make migrations-check       # makemigrations --check --dry-run
-make check-register         # S01–S36 plus S42–S45 named-test register check (40/40)
+make check-register         # S01–S38 plus S42–S45 named-test register check (42/42)
 make check-production       # production-tagged checks + check --deploy --fail-level ERROR
 make schema-check           # OpenAPI + generated frontend types drift check
 make compose-check          # docker compose config (or YAML fallback)
 make security-tools         # one-time pinned scanner binary provisioning (SHA-256 verified)
 make security               # scanners/SBOM/allowlist gate (CI=true never skips)
-make build-images           # build renovation-backend:ci / renovation-frontend:ci for scans
+make build-images           # build the single renovation-app:ci image for scans
 make e2e-deps               # install Playwright Chromium (non-root) + OS deps when elevation is available (ADR 0038; run before make e2e)
 make e2e                    # Compose test/e2e stack + Playwright + axe sweep
 make ci                     # lint, typecheck, layers, test-backend, test-frontend,
@@ -346,7 +352,9 @@ unobserved run). Any failed step fails the fresh-clone verification.
 
 ## Historical phase counts and additions (Phases 2–14; final Phase 15 summary above)
 
-- Phase 13 adds: products backend suite +9 (completion success/payload-ignores-extra-fields/status-candidate/manual-transitions/audit ids-only, missing/null/blank-name validation, S03 cross-project + archived requirement via serializer and service, 409 archived draft/non-draft/double-complete, S04 complete capability-first ordering for anonymous/non-member/revoked/expired/builder/viewer/editor, S05 external draft list empty + retrieve 404 + complete 403, GTIN regression preserving barcode, complete→propose decision succeeds, draft-list query bound ≤10), media `test_media_unassigned.py` (3: internal filter composes deleted/schedule_export/link exclusions, S05 external visible subset, unassigned query bound ≤12), S04 permission matrix +8 (`option_complete` × all actors; 100% route template coverage), S05 full sweep extended (draft sentinel, `options/?is_draft=true`, draft detail 404, draft complete verb, owner positive control); frontend unit +11 (`capture.test.tsx` 9: mocked native detector restricted formats/detection fills/stops tracks, permission denial→manual, invalid GTIN rejected pre-API, draft+linked upload/resume PATCH+complete, Save-and-complete requires requirement, retry preserves File/values and reuses `uploadAssetXhr` without duplicate draft, optional supplier+price project defaults, envelope field errors + ambiguous failure directs to draft list/Files library, external forbidden state fires no capture queries; `media-unassigned.test.tsx` toggle; `proxy-policy.test.ts` camera=(self)) and nav Capture gating update; e2e journey 7 `a-capture.spec.ts` at 390px (fixture photo → draft → Resume → assign requirement → complete → visible on requirement; builder denial; axe desktop+390px; 360px no h-overflow). Observed 2026-12-15: `make ci` PASS (backend **1433 passed + 7 skipped**, frontend **119 passed** in 20 files, infra **2 passed**), `make e2e` PASS (**16 Playwright tests**), `makemigrations --check` clean, layers KEPT.
+> Historical note: the Phase 13/4 bullets below name the pre-consolidation Next.js proxy pieces (`proxy-policy.test.ts`, `src/proxy.ts`, S20 proxy header/timeout tests). Consolidation Phase 6 (ADR 0048/0049) removed the proxy and those tests; Django single-origin serving and `Permissions-Policy` are covered by the S20/S37 `test_phase6_spa.py` suites above.
+
+- Historical Phase 13 note: products backend suite +9 (completion success/payload-ignores-extra-fields/status-candidate/manual-transitions/audit ids-only, missing/null/blank-name validation, S03 cross-project + archived requirement via serializer and service, 409 archived draft/non-draft/double-complete, S04 complete capability-first ordering for anonymous/non-member/revoked/expired/builder/viewer/editor, S05 external draft list empty + retrieve 404 + complete 403, GTIN regression preserving barcode, complete→propose decision succeeds, draft-list query bound ≤10), media `test_media_unassigned.py` (3: internal filter composes deleted/schedule_export/link exclusions, S05 external visible subset, unassigned query bound ≤12), S04 permission matrix +8 (`option_complete` × all actors; 100% route template coverage), S05 full sweep extended (draft sentinel, `options/?is_draft=true`, draft detail 404, draft complete verb, owner positive control); frontend unit +11 (`capture.test.tsx` 9: mocked native detector restricted formats/detection fills/stops tracks, permission denial→manual, invalid GTIN rejected pre-API, draft+linked upload/resume PATCH+complete, Save-and-complete requires requirement, retry preserves File/values and reuses `uploadAssetXhr` without duplicate draft, optional supplier+price project defaults, envelope field errors + ambiguous failure directs to draft list/Files library, external forbidden state fires no capture queries; `media-unassigned.test.tsx` toggle; historical `proxy-policy.test.ts` camera=(self), removed in Phase 6) and nav Capture gating update; e2e journey 7 `a-capture.spec.ts` at 390px (fixture photo → draft → Resume → assign requirement → complete → visible on requirement; builder denial; axe desktop+390px; 360px no h-overflow). Observed 2026-12-15: `make ci` PASS (backend **1433 passed + 7 skipped**, frontend **119 passed** in 20 files, infra **2 passed**), `make e2e` PASS (**16 Playwright tests**), `makemigrations --check` clean, layers KEPT.
 
 - Phase 10 adds: budgets backend suite (27 tests: §4.4 scenario table — estimate-only, approved-only, partial/full order, actual override, delivery charge, mixed tax bases, foreign currency, cancelled/archived requirements incl. delivered-then-archived, multi-selection, draft/cancelled orders ignored, unpriced-approved-no-estimate-fallback, null-estimate unpriced, no-room bucket, category/room independence, contingency, unallocated identity Σcat+unallocated=project forecast, planned=0 no allocation — plus allocation validation, S02/S03/S05/S15, audit-no-notes, currency lock, query-count bound ≤15), S04 matrix extension (+4 routes × 8 actors), visibility-guard classification, frontend budgets unit tests (6: schemas, gating incl. no-fetch without `budget.view`, warnings, read-only editor), e2e journey 4 second half (`a-budgets.spec.ts`: allocation → estimate → approve priced option → forecast change, builder with/without `can_view_budget`, axe desktop + 360px). Observed 2026-12-15: `make ci` PASS (backend 1281 passed + 5 skipped, frontend 101 passed, infra 2 passed), `make e2e` PASS (13 Playwright tests), `makemigrations --check` clean, layers `phase10-layers` KEPT. No commit/tag in the implementing subtask (orchestrator gate); GitHub-green NOT claimed.
 - Phase 11 adds: exports backend suites (24 tests: issue/snapshot determinism, S17 idempotent issue, S18 trigger, S19 formula + csv.writer scan, S05 download matrix, S02 cross-project, reports, 429 throttle, purge-skip with a real snapshot, media-route exclusion, on_commit eager generation, PDF smoke via pypdf, CSV columns), S04 matrix extension (+8 routes x 8 actors), visibility-guard classification (`include_prices`), frontend schedules unit tests (4) + proxy timeout tests, e2e `0-schedules.spec.ts` (issue -> ready -> PDF download, axe desktop + 360px).
@@ -354,7 +362,7 @@ unobserved run). Any failed step fails the fresh-clone verification.
 
 - Phase 2 baseline: `make ci` **PASS** — backend pytest **241 passed**; frontend vitest **36 passed** (8 files); infra **2 passed**; ruff, mypy (87 files), eslint, tsc, layers (1 kept), schema-check and compose-check all clean. `make e2e` **PASS** — **5 passed** (Phase 2 journey, auth journey, axe login, second-context denial, healthz).
 - Phase 3 adds: 169-pair transition table test (independent literal oracle, F2), seeding/backfill migration test (F4), archive-guard registry, query-count bounds (requirements list + dashboard, F3), archived retrieve/restore regression tests (F1), restore archived-project guard (F5), category race 409 tests (F6), S03/S05/S15 Phase 3 security tests, extended S04 matrix (291 cases), frontend zod/money/capability tests, and e2e journey-1 with axe (desktop + 360px list/detail/room-detail) incl. archive→restore journeys. Test settings use the fast MD5 hasher (test-only; production hashers unchanged) so the enlarged matrix stays runnable.
-- Phase 4 adds: media pipeline tests (upload/process/serve/share/link/purge/stale/quota, `backend/tests/media/`), S05/S10/S11–S15/S21/S23 security tests (`backend/tests/security/test_phase4_media_security.py`, real-ClamAV test `integration`-marked and skipped without a scanner), S04 matrix extension (10 asset routes × 8 actors = 80 cases), frontend media unit tests (6) + S20 proxy header/timeout tests, e2e journey 3 (upload → processed on room/requirement/files + axe desktop/360px). Observed 2026-12-14: `make ci` PASS (backend 550 passed + 1 integration skipped of 551 collected, frontend 48 passed, infra 2 passed); `make e2e` PASS (7 Playwright tests). Real ClamAV was not available locally — unit/e2e used the stub; the integration test was skipped, not claimed.
+- Historical Phase 4 note: media pipeline tests (upload/process/serve/share/link/purge/stale/quota, `backend/tests/media/`), S05/S10/S11–S15/S21/S23 security tests (`backend/tests/security/test_phase4_media_security.py`, real-ClamAV test `integration`-marked and skipped without a scanner), S04 matrix extension (10 asset routes × 8 actors = 80 cases), frontend media unit tests (6) + historical S20 proxy header/timeout tests (removed in Phase 6), e2e journey 3 (upload → processed on room/requirement/files + axe desktop/360px). Observed 2026-12-14: `make ci` PASS (backend 550 passed + 1 integration skipped of 551 collected, frontend 48 passed, infra 2 passed); `make e2e` PASS (7 Playwright tests). Real ClamAV was not available locally — unit/e2e used the stub; the integration test was skipped, not claimed.
 - Phase 5 adds (frontend slice): suppliers unit tests (12: zod website/email/phone/name rules, `safeHttpUrl`, directory search/filter/archived rendering, `internal.view`/`catalog.write` gating incl. external-never-sees-data, create-form API-envelope error mapping, supplier/branch archive-restore confirmation) and e2e `a-suppliers.spec.ts` (create supplier + branch, edit both, archive/restore both, axe desktop + 360px on directory and detail); media `linkSchema`/`PhotoGallery`/`FilesLibrary` extended with the `supplier` target (media unit test updated). Observed 2026-12-14: `make ci` PASS (backend 659 passed + 1 skipped, frontend 60 passed in 11 files, infra 2 passed; lint/tsc/layers/schema-check/compose-check clean); `make e2e` PASS (8 Playwright tests).
 - Phase 5 expert-review fix pass (2026-12-14): +2 backend tests (409 double-archive/restore-of-active over HTTP; service validation rejecting over-length phone/bad website/email instead of truncating), query-count bound ≤10 over a 25-row fixture (observed 9), external-member no-fetch assertions (no `/suppliers/` or `/assets/` GET) inside the existing suppliers unit tests (frontend count unchanged at 60), and e2e extended with a supplier photo upload (supplier media link) + second-context builder denial. Observed after fixes: `make ci` PASS (backend **661 passed + 1 skipped**, frontend 60 passed, infra 2 passed); `make e2e` PASS (8 Playwright tests).
 - Phase 6 adds: products backend tests (54 in `apps/products/tests/test_products.py`: 16-pair workflow table with independent literal oracle, GTIN/specifications/dimensions/product_url/price validation, draft rules, comparison tax conversion both directions + round-once, unpriced/foreign-currency, currency lock, `option_counts` internal/external, query-count bounds incl. a 6-option comparison, S02/S03/S05/S15, audit assertions, media-hook visibility) and the S04 permission-matrix extension; expert-review regressions (external hidden-option offers/prices 404 oracle, draft-completion-via-PATCH rejection, comparison price-status neutrality without `prices.view`, external-with-`prices.view` price-create 403). Frontend: `products.test.tsx` (17 tests: GTIN/barcode incl. space rejection, specifications/dimensions/`.5` form, decimal-place caps amount ≤4dp/tax_rate ≤2dp, capability gating + price redaction, reject confirmation flow). E2E: `a-products.spec.ts` journey 2 (add options, offer + price, compare, reject, restore, axe desktop/360px). Observed 2026-12-14: `make ci` PASS (backend **851 passed + 1 skipped**, frontend **77 passed** in 12 files, infra 2 passed; lint/tsc/mypy/layers/schema-check/compose-check clean); `make e2e` PASS (**9 Playwright tests**).
@@ -511,3 +519,36 @@ Keyboard walkthrough results and automated checks:
   (S01–S36 + S42–S45 = 40/40), `make test-infra`, PostgreSQL `make ci`, `make e2e`
   (Phase 5 has a small frontend reject-text/type update), `make schema`/`schema-check`,
   `make compose-check`, `make check-production`, `make migrations-check`, `make layers`.
+
+## Consolidation Phase 6 testing notes (ADR 0048/0049, 2026-12-18)
+
+- **Added/updated tests:** `backend/tests/security/test_phase6_spa.py` (S37 unique
+  nonce/CSP/headers, required route shapes and RSC `$d$id` payload, SPA boundaries/405
+  `method_not_allowed` envelope with `Allow`, malformed manifest fail-closed 404, nonce
+  injection/preload fail-closed and prepare-dist fail-closed, S20 body cap/traversal/
+  request-id and security headers on 404/413/503/static);
+  `backend/tests/security/test_phase6_s38_server_hardening.py` (gunicorn gthread/timeouts/
+  limits/shm, env override validation, deterministic runtime/WSGI/image-CMD check,
+  S21 access-log/redacted-app-log test, body/streaming settings, Compose worker statement
+  timeout and `/dev/shm` tmpfs plus app gunicorn env forwarding, runtime no-Node assertions,
+  413 envelope); `test_health_and_envelope.py`
+  (`/healthz` alias and absent `/health/ready`); `frontend/tests/unit/route-params.test.ts`
+  (all 30 route shapes, traversal rejection); `frontend/tests/e2e/health.spec.ts` and
+  `z-phase6-spa.spec.ts`; removed `proxy.test.ts`, `proxy-policy.test.ts` and proxy parts
+  of `client-and-routes.test.ts`; updated `test_compose_render.py`, S23/S24/S34/S35/S36 and
+  `test_check_register.py`.
+- **Targets:** `make frontend-build` (static export + routes + nonce placeholders +
+  `.dist`), `make test-phase6` (Phase 6 backend tests + health), `make build-images`
+  (single `renovation-app:ci`), `make e2e` (single origin, script asserts no `node` in the
+  app container).
+- **Observed locally (2026-12-18, security-review fix pass):** `make test-phase6` 34
+  passed; `make test-infra` 45 passed; `make check-register` 42/42 ids / 404 occurrences;
+  `make ci` exit 0 (backend 2125 passed / 2 skipped, 90.74% overall / 98% required paths;
+  frontend 25 files/185 passed, 76.88% lines; schema/migrations/layers/compose/production
+  checks clean; security PASS 15/15 allowlist); `make e2e` exit 0 with 27 Playwright tests
+  passed (2.3m) including CSP inline-script blocking, deep-link refresh for compare/capture/
+  static-child/reset-password-confirm, 413 body cap and untrusted forwarded-header
+  throttling, with clean container/network teardown. `bash -n scripts/*.sh`,
+  `node --check frontend/scripts/inject-nonce-placeholder.mjs` and `git diff --check` clean.
+  Unobserved: GitHub CI/release jobs, `prod-boot` runtime, `release-scan`,
+  `ci-backup-restore-container` (see `BLOCKERS.md`).

@@ -36,8 +36,7 @@ VERSION="${RELEASE_VERSION:-${GITHUB_REF_NAME:-v1.0.0-rc2}}"
 REGISTRY="${RELEASE_REGISTRY:-ghcr.io/renovation-manager}"
 REGISTRY_HOST="${REGISTRY%%/*}"
 PLATFORM="${RELEASE_PLATFORM:-linux/amd64}"
-BACKEND_IMAGE="$REGISTRY/renovation-backend:$VERSION"
-FRONTEND_IMAGE="$REGISTRY/renovation-frontend:$VERSION"
+APP_IMAGE="$REGISTRY/renovation-app:$VERSION"
 REPORT_DIR="${RELEASE_REPORT_DIR:-$ROOT/security-reports/release}"
 ARTIFACT_DIR="$ROOT/release-artifacts"
 PYTHON3_BIN="${PYTHON3_BIN:-python3}"
@@ -145,8 +144,7 @@ build_images() {
     printf '%s_IMAGE_ID=%s\n' "$upper" "$image_id" >> "$build_evidence"
     echo "release: built $image ($image_id)"
   }
-  build_one backend "$BACKEND_IMAGE" ./backend BACKEND
-  build_one frontend "$FRONTEND_IMAGE" ./frontend FRONTEND
+  build_one app "$APP_IMAGE" . APP
 }
 
 render_artifacts() {
@@ -201,8 +199,7 @@ scan_images() {
     fi
     printf 'trivy-image-%s\tran\t%s\t%s\t\n' "$name" "$trivy_version" "$raw" >> "$meta"
   }
-  scan_one backend "$BACKEND_IMAGE" "${BACKEND_IMAGE_ID:-}"
-  scan_one frontend "$FRONTEND_IMAGE" "${FRONTEND_IMAGE_ID:-}"
+  scan_one app "$APP_IMAGE" "${APP_IMAGE_ID:-}"
   "$PYTHON3_BIN" "$ROOT/scripts/security_report.py" \
     --report-dir "$REPORT_DIR" \
     --allowlist "$ROOT/docs/security-allowlist.md" \
@@ -220,8 +217,7 @@ scan_images() {
     fi
     printf '%s_SCANNED_IMAGE_ID=%s\n' "$upper" "$current_id" >> "$scan_evidence"
   }
-  record_scan_evidence backend "$BACKEND_IMAGE" BACKEND "${BACKEND_IMAGE_ID:-}"
-  record_scan_evidence frontend "$FRONTEND_IMAGE" FRONTEND "${FRONTEND_IMAGE_ID:-}"
+  record_scan_evidence app "$APP_IMAGE" APP "${APP_IMAGE_ID:-}"
 }
 
 attach_attestations() {
@@ -296,7 +292,7 @@ push_images() {
   fi
   # shellcheck disable=SC1090
   . "$REPORT_DIR/scan-evidence.env"
-  if [ -z "${BACKEND_SCANNED_IMAGE_ID:-}" ] || [ -z "${FRONTEND_SCANNED_IMAGE_ID:-}" ]; then
+  if [ -z "${APP_SCANNED_IMAGE_ID:-}" ]; then
     echo "release: ERROR: scan evidence incomplete in $REPORT_DIR/scan-evidence.env" >&2
     exit 1
   fi
@@ -341,8 +337,7 @@ push_images() {
     echo "release: pushed $image@$digest (image ID $current_id)"
     attach_attestations "$name" "$image" "$digest" "$current_id" "$push_dir"
   }
-  push_one backend "$BACKEND_IMAGE" BACKEND "${BACKEND_SCANNED_IMAGE_ID:-}"
-  push_one frontend "$FRONTEND_IMAGE" FRONTEND "${FRONTEND_SCANNED_IMAGE_ID:-}"
+  push_one app "$APP_IMAGE" APP "${APP_SCANNED_IMAGE_ID:-}"
   mv "$digests_tmp" "$REPORT_DIR/digests.env"
 }
 
@@ -353,8 +348,7 @@ need_digests() {
   fi
   # shellcheck disable=SC1090
   . "$REPORT_DIR/digests.env"
-  if [ -z "${BACKEND_IMAGE:-}" ] || [ -z "${BACKEND_DIGEST:-}" ] \
-    || [ -z "${FRONTEND_IMAGE:-}" ] || [ -z "${FRONTEND_DIGEST:-}" ]; then
+  if [ -z "${APP_IMAGE:-}" ] || [ -z "${APP_DIGEST:-}" ]; then
     echo "release: ERROR: $REPORT_DIR/digests.env is incomplete; run release-push again" >&2
     exit 1
   fi
@@ -367,12 +361,11 @@ check_pushed_images_match_scan() {
   fi
   # shellcheck disable=SC1090
   . "$REPORT_DIR/scan-evidence.env"
-  if [ -z "${BACKEND_SCANNED_IMAGE_ID:-}" ] || [ -z "${FRONTEND_SCANNED_IMAGE_ID:-}" ]; then
+  if [ -z "${APP_SCANNED_IMAGE_ID:-}" ]; then
     echo "release: ERROR: scan evidence incomplete in $REPORT_DIR/scan-evidence.env" >&2
     exit 1
   fi
-  if [ "${BACKEND_IMAGE_ID:-}" != "$BACKEND_SCANNED_IMAGE_ID" ] \
-    || [ "${FRONTEND_IMAGE_ID:-}" != "$FRONTEND_SCANNED_IMAGE_ID" ]; then
+  if [ "${APP_IMAGE_ID:-}" != "$APP_SCANNED_IMAGE_ID" ]; then
     echo "release: ERROR: pushed image IDs do not match scanned image IDs; refusing to continue" >&2
     exit 1
   fi
@@ -389,8 +382,7 @@ sign_images() {
     echo "release: ERROR: cosign is required to sign release images" >&2
     exit 1
   fi
-  "$cosign_bin" sign --yes "${BACKEND_IMAGE}@${BACKEND_DIGEST}"
-  "$cosign_bin" sign --yes "${FRONTEND_IMAGE}@${FRONTEND_DIGEST}"
+  "$cosign_bin" sign --yes "${APP_IMAGE}@${APP_DIGEST}"
 }
 
 verify_images() {
@@ -409,7 +401,7 @@ verify_images() {
     identity="https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}"
   fi
   issuer="${RELEASE_COSIGN_OIDC_ISSUER:-https://token.actions.githubusercontent.com}"
-  for ref in "${BACKEND_IMAGE}@${BACKEND_DIGEST}" "${FRONTEND_IMAGE}@${FRONTEND_DIGEST}"; do
+  for ref in "${APP_IMAGE}@${APP_DIGEST}"; do
     set +e
     status="$("$PYTHON3_BIN" "$ROOT/scripts/release.py" verify-signature --mode "$RELEASE_MODE" --identity "$identity" --issuer "$issuer" "$ref")"
     rc=$?

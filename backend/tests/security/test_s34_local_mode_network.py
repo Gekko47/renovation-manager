@@ -52,7 +52,7 @@ def _ids(tmp_path: Path, **overrides: Any) -> set[str]:
 
 def test_s34_single_port_loopback_default_and_no_wildcards(tmp_path: Path) -> None:
     compose = (ROOT / "compose.yaml").read_text()
-    assert "${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:3000" in compose
+    assert "${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000" in compose
     assert compose.count("ports:") == 1
     env = (ROOT / ".env.example").read_text()
     assert "APP_BIND=127.0.0.1" in env

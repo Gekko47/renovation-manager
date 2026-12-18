@@ -38,11 +38,13 @@ interpreted.
 ## Exposure policy
 
 The approved posture is **exactly one published web/app port**
-(`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}`), defaulting to loopback. `db`,
-`backend`, `worker` and `importer` stay unpublished. Never use
-`network_mode: host`, `privileged: true` or mount the Docker socket. Phase 5 GO
-(ADR 0046) removed the `redis` service and `beat`; the queue/cache are
-PostgreSQL-only inside the private network.
+(`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`), defaulting to loopback. `db`,
+`worker` and `importer` stay unpublished. Never use `network_mode: host`,
+`privileged: true` or mount the Docker socket. Phase 5 GO (ADR 0046) removed the
+`redis` service and `beat`; the queue/cache are PostgreSQL-only inside the
+private network. Phase 6 GO (ADR 0048/0049) removed the Node `frontend`
+service/proxy; the `app` service serves the API and exported static SPA on the
+single origin.
 
 Phase 2 did **not** publish a port in `compose.yaml`; Phase 3A added the single
 loopback-default port after this trusted-proxy model is in place. The env
@@ -66,9 +68,8 @@ is present in Compose and the env examples.
   headers are stripped and `TRUSTED_PROXY_CIDRS` is ignored, even if populated.
 - This mode is an explicit warning state: traffic is unproxied at the app
   boundary and HTTP/TLS, firewall and LAN isolation are the operator's
-  responsibility (TLS-local-mode settings land with Phase 3B). With the Node
-  hop in front, IP-keyed throttles share the Node container's peer IP; per-
-  account/email throttles still apply. Prefer mode 1 or 3.
+  responsibility. IP-keyed throttles use the real client peer address; forwarded
+  headers from clients are ignored. Prefer mode 1 or 3.
 
 ### 3. Reverse proxy (Traefik or other)
 
@@ -78,15 +79,15 @@ is present in Compose and the env examples.
   network CIDR of the proxy hop (for example the Compose `proxy` network subnet
   placeholder `172.x.0.0/16`) and set `APP_BIND=127.0.0.1`.
   `ALLOW_DIRECT_EXPOSURE` stays `false`.
-- **Node-hop limitation (ADR 0043 NO-GO):** the Next.js 16 route handler cannot
-  obtain the real TCP peer, so the frontend never forwards inbound
-  `X-Forwarded-For`; it sends only fixed `PUBLIC_APP_URL`-derived proto/host.
-  With empty `TRUSTED_PROXY_CIDRS` the backend strips those too. If a trusted
-  internal hop is configured in front of the current Node hop, backend
-  `client_ip` will be the Node container/peer address (shared IP bucket) until
-  Phase 6 removes the Node hop or a proven CIDR path is introduced. Per-account
-  and per-email throttles remain effective. Do not work around this by putting
-  Node in trust mode or by forwarding inbound XFF.
+- **Single origin (Phase 6 GO, ADR 0048/0049):** Django is the edge; the Node
+  hop and proxy are removed. `traefik`/operator proxy connects directly to `app`
+  (`:8000`) over the internal proxy network or the loopback published port, and
+  `TRUSTED_PROXY_CIDRS` pins the exact proxy subnet (the Traefik overlay sets it
+  from `TRAEFIK_TRUSTED_PROXY_CIDRS`). The direct edge default remains
+  trust-nothing. Per-client IP-keyed throttles work end to end behind a pinned
+  hop; never add wildcard CIDRs or trust arbitrary peers.
+- **Proxy limits:** configure the proxy body limit (`>= UPLOAD_MAX_BYTES`,
+  default 26 MiB) and read/write/idle timeouts above gunicorn's 120 s timeout.
 - **CIDR discovery:** inspect the Compose/operator network subnet on the host
   (for example `docker network inspect <network> --format '{{(index .IPAM.Config 0).Subnet}}'`)
   and pin that exact value in `TRUSTED_PROXY_CIDRS`. Recheck the value if the
@@ -104,8 +105,10 @@ is present in Compose and the env examples.
   refusal without `ALLOW_DIRECT_EXPOSURE=true`, loopback/default acceptance,
   entrypoint refusal, CIDR warning `core.W001`).
 - `make check-production` (production-tagged checks with loopback defaults).
-- Frontend unit tests assert inbound forwarded headers are not routed through
-  the Node proxy.
+- Phase 6 e2e (`z-phase6-spa.spec.ts`) asserts direct untrusted
+  `X-Forwarded-*` headers share one throttle bucket and health/SPA boundaries;
+  `test_phase6_spa.py` / `test_phase6_s38_server_hardening.py` cover request
+  safety, CSP nonce and gunicorn/body limits.
 
 Operator checks on the target host should include curling the published port
 from another host (must be refused when loopback-only), confirming `docker
@@ -114,23 +117,23 @@ verifying spoofed `X-Forwarded-For`/`X-Forwarded-Proto` headers cannot change
 throttle buckets or HTTPS detection. No host-firewall verification is claimed
 by local tests.
 
-## Consolidation Phase 3 hop configuration
+## Consolidation Phase 3/6 hop configuration
 
-- Release `compose.yaml` pins `private` (`${PRIVATE_NETWORK_SUBNET:-172.30.0.0/24}`,
-  internal) and `egress` (`${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}`). `backend`
-  trusts only `${BACKEND_TRUSTED_PROXY_CIDRS:-172.30.0.0/24}` (the pinned
-  frontend peer subnet); `frontend` defaults to trust-nothing
-  (`${FRONTEND_TRUSTED_PROXY_CIDRS:-}`) and its Node route handler never
-  forwards inbound `X-Forwarded-*`.
+- Release `compose.yaml` pins `private`
+  (`${PRIVATE_NETWORK_SUBNET:-172.30.0.0/24}`, internal) and `egress`
+  (`${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}`). The `app` service defaults to
+  trust-nothing (`TRUSTED_PROXY_CIDRS` from `APP_TRUSTED_PROXY_CIDRS`, empty by
+  default); the direct release edge ignores forwarded headers.
 - `compose.traefik.yaml` (and `deploy/examples/compose.traefik.example.yaml`)
-  clears the published port (`ports: !reset []`), joins only `frontend` to the
-  external `proxy` network and sets
+  clears the published port (`ports: !reset []`), joins only `app` to the
+  external `proxy` network, routes to `app:8000` and sets
   `TRUSTED_PROXY_CIDRS=${TRAEFIK_TRUSTED_PROXY_CIDRS:-172.29.0.0/24}` for the
-  Traefik hop (pin this to your actual proxy CIDR; never wildcard). The proxy
-  body-limit/buffering note requires `maxRequestBodyBytes >= UPLOAD_MAX_BYTES`.
+  Traefik hop (pin this to your actual proxy CIDR; never wildcard). Configure
+  the proxy body limit (`maxRequestBodyBytes >= UPLOAD_MAX_BYTES`, default
+  26 MiB) and read/write/idle timeouts above gunicorn's 120 s timeout.
 - The single published port is loopback by default
-  (`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}`). Non-loopback `APP_BIND` requires
-  explicit `ALLOW_DIRECT_EXPOSURE=true` (core.E013) and forces trust-nothing.
-  Plain HTTP local/LAN/SSH-tunnel mode requires explicit
+  (`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`). Non-loopback `APP_BIND`
+  requires explicit `ALLOW_DIRECT_EXPOSURE=true` (core.E013) and forces
+  trust-nothing. Plain HTTP local/LAN/SSH-tunnel mode requires explicit
   `ALLOW_INSECURE_HTTP=true` (noisy warning) plus scheme-qualified
   `TRUSTED_ORIGINS`; production never accepts wildcard hosts/origins.

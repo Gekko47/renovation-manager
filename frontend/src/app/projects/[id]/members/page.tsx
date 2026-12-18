@@ -1,7 +1,6 @@
 "use client";
 
-import { use } from "react";
-
+import { useRouteParams } from "@/lib/route-params";
 import { AuthGuard } from "@/components/auth-guard";
 import {
   apiErrorMessage,
@@ -19,8 +18,8 @@ import {
 } from "@/features/projects";
 import { ApiError } from "@/lib/api/client";
 
-export default function ProjectMembersPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+export default function ProjectMembersPage() {
+  const { id } = useRouteParams();
   return (
     <AuthGuard>
       <main className="mx-auto max-w-7xl p-4 sm:p-6">

@@ -26,7 +26,7 @@
 # Environment:
 #   DATABASE_URL or PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE
 #   DB_MODE=local|compose (default local), COMPOSE_CMD, COMPOSE_DB_SERVICE,
-#   COMPOSE_BACKEND_SERVICE (default backend)
+#   COMPOSE_BACKEND_SERVICE (default app; legacy backend accepted)
 #   PSQL_CMD, PG_RESTORE_CMD, MANAGE_CMD (host override; precedence), PYTHON_BIN
 #   (host default backend/.venv/bin/python when present, else python3)
 #   RESTORE_CONFIRM_FORCE=YES  Environment alternative to --confirm-force
@@ -91,7 +91,7 @@ Positional form: scripts/restore.sh DUMP_FILE TARGET_DB [OPTIONS]
 Environment:
   DATABASE_URL or PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE
   DB_MODE=local|compose (default local), COMPOSE_CMD, COMPOSE_DB_SERVICE,
-  COMPOSE_BACKEND_SERVICE (default backend), PSQL_CMD, PG_RESTORE_CMD,
+  COMPOSE_BACKEND_SERVICE (default app; legacy backend accepted), PSQL_CMD, PG_RESTORE_CMD,
   MANAGE_CMD (host override), PYTHON_BIN (default backend/.venv/bin/python
   when present, else python3), RESTORE_CONFIRM_FORCE=YES.
   In local mode set APP_ENV/DJANGO_SETTINGS_MODULE and other manage.py settings;

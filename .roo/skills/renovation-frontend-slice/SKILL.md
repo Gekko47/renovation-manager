@@ -36,11 +36,17 @@ Plan: §3.4 structure, §10 frontend requirements, §3.2 proxy. Existing pattern
 ## Security invariants
 
 - No `dangerouslySetInnerHTML`; all user text rendered as text (S15). User-supplied URLs:
-  `http(s)` only, `rel="noopener noreferrer"`. Nonce CSP via `src/proxy.ts`; keep
+  `http(s)` only, `rel="noopener noreferrer"`. Nonce CSP: build-time
+  `inject-nonce-placeholder.mjs` tags every `<script>` and script-preload `<link>` with
+  `__CSP_NONCE__`; Django (`apps/core/spa.py`) substitutes a fresh per-response nonce into
+  the placeholder and sends `script-src 'self' 'nonce-…' 'strict-dynamic'` with
   `object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'`.
-- Browser talks only to the frontend origin. The `app/api/[...path]/route.ts` proxy forwards
-  only `/api/v1/…` to env-fixed `BACKEND_INTERNAL_URL` with header allowlists (§3.2, S20) —
-  never build destinations from request data, never trust incoming forwarded proto/host.
+- Browser talks only to the single app origin: Django serves the exported static SPA and
+  `/api/v1/…` on one origin; there is no Next.js proxy, route handler, `headers()` or Node
+  runtime. Dynamic route shapes live in `frontend/src/lib/route-table.json` and are served
+  from `routes.json` only; use `useRouteParams()` (and Suspense for `searchParams`). Never
+  add a proxy or trust incoming forwarded headers; forwarded headers are accepted only from
+  pinned `TRUSTED_PROXY_CIDRS` peers (S20/S37).
 - No tokens in localStorage/sessionStorage; session cookie + CSRF header flow as in Phase 1.
 
 ## Tests with the change

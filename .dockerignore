@@ -1,18 +1,48 @@
+# Root build context (Phase 6B, ADR 0048): the single Dockerfile builds the
+# static frontend in a Node stage and the Django runtime in a Python stage.
+# Exclude host toolchains, caches, secrets, tests, docs and generated output.
 .git
 .gitignore
+.tools
 .env
 .env.*
-!.env.example
-**/__pycache__
-**/node_modules
-**/.next
-.venv
-.tools
-backups
-media
-backend/media
-docs
-**/tests
-frontend/tests
+**/.env
+**/.env.*
+.idea
+.vscode
+*.log
 *.md
-renovation_app_implementation_plan_v2.md
+docs
+security-reports
+release-artifacts
+backups
+data
+postgres
+.prod-boot-*
+# Backend host artifacts
+backend/.venv
+backend/.pytest_cache
+backend/.mypy_cache
+backend/.ruff_cache
+backend/.import_linter_cache
+backend/db.sqlite3
+backend/media
+backend/staticfiles
+backend/tests
+backend/**/tests
+backend/**/__pycache__
+backend/**/*.py[cod]
+backend/coverage.xml
+backend/coverage.json
+backend/htmlcov
+# Frontend host artifacts
+frontend/node_modules
+frontend/.next
+frontend/out
+frontend/.dist
+frontend/coverage
+frontend/test-results
+frontend/playwright-report
+frontend/next-env.d.ts
+frontend/tests
+frontend/**/*.tsbuildinfo

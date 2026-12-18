@@ -12,7 +12,7 @@
 #   DB_MODE          local (default) or compose
 #   COMPOSE_CMD      compose command (default: docker compose), used with DB_MODE=compose
 #   COMPOSE_DB_SERVICE       database service name (default: db)
-#   COMPOSE_BACKEND_SERVICE  backend service for manage.py (default: backend)
+#   COMPOSE_BACKEND_SERVICE  service for manage.py (default: app; legacy backend accepted)
 #   PG_DUMP_CMD      local pg_dump command override (default: pg_dump)
 #   MANAGE_CMD       host manage command override (takes precedence over both modes)
 #   PYTHON_BIN       host Python for manage.py (local mode) and stdlib helpers;
@@ -73,7 +73,7 @@ Manage.py environment:
   compose              Docker Compose services; the backend service environment
                        supplies DJANGO_SETTINGS_MODULE/APP_ENV/DATABASE_URL.
                        Set COMPOSE_CMD (e.g. "docker compose -f compose.yaml")
-                       and optionally COMPOSE_BACKEND_SERVICE (default backend).
+                       and optionally COMPOSE_BACKEND_SERVICE (default app).
                        Host Python 3 (stdlib) is still needed for manifest/checksum
                        helpers, but no host backend virtualenv is required.
 

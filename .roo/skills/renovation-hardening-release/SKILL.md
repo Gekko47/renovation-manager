@@ -47,7 +47,10 @@ Register-to-phase/test map: [references/security-register.md](references/securit
 - CI only calls `make` targets; every job provisions pinned uv (0.13.15) + Node 24.11.0;
   installs frozen (`uv sync --frozen`, strict `npm ci`); `actions/checkout@v6` (SHA-256 repo,
   ADR 0013); per-context `.dockerignore` files present; service healthchecks with retries.
-- `compose.yaml` publishes no ports and needs no external network/host path; only `frontend`
-  may join an operator proxy network (example override, env-named). No secrets in layers/images.
+- `compose.yaml` publishes only the single loopback-default `app` port
+  (`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`); only `app` may join an operator proxy
+  network (example override, env-named); `db`/`worker`/`importer` stay unpublished. One root
+  multi-stage `Dockerfile` builds the static frontend and the Node-free Python runtime. No
+  secrets in layers/images.
 - Coverage gates (§13) enforced from Phase 15: backend ≥85%, services/selectors/permissions
   ≥95%, frontend ≥70% — report-only/deferred before that (ADR 0004), never silently lowered.

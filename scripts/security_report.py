@@ -469,6 +469,8 @@ def _parse_raw_for_step(
         return _parse_npm_audit(raw, findings)
     if step == "trivy-fs":
         return _parse_trivy(raw, "fs", findings)
+    if step == "trivy-image-app":
+        return _parse_trivy(raw, "image:app", findings)
     if step == "trivy-image-backend":
         return _parse_trivy(raw, "image:backend", findings)
     if step == "trivy-image-frontend":

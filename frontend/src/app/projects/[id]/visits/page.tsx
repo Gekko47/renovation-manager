@@ -1,12 +1,12 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { Suspense, use } from "react";
+import { Suspense } from "react";
 
 import { AuthGuard } from "@/components/auth-guard";
-import { LoadingState } from "@/features/projects";
-import { ProjectShell } from "@/features/projects";
+import { LoadingState, ProjectShell } from "@/features/projects";
 import { VisitsList } from "@/features/visits";
+import { useRouteParams } from "@/lib/route-params";
 
 function VisitsPageInner({ id }: { id: string }) {
   const searchParams = useSearchParams();
@@ -19,8 +19,8 @@ function VisitsPageInner({ id }: { id: string }) {
   );
 }
 
-export default function VisitsPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+export default function VisitsPage() {
+  const { id } = useRouteParams();
   return (
     <AuthGuard>
       <main className="mx-auto max-w-7xl p-4 sm:p-6">

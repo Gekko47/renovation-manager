@@ -1,6 +1,8 @@
-from django.urls import include, path
+from django.urls import include, path, re_path
 
 from apps.core.handlers import handler404
+from apps.core.spa import spa_view
+from apps.core.views import healthz_live
 
 handler404 = handler404
 
@@ -20,4 +22,10 @@ urlpatterns = [
     path("api/v1/", include("apps.budgets.urls")),
     path("api/v1/", include("apps.exports.urls")),
     path("api/v1/", include("apps.imports.urls")),
+    # Phase 6A.3 (ADR 0048): /healthz is a liveness JSON alias for
+    # /api/v1/health/live; the canonical readiness path stays
+    # /api/v1/health/ready (no /health/ready alias).
+    path("healthz", healthz_live, name="healthz"),
+    # Single-origin SPA shell for known exported route shapes only (last).
+    re_path(r"^.*$", spa_view, name="spa"),
 ]

@@ -1,11 +1,11 @@
 # EXAMPLE ONLY — operator applies behind their own reverse proxy (plan 12.1).
-# Mirrors the shipped compose.traefik.yaml overlay (Phase 3A): clears the base
-# published port with `!reset []`, joins ONLY frontend to the external proxy
+# Mirrors the shipped compose.traefik.yaml overlay (Phase 3A/6B): clears the
+# base published port with `!reset []`, joins ONLY app to the external proxy
 # network, pins the trusted proxy hop CIDR and includes a security-headers
 # middleware example. Requires Compose >= 2.24. Configure the proxy body
 # limit/buffering (maxRequestBodyBytes >= UPLOAD_MAX_BYTES) separately.
 services:
-  frontend:
+  app:
     ports: !reset []
     networks:
       private: {}
@@ -19,7 +19,7 @@ services:
       - "traefik.http.routers.${PROXY_ROUTER_NAME:-renovation-manager}.entrypoints=${PROXY_ENTRYPOINT:-websecure}"
       - "traefik.http.routers.${PROXY_ROUTER_NAME:-renovation-manager}.tls.certresolver=${PROXY_CERT_RESOLVER:-letsencrypt}"
       - "traefik.http.routers.${PROXY_ROUTER_NAME:-renovation-manager}.middlewares=${PROXY_ROUTER_NAME:-renovation-manager}-security@docker"
-      - "traefik.http.services.${PROXY_ROUTER_NAME:-renovation-manager}.loadbalancer.server.port=3000"
+      - "traefik.http.services.${PROXY_ROUTER_NAME:-renovation-manager}.loadbalancer.server.port=8000"
       - "traefik.http.middlewares.${PROXY_ROUTER_NAME:-renovation-manager}-security.headers.stsSeconds=31536000"
       - "traefik.http.middlewares.${PROXY_ROUTER_NAME:-renovation-manager}-security.headers.contentTypeNosniff=true"
       - "traefik.http.middlewares.${PROXY_ROUTER_NAME:-renovation-manager}-security.headers.browserXssFilter=true"

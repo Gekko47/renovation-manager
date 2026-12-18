@@ -1,15 +1,14 @@
-# E2E override (Phase 1): production frontend (standalone) on localhost:3000
-# against the test-settings backend from compose.test.yaml. The base
-# compose.yaml publishes the single web port on APP_PORT (default 8080); this
-# override pins the test entry point to localhost:3000 for Playwright.
+# E2E override: single-origin Django app on localhost:3000 against the
+# test-settings stack from compose.test.yaml (Phase 6, ADR 0048). The base
+# compose.yaml publishes the single web/app port on APP_PORT (default 8080);
+# this override pins the test entry point to localhost:3000 for Playwright.
 services:
-  frontend:
-    ports: !override ["127.0.0.1:3000:3000"]
+  app:
+    ports: !override ["127.0.0.1:3000:8000"]
     environment:
-      BACKEND_INTERNAL_URL: http://backend:8000
       PUBLIC_APP_URL: http://localhost:3000
-      NODE_ENV: production
       TRUSTED_PROXY_CIDRS: ""
+      FRONTEND_DIST_DIR: /app/frontend-dist
 networks:
   private:
     internal: false

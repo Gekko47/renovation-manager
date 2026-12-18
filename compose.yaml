@@ -1,12 +1,14 @@
-# Production release file (Phase 3A/5, ADR 0041 decisions 3/7, ADR 0044,
-# ADR 0046). Image-only: build contexts live in compose.build.yaml
+# Production release file (Phase 3A/5/6, ADR 0041 decisions 3/7, ADR 0044,
+# ADR 0046, ADR 0048). Image-only: build contexts live in compose.build.yaml
 # (dev/test/e2e/CI).
-# Services: db, backend, worker, importer (imports profile), frontend.
-# Phase 5 GO removed redis and beat: the task queue is PostgreSQL-backed
-# Procrastinate (worker consumes `default`, importer consumes `imports`).
-# Exactly ONE published port on the web entry point (frontend at Phase 3):
-# ${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}. db, backend, worker and importer
-# publish nothing. No bundled ClamAV (ADR 0042).
+# Phase 6 GO (ADR 0048): one multi-stage app image serves Django + the exported
+# static frontend on the single origin. Services: db, app, worker, importer
+# (imports profile). The separate Node frontend service/image is removed.
+# The queue is PostgreSQL-backed Procrastinate (worker consumes `default`,
+# importer consumes `imports`).
+# Exactly ONE published port on the web/app entry point (`app`):
+# ${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000. db, worker and importer publish
+# nothing. No bundled ClamAV (ADR 0042).
 #
 # Storage is local disk only (no SMB/NFS). Compose uses long-syntax bind mounts
 # with create_host_path: false; the operator runs the documented one-time prep:
@@ -18,7 +20,8 @@ x-app-hardening: &app-hardening
   read_only: true
   cap_drop: ["ALL"]
   security_opt: ["no-new-privileges:true"]
-  tmpfs: ["/tmp"]
+  # /dev/shm is gunicorn's worker_tmp_dir (S38); /tmp stays available.
+  tmpfs: ["/tmp", "/dev/shm"]
   pids_limit: 256
   mem_limit: 512m
   cpus: "1.0"
@@ -34,7 +37,7 @@ x-backend-env: &backend-env
   DJANGO_SECRET_KEY_FILE: ${DJANGO_SECRET_KEY_FILE:-}
   IMPORTER_SECRET_KEY: ${IMPORTER_SECRET_KEY:-}
   IMPORTER_SECRET_KEY_FILE: ${IMPORTER_SECRET_KEY_FILE:-}
-  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-backend}
+  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-app}
   PUBLIC_APP_URL: ${PUBLIC_APP_URL:?set PUBLIC_APP_URL}
   CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-}
   TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
@@ -44,11 +47,14 @@ x-backend-env: &backend-env
   APP_BIND: ${APP_BIND:-127.0.0.1}
   APP_PORT: ${APP_PORT:-8080}
   ALLOW_DIRECT_EXPOSURE: ${ALLOW_DIRECT_EXPOSURE:-false}
-  # Empty = trust no peer for forwarded headers (trust-nothing default).
+  # Empty = trust no peer for forwarded headers (trust-nothing default for the
+  # direct edge); the Traefik overlay pins the proxy hop CIDR.
   TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
   DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-app}
   MEDIA_ROOT: /data/media
   DATA_DIR: /data
+  # Phase 6 (ADR 0048): exported static frontend artifacts inside the image.
+  FRONTEND_DIST_DIR: /app/frontend-dist
   BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
   BOOTSTRAP_ADMIN_DISPLAY_NAME: ${BOOTSTRAP_ADMIN_DISPLAY_NAME:-}
   BOOTSTRAP_ADMIN_PASSWORD_FILE: ${BOOTSTRAP_ADMIN_PASSWORD_FILE:-}
@@ -67,15 +73,14 @@ x-backend-env: &backend-env
   BACKUP_INCLUDE_SECRET_KEY: ${BACKUP_INCLUDE_SECRET_KEY:-true}
   BACKUP_EXTRA_PATH: ${BACKUP_EXTRA_PATH:-}
   IMPORT_JOB_RETENTION_DAYS: ${IMPORT_JOB_RETENTION_DAYS:-90}
-  # RUN_BOOTSTRAP defaults false here; backend overrides to ${RUN_BOOTSTRAP:-true}.
-  # Workers and importer never bootstrap; they wait on backend health and still
+  # RUN_BOOTSTRAP defaults false here; app overrides to ${RUN_BOOTSTRAP:-true}.
+  # Workers and importer never bootstrap; they wait on app health and still
   # run their own production checks. Phase 5 (ADR 0046): PostgreSQL-backed
   # Procrastinate queue; Redis/beat removed.
   RUN_BOOTSTRAP: "false"
   SCAN_BACKEND: ${SCAN_BACKEND:-none}
   CLAMAV_HOST: ${CLAMAV_HOST:-}
   CLAMAV_PORT: ${CLAMAV_PORT:-3310}
-  BACKEND_INTERNAL_URL: http://backend:8000
   # Phase 14 (ADR 0027): URL import is off by default; limits stay explicit.
   FEATURE_URL_IMPORT: ${FEATURE_URL_IMPORT:-false}
   URL_IMPORT_MAX_BYTES: ${URL_IMPORT_MAX_BYTES:-2097152}
@@ -118,17 +123,24 @@ services:
       retries: 5
       start_period: 15s
 
-  backend:
+  app:
     <<: *app-hardening
-    image: ${BACKEND_IMAGE:-ghcr.io/renovation-manager/renovation-backend}:${APP_VERSION:-v1.0.0-rc2}
+    image: ${APP_IMAGE:-ghcr.io/renovation-manager/renovation-app}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
+    # The ONLY published port (S22, ADR 0041 decision 3): loopback default.
+    # Browser -> Django single origin (API + static frontend + CSP nonce).
+    ports: ["${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000"]
     environment:
       <<: *backend-env
-      APP_SERVICE_ROLE: backend
+      APP_SERVICE_ROLE: app
       RUN_BOOTSTRAP: ${RUN_BOOTSTRAP:-true}
-      # Direct/dev topology: the immediate peer is the frontend container on the
-      # pinned private subnet; forwarded headers are trusted only from it.
-      TRUSTED_PROXY_CIDRS: ${BACKEND_TRUSTED_PROXY_CIDRS:-172.30.0.0/24}
+      # S38: validated gunicorn overrides reach the app container from .env;
+      # defaults mirror backend/gunicorn.conf.py (2 workers x 4 threads).
+      GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
+      GUNICORN_THREADS: ${GUNICORN_THREADS:-4}
+      # Direct edge trust-nothing default: no proxy hop is trusted unless the
+      # Traefik overlay pins TRAEFIK_TRUSTED_PROXY_CIDRS.
+      TRUSTED_PROXY_CIDRS: ${APP_TRUSTED_PROXY_CIDRS:-}
     volumes:
       - type: bind
         source: ${DATA_LOCATION:-./data}
@@ -146,7 +158,7 @@ services:
 
   worker:
     <<: *app-hardening
-    image: ${BACKEND_IMAGE:-ghcr.io/renovation-manager/renovation-backend}:${APP_VERSION:-v1.0.0-rc2}
+    image: ${APP_IMAGE:-ghcr.io/renovation-manager/renovation-app}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
     # Phase 5 (ADR 0046): Procrastinate worker pinned to the default queue so
     # it never consumes `imports` tasks; concurrency 2, graceful stop 60s.
@@ -164,7 +176,7 @@ services:
     networks: [private]
     depends_on:
       db: { condition: service_healthy }
-      backend: { condition: service_healthy }
+      app: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "python", "manage.py", "worker_heartbeat", "--queue", "default", "--max-age", "900"]
       interval: 30s
@@ -174,7 +186,7 @@ services:
 
   importer:
     <<: *app-hardening
-    image: ${BACKEND_IMAGE:-ghcr.io/renovation-manager/renovation-backend}:${APP_VERSION:-v1.0.0-rc2}
+    image: ${APP_IMAGE:-ghcr.io/renovation-manager/renovation-app}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
     # Phase 14 (ADR 0027) + Phase 3A rename: optional URL import; own queue,
     # egress network, least privilege (no /data or media mount, no published
@@ -190,7 +202,7 @@ services:
     networks: [private, egress]
     depends_on:
       db: { condition: service_healthy }
-      backend: { condition: service_healthy }
+      app: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "python", "manage.py", "worker_heartbeat", "--queue", "imports", "--max-age", "900"]
       interval: 30s
@@ -198,35 +210,9 @@ services:
       retries: 3
       start_period: 20s
 
-  frontend:
-    <<: *app-hardening
-    image: ${FRONTEND_IMAGE:-ghcr.io/renovation-manager/renovation-frontend}:${APP_VERSION:-v1.0.0-rc2}
-    user: "10001:10001"
-    # The ONLY published port (S22, ADR 0041 decision 3): loopback default.
-    ports: ["${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:3000"]
-    environment:
-      BACKEND_INTERNAL_URL: http://backend:8000
-      PUBLIC_APP_URL: ${PUBLIC_APP_URL:?set PUBLIC_APP_URL}
-      APP_BIND: ${APP_BIND:-127.0.0.1}
-      APP_PORT: ${APP_PORT:-8080}
-      ALLOW_DIRECT_EXPOSURE: ${ALLOW_DIRECT_EXPOSURE:-false}
-      # Direct/dev edge runs trust-nothing/overwrite mode (the Node hop sends
-      # only fixed same-origin forwarded headers derived from PUBLIC_APP_URL).
-      TRUSTED_PROXY_CIDRS: ${FRONTEND_TRUSTED_PROXY_CIDRS:-}
-      UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-26214400}
-    networks: [private]
-    depends_on:
-      backend: { condition: service_healthy }
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-
 networks:
   # Pinned, non-wildcard subnet so TRUSTED_PROXY_CIDRS can trust exactly the
-  # containers in this stack (backend trusts the frontend peer subnet).
+  # containers in this stack when a proxy hop is configured.
   private:
     internal: true
     ipam:

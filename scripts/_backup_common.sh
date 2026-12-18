@@ -11,7 +11,7 @@
 #   uses PYTHON_BIN and requires DJANGO_SETTINGS_MODULE/APP_ENV as appropriate.
 # - DB_MODE=compose runs pg_dump/psql/pg_restore inside COMPOSE_DB_SERVICE and
 #   (unless MANAGE_CMD overrides it) runs management commands through
-#   COMPOSE_BACKEND_SERVICE via `docker compose run --rm --no-deps` using that
+#   COMPOSE_BACKEND_SERVICE (default `app`) via `docker compose run --rm --no-deps` using that
 #   service's environment. Host output/input paths are bind-mounted only for
 #   the command duration; no connection URL is ever passed in argv.
 # - MANAGE_CMD, when set, always takes precedence and runs on the host.
@@ -34,7 +34,11 @@ if [ -z "${PYTHON_BIN:-}" ]; then
 fi
 COMPOSE_CMD="${COMPOSE_CMD:-docker compose}"
 COMPOSE_DB_SERVICE="${COMPOSE_DB_SERVICE:-db}"
-COMPOSE_BACKEND_SERVICE="${COMPOSE_BACKEND_SERVICE:-backend}"
+COMPOSE_BACKEND_SERVICE="${COMPOSE_BACKEND_SERVICE:-app}"
+# Phase 7 transition alias: legacy `backend` maps to the single `app` service.
+if [ "$COMPOSE_BACKEND_SERVICE" = "backend" ]; then
+  COMPOSE_BACKEND_SERVICE="app"
+fi
 PG_MAINTENANCE_DB="${PG_MAINTENANCE_DB:-postgres}"
 MANAGE_CMD="${MANAGE_CMD:-}"
 

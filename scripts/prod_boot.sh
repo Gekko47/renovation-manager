@@ -90,15 +90,14 @@ cat > "$ENV_FILE" <<EOF
 APP_VERSION=$VERSION
 APP_ENV=production
 PUBLIC_APP_URL=$ORIGIN
-DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost,backend
+DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost,app
 CSRF_TRUSTED_ORIGINS=$ORIGIN
 TRUSTED_ORIGINS=$ORIGIN
 ALLOW_INSECURE_HTTP=true
 APP_BIND=127.0.0.1
 APP_PORT=$PORT
 ALLOW_DIRECT_EXPOSURE=false
-BACKEND_TRUSTED_PROXY_CIDRS=172.30.0.0/24
-FRONTEND_TRUSTED_PROXY_CIDRS=
+APP_TRUSTED_PROXY_CIDRS=
 PROXY_NETWORK=proxy
 PROXY_ROUTER_NAME=renovation-manager
 PROXY_HOST=app.example.invalid
@@ -110,8 +109,7 @@ DB_DATA_LOCATION=$DB_DATA_LOCATION
 POSTGRES_USER=app
 POSTGRES_PASSWORD=prod-boot-placeholder-password
 POSTGRES_DB=app
-BACKEND_IMAGE=$REGISTRY/renovation-backend:$VERSION
-FRONTEND_IMAGE=$REGISTRY/renovation-frontend:$VERSION
+APP_IMAGE=$REGISTRY/renovation-app:$VERSION
 SCAN_BACKEND=none
 CLAMAV_HOST=
 ENABLE_HSTS=false
@@ -132,12 +130,13 @@ wait_for_url() {
     sleep 3
   done
   echo "prod-boot: ERROR: timed out waiting for $url" >&2
-  compose logs --tail=80 backend frontend >&2 || true
+  compose logs --tail=80 app >&2 || true
   return 1
 }
 wait_for_url "$ORIGIN/api/v1/health/live"
 curl -fsS "$ORIGIN/api/v1/health/ready" | grep -q '"status":"ok"'
-log "health live/ready OK on published origin"
+curl -fsS "$ORIGIN/healthz" | grep -q '"status":"ok"'
+log "health live/ready and /healthz OK on published origin"
 
 CREDENTIALS="$DATA_LOCATION/secrets/bootstrap/admin-credentials.txt"
 if [ ! -f "$CREDENTIALS" ]; then
@@ -243,9 +242,9 @@ attempt_published_login() {
     "$ORIGIN/api/v1/auth/login/"
 }
 
-# (1) Published port: the Node proxy never forwards client-supplied
-# X-Forwarded-* and the backend trusts only the frontend hop, so rotating
-# spoofed headers cannot mint fresh throttle buckets.
+# (1) Published port (Phase 6 single-origin edge): the direct app edge uses
+# trust-nothing TRUSTED_PROXY_CIDRS, so rotating spoofed X-Forwarded-* headers
+# cannot mint fresh throttle buckets.
 for i in $(seq 1 30); do
   STATUS="$(attempt_published_login "throttle-published-$i@example.invalid" "203.0.113.$i")"
   [ "$STATUS" = "401" ] || {
@@ -263,12 +262,12 @@ PUBLISHED_STATUS="$(attempt_published_login "throttle-published-31@example.inval
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["error"]["code"] == "throttled", d' "$WORKDIR/response.json"
 log "published-port spoofed X-Forwarded-* ignored; single bucket throttles 429 after 30"
 
-# (2) Direct request inside the backend container: peer 127.0.0.1 is not a
+# (2) Direct request inside the app container: peer 127.0.0.1 is not a
 # trusted proxy hop, so spoofed X-Forwarded-* must be stripped and all attempts
-# must share the 127.0.0.1 bucket (separate from the frontend-hop bucket).
+# must share the 127.0.0.1 bucket.
 compose exec -T \
   -e THROTTLE_TOKEN="$THROTTLE_TOKEN" -e BOOT_ORIGIN="$ORIGIN" \
-  backend python - <<'PY'
+  app python - <<'PY'
 import json
 import os
 import sys
@@ -315,85 +314,8 @@ if status != 429 or json.loads(payload)["error"]["code"] != "throttled":
 PY
 log "direct untrusted peer strips spoofed X-Forwarded-*; 127.0.0.1 bucket throttles 429 after 30"
 
-# (3) Trusted frontend -> backend hop: the frontend container IP is inside
-# BACKEND_TRUSTED_PROXY_CIDRS, so distinct X-Forwarded-For client addresses get
-# distinct throttle buckets.
-compose exec -T \
-  -e THROTTLE_TOKEN="$THROTTLE_TOKEN" -e BOOT_ORIGIN="$ORIGIN" \
-  frontend node - <<'JS'
-const http = require("node:http");
-
-const token = process.env.THROTTLE_TOKEN;
-const origin = process.env.BOOT_ORIGIN;
-
-function attempt(email, forwardedFor) {
-  const body = JSON.stringify({ email, password: "prod-boot-wrong-password" });
-  return new Promise((resolve, reject) => {
-    const request = http.request(
-      {
-        host: "backend",
-        port: 8000,
-        path: "/api/v1/auth/login/",
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Content-Length": Buffer.byteLength(body),
-          Cookie: `csrftoken=${token}`,
-          "X-CSRFToken": token,
-          Origin: origin,
-          "X-Forwarded-For": forwardedFor,
-        },
-      },
-      (response) => {
-        let payload = "";
-        response.setEncoding("utf8");
-        response.on("data", (chunk) => {
-          payload += chunk;
-        });
-        response.on("end", () => resolve({ status: response.statusCode, payload }));
-      },
-    );
-    request.on("error", reject);
-    request.end(body);
-  });
-}
-
-(async () => {
-  const firstIp = "203.0.113.10";
-  const secondIp = "203.0.113.11";
-  for (let index = 1; index <= 30; index += 1) {
-    const { status, payload } = await attempt(
-      `throttle-trusted-a-${index}@example.invalid`,
-      firstIp,
-    );
-    if (status !== 401) {
-      console.error(`trusted attempt ${index} returned ${status}: ${payload}`);
-      process.exit(1);
-    }
-  }
-  const throttled = await attempt("throttle-trusted-a-31@example.invalid", firstIp);
-  const throttledCode =
-    throttled.status === 429 ? JSON.parse(throttled.payload).error?.code : null;
-  if (throttled.status !== 429 || throttledCode !== "throttled") {
-    console.error(`trusted attempt 31 returned ${throttled.status}: ${throttled.payload}`);
-    process.exit(1);
-  }
-  const other = await attempt("throttle-trusted-b-1@example.invalid", secondIp);
-  if (other.status !== 401) {
-    console.error(
-      `second trusted client returned ${other.status} (expected 401 on a distinct bucket): ${other.payload}`,
-    );
-    process.exit(1);
-  }
-})().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
-JS
-log "trusted frontend->backend hop gives distinct throttle buckets per X-Forwarded-For client"
-
-# (4) Traefik overlay chain configuration (plan 3B.9): overlay clears the direct
-# published port and pins the proxy -> frontend -> backend trusted hops.
+# (3) Traefik overlay configures the single trusted proxy hop onto app\n# (the trusted-proxy right-to-left CIDR walk is verified by S27 real-socket tests).\n\n# (4) Traefik overlay chain configuration (plan 3B.9/6B.4): overlay clears the
+# direct published port and pins the proxy -> app trusted hop.
 log "asserting Traefik overlay proxy chain configuration"
 TRAEFIK_CONFIG="$WORKDIR/traefik-config.json"
 # Pin the two values asserted below so an operator shell environment cannot
@@ -409,23 +331,25 @@ import sys
 with open(sys.argv[1]) as handle:
     config = json.load(handle)
 services = config["services"]
-frontend = services["frontend"]
-backend = services["backend"]
-assert not frontend.get("ports"), f"Traefik overlay still publishes ports: {frontend.get('ports')}"
-assert frontend["environment"]["TRUSTED_PROXY_CIDRS"] == "172.29.0.0/24", frontend["environment"]
-assert backend["environment"]["TRUSTED_PROXY_CIDRS"] == "172.30.0.0/24", backend["environment"]
+assert "frontend" not in services, "frontend service must be removed"
+app = services["app"]
+assert not app.get("ports"), f"Traefik overlay still publishes ports: {app.get('ports')}"
+assert app["environment"]["TRUSTED_PROXY_CIDRS"] == "172.29.0.0/24", app["environment"]
+assert "proxy" in app["networks"], app["networks"]
+labels = app.get("labels") or {}
+assert any("loadbalancer.server.port" in key and value == "8000" for key, value in labels.items()), labels
 proxy = config["networks"]["proxy"]
 assert proxy.get("external") is True, proxy
 assert proxy.get("name") == "proxy", proxy
 PY
-log "Traefik overlay clears the published port and pins proxy(172.29.0.0/24)->frontend->backend chain"
+log "Traefik overlay clears the published port and pins proxy(172.29.0.0/24)->app chain"
 
 # Negative E013: non-loopback bind without explicit ALLOW_DIRECT_EXPOSURE must
 # fail the production startup gate (entrypoint refuses before exec).
 set +e
 E013_OUT="$(compose run --rm --no-deps -T \
   -e APP_BIND=0.0.0.0 -e ALLOW_DIRECT_EXPOSURE=false \
-  backend python manage.py check --tag production --fail-level ERROR 2>&1)"
+  app python manage.py check --tag production --fail-level ERROR 2>&1)"
 E013_RC=$?
 set -e
 if [ "$E013_RC" -eq 0 ] || ! printf '%s' "$E013_OUT" | grep -q 'core.E013'; then

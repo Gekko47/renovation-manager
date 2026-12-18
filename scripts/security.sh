@@ -2,7 +2,7 @@
 # Central security scan wrapper for Renovation Manager (ADR 0032, plan 12.4/15).
 #
 # Runs: gitleaks, semgrep, pip-audit, npm audit --omit=dev, trivy filesystem
-# scan, trivy image scans for the built backend/frontend images (docker
+# scan, trivy image scan for the built single app image (docker
 # available), and CycloneDX SBOM generation via trivy. Writes sanitized
 # normalized reports and SBOMs to SECURITY_REPORT_DIR (default
 # ./security-reports, gitignored), then scripts/security_report.py enforces
@@ -29,8 +29,7 @@ REPORT_DIR="${SECURITY_REPORT_DIR:-$ROOT_DIR/security-reports}"
 ALLOWLIST="${SECURITY_ALLOWLIST:-$ROOT_DIR/docs/security-allowlist.md}"
 GITLEAKS_CONFIG="$ROOT_DIR/scripts/security/gitleaks.toml"
 SEMGREP_CONFIG="$ROOT_DIR/scripts/security/semgrep-rules.yml"
-BACKEND_IMAGE="${SECURITY_BACKEND_IMAGE:-renovation-backend:ci}"
-FRONTEND_IMAGE="${SECURITY_FRONTEND_IMAGE:-renovation-frontend:ci}"
+APP_IMAGE="${SECURITY_APP_IMAGE:-renovation-app:ci}"
 
 # Prefer the pinned tool directory provisioned by `make security-tools`, then
 # the documented local .tools/ node/uv provisioning, then PATH.
@@ -67,6 +66,7 @@ rm -f -- \
   "$REPORT_DIR/meta.tsv" \
   "$REPORT_DIR/sbom/backend.cdx.json" \
   "$REPORT_DIR/sbom/frontend.cdx.json" \
+  "$REPORT_DIR/sbom/app-image.cdx.json" \
   "$REPORT_DIR/sbom/backend-image.cdx.json" \
   "$REPORT_DIR/sbom/frontend-image.cdx.json"
 
@@ -181,6 +181,8 @@ else
     --exclude backend/.venv \
     --exclude frontend/node_modules \
     --exclude frontend/.next \
+    --exclude frontend/.dist \
+    --exclude frontend/out \
     --exclude frontend/coverage \
     --exclude security-reports \
     --exclude backups \
@@ -324,12 +326,10 @@ scan_image() {
 
 if [ -z "$TRIVY_BIN" ]; then
   missing_tool trivy-fs trivy
-  missing_tool trivy-image-backend trivy
-  missing_tool trivy-image-frontend trivy
+  missing_tool trivy-image-app trivy
   missing_tool sbom-backend trivy
   missing_tool sbom-frontend trivy
-  missing_tool sbom-image-backend trivy
-  missing_tool sbom-image-frontend trivy
+  missing_tool sbom-image-app trivy
 else
   trivy_version="$("$TRIVY_BIN" --version 2>/dev/null | head -n 1 | tr -d '\r' || true)"
 
@@ -350,6 +350,8 @@ else
     --skip-dirs backend/media \
     --skip-dirs frontend/node_modules \
     --skip-dirs frontend/.next \
+    --skip-dirs frontend/.dist \
+    --skip-dirs frontend/out \
     --skip-dirs frontend/coverage \
     --skip-dirs security-reports \
     --skip-dirs backups . >"$fs_log" 2>&1
@@ -389,6 +391,8 @@ else
         --scanners vuln \
         --skip-dirs node_modules \
         --skip-dirs .next \
+        --skip-dirs .dist \
+        --skip-dirs out \
         --skip-dirs coverage \
         --skip-dirs test-results \
         "$target" >"$sbom_log" 2>&1
@@ -403,8 +407,7 @@ else
     fi
   done
 
-  scan_image backend "$BACKEND_IMAGE" trivy-image-backend sbom-image-backend "$trivy_version"
-  scan_image frontend "$FRONTEND_IMAGE" trivy-image-frontend sbom-image-frontend "$trivy_version"
+  scan_image app "$APP_IMAGE" trivy-image-app sbom-image-app "$trivy_version"
 fi
 
 # --- normalize findings, enforce allowlist, write summary, gate exit ---------

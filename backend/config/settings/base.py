@@ -97,8 +97,15 @@ OTP_STATIC_THROTTLE_FACTOR = 0
 
 MIDDLEWARE = [
     "apps.core.trusted_proxy.TrustedProxyMiddleware",
+    # S20 (ADR 0049): wrap every response before short-circuiting middleware
+    # (maintenance 503, traversal/body 404/413, WhiteNoise static, 404/405) so
+    # nosniff/Referrer-Policy apply everywhere and API no-store is consistent.
+    "apps.core.middleware.SecurityHeadersMiddleware",
     "apps.core.middleware.MaintenanceModeMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    "apps.core.middleware.PathSafetyMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "apps.core.middleware.RequestBodyLimitMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -107,7 +114,6 @@ MIDDLEWARE = [
     "apps.accounts.middleware.PasswordChangeRequiredMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "apps.core.middleware.RequestIdMiddleware",
-    "apps.core.middleware.SecurityHeadersMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -198,17 +204,43 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_ROOT = env_str("MEDIA_ROOT", str(BASE_DIR / "media"))
 MEDIA_URL = "/media/"
 MEDIA_MIN_FREE_MB = env_int("MEDIA_MIN_FREE_MB", 1024)
+# Phase 6A/6B (ADR 0048): Django serves the exported Next.js frontend on the
+# single origin. The build pipeline separates static assets (WhiteNoise),
+# placeholder HTML templates (per-response nonce substitution), RSC payloads
+# (client-side navigation) and the route manifest.
+FRONTEND_DIST_DIR = env_str("FRONTEND_DIST_DIR", str(BASE_DIR.parent / "frontend" / ".dist"))
+FRONTEND_STATIC_ROOT = str(Path(FRONTEND_DIST_DIR) / "static")
+FRONTEND_TEMPLATES_ROOT = str(Path(FRONTEND_DIST_DIR) / "templates")
+FRONTEND_RSC_ROOT = str(Path(FRONTEND_DIST_DIR) / "rsc")
+FRONTEND_ROUTES_FILE = str(Path(FRONTEND_DIST_DIR) / "routes.json")
+
+
+def frontend_immutable_file_test(path: str, url: str) -> bool:
+    """WhiteNoise immutable-file test for hashed Next static assets."""
+    return url.startswith("/_next/static/")
+
+
+WHITENOISE_ROOT = FRONTEND_STATIC_ROOT
+WHITENOISE_AUTOREFRESH = False
+WHITENOISE_INDEX_FILE = False
+WHITENOISE_MAX_AGE = 60
+WHITENOISE_IMMUTABLE_FILE_TEST = frontend_immutable_file_test
 STORAGES = {
     "default": {
         "BACKEND": "apps.media.storage.PrivateFileSystemStorage",
         "OPTIONS": {"location": MEDIA_ROOT},
     },
     "staticfiles": {
-        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        "BACKEND": "whitenoise.storage.CompressedStaticFilesStorage",
     },
 }
 
 UPLOAD_MAX_BYTES = env_int("UPLOAD_MAX_BYTES", 26214400)
+# Phase 6B (ADR 0048): request body cap (413 before body parse). Upload
+# requests keep their existing UPLOAD_MAX_BYTES streaming limit plus multipart
+# overhead; every route is capped at this value.
+MAX_REQUEST_BODY_BYTES = env_int("MAX_REQUEST_BODY_BYTES", UPLOAD_MAX_BYTES + 1024 * 1024)
+DATA_UPLOAD_MAX_MEMORY_SIZE = MAX_REQUEST_BODY_BYTES
 UPLOAD_MAX_PIXELS = env_int("UPLOAD_MAX_PIXELS", 50000000)
 ALLOWED_UPLOAD_TYPES = env_str("ALLOWED_UPLOAD_TYPES", "image/jpeg,image/png,image/webp")
 UPLOAD_DECODE_MEMORY_MB = env_int("UPLOAD_DECODE_MEMORY_MB", 768)
@@ -361,7 +393,10 @@ FEATURE_URL_IMPORT = env_bool("FEATURE_URL_IMPORT", False)
 URL_IMPORT_MAX_BYTES = env_int("URL_IMPORT_MAX_BYTES", 2097152)
 URL_IMPORT_TIMEOUT_SECONDS = env_int("URL_IMPORT_TIMEOUT_SECONDS", 10)
 ENABLE_HSTS = env_bool("ENABLE_HSTS", False)
-GUNICORN_WORKERS = env_int("GUNICORN_WORKERS", 3)
+# Phase 6B (ADR 0048): gthread workers/timeouts are defined in gunicorn.conf.py;
+# these defaults mirror that file and remain environment-overridable.
+GUNICORN_WORKERS = env_int("GUNICORN_WORKERS", 2)
+GUNICORN_THREADS = env_int("GUNICORN_THREADS", 4)
 # Phase 4A/4B backup and retention settings (ADR 0041 decision 2, ADR 0045).
 # Empty BACKUP_DIR resolves dynamically to <DATA_DIR>/backups; empty secret
 # path resolves to <DATA_DIR>/secrets/secret_key (see apps.core.backup).

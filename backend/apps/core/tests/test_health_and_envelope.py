@@ -10,6 +10,21 @@ def test_health_live() -> None:
 
 
 @pytest.mark.django_db
+def test_healthz_liveness_alias_matches_canonical_live() -> None:
+    live = APIClient().get("/api/v1/health/live")
+    alias = APIClient().get("/healthz")
+    assert alias.status_code == 200
+    assert alias.json() == live.json() == {"status": "ok"}
+    assert alias.headers["Content-Type"].startswith("application/json")
+
+
+@pytest.mark.django_db
+def test_health_ready_has_no_health_ready_alias() -> None:
+    resp = APIClient().get("/health/ready")
+    assert resp.status_code == 404
+
+
+@pytest.mark.django_db
 def test_health_ready_ok() -> None:
     resp = APIClient().get("/api/v1/health/ready")
     assert resp.status_code == 200

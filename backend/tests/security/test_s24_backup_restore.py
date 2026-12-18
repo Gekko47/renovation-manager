@@ -139,7 +139,7 @@ while i < len(args):
         service = arg
         i += 1
         break
-if service != os.environ.get("STUB_EXPECTED_BACKEND_SERVICE", "backend"):
+if service != os.environ.get("STUB_EXPECTED_BACKEND_SERVICE", "app"):
     sys.exit(f"fake compose: unexpected backend service {service}")
 cmd = args[i:]
 if len(cmd) < 3 or cmd[0] != "python" or cmd[1] != "-c":
@@ -1303,7 +1303,7 @@ def test_s24_compose_mode_runs_manage_through_backend_and_restores(
         {
             "DB_MODE": "compose",
             "COMPOSE_CMD": str(fake_compose),
-            "COMPOSE_BACKEND_SERVICE": "backend",
+            "COMPOSE_BACKEND_SERVICE": "app",
             "COMPOSE_DB_SERVICE": "db",
             "STUB_BIN_DIR": str(stub_env["bin_dir"]),
             "STUB_MANAGE_CMD": str(stub_env["bin_dir"] / "fake_manage.py"),
@@ -1365,7 +1365,7 @@ def test_s24_compose_mode_runs_manage_through_backend_and_restores(
         if entry["tool"] == "compose" and entry.get("subcommand") == "run"
     ]
     assert compose_runs
-    assert all(entry["service"] == "backend" and entry["wrapper"] for entry in compose_runs)
+    assert all(entry["service"] == "app" and entry["wrapper"] for entry in compose_runs)
     assert any("RM_TARGET_DB" in entry["extra_env_keys"] for entry in compose_runs)
     assert any("RM_TARGET_MEDIA_ROOT" in entry["extra_env_keys"] for entry in compose_runs)
     assert any(str(backup_dir) in entry["mounts"] for entry in compose_runs)

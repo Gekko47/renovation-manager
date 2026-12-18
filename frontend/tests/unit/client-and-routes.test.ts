@@ -1,13 +1,10 @@
-import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api/client")>();
   return actual;
 });
 
-import { DELETE, GET, METHODS, PATCH, POST } from "@/app/api/[...path]/route";
-import { GET as healthzGet } from "@/app/healthz/route";
 import {
   ApiError,
   authFetch,
@@ -22,12 +19,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
   document.cookie = "csrftoken=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
   process.env = { ...originalEnv };
-});
-
-beforeEach(() => {
-  process.env.BACKEND_INTERNAL_URL = "http://backend:8000";
-  process.env.PUBLIC_APP_URL = "https://app.example.com";
-  process.env.UPLOAD_MAX_BYTES = "1000";
 });
 
 describe("API client error and helper behaviour", () => {
@@ -133,121 +124,4 @@ describe("API client error and helper behaviour", () => {
     ).rejects.toMatchObject({ status: 503, code: "server_error" });
   });
 
-});
-
-describe("API proxy route handler", () => {
-  it("forwards allowed paths with filtered headers and response headers", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response("upstream-body", {
-        status: 201,
-        headers: {
-          "content-type": "application/json",
-          "x-secret": "must-not-leak",
-          "set-cookie": "sessionid=abc; Path=/; HttpOnly",
-        },
-      }),
-    );
-    vi.stubGlobal("fetch", fetchMock);
-
-    const request = new NextRequest("http://localhost/api/v1/projects/?a=1", {
-      headers: {
-        accept: "application/json",
-        authorization: "Bearer secret",
-        "x-request-id": "req-1",
-        cookie: "sessionid=abc",
-      },
-    });
-    const response = await GET(request);
-    expect(response.status).toBe(201);
-    expect(await response.text()).toBe("upstream-body");
-    expect(response.headers.get("content-type")).toBe("application/json");
-    expect(response.headers.get("x-secret")).toBeNull();
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe("http://backend:8000/api/v1/projects/?a=1");
-    expect(init.method).toBe("GET");
-    expect(init.redirect).toBe("manual");
-    const headers = init.headers as Headers;
-    expect(headers.get("accept")).toBe("application/json");
-    expect(headers.get("authorization")).toBeNull();
-    expect(headers.get("x-request-id")).toBe("req-1");
-    expect(headers.get("x-forwarded-host")).toBe("app.example.com");
-    expect(headers.get("x-forwarded-proto")).toBe("https");
-    expect(headers.get("x-forwarded-for")).toBeNull();
-  });
-
-  it("rejects non-/api/v1 paths and traversal with 404 without calling upstream", async () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal("fetch", fetchMock);
-
-    const disallowed = await GET(new NextRequest("http://localhost/api/other"));
-    expect(disallowed.status).toBe(404);
-    expect(await disallowed.json()).toEqual({ error: { code: "not_found", message: "Not found." } });
-
-    const traversal = await GET(new NextRequest("http://localhost/api/v1/%2e%2e/secret"));
-    expect(traversal.status).toBe(404);
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("rejects oversize requests with 413 and supports mutating methods", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
-    vi.stubGlobal("fetch", fetchMock);
-
-    const oversize = await GET(
-      new NextRequest("http://localhost/api/v1/projects/", { headers: { "content-length": "2000000" } }),
-    );
-    expect(oversize.status).toBe(413);
-    expect(await oversize.json()).toEqual({
-      error: { code: "payload_too_large", message: "Payload too large." },
-    });
-    expect(fetchMock).not.toHaveBeenCalled();
-
-    for (const [method, handler] of [
-      ["POST", POST],
-      ["PATCH", PATCH],
-      ["DELETE", DELETE],
-    ] as const) {
-      fetchMock.mockClear();
-      const request = new NextRequest("http://localhost/api/v1/projects/", {
-        method,
-        body: method === "DELETE" ? undefined : "{}",
-        headers: {
-          "content-type": "application/json",
-          "x-forwarded-for": "203.0.113.9",
-          "x-forwarded-proto": "http",
-          "x-forwarded-host": "evil.example",
-        },
-      });
-      const response = await handler(request);
-      expect(response.status).toBe(204);
-      const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-      expect(init.method).toBe(method);
-      const headers = init.headers as Headers;
-      // ADR 0043 NO-GO fallback: inbound forwarded headers are never trusted
-      // or relayed by the Node hop; proto/host come from PUBLIC_APP_URL only.
-      expect(headers.get("x-forwarded-for")).toBeNull();
-      expect(headers.get("x-forwarded-proto")).toBe("https");
-      expect(headers.get("x-forwarded-host")).toBe("app.example.com");
-      if (method === "DELETE") {
-        expect(init.body).toBeUndefined();
-      } else {
-        expect(init.body).toBeTruthy();
-      }
-    }
-    expect(METHODS).toEqual(["GET", "POST", "PATCH", "DELETE"]);
-  });
-
-  it("fails closed when BACKEND_INTERNAL_URL has a non-HTTP protocol", async () => {
-    process.env.BACKEND_INTERNAL_URL = "ftp://backend:8000";
-    await expect(GET(new NextRequest("http://localhost/api/v1/projects/"))).rejects.toThrow(
-      "Invalid BACKEND_INTERNAL_URL",
-    );
-  });
-
-  it("healthz returns ok JSON", async () => {
-    const response = healthzGet();
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: "ok" });
-  });
 });

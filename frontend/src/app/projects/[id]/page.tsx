@@ -1,15 +1,14 @@
 "use client";
 
+import { useRouteParams } from "@/lib/route-params";
 import Link from "next/link";
-import { use } from "react";
-
 import { AuthGuard } from "@/components/auth-guard";
 import { Card } from "@/components/ui/card";
 import { getMyMembership, hasCapability, ProjectShell, useProject } from "@/features/projects";
 import { DashboardSummary } from "@/features/requirements";
 
-export default function ProjectOverviewPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+export default function ProjectOverviewPage() {
+  const { id } = useRouteParams();
   return (
     <AuthGuard>
       <main className="mx-auto max-w-7xl p-4 sm:p-6">
