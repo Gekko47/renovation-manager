@@ -12,9 +12,9 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
 
 from apps.accounts.models import User
+from apps.core.throttling import TrustedScopedRateThrottle
 from apps.media import selectors, services
 from apps.media.models import AssetLink, MediaAsset
 from apps.media.serializers import (
@@ -88,7 +88,7 @@ class MediaAssetViewSet(ProjectScopedViewSet):
     def get_throttles(self) -> list[Any]:
         if getattr(self, "action", None) == "create":
             self.throttle_scope = "uploads"
-            return [ScopedRateThrottle()]
+            return [TrustedScopedRateThrottle()]
         return []
 
     def get_queryset(self) -> Any:

@@ -15,7 +15,7 @@
 |---|---|---|
 | Unit | pytest | models, constraints, services, money, workflows (table-driven), csv_safe |
 | API | pytest + DRF test client | auth, permissions, validation, error envelope, pagination, idempotency |
-| Security | pytest (`security` marker) | register S01–S26 + S28–S31 (S27 reserved for Phase 2) |
+| Security | pytest (`security` marker) | register S01–S31 (S27 trusted proxy, S28–S31 Phase 1B) |
 | Integration | pytest (`integration` marker) | PostgreSQL triggers and locks, Redis, Celery, optional external ClamAV |
 | Infra | pytest (`backend/tests/infra`) | `docker compose config --format json` assertions (S22), startup checks (S23) |
 | Frontend unit | Vitest + Testing Library | forms, components, `lib/money.ts` formatting, capability gating |
@@ -35,7 +35,7 @@ Standards:
 | Layer | Tooling | What it covers |
 |---|---|---|
 | Backend unit/API | pytest + DRF test client (Django 5.2 + DRF 3.18.3) | models, constraints, services, money/tax (`core/money.py`), table-driven workflows, auth, permissions, validation, error envelope, pagination, idempotency, audit metadata, `csv_safe`, operator commands |
-| Backend security | pytest (`backend/tests/security/`, app `tests/`) | S01–S26 + S28–S31 named tests (30/30 mapped by `scripts/check_register.py`; S27 lands Phase 2), permission matrix (every project route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired), visibility guard introspection, S05 full sweep, S23 startup/check tests, S24 backup/restore tests, S25 hostile address table |
+| Backend security | pytest (`backend/tests/security/`, app `tests/`) | S01–S31 named tests (31/31 mapped by `scripts/check_register.py`), permission matrix (every project route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired), visibility guard introspection, S05 full sweep, S23 startup/check tests, S24 backup/restore tests, S25 hostile address table, S27 trusted-proxy unit + real-socket IPv4/IPv6 spoof/bucket tests |
 | Backend integration | pytest `-m integration` + PostgreSQL-only S16 tests | real PostgreSQL row locks/triggers, Redis/Celery, optional external ClamAV EICAR/INSTANCE test when a scanner is reachable (separate optional `clamav-integration` CI job; skips honestly locally) |
 | Infra | pytest (`backend/tests/infra/test_compose_render.py`) | Compose YAML and rendered JSON hardening invariants (S22), profiles, no published ports, URL-import defaults |
 | Frontend unit/component | Vitest + Testing Library + `@vitest/coverage-v8` | forms/components, zod schemas, `lib/money.ts` strings, capability gating/no-fetch, confirm dialogs, imports/capture/media/schedules/purchasing/budgets/decisions/visits/suppliers/projects |
@@ -70,7 +70,7 @@ The Phase 15 observation below is historical and used the now-superseded SQLite 
   **94.34 % overall coverage** and **99 %** on the required
   `services.py`/`selectors.py`/permission paths; frontend **187 passed** with **76.9 %
   lines**; the then-current Phase 15 register check (superseded by Phase 1B's
-  S01–S26 + S28–S31, currently 30/30 ids and 251 named occurrences);
+  S28–S31 and Phase 2's S27; currently S01–S31, 31/31 ids and 272 named occurrences);
   `make ci` exit 0; full `make e2e` exit 0 with **20 Playwright tests passed** (2.4m,
   including both every-route axe sweep tests). Local real PostgreSQL S24 backup/restore
   verification and a live local `clamav/clamav:1.4.7` healthcheck/EICAR check were also
@@ -89,6 +89,21 @@ constant query bounds (envelope, page size/count, constant query count) for list
 so any N+1 regression blows the bound without scaling with collection size; related-object
 and external-visibility variants are included where relevant. Keep these tests in the normal
 backend suite and add/update them for every list endpoint.
+
+### Trusted-proxy and real-socket tests (Consolidation Phase 2, ADR 0043)
+
+`backend/tests/security/test_s27_trusted_proxy.py` covers the unit matrix and
+real-socket integration tests over IPv4 `127.0.0.1` and IPv6 `::1` (trusted/
+untrusted peer, IPv4-mapped IPv6, malformed/wildcard CIDRs, empty CIDRs, two
+clients behind one trusted proxy getting distinct throttle buckets, malformed
+XFF falling back to the real peer, and `is_secure()`/throttle source). Throttle
+tests explicitly override test rates (`anon` 2/min in the test) so the
+6000/min test default cannot make spoof assertions vacuous; production rates
+remain pinned by `backend/tests/infra/test_throttle_settings.py`.
+`test_s23_production_startup.py` covers `core.E013`/entrypoint non-loopback
+refusal and `core.W001`; `test_compose_render.py` covers loopback defaults and
+env wiring. The Next.js route handler tests assert inbound forwarded headers are
+never forwarded.
 
 ### Integration, PostgreSQL and optional ClamAV caveats
 
@@ -208,7 +223,7 @@ make test-infra             # S22 Compose YAML/rendered JSON tests
 make test-integration       # integration-marked optional ClamAV + PostgreSQL S16 tests (skips if absent outside CI; default CI job uses SCAN_BACKEND=eicar_stub, optional clamav-integration job uses REQUIRE_CLAMAV=1)
 make test-s24               # S24 backup/restore/verify suite (live PG when enabled)
 make migrations-check       # makemigrations --check --dry-run
-make check-register         # S01–S26 + S28–S31 named-test register check (30/30; S27 reserved for Phase 2)
+make check-register         # S01–S31 named-test register check (31/31; Phase 2 added S27)
 make check-production       # production-tagged checks + check --deploy --fail-level ERROR
 make schema-check           # OpenAPI + generated frontend types drift check
 make compose-check          # docker compose config (or YAML fallback)

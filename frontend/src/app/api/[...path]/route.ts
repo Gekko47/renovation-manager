@@ -44,7 +44,6 @@ async function handle(request: NextRequest): Promise<NextResponse> {
   const headers = filterRequestHeaders(request.headers, {
     requestId,
     publicAppUrl: process.env.PUBLIC_APP_URL ?? "http://localhost:3000",
-    forwardedFor: request.headers.get("x-forwarded-for"),
   });
   const hasBody = request.method !== "GET" && request.method !== "DELETE";
   const controller = new AbortController();

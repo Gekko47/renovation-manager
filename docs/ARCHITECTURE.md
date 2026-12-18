@@ -1,6 +1,6 @@
 # Architecture
 
-> Current status: v1.0.0-rc1 / Phase 15 (2026-12-16). The runtime and layering rules from plan §§3.1–3.3 are implemented; the diagram and layer list below reflect Phases 0–14 plus the Phase 15 hardening state. Full plan: [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md). Deployment architecture and hardening are documented in [`DEPLOYMENT.md`](DEPLOYMENT.md); extension patterns are in [`EXTENDING.md`](EXTENDING.md).
+> Current status: v1.0.0-rc1 / Phase 15 (2026-12-16) plus Consolidation Phase 2 (ADR 0043, 2026-12-18). The runtime and layering rules from plan §§3.1–3.3 are implemented; the diagram and layer list below reflect Phases 0–14 plus the Phase 15 hardening state and trusted-proxy model. Full plan: [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md). Deployment architecture and hardening are documented in [`DEPLOYMENT.md`](DEPLOYMENT.md); network trust/exposure in [`NETWORKING.md`](NETWORKING.md); extension patterns are in [`EXTENDING.md`](EXTENDING.md).
 
 ## 3.1 Runtime components
 
@@ -34,7 +34,7 @@ The handler must:
 - Send requests to `BACKEND_INTERNAL_URL` (environment variable, validated at startup). Never build the destination from request data.
 - Support `GET`, `POST`, `PATCH`, `DELETE`. Stream request and response bodies (`duplex: "half"`), set `redirect: "manual"`.
 - **Allowlist request headers:** `accept`, `accept-language`, `content-type`, `content-length`, `cookie`, `x-csrftoken`, `idempotency-key`, `if-none-match`. Drop everything else, including `host`, `x-forwarded-*` and hop-by-hop headers.
-- Add `X-Request-ID` (generated), `X-Forwarded-Proto` and `X-Forwarded-Host` derived from `PUBLIC_APP_URL` (never from incoming headers), and append the caller's address to `X-Forwarded-For` from the incoming chain.
+- Add `X-Request-ID` (generated), `X-Forwarded-Proto` and `X-Forwarded-Host` derived from `PUBLIC_APP_URL` (never from incoming headers). **Never forward inbound `X-Forwarded-For`** (ADR 0043 NO-GO: the Next.js 16 route handler cannot obtain the real TCP peer).
 - **Allowlist response headers:** `content-type`, `content-length`, `content-disposition`, `cache-control`, `etag`, `set-cookie`, `retry-after`, `x-request-id`. Drop the rest.
 - Reject request bodies larger than `UPLOAD_MAX_BYTES` + 1 MiB with 413 before forwarding. Use a 30 s timeout, or 120 s for upload and export paths.
 - Expose its own health route at `/healthz` (outside `/api`).
@@ -42,9 +42,10 @@ The handler must:
 The backend validates authentication, CSRF, permissions and input independently of the proxy. Django settings that make this work behind the proxy (all in section 12.3):
 
 - `CSRF_TRUSTED_ORIGINS` includes the origin of `PUBLIC_APP_URL`.
-- `SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")` in production only.
+- `SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")` in production only, safe because untrusted forwarded headers are stripped first.
 - `ALLOWED_HOSTS` contains the public host and the internal backend service name.
-- DRF `NUM_PROXIES` comes from `TRUSTED_PROXY_COUNT` so throttling sees the client address.
+- `apps.core.trusted_proxy.TrustedProxyMiddleware` is first in `MIDDLEWARE`: it trusts forwarded headers only from peers in `TRUSTED_PROXY_CIDRS` (default empty = trust none), resolves `request.client_ip`, and deletes unused forwarded headers. `ALLOW_DIRECT_EXPOSURE=true` forces trust-nothing mode; `core.E013` rejects non-loopback `APP_BIND` without it.
+- DRF default and scoped throttles (`apps/core/throttling.py`) and account IP throttles use `request.client_ip`; `NUM_PROXIES`/`TRUSTED_PROXY_COUNT` are gone. See [`NETWORKING.md`](NETWORKING.md).
 
 ## 3.3 Backend layering rules
 

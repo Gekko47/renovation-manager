@@ -244,6 +244,10 @@ check-production:
 	env -i PATH="$$PATH" HOME="$$HOME" \
 		APP_ENV=production \
 		DJANGO_SETTINGS_MODULE=config.settings.production \
+		APP_BIND=127.0.0.1 \
+		APP_PORT=8080 \
+		ALLOW_DIRECT_EXPOSURE=false \
+		TRUSTED_PROXY_CIDRS= \
 		DEBUG=false \
 		DJANGO_SECRET_KEY='ci-only-synthetic-key-0123456789abcdef0123456789abcdef0123456789abcdef' \
 		DJANGO_ALLOWED_HOSTS='example.invalid' \
@@ -260,6 +264,10 @@ check-production:
 	env -i PATH="$$PATH" HOME="$$HOME" \
 		APP_ENV=production \
 		DJANGO_SETTINGS_MODULE=config.settings.production \
+		APP_BIND=127.0.0.1 \
+		APP_PORT=8080 \
+		ALLOW_DIRECT_EXPOSURE=false \
+		TRUSTED_PROXY_CIDRS= \
 		DEBUG=false \
 		DJANGO_SECRET_KEY='ci-only-synthetic-key-0123456789abcdef0123456789abcdef0123456789abcdef' \
 		DJANGO_ALLOWED_HOSTS='example.invalid' \
@@ -277,6 +285,10 @@ check-production:
 	env -i PATH="$$PATH" HOME="$$HOME" \
 		APP_ENV=production \
 		DJANGO_SETTINGS_MODULE=config.settings.production \
+		APP_BIND=127.0.0.1 \
+		APP_PORT=8080 \
+		ALLOW_DIRECT_EXPOSURE=false \
+		TRUSTED_PROXY_CIDRS= \
 		DEBUG=false \
 		DJANGO_SECRET_KEY='ci-only-synthetic-key-0123456789abcdef0123456789abcdef0123456789abcdef' \
 		DJANGO_ALLOWED_HOSTS='example.invalid' \

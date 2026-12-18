@@ -27,8 +27,11 @@ For the human-only checklist see [`HANDOVER.md`](HANDOVER.md); for backup/restor
 
 Security boundary facts:
 
-- **No service publishes a host port in `compose.yaml`.** The dev/test/e2e overrides add
-  loopback-only ports for local use; they are not production files.
+- **No service publishes a host port in `compose.yaml` yet (Phase 2; the approved
+  policy is exactly one web/app port `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}`
+  added in Phase 3A, with `db`/`redis`/`backend`/`worker`/`beat`/`importer` always
+  unpublished).** The dev/test/e2e overrides add loopback-only ports for local use;
+  they are not production files. See [`NETWORKING.md`](NETWORKING.md).
 - The `private` network is `internal: true`. Only `frontend` may join an operator reverse
   proxy network, via the example override.
 - `worker-imports` is the only service that may join the non-internal `egress` network; it
@@ -102,8 +105,16 @@ Additional values you may set:
 
 - `CSRF_TRUSTED_ORIGINS`: derived from `PUBLIC_APP_URL` by default; override only when a
   different HTTPS origin must be trusted.
-- `TRUSTED_PROXY_COUNT`: number of proxies in front of Django for client-IP throttling
-  (default `1` for the example single proxy).
+- `APP_BIND` / `APP_PORT`: host address and port for the single approved web/app
+  publication (defaults `127.0.0.1` / `8080`, added in Phase 3A). A non-loopback
+  `APP_BIND` fails production check `core.E013` unless `ALLOW_DIRECT_EXPOSURE=true`
+  is set explicitly.
+- `ALLOW_DIRECT_EXPOSURE`: default `false`. When `true`, direct non-loopback bind is
+  allowed and trust-nothing mode is forced (`TRUSTED_PROXY_CIDRS` ignored).
+- `TRUSTED_PROXY_CIDRS`: comma-separated IPv4/IPv6 CIDRs of immediate proxy peers
+  whose forwarded headers are trusted; empty default = trust none. Never use
+  `0.0.0.0/0` or `::/0` (ignored with warning `core.W001`). See
+  [`NETWORKING.md`](NETWORKING.md) for CIDR discovery and proxy patterns.
 - `MEDIA_MIN_FREE_MB`: minimum free media space checked by `storage_check`/startup context
   (default `1024` MiB).
 - Email: `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`,
@@ -225,6 +236,7 @@ The production-tagged checks (`backend/config/checks.py`, ADR 0029) fail closed 
 - `core.E010` / `core.E012` — missing media marker, or media marker/root not writable
   (enforced for all roles except the explicitly exempt `beat` and `worker-imports`);
 - `core.E011` — `SCAN_BACKEND` is not `none` or `clamav`, or `clamav` lacks an explicit non-default `CLAMAV_HOST`;
+- `core.E013` — `APP_BIND` is non-loopback while `ALLOW_DIRECT_EXPOSURE` is not explicitly `true` (ADR 0043);
 - the capability-map system check from `backend/apps/projects/checks.py`.
 
 `make check-production` runs the production-tagged check and
@@ -370,6 +382,7 @@ operator must still verify the runtime environment before exposing the service:
 ## 9. Known deployment limitations and release-candidate notes
 
 - ClamAV is optional and not bundled (ADR 0041 decision 1 / ADR 0042). Production defaults to explicit `SCAN_BACKEND=none`; mandatory image validation and sandboxed re-encode still apply. Operators who need malware scanning point `SCAN_BACKEND=clamav` at an external daemon with an explicit non-default `CLAMAV_HOST`; an unreachable/failing scanner fails closed and never falls back to `none`. The optional `clamav-integration` CI job (which pins `clamav/clamav:1.4.7` and sets `REQUIRE_CLAMAV=1`) proves the external daemon backend; production verification remains an operator step. See [`BLOCKERS.md`](BLOCKERS.md).
+- Trusted-proxy/exposure model (Phase 2, ADR 0043): `TRUSTED_PROXY_CIDRS` defaults empty (trust nothing), untrusted forwarded headers are stripped, and non-loopback `APP_BIND` requires `ALLOW_DIRECT_EXPOSURE=true` (`core.E013`), which forces trust-nothing mode. The Next.js 16 route handler cannot see the TCP peer (NO-GO), so it never forwards inbound `X-Forwarded-For`; behind that hop IP-keyed throttles share the Node peer address while per-account throttles still apply. See [`NETWORKING.md`](NETWORKING.md). Phase 3A publishes the single loopback-default port only after these controls.
 - Phase 15 local verification is recorded in [`PROGRESS.md`](PROGRESS.md) (latest local
   `make ci`: backend 1880 passed / 8 skipped, 94.34 % overall / 99 % required paths,
   frontend 187 passed / 76.9 % lines, register 26/26 with 236 occurrences; full `make e2e`

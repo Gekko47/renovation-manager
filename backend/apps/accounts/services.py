@@ -59,17 +59,12 @@ def token_hash(plain: str) -> str:
 
 
 def get_client_ip(request: Any) -> str:
-    num_proxies = int(getattr(settings, "TRUSTED_PROXY_COUNT", 1) or 0)
-    remote = str(request.META.get("REMOTE_ADDR", "") or "")
-    if num_proxies == 0:
-        return remote
-    forwarded = str(request.META.get("HTTP_X_FORWARDED_FOR", "") or "")
-    if forwarded:
-        parts = [p.strip() for p in forwarded.split(",") if p.strip()]
-        if parts:
-            idx = -num_proxies if num_proxies <= len(parts) else 0
-            return parts[idx]
-    return remote
+    """Trusted client IP set by TrustedProxyMiddleware (never raw XFF)."""
+    client_ip = getattr(request, "client_ip", "")
+    if client_ip:
+        return str(client_ip)
+    meta = getattr(request, "META", None) or {}
+    return str(meta.get("REMOTE_ADDR", "") or "")
 
 
 def request_id_of(request: Any) -> str:

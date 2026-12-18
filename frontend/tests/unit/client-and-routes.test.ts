@@ -212,14 +212,23 @@ describe("API proxy route handler", () => {
       const request = new NextRequest("http://localhost/api/v1/projects/", {
         method,
         body: method === "DELETE" ? undefined : "{}",
-        headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.9" },
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": "203.0.113.9",
+          "x-forwarded-proto": "http",
+          "x-forwarded-host": "evil.example",
+        },
       });
       const response = await handler(request);
       expect(response.status).toBe(204);
       const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
       expect(init.method).toBe(method);
       const headers = init.headers as Headers;
-      expect(headers.get("x-forwarded-for")).toBe("203.0.113.9");
+      // ADR 0043 NO-GO fallback: inbound forwarded headers are never trusted
+      // or relayed by the Node hop; proto/host come from PUBLIC_APP_URL only.
+      expect(headers.get("x-forwarded-for")).toBeNull();
+      expect(headers.get("x-forwarded-proto")).toBe("https");
+      expect(headers.get("x-forwarded-host")).toBe("app.example.com");
       if (method === "DELETE") {
         expect(init.body).toBeUndefined();
       } else {

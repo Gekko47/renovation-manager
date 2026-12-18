@@ -11,8 +11,10 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from django.conf import settings
-from django.core.checks import Error, register
+from django.core.checks import Error, Warning, register
 from django.core.exceptions import ImproperlyConfigured
+
+from apps.core.trusted_proxy import is_loopback_bind, parse_trusted_proxy_cidrs
 
 logger = logging.getLogger(__name__)
 
@@ -149,4 +151,32 @@ def production_checks(app_configs: object = None, **kwargs: object) -> list[Erro
                 id="core.E011",
             )
         )
+    # ADR 0041 decisions 3/5, ADR 0043: non-loopback bind requires the explicit
+    # direct-exposure opt-in; that flag also forces trust-nothing mode.
+    app_bind = str(getattr(settings, "APP_BIND", "127.0.0.1") or "")
+    allow_direct = getattr(settings, "ALLOW_DIRECT_EXPOSURE", False) is True
+    if not is_loopback_bind(app_bind) and not allow_direct:
+        errors.append(
+            Error(
+                "APP_BIND must be a loopback address unless ALLOW_DIRECT_EXPOSURE=true "
+                "is set explicitly in production.",
+                id="core.E013",
+            )
+        )
     return errors
+
+
+@register("production")
+def trusted_proxy_checks(app_configs: object = None, **kwargs: object) -> list[Warning]:
+    """Warn about malformed or wildcard TRUSTED_PROXY_CIDRS (never trusted)."""
+    raw = getattr(settings, "TRUSTED_PROXY_CIDRS", [])
+    _networks, problems = parse_trusted_proxy_cidrs(raw)
+    if not problems:
+        return []
+    return [
+        Warning(
+            "TRUSTED_PROXY_CIDRS contains malformed or wildcard entries that are "
+            f"ignored (those peers are never trusted): {', '.join(problems)}",
+            id="core.W001",
+        )
+    ]

@@ -20,7 +20,12 @@ SECRET_KEY = env_str(
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,backend")
 PUBLIC_APP_URL = env_str("PUBLIC_APP_URL", "http://localhost:3000")
 CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS") or [PUBLIC_APP_URL]
-TRUSTED_PROXY_COUNT = env_int("TRUSTED_PROXY_COUNT", 1)
+# ADR 0041 decisions 3/5, ADR 0043: one approved web/app port (default loopback)
+# and an explicit trusted-proxy CIDR model. Empty CIDRs = trust no peer.
+APP_BIND = env_str("APP_BIND", "127.0.0.1")
+APP_PORT = env_int("APP_PORT", 8080)
+ALLOW_DIRECT_EXPOSURE = env_bool("ALLOW_DIRECT_EXPOSURE", False)
+TRUSTED_PROXY_CIDRS = env_list("TRUSTED_PROXY_CIDRS")
 
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
@@ -60,6 +65,7 @@ SESSION_ENGINE = "django.contrib.sessions.backends.db"
 OTP_STATIC_THROTTLE_FACTOR = 0
 
 MIDDLEWARE = [
+    "apps.core.trusted_proxy.TrustedProxyMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -198,8 +204,8 @@ REST_FRAMEWORK = {
     ],
     "EXCEPTION_HANDLER": "apps.core.exceptions.exception_handler",
     "DEFAULT_THROTTLE_CLASSES": [
-        "rest_framework.throttling.AnonRateThrottle",
-        "rest_framework.throttling.UserRateThrottle",
+        "apps.core.throttling.TrustedAnonRateThrottle",
+        "apps.core.throttling.TrustedUserRateThrottle",
     ],
     "DEFAULT_THROTTLE_RATES": {
         "anon": "60/min",
@@ -208,7 +214,6 @@ REST_FRAMEWORK = {
         "exports": "30/hour",
         "imports": "20/hour",
     },
-    "NUM_PROXIES": TRUSTED_PROXY_COUNT,
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
 

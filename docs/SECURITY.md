@@ -1,6 +1,6 @@
 # Security
 
-> Status: v1.0.0-rc1 / Phase 15 (hardening and release readiness, 2026-12-16; ADRs 0028–0036) plus Consolidation Phase 1B (ADR 0042, 2026-12-18) implements the full §11 threat controls and the S01–S26 + S28–S31 register (S27 reserved for Phase 2), with scanner/allowlist/SBOM evidence, gate cross-references and data-protection defaults recorded below. Phase history: Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render). Phase 1 (ADR 0007) implements S01 (adjusted public set), S06 (login/MFA/reset parts), S07, S08 (login/MFA/reset parts), S21 (login paths), S23 (settings portion: E007-E009). Phase 2 (ADR 0015) implements S01–S05, S06 (invitation accept), S09, S10, S18. Phase 4 (ADR 0017) implements S05 (media shared-only), S11–S14, S15 (media text), S20 (media headers/timeout), S21 (media filenames), S22 (compose render; the bundled ClamAV profile it added was removed in Phase 1B, ADR 0042), S23 (media marker + scanner) — see Phase 4 implementation notes below. Phase 14 (ADR 0027) implements S25 (SSRF-safe URL import), S26 (suggestions never auto-overwrite), S22 extension (worker-imports profile/egress/hardening) — see Phase 14 implementation notes below. Consolidation Phase 1B (ADR 0042) implements S28–S31 and amends S12/S23 (image-only uploads, sandboxed decode, explicit `none`/optional external `clamav`).
+> Status: v1.0.0-rc1 / Phase 15 (hardening and release readiness, 2026-12-16; ADRs 0028–0036) plus Consolidation Phase 1B (ADR 0042, 2026-12-18) and Phase 2 (ADR 0043, 2026-12-18) implements the full §11 threat controls and the S01–S31 register, with scanner/allowlist/SBOM evidence, gate cross-references and data-protection defaults recorded below. Phase history: Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render). Phase 1 (ADR 0007) implements S01 (adjusted public set), S06 (login/MFA/reset parts), S07, S08 (login/MFA/reset parts), S21 (login paths), S23 (settings portion: E007-E009). Phase 2 (ADR 0015) implements S01–S05, S06 (invitation accept), S09, S10, S18. Phase 4 (ADR 0017) implements S05 (media shared-only), S11–S14, S15 (media text), S20 (media headers/timeout), S21 (media filenames), S22 (compose render; the bundled ClamAV profile it added was removed in Phase 1B, ADR 0042), S23 (media marker + scanner) — see Phase 4 implementation notes below. Phase 14 (ADR 0027) implements S25 (SSRF-safe URL import), S26 (suggestions never auto-overwrite), S22 extension (worker-imports profile/egress/hardening) — see Phase 14 implementation notes below. Consolidation Phase 1B (ADR 0042) implements S28–S31 and amends S12/S23 (image-only uploads, sandboxed decode, explicit `none`/optional external `clamav`). Consolidation Phase 2 (ADR 0043) implements S27 (trusted-proxy CIDR model, trusted throttles/IP source, Node-hop NO-GO fallback, `core.E013`).
 
 ## Reporting a vulnerability
 
@@ -33,13 +33,13 @@ firewall/egress isolation, penetration testing and incident response are in
 | Tampering with history | Append-only audit trigger, immutable revision trigger, append-only price and status events |
 | Secret leakage | Env-only secrets, startup validation, log redaction filter, gitleaks |
 | Data loss | Backup and restore scripts, verified restore, media manifest and `verify_media` |
-| Container breakout or exposure | Non-root, read-only filesystems, dropped capabilities, no published ports, no Docker socket |
+| Container breakout or exposure | Non-root, read-only filesystems, dropped capabilities, at most the single approved loopback-default web/app port, no privileged/host-network/Docker socket |
 
 ## 11.2 Security test register
 
-> **Canonical-source note (ADR 0041 decision 6; updated in consolidation Phase 1B):** the canonical register table is `## 11.2 Security test register` in [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md); this section is the required byte-identical mirror and currently contains S01–S26 + S28–S31 (S27 is reserved for Phase 2). The historical `docs/IMPLEMENTATION_PLAN.md` §11.2 table is retained for traceability with a supersession marker. S12/S23 wording and named tests were amended in Phase 1B (ADR 0042); S20/S22 wording and named tests are amended only with their behaviour-change phases (3A/3B/6B).
+> **Canonical-source note (ADR 0041 decision 6; updated in consolidation Phase 2):** the canonical register table is `## 11.2 Security test register` in [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md); this section is the required byte-identical mirror and contains S01–S31 (Phase 2 added S27, ADR 0043). The historical `docs/IMPLEMENTATION_PLAN.md` §11.2 table is retained for traceability with a supersession marker. S12/S23 wording and named tests were amended in Phase 1B (ADR 0042); S20/S22 wording and named tests are amended only with their behaviour-change phases (3A/3B/6B).
 
-Tests named for the register live across `backend/tests/`, `backend/apps/*/tests/` and `frontend/tests/` (unit and e2e); `scripts/check_register.py` (`make check-register`) discovers them and fails if any S01–S26 + S28–S31 id lacks a named test. Only real test modules/collected Python test definitions (`test_sNN_…`, for example `test_s03_cross_project_reference_rejected`) and executable frontend `it`/`test` titles containing the `sNN` token satisfy an id; helper classes, non-test modules, `describe`-only titles, comments and string literals do not, and unreadable/unparseable test sources fail the gate. Self-tests live in `backend/tests/infra/test_check_register.py`.
+Tests named for the register live across `backend/tests/`, `backend/apps/*/tests/` and `frontend/tests/` (unit and e2e); `scripts/check_register.py` (`make check-register`) discovers them and fails if any S01–S31 id lacks a named test. Only real test modules/collected Python test definitions (`test_sNN_…`, for example `test_s03_cross_project_reference_rejected`) and executable frontend `it`/`test` titles containing the `sNN` token satisfy an id; helper classes, non-test modules, `describe`-only titles, comments and string literals do not, and unreadable/unparseable test sources fail the gate. Self-tests live in `backend/tests/infra/test_check_register.py`.
 
 | Id | Requirement | Phase |
 |---|---|---|
@@ -69,12 +69,13 @@ Tests named for the register live across `backend/tests/`, `backend/apps/*/tests
 | S24 | Restoring a backup into an empty database passes `verify_restore` (row counts, media checksums) | 15 |
 | S25 | (Phase 14) URL import blocks loopback, private, link-local, multicast, reserved and metadata addresses (IPv4 and IPv6, including IPv4-mapped IPv6 and decimal, octal and hex IP forms), non-http(s) schemes and unusual ports; revalidates every redirect; resists DNS rebinding | 14 |
 | S26 | Imported data is only a suggestion and never overwrites saved fields without an explicit user action | 14 |
+| S27 | Forwarded headers honoured only from `TRUSTED_PROXY_CIDRS` and stripped otherwise; throttles, audit/security IP and `is_secure()` use the trusted client IP; spoof tests are non-vacuous and real-socket tested | 2 |
 | S28 | Uploads accept image-only magic-byte-verified JPEG/PNG/WebP; PDF/SVG/HEIC/HTML/archives, extension spoofing, declared/detected mismatch and animated/multi-frame images are rejected | 1 |
 | S29 | Decode/re-encode runs in the sandboxed child with memory/CPU/wall limits; output strips EXIF/GPS and preserves pixel/size limits | 1 |
 | S30 | Media and export responses set server-side content type, nosniff, sandbox CSP, CORP, `Content-Disposition`, private no-cache and safe 304 headers; never serve HTML/SVG | 1 |
 | S31 | Optional ClamAV deployment fails closed on unavailable/failing scanner and EICAR, ships no bundled daemon, and cannot silently fall back to `none` | 1 |
 
-Register summary: S01–S26 + S28–S31 are all mapped to named tests by `scripts/check_register.py` — observed `30/30 ids mapped, 251 named test occurrence(s)` (S27 lands with Phase 2; Phase 1B added S28–S31). Run `make check-register` for the current observed count; discovery rules and fail-closed scan behaviour are pinned by `backend/tests/infra/test_check_register.py`. Phase 9 implementation note (ADR 0022 A8): `core.IdempotencyKey` stores only
+Register summary: S01–S31 are all mapped to named tests by `scripts/check_register.py` — observed `31/31 ids mapped, 272 named test occurrence(s)` (Phase 1B added S28–S31; Phase 2 added S27). Run `make check-register` for the current observed count; discovery rules and fail-closed scan behaviour are pinned by `backend/tests/infra/test_check_register.py`. Phase 9 implementation note (ADR 0022 A8): `core.IdempotencyKey` stores only
 2xx responses in the same transaction as the write (`request_hash` = SHA-256 of canonical JSON
 body); replay is verbatim (including order placement); same key with a different body → 409
 `idempotency_conflict`; missing/oversized (>100 chars) key → 400; keys are
@@ -202,8 +203,8 @@ Recorded locally for the release-candidate tree (not GitHub CI — see the limit
   `services.py`/`selectors.py`/permission paths; frontend **187 passed** with **76.9 %
   lines** coverage; lint, typecheck, layers, schema-check, compose-check,
   the then-current Phase 15 register check (S01–S26), `check-production` and
-  `migrations-check` all passed. (Phase 1B supersedes the register with S01–S26 + S28–S31,
-  currently 30/30 ids and 251 named occurrences; see §11.2.)
+  `migrations-check` all passed. (Phase 1B added S28–S31 and Phase 2 added S27;
+  the register is now S01–S31, observed 31/31 ids and 272 named occurrences; see §11.2.)
 - `CI=1 make security` exited 0 against the rebuilt images (`14/14` allowlist entries
   matched, 0 unused, 0 errors) with severity-rank enforcement and its deterministic tests;
   SBOMs are written under `security-reports/sbom/` and are gitignored, not committed.
@@ -249,12 +250,12 @@ Recorded locally for the release-candidate tree (not GitHub CI — see the limit
   Observed percentages and suite counts are recorded in `docs/TESTING.md` and
   `docs/PROGRESS.md`. CI uploads `backend-coverage` and `frontend-coverage`
   artifacts.
-- **Register S01–S26 + S28–S31, including S20/S23/S24/S28–S31 (ADRs 0031, 0041, 0042):**
+- **Register S01–S31, including S20/S23/S24/S27/S28–S31 (ADRs 0031, 0041, 0042, 0043):**
   `make check-register` runs `scripts/check_register.py` in `make ci` and the
   CI lint job; it parses the canonical §11.2 register (above and in
   `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md`), scans backend app/test packages and
-  `frontend/tests/`, and fails if any of the 30 ids lacks a named test
-  (`S25`/`S26` are required — Phase 14 is complete; S27 is reserved for Phase 2).
+  `frontend/tests/`, and fails if any of the 31 ids lacks a named test
+  (`S25`/`S26` are required — Phase 14 is complete; S27 landed with Phase 2).
   Matching is restricted to
   real test modules/collected Python test definitions and executable frontend
   `it`/`test` titles (not describes/comments/strings/helpers), unreadable or
@@ -262,8 +263,10 @@ Recorded locally for the release-candidate tree (not GitHub CI — see the limit
   `backend/tests/infra/test_check_register.py`. S20 has a named unit test title
   in `frontend/tests/unit/proxy.test.ts`; S23 named tests live in
   `backend/tests/security/test_s23_production_startup.py`; S24 named tests live
-  in `backend/tests/security/test_s24_backup_restore.py`. Current observed
-  output: `30/30 ids mapped, 251 named test occurrence(s)`.
+  in `backend/tests/security/test_s24_backup_restore.py`; S27 named tests live in
+  `backend/tests/security/test_s27_trusted_proxy.py` and
+  `backend/tests/infra/test_compose_render.py`. Current observed
+  output: `31/31 ids mapped, 272 named test occurrence(s)`.
 - **S23 production startup (ADR 0029):** `backend/entrypoint.sh` runs
   `manage.py check --tag production --fail-level ERROR` (including the
   capability-map check) before `exec` when `APP_ENV=production` **or**
@@ -496,6 +499,12 @@ Limitations and follow-ups recorded honestly:
 - Membership expiry (S10): expired memberships are denied on the next request (active-membership check reads the DB every request); the daily `note_expired_memberships` task writes `membership.expired_noted` once per expired membership (`expired_noted_at` dedupe, system actor, ids/enums only in audit metadata).
 - Member-list redaction: external members never receive `user`/`user_email`/`display_name` in `MembershipSerializer` output (ADR 0025); the serializer fails closed when member context is absent or from another project, and the invitation-accept path passes the new membership explicitly; invitations remain `members.manage`-only.
 - Last-owner invariant: finite owner expiry, demotion and revocation require another non-expiring owner (409), so staggered expiries cannot orphan a project. `change_member`, `revoke_member` and `accept_invitation` lock the project row (and target membership where applicable) before the guard so concurrent owner changes serialize (S16 two-thread tests, PostgreSQL CI; skipped on SQLite).
+
+## Consolidation Phase 2 implementation notes (ADR 0043)
+
+- **S27 trusted-proxy model:** `TRUSTED_PROXY_CIDRS` (default empty = trust none) and `apps/core/trusted_proxy.py` first in `MIDDLEWARE`. Untrusted peers and `ALLOW_DIRECT_EXPOSURE=true` have all forwarded headers stripped and `client_ip=REMOTE_ADDR`; trusted peers walk `X-Forwarded-For` right-to-left skipping trusted CIDRs (malformed fails closed to peer), accept only exact `http`/`https` `X-Forwarded-Proto`, and always strip `X-Forwarded-Host`/`Port`/`Prefix`, `Forwarded`, `X-Real-IP`. Malformed/wildcard CIDRs are ignored with `core.W001`. `request.client_ip` feeds DRF trusted throttle classes, account IP throttles (`get_client_ip()`) and safe `is_secure()`; no IP storage field was added (D-07).
+- **NO-GO spike and exposure rule:** Next.js 16.5.1 exposes no TCP peer/socket to route handlers (`NextRequest` probe `ip: null, socket: null`; adapter leaves `// ip` unset), so the Node hop never forwards inbound `X-Forwarded-For` (fixed `PUBLIC_APP_URL` proto/host only). `APP_BIND` defaults to `127.0.0.1`; non-loopback bind fails production `core.E013` unless `ALLOW_DIRECT_EXPOSURE=true`, which forces trust-nothing mode. `compose.yaml` remains unpublished in Phase 2 and wires the exposure/CIDR env; see [`NETWORKING.md`](NETWORKING.md).
+- **Tests:** `backend/tests/security/test_s27_trusted_proxy.py` (25 tests, including real-socket IPv4/IPv6 spoof and distinct-bucket checks with explicit low test rates), `test_s23_production_startup.py` (E013/entrypoint/W001), `test_compose_render.py` (loopback default/env wiring/no Phase 2 port), frontend Node-hop stripping tests.
 
 ## Consolidation Phase 1 implementation notes (ADR 0042)
 

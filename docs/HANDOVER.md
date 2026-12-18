@@ -83,8 +83,10 @@ Operator checklist:
   placeholders: `APP_ENV=production`, `DJANGO_SETTINGS_MODULE=config.settings.production`,
   `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `PUBLIC_APP_URL`, `POSTGRES_USER`,
   `POSTGRES_PASSWORD`, `POSTGRES_DB`, `SCAN_BACKEND=none` (or `clamav` with an explicit non-default `CLAMAV_HOST`), `FEATURE_URL_IMPORT=false`,
-  optional limits and email settings. Do not use the example placeholder secret — it is
-  rejected by startup checks.
+  `APP_BIND=127.0.0.1`, `APP_PORT=8080`, `ALLOW_DIRECT_EXPOSURE=false`,
+  `TRUSTED_PROXY_CIDRS=` (empty trust-none; pin proxy CIDRs only per
+  [`NETWORKING.md`](NETWORKING.md)), optional limits and email settings. Do not use the
+  example placeholder secret — it is rejected by startup checks.
 - [ ] Configure optional SMTP (`EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`,
   `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, `DEFAULT_FROM_EMAIL`) if password-reset email is
   desired; otherwise document the operator `manage.py set_password` fallback.
@@ -245,7 +247,7 @@ make e2e                   # Compose test stack + Playwright + axe sweep (needs 
 make security-tools
 CI=1 make security         # requires built images for trivy image scans/SBOMs
 make test-s24              # S24 suite; live PostgreSQL restore test needs PG env
-make check-register        # S01–S26 + S28–S31 named-test mapping (30/30; S27 reserved for Phase 2)
+make check-register        # S01–S31 named-test mapping (31/31; Phase 2 added S27)
 make check-production      # production-tagged checks + check --deploy
 make migrations-check
 make schema-check
@@ -309,10 +311,11 @@ in `docs/PROGRESS.md`.
   `/home/gekko/fresh-clone-phase15-20261216/fresh_clone_test.log`). The operator may re-run
   the same command on the deployment/review host; no GitHub CI evidence exists for it.
 - **Optional ClamAV (ADR 0042):** no bundled ClamAV service is shipped; production defaults to explicit `SCAN_BACKEND=none` with mandatory validation/sandbox decode. The optional external-daemon backend fails closed and is proven by the separate `clamav-integration` CI job; production scanner verification remains an operator step. Local/e2e default stacks explicitly use `eicar_stub`.
-- **Local `make ci` counts:** the latest local Phase 1 observation (2026-12-18) was
-  backend 1915 passed / 2 skipped (93.48 % overall / 99 % required paths), frontend 189
-  passed / 77.28 % lines, register 30/30 (251 occurrences, S01–S26 + S28–S31; S27
-  reserved for Phase 2); full `make e2e` passed 20/20 (2.3m). The earlier Phase 15 local
+- **Local `make ci` counts:** the latest local Phase 2 observation is recorded in
+  [`PROGRESS.md`](PROGRESS.md) (register now S01–S31, 31/31 ids and 272 occurrences).
+  The earlier Phase 1 local observation (2026-12-18) was backend 1915 passed / 2 skipped
+  (93.48 % overall / 99 % required paths), frontend 189 passed / 77.28 % lines, register
+  30/30 (251 occurrences, S01–S26 + S28–S31); full `make e2e` passed 20/20 (2.3m). The earlier Phase 15 local
   observation was backend 1880 passed / 8 skipped, frontend 187 passed, and GitHub CI
   run #25 (`50029838239`, head `2d88a58`) is the observed green workflow run for that tree.
 - **Full gate items still pending:** real `DB_MODE=compose` backup/restore integration and

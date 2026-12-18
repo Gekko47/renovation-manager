@@ -901,3 +901,86 @@ Exact observed gates (local PostgreSQL via `make test-db-up`, branch `consolidat
 - [x] PostgreSQL-backed `make ci` and `make e2e` observed green; no test/gate/coverage/security check weakened.
 - [x] No secrets/real data/hostnames committed; Compose removes bundled ClamAV and adds no service, port, privilege, host network or Docker socket.
 - [x] Deliberately not performed (per instruction): commit, tag, push; orchestrator review/commit and GitHub CI observation remain.
+
+## Consolidation Phase 2 — trusted-proxy model (ADR 0043, 2026-12-18)
+
+### Phase 2 task list and status
+- [x] P2-T4 spike (Next.js 16 route handler real TCP peer): **NO-GO** recorded in
+  `docs/decisions/0043-consolidation-phase2-trusted-proxy-and-node-hop-no-go.md`.
+  Next.js 16.5.1 `NextRequest` exposes no `ip`/`socket`, and
+  `NextRequestAdapter.fromNodeNextRequest` copies only method/headers/body/signal
+  (source leaves `// ip` unset); no trustworthy peer bridge exists.
+- [x] Settings/middleware: `TRUSTED_PROXY_CIDRS` (default empty = trust none),
+  `APP_BIND` (default `127.0.0.1`), `APP_PORT` (`8080`),
+  `ALLOW_DIRECT_EXPOSURE` (`false`); removed `TRUSTED_PROXY_COUNT`/DRF
+  `NUM_PROXIES`; added `apps/core/trusted_proxy.py` first in `MIDDLEWARE` with
+  untrusted header stripping, trusted right-to-left XFF walk, proto validation,
+  malformed/wildcard `core.W001` warning and `request.client_ip`.
+- [x] Throttling source of truth: `apps/core/throttling.py` trusted
+  anon/user/scoped subclasses wired in settings and exports/media/imports views;
+  `accounts.services.get_client_ip()` returns `request.client_ip`/fallback;
+  `core` upward-import rule kept (`make layers`).
+- [x] Node-hop bridge (NO-GO interim): `frontend/src/lib/proxy.ts` and
+  `frontend/src/app/api/[...path]/route.ts` never forward inbound
+  `X-Forwarded-For` (fixed `PUBLIC_APP_URL` proto/host only); frontend tests
+  prove spoofed forwarded headers are dropped. `docs/NETWORKING.md` records
+  direct/Traefik/proxy patterns, CIDR pinning, loopback default, insecure direct
+  exposure warning and Phase 6 revisit.
+- [x] Enforcement: production `core.E013` rejects non-loopback `APP_BIND`
+  unless `ALLOW_DIRECT_EXPOSURE=true`, which forces trust-nothing mode; Compose
+  stays unpublished in Phase 2 and wires exposure/CIDR env; `make check-production`
+  includes the loopback defaults; no host network/privileged/Docker socket and no
+  port on db/redis/backend/worker/beat/importer.
+- [x] Tests/register/docs: `backend/tests/security/test_s27_trusted_proxy.py`
+  (unit matrix + real-socket IPv4/IPv6 trusted/untrusted/malformed/empty-CIDR
+  spoof and distinct-bucket tests with explicit low test rates), extended S23
+  E013/entrypoint/W001 cases, Compose env/no-port assertions; S27 row added
+  identically to canonical plan §11.2 and `docs/SECURITY.md`; checker expects
+  S01–S31 and self-tests updated; ADR 0043, `docs/NETWORKING.md`,
+  ARCHITECTURE/DEPLOYMENT/README/TESTING/HANDOVER/environment examples updated.
+
+### Phase 2 observed gate results (local PostgreSQL via `make test-db-up`)
+- `make schema` / `make schema-check` -> exit 0 (no API contract change; generated
+  OpenAPI/frontend types unchanged; 10 pre-existing enum warnings, 0 errors).
+- `make migrations-check` -> `No changes detected`; `make check-register` ->
+  **31/31 ids mapped, 272 named test occurrences**.
+- Targeted Phase 2 tests -> `test_s27_trusted_proxy.py` **25 passed**;
+  combined S27/S23/Compose/checker/core suite **151 passed**; frontend proxy
+  tests **18 passed** (2 files).
+- `make layers` -> `Contracts: 2 kept, 0 broken`; `make compose-check` ->
+  `docker compose config OK`; `make test-infra` -> **28 passed**;
+  `make check-production` -> exit 0 (production-tagged checks and deploy check;
+  13 pre-existing deploy warnings, 0 errors).
+- `make ci` -> **PASS exit 0**: ruff check/format clean (322 files), mypy strict
+  clean (293 files), tsc clean, eslint 0 errors (1 pre-existing warning in
+  `suppliers/hooks.ts`), layers 2 kept/0 broken, backend **1953 passed, 2 skipped**
+  in 292.10s (coverage **93.47%** overall >=85, required paths **99%** >=95),
+  frontend **25 files / 189 passed** (lines **77.28%** >=70), schema-check,
+  compose-check, check-register (31/31, 272), check-production, migrations-check
+  clean; security PASS (`allowlist entries=14 matched=14 unused=0 errors=0`).
+- `make e2e` -> **PASS exit 0**: **20 Playwright tests passed (2.2m)**, including
+  both axe sweep tests; containers/network cleaned up.
+- Not observed / not claimed: GitHub CI (no commit/tag/push per instruction);
+  a full live P2 `prod-boot` CI job (introduced in Phase 3B); operator host
+  firewall/Traefik/other-proxy checks. Phase 2 does not publish a host port;
+  Phase 3A adds the single loopback-default port. No local blockers.
+
+### Phase 2 §0.6 self-review checklist
+- [x] No new endpoint/API surface; authentication, project scoping, capability
+  maps and external redaction untouched; production startup fail-closed check
+  `core.E013` added instead of weakening any check.
+- [x] Multi-record writes/transactions/audit/Decimal/history rules untouched;
+  no funds/money or audit behavior changed; no migrations added.
+- [x] No secrets/PII in logs/tests; no real hostnames; CIDR examples are
+  placeholders; wildcard CIDRs ignored with warning.
+- [x] `makemigrations --check` clean; OpenAPI/frontend schema regenerated and
+  unchanged (no API change).
+- [x] Tests cover trusted/untrusted IPv4/IPv6/mapped, malformed/wildcard CIDRs,
+  empty CIDRs, direct-exposure trust-nothing, `is_secure()`, throttle/account IP,
+  real-socket distinct buckets, S23 E013/entrypoint, Compose env/no-port and
+  frontend forwarding; named `test_s27_*` tests and coordinated register/checker/
+  self-tests landed together.
+- [x] Docs updated: ADR 0043, `docs/NETWORKING.md`, SECURITY (register + notes),
+  ARCHITECTURE, DEPLOYMENT, README, TESTING, HANDOVER, env examples,
+  PROGRESS/CHANGELOG.
+- [x] No commit, tag or push performed (orchestrator review/commit remains).

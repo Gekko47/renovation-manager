@@ -11,10 +11,10 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import MethodNotAllowed, NotFound, ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
 
 from apps.accounts.models import User
 from apps.core.idempotency import execute_idempotent
+from apps.core.throttling import TrustedScopedRateThrottle
 from apps.exports import reports as report_rows
 from apps.exports import selectors, services
 from apps.exports.csv_writer import render_csv
@@ -113,7 +113,7 @@ class ScheduleRevisionViewSet(_NoUnmappedMethodMixin, ProjectScopedViewSet):
     def get_throttles(self) -> list[Any]:
         if getattr(self, "action", None) in ("create", "pdf", "csv"):
             self.throttle_scope = "exports"
-            return [ScopedRateThrottle()]
+            return [TrustedScopedRateThrottle()]
         return []
 
     def get_queryset(self) -> Any:
@@ -213,7 +213,7 @@ class ReportViewSet(_NoUnmappedMethodMixin, ProjectScopedViewSet):
 
     def get_throttles(self) -> list[Any]:
         self.throttle_scope = "exports"
-        return [ScopedRateThrottle()]
+        return [TrustedScopedRateThrottle()]
 
     def get_queryset(self) -> Any:
         return ScheduleRevision.objects.none()

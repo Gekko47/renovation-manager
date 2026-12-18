@@ -355,6 +355,30 @@ def test_s22_compose_url_import_env_defaults_and_dev_override() -> None:
         assert "FEATURE_URL_IMPORT=false" in text, example
         assert "URL_IMPORT_MAX_BYTES=2097152" in text, example
         assert "URL_IMPORT_TIMEOUT_SECONDS=10" in text, example
+        # ADR 0043/S27 trusted-proxy and single-port exposure policy.
+        assert "APP_BIND=127.0.0.1" in text, example
+        assert "APP_PORT=8080" in text, example
+        assert "ALLOW_DIRECT_EXPOSURE=false" in text, example
+        assert "TRUSTED_PROXY_CIDRS=" in text, example
+        assert "TRUSTED_PROXY_COUNT" not in text, example
+
+
+def test_s27_compose_loopback_default_and_exposure_env_wiring() -> None:
+    compose = _load("compose.yaml")
+    services = compose["services"]
+    for name in ("backend", "worker", "worker-imports", "beat"):
+        env = services[name]["environment"]
+        assert env["APP_BIND"] == "${APP_BIND:-127.0.0.1}", name
+        assert env["APP_PORT"] == "${APP_PORT:-8080}", name
+        assert env["ALLOW_DIRECT_EXPOSURE"] == "${ALLOW_DIRECT_EXPOSURE:-false}", name
+        assert env["TRUSTED_PROXY_CIDRS"] == "${TRUSTED_PROXY_CIDRS:-}", name
+    frontend_env = services["frontend"]["environment"]
+    assert frontend_env["APP_BIND"] == "${APP_BIND:-127.0.0.1}"
+    assert frontend_env["APP_PORT"] == "${APP_PORT:-8080}"
+    assert frontend_env["ALLOW_DIRECT_EXPOSURE"] == "${ALLOW_DIRECT_EXPOSURE:-false}"
+    # Phase 2 stays unpublished; Phase 3A adds exactly one loopback-default port.
+    for name, service in services.items():
+        assert not service.get("ports"), f"{name} publishes a port before Phase 3A"
 
 
 def test_s22_compose_overrides_examples_and_dockerignore() -> None:
@@ -499,10 +523,17 @@ def test_s22_compose_config_when_docker_available() -> None:
         assert env["URL_IMPORT_MAX_BYTES"] == "2097152", name
         assert env["URL_IMPORT_TIMEOUT_SECONDS"] == "10", name
         assert env["BACKEND_INTERNAL_URL"] == "http://backend:8000", name
+        assert env["APP_BIND"] == "127.0.0.1", name
+        assert env["APP_PORT"] == "8080", name
+        assert env["ALLOW_DIRECT_EXPOSURE"] == "false", name
+        assert env["TRUSTED_PROXY_CIDRS"] == "", name
     assert "clamav" not in services
     frontend_env = services["frontend"]["environment"]
     assert frontend_env["PUBLIC_APP_URL"] == "https://example.invalid"
     assert frontend_env["UPLOAD_MAX_BYTES"] == "26214400"
+    assert frontend_env["APP_BIND"] == "127.0.0.1"
+    assert frontend_env["APP_PORT"] == "8080"
+    assert frontend_env["ALLOW_DIRECT_EXPOSURE"] == "false"
     assert services["db"]["environment"]["POSTGRES_USER"] == "app"
     assert services["db"]["environment"]["POSTGRES_DB"] == "app"
 

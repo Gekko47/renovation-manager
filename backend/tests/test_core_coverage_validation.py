@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from django.test import override_settings
 from rest_framework.exceptions import ValidationError as DRFValidationError
 
 from apps.accounts import services as accounts_services
@@ -405,20 +404,19 @@ class _FakeCache:
 
 
 def test_accounts_client_ip_and_request_id_helpers() -> None:
-    with override_settings(TRUSTED_PROXY_COUNT=0):
-        request = SimpleNamespace(META={"REMOTE_ADDR": "203.0.113.5"})
-        assert accounts_services.get_client_ip(request) == "203.0.113.5"
-    request = SimpleNamespace(
+    # ADR 0043/S27: accounts reads the middleware-resolved trusted client IP,
+    # never raw X-Forwarded-For.
+    request = SimpleNamespace(client_ip="198.51.100.7", META={"REMOTE_ADDR": "203.0.113.5"})
+    assert accounts_services.get_client_ip(request) == "198.51.100.7"
+    fallback = SimpleNamespace(
         META={
             "REMOTE_ADDR": "203.0.113.5",
             "HTTP_X_FORWARDED_FOR": "198.51.100.1, 198.51.100.2",
         }
     )
-    assert accounts_services.get_client_ip(request) == "198.51.100.2"
-    empty_parts = SimpleNamespace(
-        META={"REMOTE_ADDR": "203.0.113.5", "HTTP_X_FORWARDED_FOR": " , "}
-    )
-    assert accounts_services.get_client_ip(empty_parts) == "203.0.113.5"
+    assert accounts_services.get_client_ip(fallback) == "203.0.113.5"
+    empty = SimpleNamespace(client_ip="", META={"REMOTE_ADDR": "203.0.113.5"})
+    assert accounts_services.get_client_ip(empty) == "203.0.113.5"
     assert accounts_services.request_id_of(None) == ""
 
 

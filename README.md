@@ -515,8 +515,11 @@ flowchart LR
   `frontend/src/lib/api/schema.d.ts`.
 - **Same-origin proxy:** the Route Handler at `frontend/src/app/api/[...path]/route.ts`
   forwards only `/api/v1/*` to `BACKEND_INTERNAL_URL`, allowlists request and response headers,
-  rejects path traversal and oversized bodies, and adds request IDs and forwarded headers. The
-  backend validates authentication, CSRF, permissions and input independently.
+  rejects path traversal and oversized bodies, and adds request IDs plus fixed `PUBLIC_APP_URL`-
+  derived forwarded proto/host. It never forwards inbound `X-Forwarded-For` (the Next.js 16
+  handler cannot see the TCP peer; ADR 0043 NO-GO); Django strips forwarded headers from
+  untrusted peers and defaults `TRUSTED_PROXY_CIDRS` to empty (trust none). The backend
+  validates authentication, CSRF, permissions and input independently.
 - **Backend:** Django 5.2 + Django REST Framework, apps in `backend/apps/` layered 0–11 and
   enforced by import-linter (`make layers`): `core` (0), `accounts` (1), `audit` (2),
   `projects` (3), `media` (4), `requirements`/`suppliers`/`imports` (5), `products` (6),
@@ -573,17 +576,20 @@ All configuration is environment variables. Development placeholders are in
 | `URL_IMPORT_MAX_BYTES` / `URL_IMPORT_TIMEOUT_SECONDS` | `2097152` / `10` | Explicit fetch limits when URL import is enabled |
 | `BACKEND_INTERNAL_URL` | `http://backend:8000` | Fixed backend URL used by the frontend proxy |
 | `CSRF_TRUSTED_ORIGINS` | `https://app.example.com` | Derived from `PUBLIC_APP_URL` by default; override only for another trusted HTTPS origin |
-| `TRUSTED_PROXY_COUNT` | `1` | Number of proxies in front of Django for client-IP throttling |
+| `APP_BIND` / `APP_PORT` | `127.0.0.1` / `8080` | Single approved web/app port (loopback default; added in Phase 3A) |
+| `ALLOW_DIRECT_EXPOSURE` | `false` | Explicit opt-in for non-loopback `APP_BIND` (`core.E013`); forces trust-nothing mode |
+| `TRUSTED_PROXY_CIDRS` | empty | Immediate proxy peer CIDRs trusted for forwarded headers; empty = trust none; never wildcard |
 | `APP_SERVICE_ROLE` | set per service | Set by Compose for each service (`backend`, `worker`, `beat`, `worker-imports`); do not override |
 | `BACKUP_DIR` | `./backups` | Output directory for backup bundles |
 
 Production processes run `manage.py check --tag production` before starting and refuse to run
 with debug on, a weak or placeholder secret, wildcard/empty allowed hosts, a non-HTTPS public
-URL, insecure cookies, a missing/unwritable media marker, a stub/empty/unknown `SCAN_BACKEND`, or `SCAN_BACKEND=clamav` without an explicit non-default `CLAMAV_HOST`. Default production `SCAN_BACKEND=none` logs one startup line and still enforces image-only validation and sandboxed decode.
+URL, insecure cookies, a missing/unwritable media marker, a stub/empty/unknown `SCAN_BACKEND`, or `SCAN_BACKEND=clamav` without an explicit non-default `CLAMAV_HOST`, or a non-loopback `APP_BIND` without `ALLOW_DIRECT_EXPOSURE=true` (`core.E013`). Default production `SCAN_BACKEND=none` logs one startup line and still enforces image-only validation and sandboxed decode.
 
 ## Documentation
 
 - [Deployment guide](docs/DEPLOYMENT.md) — Compose architecture, bootstrap, proxy/TLS examples, upgrades and rollback
+- [Networking and trust model](docs/NETWORKING.md) — trusted-proxy CIDRs, loopback default, proxy patterns and exposure warnings
 - [Operations runbook](docs/OPERATIONS.md) — health checks, logs, workers, media/storage checks, account runbooks, incidents
 - [Backup and recovery](docs/BACKUP_AND_RECOVERY.md) — bundle layout, checksums, restore procedures and verification
 - [Operator handover](docs/HANDOVER.md) — human-only steps the repository does not automate

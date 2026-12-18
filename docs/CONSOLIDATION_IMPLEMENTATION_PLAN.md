@@ -417,6 +417,7 @@ Tests named for the register live across `backend/tests/`, `backend/apps/*/tests
 | S24 | Restoring a backup into an empty database passes `verify_restore` (row counts, media checksums) | 15 |
 | S25 | (Phase 14) URL import blocks loopback, private, link-local, multicast, reserved and metadata addresses (IPv4 and IPv6, including IPv4-mapped IPv6 and decimal, octal and hex IP forms), non-http(s) schemes and unusual ports; revalidates every redirect; resists DNS rebinding | 14 |
 | S26 | Imported data is only a suggestion and never overwrites saved fields without an explicit user action | 14 |
+| S27 | Forwarded headers honoured only from `TRUSTED_PROXY_CIDRS` and stripped otherwise; throttles, audit/security IP and `is_secure()` use the trusted client IP; spoof tests are non-vacuous and real-socket tested | 2 |
 | S28 | Uploads accept image-only magic-byte-verified JPEG/PNG/WebP; PDF/SVG/HEIC/HTML/archives, extension spoofing, declared/detected mismatch and animated/multi-frame images are rejected | 1 |
 | S29 | Decode/re-encode runs in the sandboxed child with memory/CPU/wall limits; output strips EXIF/GPS and preserves pixel/size limits | 1 |
 | S30 | Media and export responses set server-side content type, nosniff, sandbox CSP, CORP, `Content-Disposition`, private no-cache and safe 304 headers; never serve HTML/SVG | 1 |

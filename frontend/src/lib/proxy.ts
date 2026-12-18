@@ -67,7 +67,6 @@ export function filterRequestHeaders(
   opts: {
     requestId: string;
     publicAppUrl: string;
-    forwardedFor: string | null;
   },
 ): Headers {
   const out = new Headers();
@@ -85,9 +84,12 @@ export function filterRequestHeaders(
   } catch {
     // keep defaults; caller validates BACKEND_INTERNAL_URL/PUBLIC_APP_URL at startup
   }
+  // ADR 0043 NO-GO fallback: the Next.js route handler cannot obtain the real
+  // TCP peer, so it never forwards an inbound X-Forwarded-For chain. Only the
+  // configured PUBLIC_APP_URL-derived proto/host are sent; Django strips all
+  // forwarded headers by default (TRUSTED_PROXY_CIDRS empty = trust nothing).
   out.set("x-forwarded-proto", proto);
   if (host) out.set("x-forwarded-host", host);
-  if (opts.forwardedFor) out.set("x-forwarded-for", opts.forwardedFor);
   return out;
 }
 

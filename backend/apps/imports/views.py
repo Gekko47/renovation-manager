@@ -8,9 +8,9 @@ from rest_framework import status
 from rest_framework.exceptions import MethodNotAllowed, NotFound
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
 
 from apps.accounts.models import User
+from apps.core.throttling import TrustedScopedRateThrottle
 from apps.imports import selectors, services
 from apps.imports.models import ImportJob
 from apps.imports.serializers import ImportJobCreateSerializer, ImportJobSerializer
@@ -61,7 +61,7 @@ class ImportJobViewSet(_NoUnmappedMethodMixin, ProjectScopedViewSet):
     def get_throttles(self) -> list[Any]:
         if getattr(self, "action", None) == "create":
             self.throttle_scope = "imports"
-            return [ScopedRateThrottle()]
+            return [TrustedScopedRateThrottle()]
         return []
 
     def get_queryset(self) -> Any:

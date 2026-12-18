@@ -19,7 +19,12 @@ from rest_framework.test import APIClient
 import config.checks as checks_module
 from apps.core import views as core_views
 from apps.projects.checks import capability_map_checks
-from config.checks import MEDIA_MARKER, PLACEHOLDERS, production_checks
+from config.checks import (
+    MEDIA_MARKER,
+    PLACEHOLDERS,
+    production_checks,
+    trusted_proxy_checks,
+)
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 ROOT_DIR = BACKEND_DIR.parent
@@ -32,6 +37,10 @@ def _prod_settings(tmp_path: Path, **overrides: Any) -> dict[str, Any]:
     (tmp_path / MEDIA_MARKER).write_text("ok\n")
     values: dict[str, Any] = {
         "APP_ENV": "production",
+        "APP_BIND": "127.0.0.1",
+        "APP_PORT": 8080,
+        "ALLOW_DIRECT_EXPOSURE": False,
+        "TRUSTED_PROXY_CIDRS": [],
         "DEBUG": False,
         "SECRET_KEY": VALID_SECRET,
         "ALLOWED_HOSTS": ["app.invalid"],
@@ -66,6 +75,10 @@ def _prod_env(
     managed = (
         "APP_ENV",
         "APP_SERVICE_ROLE",
+        "APP_BIND",
+        "APP_PORT",
+        "ALLOW_DIRECT_EXPOSURE",
+        "TRUSTED_PROXY_CIDRS",
         "DJANGO_SETTINGS_MODULE",
         "DJANGO_SECRET_KEY",
         "DJANGO_ALLOWED_HOSTS",
@@ -89,6 +102,10 @@ def _prod_env(
         {
             "APP_ENV": "production",
             "APP_SERVICE_ROLE": "backend",
+            "APP_BIND": "127.0.0.1",
+            "APP_PORT": "8080",
+            "ALLOW_DIRECT_EXPOSURE": "false",
+            "TRUSTED_PROXY_CIDRS": "",
             "DJANGO_SETTINGS_MODULE": "config.settings.production",
             "DJANGO_SECRET_KEY": VALID_SECRET,
             "DJANGO_ALLOWED_HOSTS": "app.invalid,backend",
@@ -281,11 +298,69 @@ def test_s23_check_production_target_exercises_both_accepted_scan_modes() -> Non
     assert "SCAN_BACKEND=clamav" in target
     assert "CLAMAV_HOST='scanner.invalid'" in target or "CLAMAV_HOST=scanner.invalid" in target
     assert "SCAN_BACKEND=eicar_stub" not in target  # stub must fail, not be the passing env
+    assert "APP_BIND=127.0.0.1" in target
+    assert "ALLOW_DIRECT_EXPOSURE=false" in target
+    assert "TRUSTED_PROXY_CIDRS=" in target
 
 
 def test_s23_insecure_cookie_checks_rejected(tmp_path: Path) -> None:
     ids = _ids(tmp_path, SESSION_COOKIE_SECURE=False, CSRF_COOKIE_SECURE=False)
     assert {"core.E008", "core.E009"} <= ids
+
+
+@pytest.mark.parametrize(
+    "app_bind",
+    ["127.0.0.1", "127.1.2.3", "::1", "[::1]", "localhost"],
+)
+def test_s23_loopback_app_bind_passes_without_direct_exposure(
+    tmp_path: Path, app_bind: str
+) -> None:
+    assert "core.E013" not in _ids(tmp_path, APP_BIND=app_bind)
+
+
+@pytest.mark.parametrize(
+    "app_bind",
+    ["0.0.0.0", "::", "192.0.2.10", "app.invalid", ""],
+)
+def test_s23_non_loopback_app_bind_requires_explicit_direct_exposure(
+    tmp_path: Path, app_bind: str
+) -> None:
+    assert "core.E013" in _ids(tmp_path, APP_BIND=app_bind, ALLOW_DIRECT_EXPOSURE=False)
+    assert "core.E013" not in _ids(tmp_path, APP_BIND=app_bind, ALLOW_DIRECT_EXPOSURE=True)
+
+
+def test_s23_entrypoint_refuses_non_loopback_bind_without_direct_exposure(
+    tmp_path: Path,
+) -> None:
+    env = _prod_env(tmp_path, APP_BIND="0.0.0.0", ALLOW_DIRECT_EXPOSURE="false")
+    result, marker = _run_entrypoint(tmp_path, env)
+    output = result.stdout + result.stderr
+    assert result.returncode != 0
+    assert not marker.exists()
+    assert "core.E013" in output
+
+    allowed_env = _prod_env(
+        tmp_path,
+        APP_BIND="0.0.0.0",
+        ALLOW_DIRECT_EXPOSURE="true",
+        TRUSTED_PROXY_CIDRS="10.0.0.0/8",
+    )
+    allowed_result, allowed_marker = _run_entrypoint(
+        tmp_path, allowed_env, marker_name="wrapped-command-ran-allowed"
+    )
+    assert allowed_result.returncode == 0, allowed_result.stderr
+    assert allowed_marker.exists()
+
+
+def test_s23_trusted_proxy_cidr_warning_for_malformed_and_wildcards() -> None:
+    with override_settings(TRUSTED_PROXY_CIDRS=["10.0.0.0/8", "10.0.0.0/33", "0.0.0.0/0", "::/0"]):
+        warnings = trusted_proxy_checks()
+    assert [warning.id for warning in warnings] == ["core.W001"]
+    assert "10.0.0.0/33" in warnings[0].msg
+    assert "0.0.0.0/0" in warnings[0].msg
+    assert "::/0" in warnings[0].msg
+    with override_settings(TRUSTED_PROXY_CIDRS=["10.0.0.0/8", "::1/128"]):
+        assert trusted_proxy_checks() == []
 
 
 def test_s23_production_checks_gated_to_production(tmp_path: Path) -> None:

@@ -32,14 +32,17 @@ describe("test_s20_proxy_policy", () => {
       accept: "application/json",
       cookie: "sessionid=abc",
       host: "evil.example",
+      "x-forwarded-for": "203.0.113.9",
+      "x-forwarded-proto": "http",
       "x-forwarded-host": "evil.example",
+      forwarded: "for=203.0.113.9;proto=http",
+      "x-real-ip": "203.0.113.9",
       authorization: "Bearer x",
       "x-custom": "nope",
     });
     const out = filterRequestHeaders(incoming, {
       requestId: "req-1",
       publicAppUrl: "https://app.example.com",
-      forwardedFor: "203.0.113.9",
     });
     expect(out.get("accept")).toBe("application/json");
     expect(out.get("cookie")).toBe("sessionid=abc");
@@ -48,7 +51,10 @@ describe("test_s20_proxy_policy", () => {
     expect(out.get("x-custom")).toBeNull();
     expect(out.get("x-forwarded-host")).toBe("app.example.com");
     expect(out.get("x-forwarded-proto")).toBe("https");
-    expect(out.get("x-forwarded-for")).toBe("203.0.113.9");
+    // ADR 0043 NO-GO: the Node hop cannot see the TCP peer and never relays XFF.
+    expect(out.get("x-forwarded-for")).toBeNull();
+    expect(out.get("forwarded")).toBeNull();
+    expect(out.get("x-real-ip")).toBeNull();
     expect(out.get("x-request-id")).toBe("req-1");
   });
 

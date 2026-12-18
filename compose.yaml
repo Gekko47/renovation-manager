@@ -19,6 +19,13 @@ x-backend-env: &backend-env
   DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY}
   DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-backend}
   PUBLIC_APP_URL: ${PUBLIC_APP_URL:?set PUBLIC_APP_URL}
+  # ADR 0041 decisions 3/5, ADR 0043: loopback default; non-loopback bind
+  # requires ALLOW_DIRECT_EXPOSURE=true (core.E013) and forces trust-nothing.
+  APP_BIND: ${APP_BIND:-127.0.0.1}
+  APP_PORT: ${APP_PORT:-8080}
+  ALLOW_DIRECT_EXPOSURE: ${ALLOW_DIRECT_EXPOSURE:-false}
+  # Empty = trust no peer for forwarded headers (trust-nothing default).
+  TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
   DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-app}
   REDIS_URL: redis://redis:6379/0
   MEDIA_ROOT: /data/media
@@ -184,6 +191,9 @@ services:
     environment:
       BACKEND_INTERNAL_URL: http://backend:8000
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:?set PUBLIC_APP_URL}
+      APP_BIND: ${APP_BIND:-127.0.0.1}
+      APP_PORT: ${APP_PORT:-8080}
+      ALLOW_DIRECT_EXPOSURE: ${ALLOW_DIRECT_EXPOSURE:-false}
       UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-26214400}
     networks: [private]
     depends_on:
