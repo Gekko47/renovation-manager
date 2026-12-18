@@ -1941,6 +1941,74 @@ These supersede the earlier Phase 5 gate results above for this tree:
     push/sign/cosign, GitHub CI/release for the uncommitted tree; legacy tags untouched and
     no `v1.0.0-rc2` tag created.
 
+### Phase 8 GitHub CI run #30 fixes (ADR 0052, 2026-12-18, uncommitted)
+
+- **Observed run:** GitHub CI run **#30** on `consolidation` at head
+  `25e3726b7671a71b5c80cbc6d76990ab3131b05b3b9ef2452528ad3b5a76543d` (commit
+  `25e3726`) — **failure**. Verified diagnosis supplied by the orchestrator;
+  no GitHub job logs/IDs were fetched in this pass. Three jobs failed:
+  - `test-backend`: `make test-backend` failed in
+    `backend/tests/infra/test_compose_render.py`
+    (`test_s22_compose_overrides_render_when_docker_available`, media-example
+    `db` bind at previous line 794): CI's Docker Compose elided
+    `create_host_path: false` to `"bind": {}`, giving
+    `AssertionError` (`None is False`).
+  - `compose-check`: `make test-infra` failed with
+    `django.db.utils.OperationalError: connection to 127.0.0.1:55432 refused`;
+    `backend/conftest.py` adds autouse `django_db` to every collected test and
+    `backend/config/settings/test.py` is PostgreSQL-only (ADR 0041 decision 4),
+    but the job had no PostgreSQL service/`DATABASE_URL`.
+  - `security`: fresh Trivy DB reported unallowlisted high `CVE-2026-146838`
+    (Debian 13 glibc `libc6`/`libc-bin 2.41-12+deb13u6`; no fixed Debian 13
+    package listed) and reclassified the existing `CVE-2026-137717` row to
+    medium, yielding `allowlist entries=15 matched=14 unused=1`.
+  - `security-verify` (`needs: [security]`) was **skipped** on run #30 because
+    `security` failed; it remains unobserved until a new run.
+- **Fixes applied (ADR 0052):** factored `_assert_rendered_bind` in
+  `backend/tests/infra/test_compose_render.py` (accepts explicit `false` or
+  elided `{}`; rejects `true` and unexpected keys; used for the rendered
+  base app/db, media app and previously missed media `db` assertions; raw-YAML
+  literal `{"create_host_path": False}` assertions unchanged) with deterministic
+  unit coverage for explicit false, `{}`, `true` and an unexpected key; added
+  the exact `postgres:17.4-alpine` service/healthcheck/ports and `DATABASE_URL`
+  from `test-backend` to the `compose-check` job in `.github/workflows/ci.yml`
+  (no weakening of `conftest.py`, test settings or tests); removed the unused
+  `CVE-2026-137717` row and added a narrow `CVE-2026-146838` high row
+  (`Added: 2026-12-18`, `Expires: 2027-01-15`) in
+  `docs/security-allowlist.md`, keeping 15 entries (14 trivy + 1 gitleaks).
+- **Observed locally 2026-12-18 (PostgreSQL via `make test-db-up`, uncommitted):**
+  `make test-db-up` ready; targeted
+  `tests/infra/test_compose_render.py tests/infra/test_s36_base_image_hygiene.py tests/infra/test_security_report.py -q`
+  -> **19 passed** in 3.27s; `make test-infra` -> **49 passed** in 4.87s;
+  `.github/workflows/ci.yml` parsed with PyYAML and `compose-check` services/env
+  asserted equal to `test-backend`; `make compose-check` -> `docker compose
+  config OK`; `make check-production` -> exit 0; `make check-register` ->
+  `OK - 45/45 ids mapped, 427 named test occurrence(s)`; `make layers` ->
+  `Contracts: 2 kept, 0 broken.`; `make migrations-check` -> `No changes
+  detected`; `make schema-check` -> exit 0 (0 errors, 10 existing enum
+  warnings); `git diff --check` clean.
+  - Security with local Trivy DB: stale local DB (`UpdatedAt 2026-12-18T07:06:25Z`)
+    made `CI=1 make security` fail exit 2 with unallowlisted
+    `CVE-2026-137717 (high)` and `entries=15 matched=14 unused=1` (old
+    classification). After refreshing with `trivy image --download-db-only`
+    (`UpdatedAt 2026-12-18T13:11:18Z`) `CI=1 make security` -> **PASS**
+    (`entries=15 matched=15 unused=0 errors=0`; app image 295 findings / 54
+    high-critical all allowlisted).
+  - `make ci` (with refreshed Trivy DB) -> **exit 0**: ruff check/format clean
+    (380 files formatted), mypy strict 330 files no issues, eslint 0 errors
+    (1 pre-existing warning), tsc clean, layers 2 kept/0 broken, backend
+    **2156 passed, 2 skipped** in 282.19s, coverage **90.74% overall** /
+    **98% required paths**, frontend **25 files / 185 passed** and **76.88%
+    lines**, schema-check/migrations-check clean, compose-check OK,
+    check-register 45/45 (427 occurrences), check-production exit 0, security
+    PASS 15/15 allowlist matched.
+- **Unobserved:** GitHub CI for the new uncommitted fixes (new run needed to
+  observe `test-backend`, `compose-check`, `security` green and
+  `security-verify` run); do not claim CI security/`security-verify` green. New
+  high `CVE-2026-146838` allowlist exception requires **security/owner
+  sign-off** and review/removal by **2027-01-15**. No commit, tag or push; legacy
+  tags untouched and `v1.0.0-rc2` not tagged.
+
 ### Phase 8 §0.6-equivalent self-review checklist
 
 - [x] No new API endpoint, model/migration, project-scoped data path or access-control rule;

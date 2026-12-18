@@ -777,9 +777,13 @@ Limitations and follow-ups recorded honestly:
 - **Single image/allowlist:** the single root image copies only the built static `.dist`
   into the Python runtime and fails the build if `node`/`npm` is present; `frontend` and
   `backend` Dockerfiles are removed. Security scans skip generated `frontend/.dist`/`out`.
-  One new no-fix high advisory, `CVE-2026-137717` (Debian 13 krb5 packages pulled by
-  `postgresql-client-17`), is narrowly allowlisted with expiry 2027-01-15 because
-  Kerberos/GSSAPI is not configured or exposed and the runtime is non-root/read-only.
+  One no-fix high advisory, `CVE-2026-146838` (Debian 13 glibc
+  `libc6`/`libc-bin 2.41-12+deb13u6`, Trivy lists no fixed Debian 13 package), is
+  narrowly allowlisted with expiry 2027-01-15 because the runtime is non-root on a
+  read-only rootfs with `cap_drop: ALL`/`no-new-privileges` and rebuilds once Debian
+  publishes a fix. This replaces the stale `CVE-2026-137717` krb5 row, which a fresh
+  Trivy DB reclassified to medium and therefore no longer gates (ADR 0052); the allowlist
+  remains 15 entries (14 trivy + 1 gitleaks).
 - **Observed local results (after the security-review blocking-fix pass, 2026-12-18):**
   `make test-phase6` 34 passed; `make test-infra` 45 passed; `make check-register` 42/42
   ids (404 named occurrences); `make ci` exit 0 (backend 2125 passed / 2 skipped, 90.74%

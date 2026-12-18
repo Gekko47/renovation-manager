@@ -94,6 +94,20 @@ jobs:
   compose-check:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # CI parity for `make test-infra`: backend/conftest.py marks every collected
+    # test session autouse django_db and config/settings/test.py requires
+    # PostgreSQL, so the infra suite needs the same PostgreSQL service and
+    # DATABASE_URL as test-backend (ADR 0052).
+    services:
+      postgres:
+        image: postgres:17.4-alpine
+        env: { POSTGRES_PASSWORD: ci }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v6

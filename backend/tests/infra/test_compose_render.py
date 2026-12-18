@@ -156,6 +156,21 @@ def _volume_targets(service: dict[str, Any]) -> list[str]:
     return targets
 
 
+def _assert_rendered_bind(volume: dict[str, Any], label: str) -> None:
+    """Assert a rendered bind mount pins ``create_host_path: false``.
+
+    Docker Compose serialises explicit ``create_host_path: false`` as
+    ``"bind": {}`` on some versions/CI runners and as
+    ``{"create_host_path": false}`` on others; both are accepted. ``true`` and
+    unexpected bind keys are still rejected.
+    """
+    assert volume.get("type") == "bind", label
+    bind = volume.get("bind") or {}
+    assert isinstance(bind, dict), (label, bind)
+    assert set(bind) <= {"create_host_path"}, (label, bind)
+    assert bind.get("create_host_path", False) is False, (label, bind)
+
+
 def _memory_bytes(value: object) -> int:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return int(value)
@@ -638,9 +653,7 @@ def test_s22_compose_config_when_docker_available() -> None:
     for name, target in (("app", "/data"), ("db", "/var/lib/postgresql/data")):
         volume = next(v for v in services[name]["volumes"] if v.get("target") == target)
         assert volume.get("type") == "bind", name
-        bind = volume.get("bind") or {}
-        assert set(bind) <= {"create_host_path"}, (name, bind)
-        assert bind.get("create_host_path", False) is False, name
+        _assert_rendered_bind(volume, name)
     for name in APP_SERVICES:
         env = services[name]["environment"]
         assert env["APP_ENV"] == "production", name
@@ -775,9 +788,7 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
         assert volume.get("type") == "bind", name
         assert volume.get("source") == "/srv/renovation-media-placeholder", name
         assert volume.get("target") == "/data", name
-        bind = volume.get("bind") or {}
-        assert set(bind) <= {"create_host_path"}, (name, bind)
-        assert bind.get("create_host_path", False) is False, name
+        _assert_rendered_bind(volume, name)
     for name in ("importer",):
         for volume in media["services"][name].get("volumes") or []:
             assert volume.get("type") != "bind", f"{name} unexpectedly has bind mount"
@@ -791,7 +802,27 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
         ]
         assert len(binds) == 1, name
         assert binds[0].get("target") == target, name
-        assert (binds[0].get("bind") or {}).get("create_host_path") is False, name
+        _assert_rendered_bind(binds[0], name)
+
+
+@pytest.mark.parametrize(
+    ("bind", "valid"),
+    [
+        ({"create_host_path": False}, True),
+        ({}, True),
+        ({"create_host_path": True}, False),
+        ({"create_host_path": False, "unexpected": True}, False),
+    ],
+)
+def test_s22_rendered_bind_helper_accepts_only_false_or_elided(
+    bind: dict[str, Any], valid: bool
+) -> None:
+    volume = {"type": "bind", "bind": bind}
+    if valid:
+        _assert_rendered_bind(volume, "fixture")
+    else:
+        with pytest.raises(AssertionError):
+            _assert_rendered_bind(volume, "fixture")
 
 
 def test_s22_ci_integration_clamav_pin_and_required_gate() -> None:
