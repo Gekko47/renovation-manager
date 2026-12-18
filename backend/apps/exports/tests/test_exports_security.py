@@ -377,12 +377,13 @@ def test_s19_formula_cells_neutralised_numeric_untouched() -> None:
     assert row[header.index("line_total")] == "20.00"
 
 
-def test_s19_csv_writer_only_in_exports_helper() -> None:
+def test_s19_csv_writer_only_in_core_csv_writer_helper() -> None:
     backend_root = Path(__file__).resolve().parents[3]
+    allowed_helper = backend_root / "apps" / "core" / "csv_writer.py"
     offenders: list[str] = []
     for path in backend_root.glob("apps/**/*.py"):
-        if "csv_writer" in path.name or "/tests/" in str(path):
+        if path == allowed_helper or "tests" in path.parts:
             continue
-        if "csv.writer" in path.read_text():
+        if "csv.writer" in path.read_text(encoding="utf-8"):
             offenders.append(str(path))
     assert offenders == []

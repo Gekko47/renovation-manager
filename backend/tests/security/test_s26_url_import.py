@@ -721,7 +721,13 @@ def test_s26_detail_cross_project_job_is_404_and_own_project_works(settings: Any
 
 
 def test_s26_task_routes_to_imports_queue_with_tight_limits(settings: Any) -> None:
-    assert django_settings.CELERY_TASK_ROUTES == {"apps.imports.tasks.*": {"queue": "imports"}}
+    # Phase 4B adds an explicit default-queue route for the D-32 ImportJob
+    # soft-retention task (runs even when the optional imports profile is off);
+    # process_import_job still routes to the isolated imports queue.
+    assert django_settings.CELERY_TASK_ROUTES == {
+        "apps.imports.tasks.apply_import_job_retention": {"queue": "celery"},
+        "apps.imports.tasks.*": {"queue": "imports"},
+    }
     assert process_import_job_task.name == "apps.imports.tasks.process_import_job"
     assert process_import_job_task.soft_time_limit == 30
     assert process_import_job_task.time_limit == 40

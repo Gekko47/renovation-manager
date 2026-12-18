@@ -36,6 +36,8 @@
 #   manifest-<TS>.json               sizes + sha256 for every bundle file
 #
 # Copying media bytes/offsite copies and retention remain the operator's job.
+# Host mode never includes the secret key (in-container Phase 4A/4B bundles may
+# include the generated key as a mode-0600 manifest entry) and never prunes.
 # Exit status is non-zero on any failure; existing files are never overwritten.
 
 set -euo pipefail
@@ -228,7 +230,8 @@ printf 'backup: writing notes\n'
   printf '\n'
   printf 'Reminder: copying media bytes and keeping offsite/retained copies is the\n'
   printf 'operator responsibility. This script never deletes existing backups.\n'
-  printf 'No secrets are stored in this file; keep backups protected.\n'
+  printf 'Host mode never includes the secret key; no secrets are stored in this file.\n'
+  printf 'Keep backups protected and encrypt offsite copies.\n'
 } >"$NOTES"
 
 printf 'backup: writing bundle manifest with sha256 checksums\n'

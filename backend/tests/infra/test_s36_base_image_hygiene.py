@@ -36,6 +36,8 @@ def test_s36_dockerfiles_base_images_oci_labels_match_allowlist_policy() -> None
     assert "node:24.24.0-trixie-slim@sha256:" in frontend
     assert "apt-get upgrade -y" in backend
     assert "apt-get upgrade -y" in frontend
+    # Phase 4A S43: matching PostgreSQL 17 client tools in the runtime image.
+    assert "postgresql-client-17" in backend
     for text, title in (
         (backend, "renovation-manager-backend"),
         (frontend, "renovation-manager-frontend"),

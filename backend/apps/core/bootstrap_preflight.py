@@ -59,7 +59,7 @@ def ensure_dirs(data_root: Path) -> None:
     """Create the data layout; never auto-chowns host directories."""
     _ensure_dir(data_root)
     _ensure_dir(data_root / "media")
-    _ensure_dir(data_root / "backups")
+    _ensure_dir(data_root / "backups", mode=0o700)
     _ensure_dir(data_root / "secrets", mode=0o700)
 
 

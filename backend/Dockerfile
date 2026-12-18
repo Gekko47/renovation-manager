@@ -26,6 +26,12 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 FROM base AS runtime
+# Phase 4A (ADR 0045): matching PostgreSQL 17 client tools for in-container
+# backup_bundle/backup_verify/restore_bundle (Debian 13 trixie ships 17).
+# Installed before USER app; runtime stays non-root.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client-17 \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /app/.venv /app/.venv
 COPY config ./config
 COPY apps ./apps
@@ -34,7 +40,7 @@ COPY entrypoint.sh ./entrypoint.sh
 ENV PATH="/app/.venv/bin:$PATH" HOME=/tmp
 RUN chmod +x ./entrypoint.sh \
     && mkdir -p /data/media /data/backups /data/secrets \
-    && chmod 700 /data/secrets \
+    && chmod 700 /data/secrets /data/backups \
     && chown -R app:app /app /data \
     && rm -rf /usr/local/lib/python3.13/site-packages/pip \
         /usr/local/lib/python3.13/site-packages/pip-*.dist-info \

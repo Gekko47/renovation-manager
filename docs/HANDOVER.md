@@ -146,22 +146,35 @@ Host prerequisites for the backup/restore scripts:
   PostgreSQL client is needed. `COMPOSE_BACKEND_SERVICE` defaults to `backend` and is
   validated; `MANAGE_CMD` overrides both modes and runs on the host.
 
-- [ ] Decide retention/RPO/RTO (suggestions in [`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md):
-  daily backups, 30 daily + 12 monthly restore points, offsite copy, restore-test drills).
-- [ ] Schedule `scripts/backup.sh` or `make backup` (using `DB_MODE=compose` or host
-  PostgreSQL 17 client tools plus the prerequisites above) to a secure backup location;
-  ensure the script’s manifest, checksum and row-count output are checked and alerts fire
-  on failure. See [`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md) §3 for direct-script
-  examples including `APP_ENV`/`DJANGO_SETTINGS_MODULE`/`PYTHON_BIN`.
-- [ ] Copy media bytes offsite/retained using your chosen encrypted tool; the script
-  optionally archives media bytes but never deletes or rotates backups — that is an operator
-  responsibility.
+- [ ] Decide retention/RPO/RTO and confirm the in-container defaults
+  (`BACKUP_SCHEDULE=0 3 * * *`, `BACKUP_RETENTION_ENABLED=true`, `BACKUP_KEEP_DAILY=7`,
+  `BACKUP_KEEP_WEEKLY=4`, `BACKUP_KEEP_MONTHLY=3`, `BACKUP_MIN_FREE_GB=5`) or set
+  `BACKUP_RETENTION_ENABLED=false` to disable automatic deletion.
+- [ ] Verify the generated `/data/secrets/secret_key` is included in in-container bundles
+  as a 0600 manifest entry (or set `BACKUP_INCLUDE_SECRET_KEY=false`); if the key is
+  supplied only via env/secret store, back it up separately — the manifest records
+  `secret_key_included: false`.
+- [ ] Confirm `/data/backups` is 0700, bundle files 0600, and any offsite copy is encrypted
+  by your tool; bundles may contain the secret key and private data.
+- [ ] Optionally keep `scripts/backup.sh`/`make backup` (host mode is non-destructive,
+  never prunes and never includes the secret key) or use the in-container commands:
+  `manage.py backup_bundle`, `backup_verify`, `backup_status`, `backup_prune --dry-run`
+  and `backup_prune --run-id <same-run>`; automatic prune refuses without a same-run
+  created + verified new bundle.
 - [ ] Run `scripts/restore_test.sh`/`make restore-test` against the latest bundle, and
-  rehearse a full restore into a **named empty target database** via `scripts/restore.sh`
-  with `verify_restore` passing (including media manifest checks) before relying on it.
+  rehearse a full restore into a **fresh empty stack** via
+  `manage.py restore_bundle <bundle> --confirm [--restore-secret]` (or `scripts/restore.sh`
+  into a named empty database), requiring `verify_restore` and migration checks to pass.
+- [ ] Review `BOOTSTRAP_PREMIGRATE_BACKUP=true` (default): pending migrations on an
+  existing schema take and verify a pinned pre-migration bundle before migrating (fresh
+  databases and existing test/admin flows skip when no schema exists); backups/verification
+  failures refuse migration.
+- [ ] Review `IMPORT_JOB_RETENTION_DAYS=90` (soft-retention redaction of terminal ImportJob
+  payloads; rows/audit links are never hard-deleted) and `export_audit --before DATE`
+  read-only CSV reports.
 - [ ] Keep `.env`/secrets and encryption keys separately controlled; restrict access to
   backups because they contain private data; test allowlist/scan review before expiry
-  (residual Debian 12 allowlist rows expire 2027-01-15).
+  (residual Debian 13 allowlist rows expire 2027-01-15).
 
 ## 7. Logging and monitoring hooks (operator only)
 

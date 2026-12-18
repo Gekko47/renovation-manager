@@ -583,6 +583,27 @@ def purge_deleted_assets() -> int:
     return purged
 
 
+def finalize_pending_assets(older_than_seconds: int = 3600) -> dict[str, int]:
+    """Re-enqueue old pending_scan assets before stale-rejection (idempotent).
+
+    Never mutates rows or deletes files: the idempotent process_asset task
+    reloads/locks each asset and applies the current scan backend/decode path.
+    """
+    try:
+        threshold = max(0, int(older_than_seconds))
+    except (TypeError, ValueError):
+        threshold = 3600
+    cutoff = timezone.now() - timedelta(seconds=threshold)
+    ids = list(
+        MediaAsset.objects.filter(status="pending_scan", created_at__lte=cutoff).values_list(
+            "id", flat=True
+        )
+    )
+    for asset_id in ids:
+        _enqueue_process(asset_id)
+    return {"enqueued": len(ids)}
+
+
 @transaction.atomic
 def reject_stale_pending_assets() -> int:
     storage = get_media_storage()

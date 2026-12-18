@@ -1,15 +1,15 @@
-"""The ONLY csv.writer user in the project (S19 scan, ADR 0024).
+"""Schedule CSV rendering (S19, ADR 0024).
 
-Every string cell passes through core.csv_safe.csv_safe(); Decimal/int
-cells are written as numbers untouched.
+Delegates CSV writing to ``apps.core.csv_writer`` (the only shared CSV writer
+helper) while keeping schedule-specific numeric/price column handling here.
 """
 
-import csv
-import io
+from __future__ import annotations
+
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from apps.core.csv_safe import csv_safe
+from apps.core.csv_writer import render_csv as _core_render_csv
 
 SCHEDULE_CSV_COLUMNS = [
     "revision",
@@ -43,10 +43,6 @@ SCHEDULE_CSV_COLUMNS = [
 PRICE_COLUMNS = {"unit_price", "tax_basis", "line_total", "currency"}
 
 
-def _safe_row(row: list[Any]) -> list[Any]:
-    return [csv_safe(cell) if isinstance(cell, str) else cell for cell in row]
-
-
 def _decimal_cell(value: Any) -> Any:
     """Render snapshot numeric strings as Decimal so csv_safe ignores them."""
     if value is None or value == "":
@@ -61,12 +57,7 @@ def _decimal_cell(value: Any) -> Any:
 
 def render_csv(header: list[str], rows: list[list[Any]]) -> bytes:
     """UTF-8 BOM, comma separated; header cells are trusted constants."""
-    buffer = io.StringIO(newline="")
-    writer = csv.writer(buffer)
-    writer.writerow(header)
-    for row in rows:
-        writer.writerow(_safe_row(row))
-    return buffer.getvalue().encode("utf-8-sig")
+    return _core_render_csv(header, rows, bom=True)
 
 
 def schedule_csv_bytes(snapshot: dict[str, Any]) -> bytes:

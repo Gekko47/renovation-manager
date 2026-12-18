@@ -51,7 +51,20 @@ x-backend-env: &backend-env
   BOOTSTRAP_ADMIN_DISPLAY_NAME: ${BOOTSTRAP_ADMIN_DISPLAY_NAME:-}
   BOOTSTRAP_ADMIN_PASSWORD_FILE: ${BOOTSTRAP_ADMIN_PASSWORD_FILE:-}
   BOOTSTRAP_ADMIN_CREDENTIALS_FILE: ${BOOTSTRAP_ADMIN_CREDENTIALS_FILE:-/data/secrets/bootstrap/admin-credentials.txt}
-  BOOTSTRAP_PREMIGRATE_BACKUP: ${BOOTSTRAP_PREMIGRATE_BACKUP:-false}
+  # Phase 4B: automatic, verified pre-migration backup default.
+  BOOTSTRAP_PREMIGRATE_BACKUP: ${BOOTSTRAP_PREMIGRATE_BACKUP:-true}
+  # Phase 4A/4B in-container backup, schedule and safety-gated retention.
+  BACKUP_DIR: ${BACKUP_DIR:-/data/backups}
+  BACKUP_SCHEDULE: ${BACKUP_SCHEDULE:-0 3 * * *}
+  BACKUP_RETENTION_ENABLED: ${BACKUP_RETENTION_ENABLED:-true}
+  BACKUP_KEEP_DAILY: ${BACKUP_KEEP_DAILY:-7}
+  BACKUP_KEEP_WEEKLY: ${BACKUP_KEEP_WEEKLY:-4}
+  BACKUP_KEEP_MONTHLY: ${BACKUP_KEEP_MONTHLY:-3}
+  BACKUP_MIN_FREE_GB: ${BACKUP_MIN_FREE_GB:-5}
+  BACKUP_INCLUDE_MEDIA: ${BACKUP_INCLUDE_MEDIA:-true}
+  BACKUP_INCLUDE_SECRET_KEY: ${BACKUP_INCLUDE_SECRET_KEY:-true}
+  BACKUP_EXTRA_PATH: ${BACKUP_EXTRA_PATH:-}
+  IMPORT_JOB_RETENTION_DAYS: ${IMPORT_JOB_RETENTION_DAYS:-90}
   # RUN_BOOTSTRAP defaults false here; backend overrides to ${RUN_BOOTSTRAP:-true}.
   # Workers, beat and importer never bootstrap; they wait on backend health and
   # still run their own production checks.
@@ -68,6 +81,9 @@ x-backend-env: &backend-env
 services:
   db:
     image: postgres:17.4-alpine@sha256:7062a2109c4b51f3c792c7ea01e83ed12ef9a980886e3b3d380a7d2e5f6ce3f5
+    # Phase 4B (ADR 0045): conservative flags reconciled with mem_limit 512m
+    # (shared_buffers 128MB ~= 25% of the container limit; max_connections 100).
+    command: ["postgres", "-c", "max_connections=100", "-c", "shared_buffers=128MB"]
     # Official image, not our Dockerfile: no runAsUser override is needed.
     # Its entrypoint explicitly supports `--user` (skips root-only chown when
     # uid != 0); the image postgres account is 70:70. cap_drop ALL needs no

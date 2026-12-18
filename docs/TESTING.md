@@ -444,3 +444,38 @@ Keyboard walkthrough results and automated checks:
   `make check-register` (S01–S36), `make check-production`, `make test-infra`,
   `make compose-check`, `make ci`, `make e2e`, `make prod-boot`, and the release
   dry-run/scan/push/sign checks (static/mocked tests run offline).
+
+
+## Consolidation Phase 4 additions (ADR 0045)
+
+- Phase 4A: `backend/tests/security/test_s43_backup_restore_container.py` (flat-layout
+  `backup_bundle` with ready-media checksum sampling, manifest/sha256 + `pg_restore --list`
+  verification failures, fresh-target `restore_bundle` with maintenance flag lifecycle and
+  force/non-empty refusals, pre-migration backup tagging/verification and bootstrap
+  ordering/failure refusal, CI/script static assertions, PostgreSQL audit append-only
+  trigger presence, manual-bundle verification); `test_s44_backup_secret.py` (0600 secret
+  inclusion/checksum, env-only `secret_key_included: false`, host-script non-destructive
+  secret exclusion, explicit `--restore-secret` and overwrite refusal, insecure-mode/
+  symlink/tamper rejection, 0700/0600 modes and durable status); maintenance/restore
+  middleware/command tests in `test_phase4_maintenance.py`.
+- Phase 4B: `test_s45_backup_retention.py` (same-run gate refusals for missing status,
+  backup failure, verify failure, no-new-bundle, mismatched verify/backup status, stale and
+  replayed/consumed run status, daily/weekly/monthly bucket deletion, newest/pre-migration/
+  invalid/missing-manifest/extra-path/symlink/outside/traversal protections, dry-run and
+  opt-out, scheduled-run orchestration/failure recording, latest-verify and beat/task
+  configuration); D-32 ImportJob soft-retention tests in
+  `apps/imports/tests/test_retention.py` (redaction preserves rows/audit links, selector
+  exclusion, boundary/idempotence/disabled setting, no hard delete/purge command);
+  `apps/audit/tests/test_export_audit.py` (read-only CSV with `csv_safe`, date filter,
+  overwrite refusal); `apps/media/tests/test_finalize_pending_assets.py` (old-only
+  re-enqueue, idempotence, no row/status mutation).
+- Targets: `make test-phase4` (targeted Phase 4 suites) and
+  `make ci-backup-restore-container` (CI `backup-restore` job: in-container backup ->
+  verify -> dry-run prune -> fresh scratch DB/media/secret restore -> audit triggers/secret
+  opt-in, scratch DB dropped on exit). S24 scripts tests stay green and S44 pins host-mode
+  secret exclusion. Register is S01–S36 plus S43–S45 (39 ids; S37/S38 and S39–S42 remain
+  unallocated/reserved).
+- Gates: `make check-register`, `make migrations-check`, `make schema-check`, `make
+  compose-check`, `make check-production`, `make test-infra`, `make test-s24`,
+  `make test-phase4`, PostgreSQL `make ci`; `make e2e` not required for user-visible
+  changes (no UI change in Phase 4).

@@ -22,13 +22,17 @@ A recoverable deployment needs all of the following:
    keeping offsite copies remain the operator's job.
 3. **Configuration and release artifacts** — `.env`/secret-store entries, Compose and
    override files (including proxy/media-bind examples), and the release commit/tag.
-   **Secrets are not included in the backup bundle**; back them up separately in your
-   secret manager with restrictive access controls.
+   **Host-mode bundles never include secrets**; in-container Phase 4A bundles include
+   the generated `/data/secrets/secret_key` by default as a mode-0600 manifest entry
+   (ADR 0041 decision 2 / ADR 0045); an operator-supplied env/secret-store key is not
+   included and must be backed up separately in your secret manager.
 4. **Optional operational metadata** — reverse proxy configuration, TLS/ACME state,
    monitoring configuration and firewall rules managed by the operator.
 
-The backup script is additive and **never deletes, rotates or overwrites** existing backups.
-Retention, pruning, encryption and offsite replication are deliberate operator decisions.
+Host `scripts/backup.sh` is additive and **never deletes, rotates or overwrites** existing
+backups. In-container scheduled backups (`manage.py backup_bundle`) plus the safely gated
+`manage.py backup_prune` implement the approved automatic retention path (ADR 0041 decision 2,
+ADR 0045); encryption and offsite replication remain operator decisions.
 
 ## 2. Backup contract and bundle layout
 
@@ -466,17 +470,26 @@ application:
 - **Key custody:** store secrets/`.env` and encryption keys separately from backups
   (secret manager or sealed offline storage), limit who can read backups (they contain
   private home data and photographs), protect encryption keys with separation of duties,
-  and document who can restore. Passwords/keys are never stored in the backup bundle.
+  and document who can restore. Host-mode scripts never include passwords or keys;
+  in-container Phase 4A bundles can include the generated `/data/secrets/secret_key` as a
+  mode-0600 manifest entry when `BACKUP_INCLUDE_SECRET_KEY=true` (ADR 0041 decision 2 /
+  ADR 0045), while an operator-supplied env/secret-store key is not included and must be
+  backed up separately.
 - **Offsite copies:** the script prints a reminder that copying media bytes and keeping
   offsite/retained copies is the operator's responsibility; use your chosen tool
   (encrypted sync, NAS snapshots, restic, etc.) with integrity checks.
 
 ## 9. Security cautions
 
-- **No secrets in backups:** `backup.sh`, `restore.sh`, `restore_test.sh` and the bundle
-  README contain no secrets and print no connection URLs. Backups still contain private
-  database/media content — restrict access, encrypt where supported and keep `.env`/secrets
-  and key material separately controlled.
+- **Secret handling in backups (host vs in-container):** `backup.sh`, `restore.sh`,
+  `restore_test.sh` and the bundle README print no secrets or connection URLs and
+  host-mode bundles exclude the secret key (`secret_key_included: false`). In-container
+  bundles may include the generated secret key as a mode-0600 manifest entry when
+  `BACKUP_INCLUDE_SECRET_KEY=true` (the default; ADR 0041 decision 2 / ADR 0045); an
+  operator-supplied env/secret-store key is not included and must be backed up separately.
+  Backups still contain private database/media content (and possibly the generated key) —
+  restrict access, encrypt where supported and keep `.env`/secrets and key material
+  separately controlled.
 - **Media consistency:** the manifest describes ready, non-deleted assets and their
   original storage keys only; thumbnails/display variants are derived. Restore database and
   media from the same bundle timestamp. If media bytes are copied separately, verify with
@@ -498,8 +511,102 @@ application:
 
 The backend preflight generates `/data/secrets/secret_key` (dir 0700, file 0600)
 when neither `DJANGO_SECRET_KEY` nor `DJANGO_SECRET_KEY_FILE` is supplied. Phase 4
-in-container backup bundles will include this generated key as a 0600
-manifest-listed entry; an operator-supplied environment/secret-store key is not
-in the bundle and must be backed up separately. Losing the key breaks HMAC email
-correlation/throttle keys, CSRF and signing. Host `scripts/backup.sh` remains
-non-destructive and never includes the secret key.
+in-container backup bundles include this generated key as a 0600 manifest-listed
+entry when `BACKUP_INCLUDE_SECRET_KEY=true`; an operator-supplied
+environment/secret-store key is not in the bundle and must be backed up separately.
+Losing the key breaks HMAC email correlation/throttle keys, CSRF and signing. Host
+`scripts/backup.sh` remains non-destructive and never includes the secret key.
+
+
+## Consolidation Phase 4 in-container backup, verification, restore and retention (ADR 0045)
+
+This section supersedes the pre-Phase-4 wording above only for the approved
+ADR 0041 decision 2 points (secret-key inclusion and automated retention under
+safety controls). Host `scripts/backup.sh`/`restore.sh`/`restore_test.sh` remain
+supported, non-destructive compatibility tools and still **never include the
+secret key and never prune**.
+
+### In-container commands and flat-layout bundle
+
+The runtime image installs matching PostgreSQL 17 client tools
+(`postgresql-client-17` on Debian 13 trixie) and keeps a non-root runtime.
+`BACKUP_DIR` defaults to `<DATA_DIR>/backups` (`/data/backups` in Compose),
+created mode 0700; bundle files are mode 0600.
+
+| Command | Behaviour |
+|---|---|
+| `manage.py backup_bundle [--timestamp TS] [--pre-migration]` | Writes the flat layout: `db-<TS>.dump`, `media-manifest-<TS>.json`, `row-counts-<TS>.json`, optional `media-<TS>.tar` (`BACKUP_INCLUDE_MEDIA=true`), optional `secret-key-<TS>` (`BACKUP_INCLUDE_SECRET_KEY=true` when the generated key exists), optional `extra-<TS>.tar` (`BACKUP_EXTRA_PATH`, copy-only), `README-<TS>.txt`, `manifest-<TS>.json`. Refuses existing destinations, checks `BACKUP_MIN_FREE_GB`, fails closed and never logs secrets/URLs. `--pre-migration` sets `pre_migration: true`. |
+| `manage.py backup_verify [bundle] [--timestamp TS]` | Verifies manifest/sizes/sha256, `pg_restore --list`, row-count summary schema, media-manifest schema, sampled media checksums in the archive, and the secret entry (must exist when included with mode 0600/checksum). Updates `last_verify` and logs ERROR on failure. |
+| `manage.py backup_status` | Prints the durable `.backup-status.json` (0600, atomic temp+replace, locked updates, no secrets/URLs): `last_backup`, `last_verify`, `last_prune`, `last_scheduled_run`. Never uses `AuditEvent` (no project id). |
+| `manage.py backup_prune [--dry-run|--status-only] [--now ISO] [--run-id ID]` | Safety-gated retention: refuses deletion unless the last scheduled run created a new bundle AND `backup_verify` of that bundle succeeded in the same run (run-id/bundle timestamp keyed; stale/replayed/consumed/mismatched/future-timestamp status beyond 60 s skew refuses). Deletes only manifest-listed files of eligible verified sets under the backup root; never newest verified, pre-migration (`pre_migration: true`), invalid/missing-manifest, `BACKUP_EXTRA_PATH`, symlink, traversal or outside-root paths (reported instead). `--now` is accepted only with `--dry-run`/`--status-only` for deterministic reporting; real pruning uses the recorded completion time. `--dry-run`/`--status-only` reports without deleting; `BACKUP_RETENTION_ENABLED=false` disables deletion. |
+| `manage.py restore_bundle <bundle> [--timestamp TS] --confirm [--restore-secret] [--force-secret] [--force --confirm-force] [--keep-maintenance]` | Verifies the bundle, enables maintenance mode, and validates every refusal precondition before mutating the database: non-empty database/media require `--force --confirm-force`; `MEDIA_ROOT` must be configured and not a symlink; `--restore-secret` requires a bundle secret entry (regular non-symlink 0600 file), a non-symlink target directory and no existing target key unless `--force-secret`. Then restores database/media, writes the secret key only with `--restore-secret` (0600 inside a 0700 directory), runs `verify_restore` and a pending-migration check, and clears maintenance mode on success only. |
+| `manage.py maintenance_mode --enable|--disable|--status` | Creates/removes the 0600 `/data/maintenance` flag (symlinks count as enabled and are never followed). While present the API returns the standard 503 `maintenance_mode` envelope (request id + `Retry-After`) except `/api/v1/health/live|ready`; the S01 public set is unchanged. |
+
+### Secret-key inclusion (ADR 0030 reversal point)
+
+- When the generated `<DATA_DIR>/secrets/secret_key` exists (or
+  `BACKUP_SECRET_KEY_FILE` points at an explicit key file), the key is copied
+  to `secret-key-<TS>` mode 0600 and listed explicitly in the manifest with
+  kind `secret_key`, checksum and `mode: "0600"`; `secret_key_included: true`
+  and `secret_key_mode: "0600"` are recorded. The value is never printed,
+  logged or stored in status.
+- If the key is supplied only via `DJANGO_SECRET_KEY`/`DJANGO_SECRET_KEY_FILE`
+  from an external store, or inclusion is disabled, the manifest records
+  `secret_key_included: false` and no secret entry; back the key up separately.
+- Restore writes the key only with explicit `--restore-secret`; an existing
+  key is never overwritten without explicit `--force-secret`. Source and
+  restored key files are 0600 in 0700 directories.
+- Bundles are more sensitive than before: `/data/backups` is 0700, files 0600,
+  and any offsite copy must be encrypted by the operator.
+
+### Automatic retention safety controls (ADR 0030 reversal point)
+
+- Only the in-container scheduled maintenance path automatically deletes old
+  bundles; taking a backup is never a side effect of deletion and host
+  `scripts/backup.sh` never prunes.
+- The scheduled run (`apps.core.tasks.scheduled_backup`, locked with a
+  PostgreSQL advisory lock) runs `backup_bundle`, verifies the new bundle in
+  the same run recording `run_id`/`backup_timestamp`/`backup_ok`/`verify_ok`/
+  `new_bundle_created`, and calls `backup_prune --run-id` only when both
+  succeeded. Any backup failure, verify failure or no-new-bundle result
+  refuses pruning and is recorded as failure/skipped. Stale status (older than
+  `BACKUP_RUN_MAX_AGE_SECONDS`), a mismatched run id or a replayed/consumed
+  run refuses and never deletes.
+- Daily/weekly/monthly buckets (`BACKUP_KEEP_DAILY=7`, `BACKUP_KEEP_WEEKLY=4`,
+  `BACKUP_KEEP_MONTHLY=3`) keep representatives plus the newest verified
+  bundle; pre-migration bundles are pinned forever; invalid or
+  missing-manifest/stray bundles are reported not deleted.
+- Default schedule: `BACKUP_SCHEDULE=0 3 * * *` (empty disables). Weekly
+  `backup-verify-weekly`, daily `clearsessions`/`verify_media`/`media_audit`
+  and ImportJob retention, hourly `storage_check`, 30-minute
+  `finalize_pending_assets` tasks are scheduled via Celery beat.
+- `BACKUP_MIN_FREE_GB` (default 5) guards the backup destination; it is
+  distinct from `MEDIA_MIN_FREE_MB` (default 1024) used by `storage_check`
+  for the media filesystem.
+
+### Pre-migration backup and maintenance/restore bypass
+
+- `BOOTSTRAP_PREMIGRATE_BACKUP` now defaults to **true**: bootstrap detects
+  pending migrations, and when the database already has schema it takes and
+  verifies a pinned (`pre_migration: true`) bundle before migrating (refusing
+  to migrate on failure). Fresh databases skip the pre-migration bundle. These
+  bundles are never auto-pruned.
+- `entrypoint.sh` skips the S23 startup production check AND the entire
+  `RUN_BOOTSTRAP` preflight/bootstrap sequence only for an explicit operator
+  `manage.py` verb (`restore_bundle`, `maintenance_mode`, `backup_bundle`,
+  `backup_verify`, `backup_status`, `backup_prune`), so a fresh/partial stack can
+  be restored without first generating keys/markers or migrating; normal
+  listener/worker startup still runs bootstrap (backend/app only) and all
+  production checks.
+- The CI `backup-restore` job runs `make ci-backup-restore-container`
+  (`scripts/in_container_backup_restore_test.sh`) against a fresh scratch
+  database/media/secret path and drops the scratch database on every exit.
+
+### Host-mode compatibility (unchanged, documented exclusion)
+
+`scripts/backup.sh` remains non-destructive (no delete/prune) and **never
+includes the secret key** (manifest `secret_key_included: false`). Its flat
+layout is readable by `backup_verify`/`restore_bundle`, and `restore_bundle`
+restores host bundles without a secret key. Use the host scripts when no
+container runtime is available; use the in-container commands for scheduled,
+verified, retention-managed backups.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime, timedelta
 from typing import Any
 
 from django.conf import settings
@@ -20,6 +21,7 @@ from apps.projects import selectors as project_selectors
 from apps.projects.services import _ensure_not_archived
 
 URL_ERROR = "Enter a valid public http(s) URL."
+REDACTED_IMPORT_URL = "redacted://import-job"
 
 
 def _feature_enabled() -> bool:
@@ -160,3 +162,39 @@ def process_import_job(job_id: str) -> None:
             job.result = result
         job.completed_at = timezone.now()
         job.save(update_fields=["status", "error_code", "result", "completed_at", "updated_at"])
+
+
+@transaction.atomic
+def apply_import_job_retention(now: datetime | None = None) -> dict[str, int]:
+    """D-32 soft-retention: redact old terminal ImportJob payloads in place.
+
+    No hard delete is ever performed (no owner exception ADR is recorded): rows
+    and their audit links are preserved, ``url``/``result`` are redacted, and
+    ``redacted_at`` marks the row so default selectors exclude it. Idempotent
+    and safe to re-run; active (pending/running) jobs are never touched.
+    """
+    try:
+        retention_days = int(getattr(settings, "IMPORT_JOB_RETENTION_DAYS", 90))
+    except (TypeError, ValueError):
+        retention_days = 90
+    if retention_days <= 0:
+        return {"scanned": 0, "redacted": 0}
+    current = now or timezone.now()
+    cutoff = current - timedelta(days=retention_days)
+    jobs = list(
+        ImportJob.objects.select_for_update(skip_locked=True)
+        .filter(
+            redacted_at__isnull=True,
+            status__in=TERMINAL_STATUSES,
+            created_at__lt=cutoff,
+        )
+        .order_by("id")
+    )
+    redacted = 0
+    for job in jobs:
+        job.redacted_at = current
+        job.url = REDACTED_IMPORT_URL
+        job.result = {}
+        job.save(update_fields=["redacted_at", "url", "result", "updated_at"])
+        redacted += 1
+    return {"scanned": len(jobs), "redacted": redacted}

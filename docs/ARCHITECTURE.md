@@ -126,3 +126,29 @@ Rules:
   `scripts/release.sh`/`release.py`: pinned actions/tool images, Trivy+allowlist
   before push, buildx provenance/SBOM, keyless cosign by digest, release assets
   (compose/env/README) and legacy tag exclusion (`phase-15`, `v1.0.0-rc1`).
+
+
+## Consolidation Phase 4 architecture notes (ADR 0045)
+
+- Layer 0 `apps/core` gains `backup.py` (flat-layout bundle, manifest/checksum/
+  `pg_restore --list`/sampled-media verification, durable `.backup-status.json` 0600 atomic
+  status, restore with maintenance/force/secret opt-in), `backup_retention.py` (same-run
+  scheduled backup/verify/prune orchestration, PostgreSQL advisory lock, retention bucket
+  selection and path/symlink/extra-path/newest/pre-migration/invalid protections) and
+  `maintenance.py` (0600 flag helpers). Commands: `backup_bundle`, `backup_verify`,
+  `backup_status`, `backup_prune`, `restore_bundle`, `maintenance_mode`.
+  `MaintenanceModeMiddleware` returns the standard 503 envelope except health paths.
+- `apps/imports` adds `ImportJob.redacted_at` (`0002`) and
+  `services.apply_import_job_retention` (D-32 soft-retention: in-place URL/result
+  redaction, rows/audit links preserved, no hard delete; `visible_to` excludes redacted
+  rows). Its beat task is explicitly routed to the default `celery` queue so it runs when
+  the `imports` profile is off.
+- `apps/audit` adds read-only `export_audit --before DATE` (CSV with `csv_safe`);
+  `apps/media` adds idempotent `finalize_pending_assets` (command/task, bootstrap call)
+  and report-only `verify_media`/`media_audit`/`storage_check` beat wrappers.
+  `apps/accounts` bootstrap takes a verified pinned pre-migration bundle before pending
+  migrations when schema exists (default true). Runtime image installs
+  `postgresql-client-17`; release Compose adds backup env defaults and conservative
+  `max_connections=100`/`shared_buffers=128MB` flags for the 512m db container.
+- Register S43/S44/S45 added in lockstep; `scripts/in_container_backup_restore_test.sh`
+  backs the CI in-container restore verification.

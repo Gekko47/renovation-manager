@@ -1,6 +1,6 @@
 # Security
 
-> Status: v1.0.0-rc2 / Phase 15 (hardening and release readiness, 2026-12-16; ADRs 0028–0036) plus Consolidation Phase 1B (ADR 0042, 2026-12-18), Phase 2 (ADR 0043, 2026-12-18) and Phase 3A/3B (ADR 0044, 2026-12-18) implements the full §11 threat controls and the S01–S36 register, with scanner/allowlist/SBOM evidence, gate cross-references and data-protection defaults recorded below. Phase history: Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render). Phase 1 (ADR 0007) implements S01 (adjusted public set), S06 (login/MFA/reset parts), S07, S08 (login/MFA/reset parts), S21 (login paths), S23 (settings portion: E007-E009). Phase 2 (ADR 0015) implements S01–S05, S06 (invitation accept), S09, S10, S18. Phase 4 (ADR 0017) implements S05 (media shared-only), S11–S14, S15 (media text), S20 (media headers/timeout), S21 (media filenames), S22 (compose render; the bundled ClamAV profile it added was removed in Phase 1B, ADR 0042), S23 (media marker + scanner) — see Phase 4 implementation notes below. Phase 14 (ADR 0027) implements S25 (SSRF-safe URL import), S26 (suggestions never auto-overwrite), S22 extension (worker-imports profile/egress/hardening) — see Phase 14 implementation notes below. Consolidation Phase 1B (ADR 0042) implements S28–S31 and amends S12/S23 (image-only uploads, sandboxed decode, explicit `none`/optional external `clamav`). Consolidation Phase 2 (ADR 0043) implements S27 (trusted-proxy CIDR model, trusted throttles/IP source, Node-hop NO-GO fallback, `core.E013`).
+> Status: v1.0.0-rc2 / Phase 15 (hardening and release readiness, 2026-12-16; ADRs 0028–0036) plus Consolidation Phase 1B (ADR 0042, 2026-12-18), Phase 2 (ADR 0043, 2026-12-18) and Phase 3A/3B (ADR 0044, 2026-12-18) and Phase 4A/4B (ADR 0045, 2026-12-18: S43–S45 backup/restore, secret-key handling and safety-gated retention) implement the full §11 threat controls and the S01–S36 plus S43–S45 register, with scanner/allowlist/SBOM evidence, gate cross-references and data-protection defaults recorded below. Phase history: Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render). Phase 1 (ADR 0007) implements S01 (adjusted public set), S06 (login/MFA/reset parts), S07, S08 (login/MFA/reset parts), S21 (login paths), S23 (settings portion: E007-E009). Phase 2 (ADR 0015) implements S01–S05, S06 (invitation accept), S09, S10, S18. Phase 4 (ADR 0017) implements S05 (media shared-only), S11–S14, S15 (media text), S20 (media headers/timeout), S21 (media filenames), S22 (compose render; the bundled ClamAV profile it added was removed in Phase 1B, ADR 0042), S23 (media marker + scanner) — see Phase 4 implementation notes below. Phase 14 (ADR 0027) implements S25 (SSRF-safe URL import), S26 (suggestions never auto-overwrite), S22 extension (worker-imports profile/egress/hardening) — see Phase 14 implementation notes below. Consolidation Phase 1B (ADR 0042) implements S28–S31 and amends S12/S23 (image-only uploads, sandboxed decode, explicit `none`/optional external `clamav`). Consolidation Phase 2 (ADR 0043) implements S27 (trusted-proxy CIDR model, trusted throttles/IP source, Node-hop NO-GO fallback, `core.E013`).
 
 ## Reporting a vulnerability
 
@@ -37,9 +37,9 @@ firewall/egress isolation, penetration testing and incident response are in
 
 ## 11.2 Security test register
 
-> **Canonical-source note (ADR 0041 decision 6; updated in consolidation Phase 2):** the canonical register table is `## 11.2 Security test register` in [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md); this section is the required byte-identical mirror and contains S01–S36 (Phase 2 added S27, ADR 0043; Phase 3A/3B added S32–S36 and amended S22/S23, ADR 0044). The historical `docs/IMPLEMENTATION_PLAN.md` §11.2 table is retained for traceability with a supersession marker. S12/S23 wording and named tests were amended in Phase 1B (ADR 0042); S22/S23 wording and named tests were amended in Phase 3A/3B (ADR 0044); S20 is amended only with its Phase 6B behaviour change.
+> **Canonical-source note (ADR 0041 decision 6; updated in consolidation Phase 2):** the canonical register table is `## 11.2 Security test register` in [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md); this section is the required byte-identical mirror and contains S01–S36 plus S43–S45 (Phase 2 added S27, ADR 0043; Phase 3A/3B added S32–S36 and amended S22/S23, ADR 0044; Phase 4 added S43–S45, ADR 0045). The historical `docs/IMPLEMENTATION_PLAN.md` §11.2 table is retained for traceability with a supersession marker. S12/S23 wording and named tests were amended in Phase 1B (ADR 0042); S22/S23 wording and named tests were amended in Phase 3A/3B (ADR 0044); S20 is amended only with its Phase 6B behaviour change.
 
-Tests named for the register live across `backend/tests/`, `backend/apps/*/tests/` and `frontend/tests/` (unit and e2e); `scripts/check_register.py` (`make check-register`) discovers them and fails if any S01–S36 id lacks a named test. Only real test modules/collected Python test definitions (`test_sNN_…`, for example `test_s03_cross_project_reference_rejected`) and executable frontend `it`/`test` titles containing the `sNN` token satisfy an id; helper classes, non-test modules, `describe`-only titles, comments and string literals do not, and unreadable/unparseable test sources fail the gate. Self-tests live in `backend/tests/infra/test_check_register.py`.
+Tests named for the register live across `backend/tests/`, `backend/apps/*/tests/` and `frontend/tests/` (unit and e2e); `scripts/check_register.py` (`make check-register`) discovers them and fails if any registered S-id lacks a named test. Only real test modules/collected Python test definitions (`test_sNN_…`, for example `test_s03_cross_project_reference_rejected`) and executable frontend `it`/`test` titles containing the `sNN` token satisfy an id; helper classes, non-test modules, `describe`-only titles, comments and string literals do not, and unreadable/unparseable test sources fail the gate. Self-tests live in `backend/tests/infra/test_check_register.py`.
 
 | Id | Requirement | Phase |
 |---|---|---|
@@ -79,8 +79,11 @@ Tests named for the register live across `backend/tests/`, `backend/apps/*/tests
 | S34 | Single-port posture defaults to loopback; `ALLOW_INSECURE_HTTP` is explicit and noisy; `TRUSTED_ORIGINS` requires schemes; `ALLOWED_HOSTS` never wildcard in production | 3 |
 | S35 | Release images are signed by digest with SBOM/provenance, scanned/allowlisted before push, third-party images digest-pinned, and CI uses Make wrappers/pinned tools | 3 |
 | S36 | Base-image hygiene: verified Debian 13 or narrowly justified bookworm allowlist; no `apt-get upgrade` removal without measured Trivy result; OCI labels | 3 |
+| S43 | Pre-migration backup is automatic and verified; in-container restore into a fresh stack passes row counts/media checksums/triggers in CI | 4 |
+| S44 | Backup bundles contain secret-key entry only when present with mode 0600/manifest checksum, restore only with explicit opt-in, backups 0700 and offsite encryption documented, no secret leaks | 4 |
+| S45 | Automatic retention deletes only verified whole bundle sets under the backup root **after a same-run scheduled backup and `backup_verify` of the new bundle succeed; refuses on backup/verify failure or no-new-bundle**; never newest verified/pre-migration/invalid/manifest-missing/extra-path/symlink/outside-path bundles; dry-run/status/opt-out and tests | 4B |
 
-Register summary: S01–S36 are all mapped to named tests by `scripts/check_register.py` (Phase 1B added S28–S31; Phase 2 added S27; Phase 3A/3B added S32–S36 and amended S22/S23 — ADR 0044). Run `make check-register` for the current observed count. Run `make check-register` for the current observed count; discovery rules and fail-closed scan behaviour are pinned by `backend/tests/infra/test_check_register.py`. Phase 9 implementation note (ADR 0022 A8): `core.IdempotencyKey` stores only
+Register summary: S01–S36 plus S43–S45 are all mapped to named tests by `scripts/check_register.py` (Phase 1B added S28–S31; Phase 2 added S27; Phase 3A/3B added S32–S36 and amended S22/S23 — ADR 0044; Phase 4A/4B added S43–S45 — ADR 0045; S37/S38 and S39–S42 remain unallocated/reserved). Run `make check-register` for the current observed count; discovery rules and fail-closed scan behaviour are pinned by `backend/tests/infra/test_check_register.py`. Phase 9 implementation note (ADR 0022 A8): `core.IdempotencyKey` stores only
 2xx responses in the same transaction as the write (`request_hash` = SHA-256 of canonical JSON
 body); replay is verbatim (including order placement); same key with a different body → 409
 `idempotency_conflict`; missing/oversized (>100 chars) key → 400; keys are
@@ -596,3 +599,60 @@ Limitations and follow-ups recorded honestly:
   `prod-boot` job) and
   `make release-scan` by sandbox docker-socket access (see `docs/BLOCKERS.md`);
   GitHub CI/release not observed.
+
+
+## Consolidation Phase 4A/4B security notes (ADR 0045, S43–S45)
+
+- **S43 pre-migration backup + in-container restore verification:** runtime image includes
+  Debian 13 `postgresql-client-17` (non-root runtime preserved); `manage.py backup_bundle`
+  writes the flat layout under 0700/0600 with sha256 manifest, pre-migration
+  (`pre_migration: true`) and extra-path copy-only support; `backup_verify` checks
+  manifest/sha256, `pg_restore --list`, row-count/media-manifest schemas, sampled media
+  archive checksums and optional secret entry; `restore_bundle` verifies the bundle, uses
+  maintenance mode, validates all refusal preconditions before `pg_restore` (including a
+  non-empty media directory even when the bundle has no media archive and a non-empty
+  non-symlink 0600 secret source for `--restore-secret`), refuses non-empty database/media
+  without `--force --confirm-force`, restores media safely, runs `verify_restore` and
+  migration checks; `entrypoint.sh` skips the entire `RUN_BOOTSTRAP` preflight/bootstrap
+  sequence and S23 startup checks only for explicit operator backup/restore/maintenance
+  `manage.py` verbs (basename match; no listener process bypassed). Bootstrap takes and
+  verifies a pinned pre-migration bundle before
+  pending migrations on existing schema (default `BOOTSTRAP_PREMIGRATE_BACKUP=true`) and
+  refuses migration on backup/verify failure; pre-migration bundles are never auto-pruned.
+  Maintenance flag `/data/maintenance` (0600; symlinks fail closed) returns the standard
+  503 `maintenance_mode` envelope except health endpoints (S01 public set unchanged).
+  PostgreSQL audit append-only triggers are asserted after migrate and after scratch
+  restore; CI `backup-restore` runs `make ci-backup-restore-container` against a fresh
+  scratch database/media/secret path and drops the scratch DB on every exit path. Named
+  tests: `test_s43_*` (`backend/tests/security/test_s43_backup_restore_container.py`).
+- **S44 bundle secret-key handling:** with `BACKUP_INCLUDE_SECRET_KEY=true`, a present
+  generated `<DATA_DIR>/secrets/secret_key` (or explicit `BACKUP_SECRET_KEY_FILE`)
+  regular/non-symlink mode-0600 non-empty file is copied to `secret-key-<TS>` at 0600 and
+  listed as manifest kind `secret_key` with checksum and `mode: "0600"`; env-only/absent
+  keys record `secret_key_included: false` and no secret entry. Secret values and
+  connection URLs are never printed, logged or written to `.backup-status.json` (0600,
+  atomic temp+replace); `/data/backups` is 0700 and files 0600; offsite encryption is
+  documented. Restore writes the key only with explicit `--restore-secret` (0600 in 0700
+  dir); an existing key is never overwritten without `--force-secret`; insecure mode,
+  symlink source and tampered entries fail verification. Host `scripts/backup.sh` stays
+  non-destructive, never prunes and never includes the secret key (manifest
+  `secret_key_included: false`). Named tests: `test_s44_*`
+  (`backend/tests/security/test_s44_backup_secret.py`).
+- **S45 safety-gated automatic retention:** `scheduled_backup` (advisory-locked,
+  time-limited) creates a new bundle, verifies it in the same run and invokes
+  `backup_prune --run-id` only when both succeeded and retention is enabled. The gate is
+  keyed by run id/bundle timestamp in the durable status file; backup failure, verify
+  failure, no-new-bundle, missing/mismatched `last_backup`/`last_verify`, stale status
+  (`BACKUP_RUN_MAX_AGE_SECONDS`) and replayed/consumed runs refuse without deleting.
+  Retention keeps the newest verified bundle, daily/weekly/monthly representatives and
+  all pre-migration bundles; never deletes invalid/missing-manifest bundles,
+  `BACKUP_EXTRA_PATH`, symlinks, traversal names or anything outside the backup root
+  (reported instead); deletes only manifest-listed files plus the manifest after
+  per-set safety validation; `--dry-run`/`--status-only` reports without deleting and
+  `BACKUP_RETENTION_ENABLED=false` disables deletion. D-32 ImportJob retention is
+  soft-retention/redaction in place (no hard delete, audit links preserved, excluded from
+  default selectors) because no owner-approved hard-delete exception ADR exists. Named
+  tests: `test_s45_*` (`backend/tests/security/test_s45_backup_retention.py`), D-32
+  `apps/imports/tests/test_retention.py`, plus maintenance/audit-export/finalize tests.
+  Observed register mapping: `make check-register` -> **39/39 ids mapped** (S01–S36,
+  S43–S45); S37/S38 and S39–S42 remain unallocated/reserved.

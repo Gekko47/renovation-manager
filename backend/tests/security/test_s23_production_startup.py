@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import subprocess
@@ -146,6 +147,40 @@ def _run_entrypoint(
         timeout=60,
     )
     return result, marker
+
+
+def _run_manage_entrypoint(env: dict[str, str], *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            "/bin/sh",
+            str(ENTRYPOINT),
+            sys.executable,
+            str(BACKEND_DIR / "manage.py"),
+            *args,
+        ],
+        cwd=BACKEND_DIR,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+def _operator_env(tmp_path: Path) -> tuple[dict[str, str], Path]:
+    data_dir = tmp_path / "operator-data"
+    media_root = tmp_path / "operator-media"
+    env = _prod_env(
+        tmp_path,
+        create_marker=False,
+        DJANGO_SECRET_KEY=None,
+        APP_SERVICE_ROLE="backend",
+        RUN_BOOTSTRAP="true",
+        DATA_DIR=str(data_dir),
+        MEDIA_ROOT=str(media_root),
+        BACKUP_DIR=str(data_dir / "backups"),
+    )
+    env.pop("DJANGO_SECRET_KEY_FILE", None)
+    return env, data_dir
 
 
 def test_s23_healthy_production_config_passes(tmp_path: Path) -> None:
@@ -779,3 +814,55 @@ def test_s23_entrypoint_only_backend_or_app_runs_bootstrap(tmp_path: Path) -> No
         assert marker.exists()
         assert "RUN_BOOTSTRAP ignored" in (result.stdout + result.stderr)
         assert "bootstrap: bootstrap admin created" not in result.stdout
+
+
+def test_s23_entrypoint_operator_maintenance_skips_preflight_bootstrap_and_checks(
+    tmp_path: Path,
+) -> None:
+    env, data_dir = _operator_env(tmp_path)
+    result = _run_manage_entrypoint(env, "maintenance_mode", "--status")
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert json.loads(result.stdout)["enabled"] is False
+    assert "skipping bootstrap preflight/bootstrap" in result.stderr
+    assert "System check identified" not in output
+    assert not (data_dir / "secrets").exists()
+    assert not (data_dir / "backups").exists()
+    assert not (Path(env["MEDIA_ROOT"]) / MEDIA_MARKER).exists()
+
+
+def test_s23_entrypoint_operator_restore_skips_preflight_bootstrap_and_checks(
+    tmp_path: Path,
+) -> None:
+    env, data_dir = _operator_env(tmp_path)
+    result = _run_manage_entrypoint(
+        env,
+        "restore_bundle",
+        str(tmp_path / "missing-bundle"),
+        "--confirm",
+    )
+    output = result.stdout + result.stderr
+    assert result.returncode != 0
+    assert "skipping bootstrap preflight/bootstrap" in result.stderr
+    assert "restore_bundle failed" in output
+    assert "bundle directory not found" in output
+    assert "System check identified" not in output
+    assert not (data_dir / "secrets").exists()
+    assert not (data_dir / "backups").exists()
+    assert not (Path(env["MEDIA_ROOT"]) / MEDIA_MARKER).exists()
+
+
+def test_s23_entrypoint_normal_startup_still_runs_production_checks(tmp_path: Path) -> None:
+    env = _prod_env(
+        tmp_path,
+        create_marker=True,
+        APP_SERVICE_ROLE="worker",
+        RUN_BOOTSTRAP="true",
+        SCAN_BACKEND="eicar_stub",
+    )
+    result, marker = _run_entrypoint(tmp_path, env)
+    output = result.stdout + result.stderr
+    assert result.returncode != 0
+    assert not marker.exists()
+    assert "core.E011" in output
+    assert "skipping bootstrap preflight/bootstrap" not in output

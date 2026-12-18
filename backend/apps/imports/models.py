@@ -30,6 +30,9 @@ class ImportJob(ProjectOwnedModel):
     result = models.JSONField(default=dict, blank=True)
     error_code = models.CharField(max_length=32, blank=True, default="")
     completed_at = models.DateTimeField(null=True, blank=True)
+    # Phase 4B D-32 soft-retention marker: expired terminal jobs are redacted
+    # in place and excluded from default selectors; rows are never hard-deleted.
+    redacted_at = models.DateTimeField(null=True, blank=True, db_index=True)
 
     class Meta:
         app_label = "imports"

@@ -234,15 +234,82 @@ Other defaults: `UPLOAD_MAX_BYTES` 25 MiB, `UPLOAD_MAX_PIXELS`, `PROJECT_UPLOAD_
 5 GiB, `SESSION_IDLE_SECONDS` 12 h, `SESSION_ABSOLUTE_SECONDS` 30 days,
 `ASSET_PURGE_DELAY_DAYS` 30, `MEDIA_MIN_FREE_MB` 1024.
 
-## 8. Backups in daily operations
+## 8. Backups in daily operations (Phase 4A/4B, ADR 0045)
 
-Follow [`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md). Suggested schedule (confirm
-with your retention/RPO/RTO): daily `backup.sh`/`make backup` bundle (database dump, media
-manifest, row counts, optional media archive, bundle sha256 manifest), media byte/offsite
-copies with encryption, periodic `restore_test.sh`/`make restore-test` drills and at least
-one full restore rehearsal before upgrades. The script never deletes old bundles; retention
-rotation is operator action. Backups and media contain private data — restrict access and
-keep `.env`/secrets/encryption keys separate from backups.
+Follow [`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md). The release stack runs
+in-container scheduled backups on the `worker` service:
+`apps.core.tasks.scheduled_backup` uses `BACKUP_SCHEDULE` (cron default `0 3 * * *`,
+empty disables), creates the flat-layout bundle under `/data/backups` (0700, files 0600,
+optional 0600 secret-key entry), verifies the new bundle in the same run, then calls the
+safety-gated `backup_prune --run-id` only if the new backup and its verification both
+succeeded. Any backup/verify failure, no-new-bundle result, stale/replayed status or
+mismatched run id refuses pruning and is recorded in `/data/backups/.backup-status.json`.
+
+Operator commands (run through the service entrypoint; see Make wrappers too):
+
+```sh
+docker compose exec backend python manage.py backup_bundle
+docker compose exec backend python manage.py backup_verify
+docker compose exec backend python manage.py backup_status
+docker compose exec backend python manage.py backup_prune --dry-run      # status-only report
+docker compose exec backend python manage.py backup_prune                # same-run gated only
+```
+
+Retention keeps the newest verified bundle, daily/weekly/monthly representatives
+(`BACKUP_KEEP_DAILY=7`, `BACKUP_KEEP_WEEKLY=4`, `BACKUP_KEEP_MONTHLY=3`), all
+pre-migration bundles (`pre_migration: true`) and never deletes invalid/missing-manifest
+bundles, `BACKUP_EXTRA_PATH`, symlinks or paths outside the backup root (reported instead).
+`BACKUP_RETENTION_ENABLED=false` disables deletion only. `--now` is accepted only with
+`backup_prune --dry-run`/`--status-only` for deterministic reporting; a real prune rejects
+`--now`, uses the scheduled run's completion time, and refuses future completion timestamps
+beyond a small 60 s clock-skew tolerance. `BACKUP_MIN_FREE_GB` (default 5) guards the
+backup destination; `MEDIA_MIN_FREE_MB` (default 1024) guards media storage.
+Host `scripts/backup.sh`/`restore.sh` remain supported, are non-destructive, never prune
+and never include the secret key; copy media bytes and encrypted offsite bundles as
+before. Backups contain private data (and in-container bundles may include the generated
+key) — restrict access, encrypt offsite copies and keep env/secret-store keys separately
+controlled.
+
+Weekly `backup-verify-weekly`, daily `clearsessions`, `verify_media`, `media_audit` and
+`apply_import_job_retention`, hourly `storage_check` and 30-minute
+`finalize_pending_assets` tasks are also scheduled via beat. `clearsessions` removes
+expired non-business Django session rows only; `verify_media`/`media_audit` never
+auto-delete orphans; `apply_import_job_retention` soft-redacts terminal ImportJob payloads
+older than `IMPORT_JOB_RETENTION_DAYS` (default 90) in place without hard delete; read-only
+`manage.py export_audit --before DATE` writes CSV with `csv_safe`.
+
+### Maintenance mode and restore (Phase 4A)
+
+`manage.py maintenance_mode --enable|--disable|--status` creates/removes the 0600
+`/data/maintenance` flag. While present, the API returns the standard 503
+`maintenance_mode` envelope (with request id and `Retry-After`) for every route except
+`/api/v1/health/live` and `/api/v1/health/ready` (slash forms included). Restore with:
+
+```sh
+docker compose run --rm backend python manage.py restore_bundle /data/backups \
+  --timestamp <TS> --confirm [--restore-secret] [--force-secret] [--force --confirm-force]
+```
+
+`restore_bundle` verifies the bundle, enables maintenance mode, and validates every
+refusal precondition before invoking `pg_restore`: non-empty database/media require
+`--force --confirm-force`; `MEDIA_ROOT` must be configured and not a symlink;
+`--restore-secret` requires the bundle secret entry (regular non-symlink 0600 file), a
+non-symlink target directory and no existing target key unless `--force-secret`. It then
+restores database/media, restores the secret key only with explicit `--restore-secret`,
+runs `verify_restore`/migration checks, and clears maintenance mode on success only
+(failure leaves it enabled and refusal paths leave targets unchanged). The entrypoint
+skips the entire `RUN_BOOTSTRAP` preflight/bootstrap sequence and S23 startup check only
+for the explicit operator `manage.py` backup/restore/maintenance verbs above; normal
+listener/worker startup still runs both.
+
+### Upgrade drain/maintenance for Phase 5
+
+Before the Phase 5 queue/cache migration, drain in-flight Celery tasks (stop `beat`, let
+`worker`/`importer` finish or requeue), enable maintenance mode if a restore/rollback is
+possible, take and verify a manual pre-migration bundle, then stop the stack for the
+upgrade. Pre-migration bundles created by bootstrap (now default true when pending
+migrations run on an existing schema) are tagged `pre_migration: true` and never
+auto-pruned.
 
 ## 9. Account and access runbooks
 
@@ -420,8 +487,15 @@ To enable (operator decision after reviewing egress isolation):
   (`/data/secrets/bootstrap/admin-credentials.txt`, 0700/0600, consumed on first
   password change) and the forced `/change-password` flow are documented in
   README/HANDOVER. `bootstrap` waits for the DB, takes a PostgreSQL advisory
-  lock, detects pending migrations and refuses `BOOTSTRAP_PREMIGRATE_BACKUP=true`
-  until Phase 4B provides the verified bundle command (default false).
+  lock, detects pending migrations and, with `BOOTSTRAP_PREMIGRATE_BACKUP=true`
+  (default), takes and verifies a pinned pre-migration bundle before pending
+  migrations when the database already has schema (fresh databases skip it;
+  backup/verification failure refuses migration).
+- `entrypoint.sh` skips the entire `RUN_BOOTSTRAP` preflight/bootstrap block and
+ S23 production check for explicit operator `manage.py` backup/restore/
+ maintenance verbs (`restore_bundle`, `maintenance_mode`, `backup_bundle`,
+ `backup_verify`, `backup_status`, `backup_prune`); normal listener/worker
+ startup still runs bootstrap (backend/app only) and all production checks.
 - `worker`, `beat` and the renamed `importer` depend on backend health and never
   run bootstrap; they still run their production checks with the generated key
   file (mounted `/data`) or `IMPORTER_SECRET_KEY[_FILE]`.

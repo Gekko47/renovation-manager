@@ -1,4 +1,4 @@
-.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up coverage-backend coverage-backend-paths e2e e2e-deps schema schema-check security security-tools build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-s24 backup restore-test install-pg-client-17 ci preflight doctor prod-boot release-validate release-login release-build release-scan release-push release-sign release-verify release-compose release-upload release-dry-run
+.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up coverage-backend coverage-backend-paths e2e e2e-deps schema schema-check security security-tools build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-s24 test-phase4 backup restore-test install-pg-client-17 backup-bundle backup-verify backup-status backup-prune restore-bundle maintenance-mode apply-import-retention finalize-pending-assets export-audit ci-backup-restore-container ci preflight doctor prod-boot release-validate release-login release-build release-scan release-push release-sign release-verify release-compose release-upload release-dry-run
 
 ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 # Tool resolution (ADR 0008): PATH first (CI provisions uv + Node 24 via setup
@@ -194,6 +194,43 @@ test-integration:
 # the live PostgreSQL backup -> scratch-restore -> verify_restore test too.
 test-s24:
 	cd backend && $(TEST_ENV) $(UV) run pytest -q tests/security/test_s24_backup_restore.py
+
+# Phase 4 targeted suites (S43/S44/S45 + D-32 ImportJob retention).
+test-phase4:
+	cd backend && $(TEST_ENV) $(UV) run pytest -q tests/security/test_s43_backup_restore_container.py tests/security/test_s44_backup_secret.py tests/security/test_s45_backup_retention.py apps/imports/tests/test_retention.py tests/test_verify_restore.py
+
+# Phase 4A/4B in-container management-command wrappers (ADR 0045).
+backup-bundle:
+	cd backend && $(UV) run python manage.py backup_bundle $(ARGS)
+
+backup-verify:
+	cd backend && $(UV) run python manage.py backup_verify $(ARGS)
+
+backup-status:
+	cd backend && $(UV) run python manage.py backup_status
+
+backup-prune:
+	cd backend && $(UV) run python manage.py backup_prune $(ARGS)
+
+restore-bundle:
+	cd backend && $(UV) run python manage.py restore_bundle $(ARGS)
+
+maintenance-mode:
+	cd backend && $(UV) run python manage.py maintenance_mode $(ARGS)
+
+apply-import-retention:
+	cd backend && $(UV) run python manage.py apply_import_job_retention
+
+finalize-pending-assets:
+	cd backend && $(UV) run python manage.py finalize_pending_assets $(ARGS)
+
+export-audit:
+	cd backend && $(UV) run python manage.py export_audit $(ARGS)
+
+# In-container backup -> fresh scratch DB/media/secret restore verification
+# (row counts/media checksums/audit triggers/secret opt-in). CI backup-restore job.
+ci-backup-restore-container:
+	./scripts/in_container_backup_restore_test.sh
 
 # Backup/restore entry points (plan 12.2/14.1, ADR 0030). The scripts export
 # their own connection details; the backend venv python runs manage.py commands

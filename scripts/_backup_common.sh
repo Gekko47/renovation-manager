@@ -690,6 +690,7 @@ for spec in specs:
 missing = [kind for kind in required_kinds if kind not in entries]
 if missing:
     raise SystemExit(f"manifest missing required entries: {', '.join(missing)}")
+# Host mode never includes the secret key and never prunes (ADR 0041 decision 2).
 payload = {
     "schema_version": 1,
     "backup_timestamp": ts,
@@ -699,6 +700,10 @@ payload = {
     "media_manifest": entries["media_manifest"],
     "media_archive": entries.get("media_archive"),
     "notes": entries.get("notes"),
+    "secret_key": None,
+    "secret_key_included": False,
+    "extra_archive": None,
+    "pre_migration": False,
     "files": files,
 }
 try:

@@ -3,6 +3,7 @@
 from typing import Any
 
 from celery import shared_task
+from django.core.management import call_command
 
 from apps.media import services
 from apps.media.models import MediaAsset
@@ -61,3 +62,26 @@ def purge_deleted_assets() -> int:
 @shared_task(soft_time_limit=120, time_limit=180)
 def reject_stale_pending_assets() -> int:
     return services.reject_stale_pending_assets()
+
+
+@shared_task(soft_time_limit=180, time_limit=240)
+def finalize_pending_assets() -> dict[str, int]:
+    return services.finalize_pending_assets()
+
+
+@shared_task(soft_time_limit=600, time_limit=660)
+def verify_media_report() -> str:
+    call_command("verify_media", verbosity=0)
+    return "ok"
+
+
+@shared_task(soft_time_limit=300, time_limit=360)
+def media_audit_report() -> str:
+    call_command("media_audit", verbosity=0)
+    return "ok"
+
+
+@shared_task(soft_time_limit=120, time_limit=180)
+def storage_check_report() -> str:
+    call_command("storage_check", verbosity=0)
+    return "ok"

@@ -1,5 +1,6 @@
 """Base settings (plan 12.3)."""
 
+import re
 from pathlib import Path
 
 import dj_database_url
@@ -50,9 +51,9 @@ BOOTSTRAP_ADMIN_CREDENTIALS_FILE = env_str(
     "BOOTSTRAP_ADMIN_CREDENTIALS_FILE",
     str(Path(DATA_DIR) / "secrets" / "bootstrap" / "admin-credentials.txt"),
 )
-# Phase 3B default false (bundle command lands in Phase 4B); explicit true
-# fails closed until the pre-migration backup hook exists.
-BOOTSTRAP_PREMIGRATE_BACKUP = env_bool("BOOTSTRAP_PREMIGRATE_BACKUP", False)
+# Phase 4B: the in-container backup_bundle/verify commands now exist, so the
+# pre-migration backup default flips to true (automatic and verified).
+BOOTSTRAP_PREMIGRATE_BACKUP = env_bool("BOOTSTRAP_PREMIGRATE_BACKUP", True)
 BOOTSTRAP_DB_WAIT_SECONDS = env_int("BOOTSTRAP_DB_WAIT_SECONDS", 60)
 BOOTSTRAP_DB_WAIT_INTERVAL = env_int("BOOTSTRAP_DB_WAIT_INTERVAL", 2)
 
@@ -95,6 +96,7 @@ OTP_STATIC_THROTTLE_FACTOR = 0
 
 MIDDLEWARE = [
     "apps.core.trusted_proxy.TrustedProxyMiddleware",
+    "apps.core.middleware.MaintenanceModeMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -266,11 +268,42 @@ CELERY_RESULT_BACKEND = REDIS_URL or "redis://localhost:6379/1"
 CELERY_TASK_ACKS_LATE = True
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 # Phase 14 (ADR 0027): URL import jobs run on their own queue/worker only.
+# Phase 4B: the ImportJob soft-retention task must run on the default worker
+# even when the optional `imports` profile is off; other import tasks stay on
+# the isolated `imports` queue. Route order matters (first match wins).
 CELERY_TASK_ROUTES = {
+    "apps.imports.tasks.apply_import_job_retention": {"queue": "celery"},
     "apps.imports.tasks.*": {"queue": "imports"},
 }
 CELERY_TASK_SOFT_TIME_LIMIT = 300
 CELERY_TASK_TIME_LIMIT = 360
+
+
+def _parse_backup_cron(expression: str) -> object:
+    parts = expression.split()
+    if len(parts) != 5:
+        raise ImproperlyConfigured(
+            "BACKUP_SCHEDULE must be a 5-field cron expression or empty to disable."
+        )
+    field_re = re.compile(r"^(?:\*|\d{1,2}(?:-\d{1,2})?)(?:/\d{1,2})?$")
+    if not all(field_re.fullmatch(part) for part in parts):
+        raise ImproperlyConfigured(
+            "BACKUP_SCHEDULE contains an invalid cron field; use 5 simple fields "
+            "(for example '0 3 * * *') or empty to disable."
+        )
+    from celery.schedules import crontab
+
+    minute, hour, day_of_month, month_of_year, day_of_week = parts
+    return crontab(
+        minute=minute,
+        hour=hour,
+        day_of_month=day_of_month,
+        month_of_year=month_of_year,
+        day_of_week=day_of_week,
+    )
+
+
+BACKUP_SCHEDULE = env_str("BACKUP_SCHEDULE", "0 3 * * *").strip()
 CELERY_BEAT_SCHEDULE = {
     "core-health": {
         "task": "apps.core.tasks.health_task",
@@ -296,7 +329,40 @@ CELERY_BEAT_SCHEDULE = {
         "task": "apps.projects.tasks.note_expired_memberships",
         "schedule": 86400.0,
     },
+    "backup-verify-weekly": {
+        "task": "apps.core.tasks.verify_latest_backup",
+        "schedule": 604800.0,
+    },
+    "clearsessions-daily": {
+        "task": "apps.core.tasks.clear_sessions",
+        "schedule": 86400.0,
+    },
+    "verify-media-daily": {
+        "task": "apps.media.tasks.verify_media_report",
+        "schedule": 86400.0,
+    },
+    "media-audit-daily": {
+        "task": "apps.media.tasks.media_audit_report",
+        "schedule": 86400.0,
+    },
+    "storage-check-hourly": {
+        "task": "apps.media.tasks.storage_check_report",
+        "schedule": 3600.0,
+    },
+    "import-job-retention-daily": {
+        "task": "apps.imports.tasks.apply_import_job_retention",
+        "schedule": 86400.0,
+    },
+    "finalize-pending-assets": {
+        "task": "apps.media.tasks.finalize_pending_assets",
+        "schedule": 1800.0,
+    },
 }
+if BACKUP_SCHEDULE:
+    CELERY_BEAT_SCHEDULE["scheduled-backup"] = {
+        "task": "apps.core.tasks.scheduled_backup",
+        "schedule": _parse_backup_cron(BACKUP_SCHEDULE),
+    }
 
 LOG_LEVEL = env_str("LOG_LEVEL", "INFO")
 LOGGING = {
@@ -324,6 +390,25 @@ URL_IMPORT_MAX_BYTES = env_int("URL_IMPORT_MAX_BYTES", 2097152)
 URL_IMPORT_TIMEOUT_SECONDS = env_int("URL_IMPORT_TIMEOUT_SECONDS", 10)
 ENABLE_HSTS = env_bool("ENABLE_HSTS", False)
 GUNICORN_WORKERS = env_int("GUNICORN_WORKERS", 3)
-BACKUP_DIR = env_str("BACKUP_DIR", "./backups")
+# Phase 4A/4B backup and retention settings (ADR 0041 decision 2, ADR 0045).
+# Empty BACKUP_DIR resolves dynamically to <DATA_DIR>/backups; empty secret
+# path resolves to <DATA_DIR>/secrets/secret_key (see apps.core.backup).
+BACKUP_DIR = env_str("BACKUP_DIR", "")
+BACKUP_RETENTION_ENABLED = env_bool("BACKUP_RETENTION_ENABLED", True)
+BACKUP_KEEP_DAILY = env_int("BACKUP_KEEP_DAILY", 7)
+BACKUP_KEEP_WEEKLY = env_int("BACKUP_KEEP_WEEKLY", 4)
+BACKUP_KEEP_MONTHLY = env_int("BACKUP_KEEP_MONTHLY", 3)
+BACKUP_MIN_FREE_GB = env_int("BACKUP_MIN_FREE_GB", 5)
+BACKUP_INCLUDE_MEDIA = env_bool("BACKUP_INCLUDE_MEDIA", True)
+BACKUP_INCLUDE_SECRET_KEY = env_bool("BACKUP_INCLUDE_SECRET_KEY", True)
+BACKUP_EXTRA_PATH = env_str("BACKUP_EXTRA_PATH", "")
+BACKUP_SECRET_KEY_FILE = env_str("BACKUP_SECRET_KEY_FILE", "")
+BACKUP_STATUS_FILE = env_str("BACKUP_STATUS_FILE", "")
+BACKUP_RUN_MAX_AGE_SECONDS = env_int("BACKUP_RUN_MAX_AGE_SECONDS", 3600)
+BACKUP_VERIFY_SAMPLE_MEDIA = env_int("BACKUP_VERIFY_SAMPLE_MEDIA", 5)
+BACKUP_PG_DUMP_BIN = env_str("BACKUP_PG_DUMP_BIN", "pg_dump")
+BACKUP_PG_RESTORE_BIN = env_str("BACKUP_PG_RESTORE_BIN", "pg_restore")
+IMPORT_JOB_RETENTION_DAYS = env_int("IMPORT_JOB_RETENTION_DAYS", 90)
+MAINTENANCE_FLAG_PATH = env_str("MAINTENANCE_FLAG_PATH", "")
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

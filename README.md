@@ -582,7 +582,7 @@ for releases and `make prod-boot`); production placeholders are in
 | `ALLOW_DIRECT_EXPOSURE` | `false` | Explicit opt-in for non-loopback `APP_BIND` (`core.E013`); forces trust-nothing mode |
 | `TRUSTED_PROXY_CIDRS` | empty | Immediate proxy peer CIDRs trusted for forwarded headers; empty = trust none; never wildcard |
 | `APP_SERVICE_ROLE` | set per service | Set by Compose for each service (`backend`, `worker`, `beat`, `importer`); do not override |
-| `BACKUP_DIR` | `./backups` | Output directory for backup bundles |
+| `BACKUP_DIR` | `./backups` (host scripts) | Output directory for backup bundles. Host scripts default to `./backups`; in-container/backup settings default to `<DATA_DIR>/backups` (`/data/backups` in Compose). |
 
 Production processes run `manage.py check --tag production` before starting and refuse to run
 with debug on, a weak or placeholder secret, wildcard/empty allowed hosts, a non-HTTPS public
@@ -723,10 +723,12 @@ credentials are always generated per deployment or supplied by the operator.
 missing/empty/unreadable/insecure fails closed); otherwise the backend preflight
 generates `/data/secrets/secret_key` (dir 0700, file 0600) before production
 checks run. Losing the key breaks HMAC email correlation/throttle keys, CSRF and
-signing; Phase 4 in-container backup bundles will include the generated
-`/data/secrets/secret_key`, while an operator-supplied environment/secret-store
-key must be backed up separately. Host `scripts/backup.sh` stays
-non-destructive and excludes the key. `IMPORTER_SECRET_KEY` (or
+signing; Phase 4 in-container backup bundles include the generated
+`/data/secrets/secret_key` as a mode-0600 manifest entry when
+`BACKUP_INCLUDE_SECRET_KEY=true` (the only approved secret in backups, ADR 0041
+decision 2 / ADR 0045), while an operator-supplied environment/secret-store key
+must be backed up separately. Host `scripts/backup.sh` stays non-destructive and
+excludes the key. `IMPORTER_SECRET_KEY` (or
 `IMPORTER_SECRET_KEY_FILE`) is a separate optional key for the profile-gated
 `importer` service.
 

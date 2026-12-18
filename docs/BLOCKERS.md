@@ -1,5 +1,45 @@
 # Blockers
 
+## Consolidation Phase 4 (2026-12-18) — no open local blockers; in-container CI restore step and GitHub CI unobserved locally
+- **Observed local gates:** PostgreSQL-backed `make ci` exit 0 (backend 2051
+  passed/2 skipped, coverage 90.79% overall; frontend 26 files/195 passed; lint/
+  typecheck/layers 2 kept/schema-check/migrations-check/compose-check/
+  check-register 39/39 with 351 occurrences/check-production/security PASS with
+  14/14 allowlist matched), `make test-phase4` 37 passed, `make test-s24` 27
+  passed/1 skipped, `make test-infra` 45 passed, `make check-register` 39/39,
+  plus migrations/layers/schema/compose/production checks. No local gate is
+  blocked.
+- **What is unobserved locally — `make ci-backup-restore-container`:** the script
+  `scripts/in_container_backup_restore_test.sh` was not executed on this host
+  because `psql`/`pg_dump`/`pg_restore` are not installed outside containers. The
+  script is bash-syntax checked, and the backup/verify/restore contracts are
+  covered by the fake-pg-tool unit tests (`test_s43_*`, `test_s44_*`,
+  `test_s45_*`); the GitHub CI `backup-restore` job runs this target against
+  PostgreSQL 17 in the runtime image, and is the runtime gate for the in-container
+  restore into a fresh stack (row counts/media checksums/audit triggers/secret
+  opt-in).
+- **What is unobserved locally — real-PostgreSQL S24 test:** `make test-s24`
+  skipped 1 opt-in test (`test_s24_real_postgres_backup_and_restore_test_when_enabled`)
+  because `S24_REAL_POSTGRES_RESTORE=1` was not set in this run; CI sets it in
+  the `backup-restore` job. This is not a failure.
+- **What is unobserved locally — `make e2e`:** not run because Phase 4 has no
+  user-visible frontend/API change (maintenance mode is an operator flag; no UI
+  changes).
+- **What is unobserved — GitHub CI:** no commit, tag or push was performed (per
+  orchestrator-review instructions), so GitHub CI (including the new in-container
+  restore step) has not been observed. Do not claim GitHub-green for Phase 4.
+- **Unchanged prior sandbox limitations:** `make prod-boot` runtime assertions
+  remain blocked by host chown privileges (Phase 3 entry above / ADR 0044
+  Decision 7); `make release-scan` remains unobservable locally (Trivy cannot
+  reach `/var/run/docker.sock`); legacy tags `phase-15` (`deda1b1`) and
+  `v1.0.0-rc1` (`12e0902`) were not touched.
+- **Gitleaks note:** `make ci` security reported 4 gitleaks findings, all matched
+  by the existing 14-entry allowlist (0 unused, 0 errors); no new allowlist
+  entry was required.
+- **Operator action:** run the CI `backup-restore` job (or
+  `make ci-backup-restore-container` in an environment with PostgreSQL 17 client
+  tools) and observe GitHub CI after the orchestrator commits/pushes.
+
 ## Consolidation Phase 3 (2026-12-18) — local `make prod-boot` runtime assertions blocked by host chown privilege (approved deviation, ADR 0044 Decision 7); GitHub CI/release unobserved
 - **What:** `make prod-boot` (`scripts/prod_boot.sh`) fails closed in this sandbox at
   `prod-boot: ERROR: cannot chown /home/gekko/repos/renovation-manager/.prod-boot-…/data to 10001:10001`

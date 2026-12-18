@@ -35,27 +35,78 @@ resolve_generated_key_file() {
     fi
 }
 
-if [ "$PRODUCTION" = "1" ]; then
-    case "$RUN_BOOTSTRAP_VALUE" in
-        1|true|TRUE|yes|on)
-            case "$ROLE" in
-                backend|app)
-                    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" \
-                        python -m apps.core.bootstrap_preflight
-                    resolve_generated_key_file
-                    python "$SCRIPT_DIR/manage.py" bootstrap --noinput
-                    ;;
-                *)
-                    echo "entrypoint: RUN_BOOTSTRAP ignored for role '$ROLE' (only backend/app run bootstrap)" >&2
-                    ;;
-            esac
+# Operator CLI verbs that must run even on a fresh/partial stack where the S23
+# production checks or bootstrap preflight/bootstrap would otherwise block
+# startup (Phase 4A, ADR 0045). Only an explicit `manage.py <verb>` invocation
+# matches; no listener process is bypassed.
+is_manage_py() {
+    case "$1" in
+        manage.py|*/manage.py)
+            return 0
             ;;
         *)
-            :
+            return 1
             ;;
     esac
+}
+
+is_operator_maintenance_command() {
+    for arg in "$@"; do
+        if is_manage_py "$arg"; then
+            next=0
+            for candidate in "$@"; do
+                if [ "$next" = "1" ]; then
+                    case "$candidate" in
+                        restore_bundle|maintenance_mode|backup_bundle|backup_verify|backup_status|backup_prune)
+                            return 0
+                            ;;
+                        *)
+                            return 1
+                            ;;
+                    esac
+                fi
+                if [ "$candidate" = "$arg" ]; then
+                    next=1
+                fi
+            done
+            return 1
+        fi
+    done
+    return 1
+}
+
+IS_OPERATOR=0
+if is_operator_maintenance_command "$@"; then
+    IS_OPERATOR=1
+fi
+
+if [ "$PRODUCTION" = "1" ]; then
+    if [ "$IS_OPERATOR" = "1" ]; then
+        echo "entrypoint: operator backup/restore/maintenance command; skipping bootstrap preflight/bootstrap and deferring S23 production checks to the command" >&2
+    else
+        case "$RUN_BOOTSTRAP_VALUE" in
+            1|true|TRUE|yes|on)
+                case "$ROLE" in
+                    backend|app)
+                        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" \
+                            python -m apps.core.bootstrap_preflight
+                        resolve_generated_key_file
+                        python "$SCRIPT_DIR/manage.py" bootstrap --noinput
+                        ;;
+                    *)
+                        echo "entrypoint: RUN_BOOTSTRAP ignored for role '$ROLE' (only backend/app run bootstrap)" >&2
+                        ;;
+                esac
+                ;;
+            *)
+                :
+                ;;
+        esac
+    fi
     resolve_generated_key_file
-    python "$SCRIPT_DIR/manage.py" check --tag production --fail-level ERROR
+    if [ "$IS_OPERATOR" != "1" ]; then
+        python "$SCRIPT_DIR/manage.py" check --tag production --fail-level ERROR
+    fi
 fi
 
 exec "$@"

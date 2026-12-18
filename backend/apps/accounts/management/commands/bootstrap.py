@@ -7,8 +7,10 @@ Responsibilities:
 - wait for the database, take a PostgreSQL advisory lock;
 - ensure `/data` layout (dirs, media marker) with exact ownership advice and no
   automatic chown/escalation;
-- detect pending migrations; fail closed when BOOTSTRAP_PREMIGRATE_BACKUP=true
-  (backup_bundle lands in Phase 4B), otherwise migrate;
+- detect pending migrations; when BOOTSTRAP_PREMIGRATE_BACKUP=true (Phase 4B
+  default) and the database already has schema, take and verify a pinned
+  pre-migration bundle via backup_bundle/backup_verify before migrating; fail
+  closed if the backup or verification fails;
 - when zero users exist, create the unique per-deployment bootstrap admin with
   generated one-time credentials written atomically to a local-only 0600 file
   (never logged/overwritten) or an operator-provided password file, set
@@ -18,6 +20,7 @@ Responsibilities:
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import secrets
@@ -86,6 +89,47 @@ def _pending_migrations() -> int:
     executor = MigrationExecutor(connection)
     targets = executor.loader.graph.leaf_nodes()
     return len(executor.migration_plan(targets))
+
+
+def _database_has_tables() -> bool:
+    try:
+        return bool(connection.introspection.table_names())
+    except Exception:
+        return True
+
+
+def _run_pre_migration_backup(stdout: Any) -> None:
+    from apps.core import backup
+
+    try:
+        result = backup.create_backup_bundle(pre_migration=True)
+        verification = backup.verify_and_record(result["bundle_dir"], result["timestamp"])
+    except backup.BackupError as exc:
+        backup.record_backup_status(
+            timestamp=backup.new_timestamp(),
+            ok=False,
+            pre_migration=True,
+            error=str(exc)[:300],
+        )
+        raise CommandError(f"bootstrap: pre-migration backup failed: {exc}") from exc
+    if not verification["ok"]:
+        message = "; ".join(verification["errors"]) or "verification failed"
+        backup.record_backup_status(
+            timestamp=result["timestamp"],
+            ok=False,
+            pre_migration=True,
+            error=message[:300],
+        )
+        raise CommandError(
+            "bootstrap: pre-migration backup verification failed; refusing to migrate"
+        )
+    backup.record_backup_status(
+        timestamp=result["timestamp"],
+        ok=True,
+        pre_migration=True,
+        secret_key_included=bool(result["secret_key_included"]),
+    )
+    stdout.write(f"bootstrap: pre-migration backup verified and pinned ({result['timestamp']})")
 
 
 def _unique_bootstrap_email() -> str:
@@ -226,17 +270,29 @@ class Command(BaseCommand):
                 pending = _pending_migrations()
                 if pending:
                     if getattr(settings, "BOOTSTRAP_PREMIGRATE_BACKUP", False) is True:
-                        raise CommandError(
-                            "bootstrap: BOOTSTRAP_PREMIGRATE_BACKUP=true but the in-container "
-                            "pre-migration backup_bundle command is not available until Phase 4; "
-                            "refusing to migrate without a backup. Set "
-                            "BOOTSTRAP_PREMIGRATE_BACKUP=false or upgrade."
+                        if _database_has_tables():
+                            _run_pre_migration_backup(self.stdout)
+                        else:
+                            self.stdout.write(
+                                "bootstrap: fresh database detected; no pre-migration "
+                                "backup needed before the initial schema"
+                            )
+                        self.stdout.write(
+                            f"bootstrap: applying {pending} pending migration(s) after "
+                            "verified pre-migration backup"
                         )
-                    self.stdout.write(
-                        f"bootstrap: applying {pending} pending migration(s) without a "
-                        "pre-migration backup (BOOTSTRAP_PREMIGRATE_BACKUP=false)"
-                    )
+                    else:
+                        self.stdout.write(
+                            f"bootstrap: applying {pending} pending migration(s) without a "
+                            "pre-migration backup (BOOTSTRAP_PREMIGRATE_BACKUP=false)"
+                        )
                     call_command("migrate", interactive=False, verbosity=0)
+                call_command(
+                    "finalize_pending_assets",
+                    older_than_seconds=3600,
+                    stdout=io.StringIO(),
+                    verbosity=0,
+                )
                 if User.objects.exists():
                     self.stdout.write(
                         "bootstrap: existing users found; skipping bootstrap admin creation"

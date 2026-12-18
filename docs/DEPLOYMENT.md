@@ -137,14 +137,18 @@ Secret handling:
   manager or environment injection over a plain file when available.
 - Use distinct secrets for the application key and PostgreSQL; do not reuse credentials
   from development or CI.
-- Never place secrets in `NEXT_PUBLIC_*` variables, Compose build args, logs or the backup
-  bundle. Rotate secrets per [`OPERATIONS.md`](OPERATIONS.md) if exposure is suspected.
+- Never place secrets in `NEXT_PUBLIC_*` variables, Compose build args, logs or host-mode
+  backup bundles. The only approved exception is the generated in-container secret-key
+  entry (`BACKUP_INCLUDE_SECRET_KEY=true`, mode 0600 manifest entry; ADR 0041 decision 2 /
+  ADR 0045); operator-supplied env/secret-store keys are never copied into bundles. Rotate
+  secrets per [`OPERATIONS.md`](OPERATIONS.md) if exposure is suspected.
 
 ## 4. Bootstrap ordering and the production startup gate (S23)
 
 Production processes (`backend`, `worker`, `beat`, `worker-imports`) run through
 `backend/entrypoint.sh`. When `APP_ENV=production` **or**
-`DJANGO_SETTINGS_MODULE=config.settings.production`, the entrypoint runs:
+`DJANGO_SETTINGS_MODULE=config.settings.production`, normal listener/worker startup
+runs bootstrap (backend/app only) and then:
 
 ```sh
 python manage.py check --tag production --fail-level ERROR
@@ -158,7 +162,11 @@ capability-map system check. The media marker/writability checks are role-aware:
 sets `APP_SERVICE_ROLE` per service and only `beat` and `worker-imports` (which have no
 media volume by design) are exempt from `E010`/`E012`; all other production checks still
 run for every role, and unset/empty/unknown/case-variant roles fail closed. No secret
-values are printed.
+values are printed. Explicit operator `manage.py` backup/restore/maintenance verbs
+(`restore_bundle`, `maintenance_mode`, `backup_bundle`, `backup_verify`, `backup_status`,
+`backup_prune`) instead skip the entire `RUN_BOOTSTRAP` preflight/bootstrap sequence and
+the S23 startup check so restore works on a fresh/partial stack; their commands enforce
+their own checks.
 
 Because the media marker must exist for the media-using services (`backend`, `worker`)
 before the gate passes, the initial bootstrap commands must be run with an entrypoint
@@ -433,3 +441,52 @@ operator must still verify the runtime environment before exposing the service:
 - `make prod-boot` (and the CI `prod-boot` job) verifies the release stack end
   to end; incremental local/LAN plain HTTP requires `ALLOW_INSECURE_HTTP=true`
   (explicit warning) and scheme-qualified `TRUSTED_ORIGINS`.
+
+
+## Consolidation Phase 4A/4B: backup schedule, retention, upgrade safety and maintenance (ADR 0045)
+
+- **Backup schedule and retention:** `BACKUP_SCHEDULE` (default `0 3 * * *`, empty
+  disables) runs `scheduled_backup` on the `worker` service: backup -> same-run
+  `backup_verify` -> gated `backup_prune --run-id` only if both succeeded.
+  `BACKUP_RETENTION_ENABLED=true` (set false to disable deletion only),
+  `BACKUP_KEEP_DAILY=7`/`WEEKLY=4`/`MONTHLY=3`, `BACKUP_MIN_FREE_GB=5`,
+  `BACKUP_INCLUDE_MEDIA=true`, `BACKUP_INCLUDE_SECRET_KEY=true`, optional
+  `BACKUP_EXTRA_PATH` (copy-only, never pruned). `/data/backups` is 0700 and files 0600;
+  encrypt offsite copies.
+- **Secret key:** with neither `DJANGO_SECRET_KEY` nor `DJANGO_SECRET_KEY_FILE` set, the
+  generated `/data/secrets/secret_key` is included in bundles as `secret-key-<TS>` mode
+  0600 with a manifest checksum and restored only with `restore_bundle --restore-secret`
+  (existing key overwrite requires `--force-secret`). Env/secret-store keys are not in
+  bundles (`secret_key_included: false`) and must be backed up separately. Host
+  `scripts/backup.sh` stays non-destructive and excludes the secret key.
+- **Pre-migration backup:** `BOOTSTRAP_PREMIGRATE_BACKUP` defaults to **true**; when
+  pending migrations would run against an existing schema, bootstrap creates and verifies
+  a pinned `pre_migration: true` bundle first and refuses to migrate if backup/verification
+  fails. Fresh databases skip it. These bundles are never auto-pruned.
+- **Upgrade checklist (forward-only / expand-contract):** review `CHANGELOG.md`, verify a
+  current backup, stop/drain `beat` and in-flight `worker`/`importer` tasks (Phase 5
+  upgrade drain in `docs/OPERATIONS.md`), enable maintenance mode if a restore may be
+  needed, run the new release bootstrap (automatic pre-migration bundle + migrations),
+  verify `manage.py check --tag production --fail-level ERROR` and
+  `/api/v1/health/ready`, then confirm the audit append-only triggers and row counts.
+  Migrations are forward-only; rollback is restore-from-bundle
+  (`restore_bundle ... --confirm`, maintenance mode enforced), not down-migrations.
+- **Database flags and major upgrades:** `compose.yaml` pins PostgreSQL 17.4 by digest and
+  runs `postgres -c max_connections=100 -c shared_buffers=128MB` aligned with
+  `mem_limit: 512m`. For a PostgreSQL major upgrade, use `pg_dump`/`pg_restore` with
+  matching client tools (`make install-pg-client-17` on hosts, bundled
+  `postgresql-client-17` in the image) into a fresh data directory after a verified
+  bundle; never re-use the old data directory across majors.
+- **Maintenance mode / restore:** `manage.py maintenance_mode --enable|--disable|--status`
+  toggles the 0600 `/data/maintenance` flag; API routes return the standard 503
+  `maintenance_mode` envelope except health endpoints. `restore_bundle` verifies the
+  bundle, enables maintenance mode, and validates every refusal precondition before
+  mutating the database: non-empty database/media require `--force --confirm-force`,
+  `MEDIA_ROOT` must be configured and not a symlink, and `--restore-secret` requires a
+  0600 non-symlink bundle secret, a non-symlink target directory and no existing target key
+  unless `--force-secret`. It clears maintenance mode on success only; refusals happen
+  before `pg_restore` and leave targets unchanged.
+- **Scheduled housekeeping:** weekly `backup_verify`; daily `clearsessions`,
+  `verify_media`, `media_audit`, ImportJob soft-retention; hourly `storage_check`;
+  30-minute `finalize_pending_assets`. `export_audit --before DATE` is a read-only CSV
+  report with `csv_safe`.

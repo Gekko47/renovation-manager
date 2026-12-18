@@ -161,9 +161,16 @@ def test_s32_bootstrap_premigrate_backup_flag_fails_closed(tmp_path: Path) -> No
         from apps.accounts.management.commands import bootstrap as bootstrap_module
 
         mp.setattr(bootstrap_module, "_pending_migrations", lambda: 1)
+
+        def fail_backup(_stdout: object) -> None:
+            raise CommandError(
+                "bootstrap: pre-migration backup verification failed; refusing to migrate"
+            )
+
+        mp.setattr(bootstrap_module, "_run_pre_migration_backup", fail_backup)
         with pytest.raises(CommandError) as excinfo:
             call_command("bootstrap")
-    assert "BOOTSTRAP_PREMIGRATE_BACKUP" in str(excinfo.value)
+    assert "pre-migration backup" in str(excinfo.value)
     assert User.objects.count() == 0
 
 

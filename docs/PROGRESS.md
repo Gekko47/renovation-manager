@@ -1218,3 +1218,229 @@ Exact observed gates (local PostgreSQL via `make test-db-up`, branch `consolidat
   preserving stricter invariants; two e2e/unit bugs fixed in product code).
 - [x] No commit, tag or push performed (orchestrator review/commit remains);
   no legacy tag touched.
+
+## Consolidation Phase 4 (4A + 4B) — in-container backup/verify/restore/maintenance, scheduled retention and D-32 ImportJob soft-retention (ADR 0045, 2026-12-18)
+
+### Phase 4 task list (plan Phase 4A/4B)
+- [x] **4A.1 image/DB tooling (S36):** runtime image installs Debian 13 native
+  `postgresql-client-17` (non-root runtime preserved); `test_s36_base_image_hygiene.py`
+  updated; SBOM/Trivy/docs updated.
+- [x] **4A.2 flat-layout in-container backup (`backup_bundle`):**
+  `backend/apps/core/backup.py` + `manage.py backup_bundle` write
+  `db-<TS>.dump`, `media-manifest-<TS>.json`, `row-counts-<TS>.json`, optional
+  `media-<TS>.tar`, optional `secret-key-<TS>` (0600), optional `extra-<TS>.tar`
+  copy-only from `BACKUP_EXTRA_PATH`, `README-<TS>.txt` and `manifest-<TS>.json`
+  (`schema_version` 1 extended: `secret_key`, `secret_key_included`,
+  `secret_key_mode`, `extra_archive`, `pre_migration`, entry `mode`). Reuses
+  `verify_media`/`verify_restore`/`pg_dump -Fc`; settings `BACKUP_INCLUDE_MEDIA`,
+  `BACKUP_INCLUDE_SECRET_KEY` (default true when generated key exists),
+  `BACKUP_EXTRA_PATH`, `BACKUP_MIN_FREE_GB`, `BACKUP_DIR`; backups dir 0700/
+  files 0600; fail closed; no secrets/URLs logged. Host `_backup_common.sh`/
+  `backup.sh` remain non-destructive, never prune and exclude the secret key
+  (`secret_key_included: false`), documented.
+- [x] **4A.3 verify/status:** `manage.py backup_verify [bundle] [--timestamp]`
+  (manifest/sha256, `pg_restore --list`, row counts, media structure + sampled
+  checksums, 0600 secret entry), `manage.py backup_status`, durable
+  `/data/backups/.backup-status.json` (0600, atomic temp+replace, locked updates,
+  keys `last_backup`/`last_verify`/`last_prune`/`last_scheduled_run`, no
+  secrets/URLs, no `AuditEvent`), `verify_and_record`, weekly verify task; tests
+  across restarts/failures.
+- [x] **4A.4 restore/maintenance:** `manage.py restore_bundle <bundle> --confirm
+  [--restore-secret] [--force ...] [--force-secret]` verifies the bundle, enables
+  maintenance, refuses a non-empty DB/media dir without explicit force, restores
+  DB/media, runs `verify_restore` + pending-migration check, restores the secret
+  only with `--restore-secret` and refuses overwrite without `--force-secret`,
+  clears maintenance only on success (failure leaves it enabled).
+  `apps/core/maintenance.py` + `manage.py maintenance_mode` (0600
+  `/data/maintenance`, symlink fail-closed) and `MaintenanceModeMiddleware`
+  (503 standard envelope + request id + `Retry-After` except
+  `/api/v1/health/live|ready`). `entrypoint.sh` S23 bypass only for explicit
+  operator `backup_bundle|backup_verify|backup_status|backup_prune|restore_bundle|maintenance_mode`;
+  host scripts remain supported.
+- [x] **4B.1 scheduling:** `BACKUP_SCHEDULE` cron (default `0 3 * * *`, empty
+  disables, invalid fails settings load), `BACKUP_RETENTION_ENABLED` (default
+  true), `BACKUP_KEEP_DAILY=7`/`WEEKLY=4`/`MONTHLY=3`,
+  `BACKUP_RUN_MAX_AGE_SECONDS=3600`, `IMPORT_JOB_RETENTION_DAYS=90`; beat entries
+  `scheduled-backup`, weekly `backup-verify-weekly`, daily `clearsessions-daily`,
+  daily `verify-media-daily`/`media-audit-daily`, hourly `storage-check-hourly`,
+  daily `import-job-retention-daily`, 30-minute `finalize-pending-assets`;
+  time-limited/idempotent, scheduled backup advisory-locked.
+- [x] **4B.2 gated automatic retention:** `manage.py backup_prune [--dry-run]
+  [--status-only] [--run-id]` + scheduled task delete only complete
+  integrity-verified whole flat-layout bundle sets under the backup root and only
+  manifest-listed files plus the manifest, after the same-run gate (scheduled
+  backup created a new bundle AND `backup_verify` succeeded for it in the same
+  run; status keyed by run_id/bundle timestamp). Refuses and deletes nothing on
+  backup failure, verify failure, no-new-bundle, stale status, replayed/consumed
+  run, run/bundle mismatch, missing/mismatched `last_backup`/`last_verify`, or
+  manual/stale status-only prune; dry-run/status-only reports; opt-out disables
+  deletion (backup/verify still run). Protects newest verified, pre-migration,
+  invalid/missing-manifest, `BACKUP_EXTRA_PATH`, outside-root, symlink/traversal
+  and partial-failure sets; deletes only manifest-listed files; records status;
+  consumes the run to prevent replay.
+- [x] **4B.3 integrity/data steps (D-32):** D-32 soft-retention chosen (no
+  owner-approved hard-delete exception): `ImportJob.redacted_at` (`imports/0002`),
+  `apply_import_job_retention` redacts terminal jobs older than
+  `IMPORT_JOB_RETENTION_DAYS` in place (`redacted://import-job`, clears result,
+  keeps row/audit links, boundary/idempotent, pending/running untouched),
+  `selectors.visible_to` excludes redacted; task explicitly routed to the default
+  `celery` queue before the imports wildcard; daily beat +
+  `manage.py apply_import_job_retention`; no `purge_import_jobs`. Read-only
+  `manage.py export_audit --before DATE` CSV with `csv_safe` via shared
+  `apps/core/csv_writer.py` (sixth S19 csv.writer guard; exports delegate with
+  BOM). Scheduled `verify_media`/`media_audit`/`storage_check` reports, daily
+  `clearsessions`, orphans never auto-deleted. `finalize_pending_assets` (command
+  + task + bootstrap call) idempotently re-enqueues old pending assets before
+  stale-rejection; `report_legacy_pdfs` retained; security-event/idempotency
+  retention untouched.
+- [x] **4B.4 upgrade safety:** `BOOTSTRAP_PREMIGRATE_BACKUP` default flipped to
+  true; bootstrap takes + verifies a pinned `pre_migration: true` bundle before
+  pending migrations when schema already exists, skips a fresh DB, refuses
+  migration on backup/verify failure; pre-migration bundles never auto-pruned;
+  forward-only/expand-contract checklist and Phase 5 Celery in-flight
+  drain/maintenance docs updated; PostgreSQL audit-trigger presence test after
+  migrate; synthetic data path tests.
+- [x] **4B.5 Postgres protection/docs:** digest-pinned `postgres:17.4-alpine`
+  retained with conservative `postgres -c max_connections=100 -c
+  shared_buffers=128MB` reconciled with `mem_limit: 512m`; major upgrade docs;
+  `/data/backups` 0700/files 0600; secret/offsite-encryption/retention docs;
+  `BACKUP_MIN_FREE_GB` vs `MEDIA_MIN_FREE_MB` documented.
+- [x] **Register/checker:** identical S43/S44/S45 rows in canonical plan §11.2
+  and `docs/SECURITY.md`; `scripts/check_register.py` `EXPECTED_IDS` = S01–S36 +
+  S43–S45 (S37/S38 and S39–S42 reserved) with self-tests updated; named
+  `test_s43_*` (12 functions), `test_s44_*` (6), `test_s45_*` (15 functions, one
+  parametrised), plus `test_phase4_maintenance.py`, D-32 retention
+  (`test_import_job_retention_*`), audit export and finalize-pending-assets tests;
+  S24/S26/S32/S36 tests updated without weakening (S26 route map now asserts the
+  explicit retention→celery route plus the imports wildcard).
+- [x] **CI/infra/scripts:** `scripts/in_container_backup_restore_test.sh` +
+  `make ci-backup-restore-container` + `backup-restore` CI job step (in-container
+  `backup_bundle` → `backup_verify` → dry-run prune → fresh scratch
+  DB/media/secret path → `restore_bundle --confirm --restore-secret` → audit
+  trigger/secret 0600/media checks → scratch DB dropped on every exit); Make
+  targets for all new commands; Compose/env examples updated.
+- [x] **Docs/ADR:** ADR 0045; SECURITY/register, BACKUP_AND_RECOVERY, OPERATIONS,
+  HANDOVER, DEPLOYMENT, TESTING, ARCHITECTURE, plan §11.2, .env examples,
+  BLOCKERS, CHANGELOG, PROGRESS.
+
+### Phase 4 observed gate results (local PostgreSQL via `make test-db-up`; 2026-12-18, after security-review fix pass)
+- `make test-db-up` -> local PostgreSQL test database available (used by all
+  DB-backed gates below).
+- `make check-register` -> PASS: **39/39 ids mapped, 364 named test
+  occurrence(s)**.
+- `make layers` -> PASS (`Contracts: 2 kept, 0 broken`).
+- `make migrations-check` -> `No changes detected` (`imports/0002_importjob_redacted_at`
+  applied; no drift).
+- `make schema-check` -> exit 0 (no API/serializer change in Phase 4;
+  `backend/openapi.yaml` + generated frontend types unchanged).
+- `make check-production` -> exit 0; `make compose-check` -> `docker compose
+  config OK`.
+- `make test-phase4` -> **47 passed** in 5.81s (S43/S44/S45 + D-32 ImportJob
+  retention + `test_verify_restore.py`).
+- `make test-s24` -> **27 passed, 1 skipped** in 12.98s (the opt-in
+  real-PostgreSQL restore test is skipped without
+  `S24_REAL_POSTGRES_RESTORE=1`; this host lacks `psql`/`pg_dump`/`pg_restore`).
+- `make test-infra` -> **45 passed** in 2.46s.
+- `sh -n backend/entrypoint.sh` and `bash -n scripts/*.sh` -> exit 0
+  (`syntax checks: OK`).
+- `make ci` -> **PASS exit 0**: backend **2064 passed, 2 skipped** in 210.39s
+  (coverage **91.02%** overall >=85 and **98%** required paths >=95); frontend
+  **26 test files / 195 passed** (lines **77.5%** >=70); ruff check/format,
+  mypy strict (318 source files), tsc, eslint (1 pre-existing warning),
+  import-linter (2 kept/0 broken), schema-check, migrations-check, compose-check,
+  check-register (39/39, 364 occurrences), check-production and security all
+  clean; security PASS with allowlist 14/14 matched, 0 unused/0 errors (gitleaks
+  4 findings all covered by the existing 14-entry allowlist; no new allowlist
+  entry needed).
+- `make ci-backup-restore-container` -> **NOT run locally**: this host lacks
+  `psql`/`pg_dump`/`pg_restore` (the script is bash-syntax checked and the
+  underlying commands/S43 contracts are covered by fake-tool unit tests); the CI
+  `backup-restore` job executes this runtime gate.
+- `make e2e` -> **NOT run** (no user-visible UI change in Phase 4).
+- `make prod-boot` / `make release-scan` -> unchanged Phase 3 sandbox
+  limitations (see `docs/BLOCKERS.md`).
+- Not observed / not claimed: GitHub CI (no commit/tag/push per instruction),
+  the CI in-container restore step, live `DB_MODE=compose` integration.
+
+### Phase 4 security-review fix pass (2026-12-18, uncommitted)
+- **Entrypoint/operator commands:** `backend/entrypoint.sh` computes the explicit
+  operator-verb flag before production mode and skips the entire
+  `RUN_BOOTSTRAP` preflight/bootstrap block plus S23 check for
+  `restore_bundle`, `maintenance_mode`, `backup_bundle`, `backup_verify`,
+  `backup_status`, `backup_prune`; the six commands disable automatic Django
+  system checks so they run on a fresh stack, while normal listener/worker
+  startup keeps preflight/bootstrap (backend/app only) and all S23 checks.
+  Added three S23 tests (maintenance and restore operator verbs skip
+  preflight/bootstrap/checks; normal startup still runs checks).
+- **Restore preconditions:** `restore_bundle` now validates every refusal
+  precondition after verify/maintenance enable and before `pg_restore`:
+  non-empty DB/media with force/confirm-force, `MEDIA_ROOT` configured and not a
+  symlink, `--restore-secret` bundle inclusion/source validation (regular
+  non-symlink 0600), target key not a symlink/existing unless `--force-secret`,
+  and parent directory not a symlink (also enforced in `_restore_secret_key`);
+  `restore_bundle` command wraps `MaintenanceError` as `CommandError`. Added
+  three S43 tests covering media/secret refusals with zero `pg_restore` calls
+  and unchanged targets, plus command wrapping.
+- **Retention/CLI safety:** `backup_prune --now` is rejected for real pruning
+  (allowed only with `--dry-run`/`--status-only`) and parsed inside command
+  error handling; `_gate_failure` rejects future `completed_at`/negative ages
+  beyond 60 s clock skew; `run_scheduled_backup` captures the post-verify
+  completion time for `completed_at` and passes it to `prune_backups`. Added six
+  S45 tests (CLI cannot refresh stale status; future timestamp refusal/tolerance;
+  scheduled prune uses completion time; partial deletion failure recorded and
+  run consumed; advisory-lock busy skip; symlinked manifest bundle refused and
+  never deleted).
+- **Hygiene/docs:** tightened/renamed S19 guard to allow only
+  `backend/apps/core/csv_writer.py`; `in_container_backup_restore_test.sh` uses
+  disposable `BACKUP_DIR`/`DATA_DIR` (no synthetic `secret-key-*` in CI artifact)
+  and cleanup failures override success; corrected BACKUP_AND_RECOVERY,
+  OPERATIONS, DEPLOYMENT, DATA_MODEL (`ImportJob.redacted_at`) and README
+  (`BACKUP_DIR` host vs in-container defaults).
+- **Review follow-up:** `restore_bundle` runs the `MEDIA_ROOT`
+  exists/not-a-directory, non-empty and `--force --confirm-force` refusal checks
+  for every bundle (including no-media-archive/host bundles) before
+  `pg_restore`, keeping archive extraction conditional; zero-length bundle
+  secret entries are rejected in `_validate_secret_restore_source`;
+  `entrypoint.sh` matches `manage.py` by basename (`manage.py`/`*/manage.py`)
+  instead of a substring; S43 asserts zero real `pg_restore` calls immediately
+  after the DB non-empty and `--force` refusals and adds a no-media-archive +
+  non-empty media refusal test; S44 covers zero-length bundle secret rejection;
+  ADR 0045/SECURITY wording states the entrypoint skips the entire
+  `RUN_BOOTSTRAP` preflight/bootstrap sequence and S23 check for operator verbs
+  and that restore preconditions run before `pg_restore`.
+
+### Phase 4 §0.6-equivalent self-review checklist
+- [x] All new writes are in services/transactional core helpers
+  (`apps/core/backup.py`, `backup_retention.py`, `maintenance.py`,
+  `imports/services.py` retention in `transaction.atomic()`); management commands
+  are thin wrappers; no new HTTP endpoint or serializer/schema change.
+- [x] Maintenance middleware returns the standard 503 envelope with request id
+  and `Retry-After` except health live/ready; S01 public set unchanged; no
+  auth/CSRF/throttling/permission bypass; entrypoint S23 bypass narrowly limited
+  to explicit operator backup/restore/maintenance verbs.
+- [x] Secret handling: manifest checksum + `mode: 0600`; source must be regular
+  non-symlink 0600 non-empty; copy 0600; never logged/printed/status; env-only
+  key records `secret_key_included: false`; restore only with explicit
+  `--restore-secret`, overwrite refused without `--force-secret`; bundle dir
+  0700/files 0600; host script excludes the secret key; offsite encryption
+  documented.
+- [x] Retention safety: same-run scheduled backup + verify of the new bundle
+  required; refuses on failure/no-new-bundle/stale/replay/mismatch/status-only;
+  protects newest/pre-migration/invalid/missing-manifest/extra-path/outside-root/
+  symlink; manifest-only deletion; dry-run/status/opt-out; advisory lock; durable
+  status; no `AuditEvent` fabricated.
+- [x] D-32: no hard delete of `ImportJob`; soft redaction in place preserving
+  row/audit links; migration before enabling the retention task; selector
+  excludes redacted; named tests for redaction/boundaries/idempotence/
+  no-hard-delete.
+- [x] Money/audit/history untouched: audit export read-only with `csv_safe`; no
+  audit edits; existing triggers preserved and verified after migrate;
+  pre-migration backups pinned.
+- [x] No secrets/PII in logs/tests/docs/fixtures; fictional data;
+  gitleaks/semgrep/audit gates green; no new allowlist entries.
+- [x] Tests added/updated with the change; no gate/coverage/security check
+  weakened (S24 unchanged and green; S26 route assertion strengthened to cover
+  both route entries; S32 pre-migrate failure contract and S36 package assertions
+  updated for Phase 4 behaviour).
+- [x] Docs/register/checker/progress/changelog/blockers updated; no commit, tag
+  or push performed; legacy tags untouched.
