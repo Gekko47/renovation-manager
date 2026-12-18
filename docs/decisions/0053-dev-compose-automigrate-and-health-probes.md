@@ -6,9 +6,11 @@ Scope: the local development Compose stack (`make up`: `compose.yaml` +
 `compose.build.yaml` + `compose.dev.yaml`) after the consolidation runtime moved
 to the combined `app` runner and PostgreSQL-backed queue/cache (ADR 0046/0050),
 and the public health probes (`/healthz`, `/api/v1/health/live`,
-`/api/v1/health/ready` and the slash variants). Production startup/checks,
-authentication, throttling, permissions, access-control posture and the S01
-public endpoint set are unchanged.
+`/api/v1/health/ready` and the slash variants). Production startup/checks and
+all non-health endpoints keep their existing authentication, throttling,
+permissions and access-control posture; the public health probes intentionally
+bypass DRF authentication/throttling and session/password-required checks as
+described in §2. The S01 public endpoint set is unchanged.
 
 ## Context and root cause
 
@@ -140,5 +142,8 @@ contract is visible in raw and rendered Compose. The base `app` default is also
 
 Not observed: pushed GitHub CI for this change, `make e2e` (frontend/runtime
 unchanged and e2e explicitly migrates), production deployment, tag or push.
-No production startup, auth, throttling, permission or public-set behavior was
-weakened; historical tags remain untouched.
+No production startup or public-set behavior was weakened; all non-health
+endpoints keep their existing authentication, throttling, permissions and
+access-control posture, while the public health probes intentionally bypass DRF
+authentication/throttling and session/password-required checks as described in
+§2. Historical tags remain untouched.
