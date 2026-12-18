@@ -221,3 +221,15 @@ Verified field-for-field against `apps/decisions/migrations/0001_initial.py`, `a
 
 - **Decision** (ordering `-created_at`; indexes `(project, requirement)`, `(project, option)`, `(project, state)`): `project` (FK, CASCADE, `related_name="decisions"`), `requirement` (FK to Requirement, PROTECT, `related_name="decisions"`), `option` (FK to ProductOption, PROTECT, `related_name="decisions"`), `quantity` (Decimal(12,3), `MinValueValidator(0.001)` + CHECK `> 0`; defaults to the requirement quantity at propose), `state` (CharField ≤32, choices `proposed | approved | declined | superseded | revoked`, default `proposed`), `is_exclusive` (bool, snapshot of `NOT requirement.allow_multiple_selections` at creation), `proposed_by` (FK to User, PROTECT), `proposed_at` (auto_now_add), `decided_by` (FK, nullable/blank, PROTECT; updated on every terminal transition), `decided_at` (nullable/blank), `note` (TextField, blank default `""`; singular — no visibility classification needed), `reason` (CharField ≤500, nullable/blank; set on decline/revoke, row only — never audit metadata, ADR 0021 M3), `supersedes` (self FK, nullable/blank, PROTECT, `related_name="superseded_by"`). Constraints: partial unique `(requirement)` where `state='approved' AND is_exclusive`; partial unique `(requirement, option)` where `state IN ('proposed','approved')`; CHECK quantity > 0.
 - **Comment** (ordering `created_at`; indexes `(project, requirement)`, `(project, option)`): `project` (FK, CASCADE, `related_name="comments"`), `requirement` (FK, nullable/blank, PROTECT), `option` (FK, nullable/blank, PROTECT) with CHECK exactly-one-target, `author` (FK to User, PROTECT), `body` (TextField, required non-blank ≤4000 by service/serializer, plain text), `visibility` (CharField ≤16, choices `internal | shared`, default `internal`). Comments are not edited or deleted in v1 (no PATCH/DELETE endpoints).
+
+## Consolidation Phase 3 model changes
+
+- `accounts.User.must_change_password` (`BooleanField(default=False)`, migration
+  `accounts/0003_user_must_change_password.py`) — true only for the
+  bootstrap-created admin until the first successful password change; exposed
+  read-only in `MeSerializer`/OpenAPI.
+- `accounts.SecurityEvent.event_type` choices extend with
+  `bootstrap_admin_created` (migration
+  `accounts/0004_alter_securityevent_event_type.py`). Security events remain
+  per-user (`email_hash`, `request_id`) and are never project-scoped
+  `AuditEvent` rows.

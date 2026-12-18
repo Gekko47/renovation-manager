@@ -7,7 +7,7 @@
 #   -> dev stack down -> make e2e-deps -> make e2e (full Playwright/axe suite
 #   in its own stack)
 #
-# The dev stack uses compose.yaml + compose.dev.yaml in detached mode with an
+# The dev stack uses compose.yaml + compose.build.yaml + compose.dev.yaml in detached mode with an
 # isolated Compose project name. The e2e stack uses scripts/e2e.sh via make e2e
 # with a second isolated project name so it starts from a clean database.
 # Both stacks are PostgreSQL-only (ADR 0041 decision 4); make setup must create
@@ -17,7 +17,7 @@
 # Teardown always attempts `docker compose ... down` for both stacks, captures
 # dev-stack logs on failure, and never masks a teardown failure: if any step
 # or cleanup fails the script exits non-zero. No secrets or env values are
-# printed; only placeholder configuration from .env.example is used.
+# printed; only placeholder configuration from .env.dev.example is used.
 
 set -euo pipefail
 
@@ -33,7 +33,7 @@ with fictional demo data, and pass the full e2e suite from scratch.
 
 Steps:
   1. git clone the source into an empty work directory
-  2. make setup (copies .env.example to .env, frozen uv sync + npm ci)
+  2. make setup (copies .env.dev.example to .env, frozen uv sync + npm ci)
   3. start the dev stack detached (compose.yaml + compose.dev.yaml), wait
      for http://localhost:3000/healthz
   4. apply migrations and run manage.py seed_demo through the backend
@@ -422,6 +422,7 @@ init_compose() {
     --project-directory "$CLONE_DIR"
     --env-file "$CLONE_DIR/.env"
     -f "$CLONE_DIR/compose.yaml"
+    -f "$CLONE_DIR/compose.build.yaml"
     -f "$CLONE_DIR/compose.dev.yaml"
   )
   E2E_COMPOSE=(
@@ -507,7 +508,7 @@ init_compose
 log "phase 2/7: make setup"
 run_cmd make -C "$CLONE_DIR" setup
 if [ ! -f "$CLONE_DIR/.env" ]; then
-  fail "make setup did not create .env from .env.example"
+  fail "make setup did not create .env from .env.dev.example"
 fi
 if ! grep -Eq '^DATABASE_URL=postgres(ql)?://' "$CLONE_DIR/.env"; then
   fail "make setup .env is not PostgreSQL-only (ADR 0041 decision 4): expected DATABASE_URL=postgres://..."

@@ -209,7 +209,7 @@ Commands (from the repository root; CI uses the same Make targets):
 
 ```sh
 make doctor                 # check resolved uv/node/npm
-make setup                  # frozen uv sync + strict npm ci + .env from example if absent
+make setup                  # frozen uv sync + strict npm ci + .env from .env.dev.example if absent
 make test-db-up             # start the local PostgreSQL test database (PostgreSQL-only target)
 make preflight              # scripts/preflight.sh tool inventory (optional)
 make lint                   # ruff check/format-check + eslint
@@ -321,7 +321,7 @@ target, ADR 0041 decision 4), and port 3000 free. The script:
 1. clones committed HEAD (or `--ref`) into an empty temporary directory with no `.tools`,
    `.env` or caches (fictional/placeholder configuration only), with `--workdir` refused if
    non-empty, inside/containing the source, or unsafe;
-2. runs `make setup` and confirms `.env` was created from `.env.example`;
+2. runs `make setup` and confirms `.env` was created from `.env.dev.example`;
 3. starts the dev stack detached (`compose.yaml` + `compose.dev.yaml`) under an isolated
    Compose project name, waits for `http://localhost:3000/healthz`, and runs `migrate` plus
    `manage.py seed_demo` through the backend service (development/test only; fictional data);
@@ -417,3 +417,30 @@ Keyboard walkthrough results and automated checks:
 - **Verification commands:** `make e2e` runs the full Playwright suite (including the sweep) against the test stack; a focused run is `cd frontend && PLAYWRIGHT_BASE_URL=http://localhost:3000 npx playwright test tests/e2e/a-axe-sweep.spec.ts`. The scan is deterministic fictional data and does not assert real ClamAV/network behaviour.
 - **Observed (2026-12-16):** focused Compose e2e run of `a-axe-sweep.spec.ts` passed **2 Playwright tests** (public pages + `/healthz`; all 23 authenticated project routes + valid invitation signed-out/signed-in) at 1280×900 and 360×740 with zero axe violations, no horizontal overflow and the skip-link/focus assertions above.
 - **CI locator fix (ADR 0039, 2026-12-17):** in GitHub CI run #21 the public sweep's invalid-invite readiness check hit a strict-mode violation because unfiltered `getByRole("alert")` matched both the page error alert and Next.js's empty `#__next-route-announcer__` alert; the locator now filters by the error message `Invitation link is invalid or expired.`. Local `make e2e` after the fix passed **20 Playwright tests (2.2m)** including both axe-sweep tests.
+
+## Consolidation Phase 3 test additions
+
+- `make test-db-up` starts the pinned PostgreSQL used by all backend tests.
+- Phase 3A/3B suites: `backend/tests/security/test_s32_bootstrap_password_change.py`
+  (bootstrap credentials, forced change, endpoint restriction, permission-matrix
+  extension), `test_s33_secret_resolution.py` (env/_FILE fail-closed validation,
+  preflight generation/0600/0700, backup semantics),
+  `test_s34_local_mode_network.py` (loopback default, explicit insecure HTTP,
+  TRUSTED_ORIGINS schemes, wildcard hosts), `test_s35_release_supply_chain.py`
+  (static/mocked release workflow: GHCR login token non-disclosure, build-once
+  digest binding and scan-evidence/pushed-digest match, Make wrappers/tag
+  exclusions, dry-run-only dispatch with validated version input, cosign
+  fail-closed/identity pinning, raw report cleanup),
+  `test_s36_base_image_hygiene.py` (Debian 13 digest
+  pins/OCI labels/allowlist scope), rewritten
+  `backend/tests/infra/test_compose_render.py` (single port, bind mounts,
+  `!reset`/`!override` loader, role rename) and extended S23 role/E004-E013
+  entrypoint tests.
+- Frontend: `frontend/tests/unit/change-password.test.tsx` and the Playwright
+  `a-change-password.spec.ts` journey (forced redirect, blocked API, successful
+  change, axe desktop + 360 px). The e2e script seeds a deterministic
+  `change@example.com` user with `must_change_password=True` on every run.
+- Gates: `make schema`/`schema-check`, `make migrations-check`,
+  `make check-register` (S01–S36), `make check-production`, `make test-infra`,
+  `make compose-check`, `make ci`, `make e2e`, `make prod-boot`, and the release
+  dry-run/scan/push/sign checks (static/mocked tests run offline).

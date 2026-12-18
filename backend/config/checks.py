@@ -1,7 +1,7 @@
-"""Production startup checks (plan §12.3, S23; ADR 0029).
+"""Production startup checks (plan §12.3, S23; ADR 0029, ADR 0044).
 
 Registered under the ``production`` system-check tag and executed before any
-production backend, worker, beat or worker-imports process starts through
+production backend/app, worker, beat or importer process starts through
 ``backend/entrypoint.sh`` (``manage.py check --tag production --fail-level ERROR``).
 """
 
@@ -35,10 +35,11 @@ _PLACEHOLDER_MARKERS = (
 MEDIA_MARKER = ".renovation-media-ok"
 DATABASE_SCHEMES = {"postgres", "postgresql", "pgsql"}
 REDIS_SCHEMES = {"redis", "rediss"}
-# Roles that never mount the media volume (ADR 0033). Anything else,
-# including an unset or unknown role, must provide a writable media marker
-# (fail closed).
-MEDIA_EXEMPT_ROLES = {"beat", "worker-imports"}
+# Roles that never mount the media volume (ADR 0033, ADR 0044). `importer`
+# replaces the old `worker-imports` name; `app` is recognised as a media-using
+# role. Anything else, including an unset or unknown role, must provide a
+# writable media marker (fail closed).
+MEDIA_EXEMPT_ROLES = {"beat", "importer"}
 
 
 def _is_placeholder_secret(secret: str) -> bool:
@@ -67,14 +68,33 @@ def production_checks(app_configs: object = None, **kwargs: object) -> list[Erro
         secret = ""
     if len(secret.strip()) < 50 or _is_placeholder_secret(secret):
         errors.append(
-            Error("DJANGO_SECRET_KEY missing/short/placeholder in production.", id="core.E002")
+            Error(
+                "DJANGO_SECRET_KEY (env or DJANGO_SECRET_KEY_FILE) missing/short/placeholder "
+                "in production.",
+                id="core.E002",
+            )
         )
     hosts = list(getattr(settings, "ALLOWED_HOSTS", []) or [])
     if not hosts or any(not str(host).strip() or "*" in str(host) for host in hosts):
         errors.append(
             Error("DJANGO_ALLOWED_HOSTS empty or wildcard in production.", id="core.E003")
         )
-    if not str(getattr(settings, "PUBLIC_APP_URL", "")).startswith("https://"):
+    allow_insecure = getattr(settings, "ALLOW_INSECURE_HTTP", False) is True
+    public_url = str(getattr(settings, "PUBLIC_APP_URL", "") or "")
+    if allow_insecure:
+        logger.warning(
+            "ALLOW_INSECURE_HTTP=true: insecure HTTP mode is explicitly enabled in "
+            "production; HTTPS/HSTS/secure cookies are not enforced. Use only for a "
+            "trusted local/LAN/SSH-tunnel deployment."
+        )
+        if not (public_url.startswith("http://") or public_url.startswith("https://")):
+            errors.append(
+                Error(
+                    "PUBLIC_APP_URL must be an http(s) URL in production.",
+                    id="core.E004",
+                )
+            )
+    elif not public_url.startswith("https://"):
         errors.append(Error("PUBLIC_APP_URL must be https:// in production.", id="core.E004"))
     database_url = str(getattr(settings, "DATABASE_URL", "") or "")
     if not database_url or not _valid_url(database_url, DATABASE_SCHEMES):
@@ -83,22 +103,39 @@ def production_checks(app_configs: object = None, **kwargs: object) -> list[Erro
     if not redis_url or not _valid_url(redis_url, REDIS_SCHEMES):
         errors.append(Error("REDIS_URL missing or invalid in production.", id="core.E006"))
     # Phase 1 additions (ADR 0007 #14); E001-E006 ids unchanged.
+    # ADR 0044 (3B.7): TRUSTED_ORIGINS entries require a scheme; origins must be
+    # non-empty, wildcard-free and https:// unless ALLOW_INSECURE_HTTP=true.
     origins = list(getattr(settings, "CSRF_TRUSTED_ORIGINS", []) or [])
-    if not origins or any(
-        not str(origin).startswith("https://") or "*" in str(origin) for origin in origins
+    trusted_origins = list(getattr(settings, "TRUSTED_ORIGINS", []) or [])
+
+    def _origin_invalid(origin: object) -> bool:
+        text = str(origin)
+        if "*" in text:
+            return True
+        has_scheme = text.startswith("http://") or text.startswith("https://")
+        if not has_scheme:
+            return True
+        return not allow_insecure and not text.startswith("https://")
+
+    if (
+        not origins
+        or any(_origin_invalid(origin) for origin in origins)
+        or any(_origin_invalid(origin) for origin in trusted_origins)
     ):
+        requirement = "http(s)://" if allow_insecure else "https://"
         errors.append(
             Error(
-                "CSRF_TRUSTED_ORIGINS must be non-empty https:// without wildcards in production.",
+                f"CSRF_TRUSTED_ORIGINS/TRUSTED_ORIGINS must be non-empty {requirement} "
+                "origins without wildcards in production.",
                 id="core.E007",
             )
         )
-    if not getattr(settings, "SESSION_COOKIE_SECURE", False):
+    if not getattr(settings, "SESSION_COOKIE_SECURE", False) and not allow_insecure:
         errors.append(Error("SESSION_COOKIE_SECURE must be True in production.", id="core.E008"))
-    if not getattr(settings, "CSRF_COOKIE_SECURE", False):
+    if not getattr(settings, "CSRF_COOKIE_SECURE", False) and not allow_insecure:
         errors.append(Error("CSRF_COOKIE_SECURE must be True in production.", id="core.E009"))
     # Phase 4 media items (S23, ADR 0017 C4) + startup writability (ADR 0029).
-    # Only media-using roles mount the media volume; beat and worker-imports
+    # Only media-using roles mount the media volume; beat and importer
     # are explicitly exempt (and still run every other production check).
     role = str(getattr(settings, "APP_SERVICE_ROLE", "") or "").strip()
     if role not in MEDIA_EXEMPT_ROLES:

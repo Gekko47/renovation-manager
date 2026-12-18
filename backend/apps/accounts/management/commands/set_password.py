@@ -8,7 +8,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from apps.accounts.models import SecurityEventType, User, normalize_email
-from apps.accounts.services import record_event
+from apps.accounts.services import consume_bootstrap_credentials, record_event
 
 
 class Command(BaseCommand):
@@ -42,11 +42,16 @@ class Command(BaseCommand):
             locked = User.objects.select_for_update().get(pk=user.pk)
             locked.set_password(password)
             locked.session_epoch = int(locked.session_epoch) + 1
-            locked.save(update_fields=["password", "session_epoch", "updated_at"])
+            # Operator reset lifts a pending forced first-login change.
+            locked.must_change_password = False
+            locked.save(
+                update_fields=["password", "session_epoch", "must_change_password", "updated_at"]
+            )
             record_event(
                 locked,
                 SecurityEventType.PASSWORD_CHANGED,
                 email_for_hash=locked.email,
                 request_id="",
             )
+        consume_bootstrap_credentials(user.email)
         self.stdout.write("Password updated.")

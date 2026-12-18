@@ -538,7 +538,7 @@ def test_s23_dockerfile_uses_startup_entrypoint() -> None:
     assert "check --tag production --fail-level ERROR" in script
 
 
-@pytest.mark.parametrize("role", ["beat", "worker-imports"])
+@pytest.mark.parametrize("role", ["beat", "importer"])
 def test_s23_media_exempt_roles_skip_only_media_checks(tmp_path: Path, role: str) -> None:
     missing_root = tmp_path / "no-media"
     values = _prod_settings(tmp_path, APP_SERVICE_ROLE=role, MEDIA_ROOT=str(missing_root))
@@ -576,7 +576,7 @@ def test_s23_media_exempt_roles_skip_only_media_checks(tmp_path: Path, role: str
     assert "core.E010" not in ids and "core.E012" not in ids
 
 
-@pytest.mark.parametrize("role", ["backend", "worker", "", "unknown", "BEAT", None])
+@pytest.mark.parametrize("role", ["backend", "app", "worker", "", "unknown", "BEAT", None])
 def test_s23_non_exempt_or_unknown_role_requires_media_marker(
     tmp_path: Path, role: str | None
 ) -> None:
@@ -591,7 +591,13 @@ def test_s23_non_exempt_or_unknown_role_requires_media_marker(
 
 @pytest.mark.parametrize(
     ("role", "marker_required"),
-    [("backend", True), ("worker", True), ("beat", False), ("worker-imports", False)],
+    [
+        ("backend", True),
+        ("app", True),
+        ("worker", True),
+        ("beat", False),
+        ("importer", False),
+    ],
 )
 def test_s23_entrypoint_role_media_policy(tmp_path: Path, role: str, marker_required: bool) -> None:
     env = _prod_env(tmp_path, create_marker=marker_required, APP_SERVICE_ROLE=role)
@@ -602,7 +608,7 @@ def test_s23_entrypoint_role_media_policy(tmp_path: Path, role: str, marker_requ
     assert (tmp_path / MEDIA_MARKER).exists() is marker_required
 
 
-@pytest.mark.parametrize("role", ["beat", "worker-imports"])
+@pytest.mark.parametrize("role", ["beat", "importer"])
 def test_s23_media_exempt_roles_still_refuse_bad_startup(tmp_path: Path, role: str) -> None:
     env = _prod_env(
         tmp_path,
@@ -685,3 +691,91 @@ def test_s23_production_settings_fail_closed_without_production_app_env(
     ):
         assert error_id in output
     assert VALID_SECRET not in output
+
+
+def test_s23_insecure_http_mode_is_explicit_and_noisy(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Default: plain HTTP public URL and insecure cookies are rejected.
+    assert "core.E004" in _ids(tmp_path, PUBLIC_APP_URL="http://localhost:18080")
+    assert {"core.E008", "core.E009"} <= _ids(
+        tmp_path, SESSION_COOKIE_SECURE=False, CSRF_COOKIE_SECURE=False
+    )
+    # Explicit ALLOW_INSECURE_HTTP=true accepts local HTTP and logs a warning.
+    with caplog.at_level(logging.WARNING):
+        ids = _ids(
+            tmp_path,
+            ALLOW_INSECURE_HTTP=True,
+            PUBLIC_APP_URL="http://localhost:18080",
+            CSRF_TRUSTED_ORIGINS=["http://localhost:18080"],
+            TRUSTED_ORIGINS=["http://localhost:18080"],
+            SESSION_COOKIE_SECURE=False,
+            CSRF_COOKIE_SECURE=False,
+        )
+    assert ids == set()
+    assert "ALLOW_INSECURE_HTTP=true" in caplog.text
+    # HTTP origins rejected without the explicit flag.
+    assert "core.E004" in _ids(tmp_path, PUBLIC_APP_URL="http://localhost:18080")
+    assert "core.E007" in _ids(
+        tmp_path, CSRF_TRUSTED_ORIGINS=["http://localhost:18080"], ALLOW_INSECURE_HTTP=False
+    )
+    # TRUSTED_ORIGINS entries without a scheme are always rejected.
+    assert "core.E007" in _ids(tmp_path, TRUSTED_ORIGINS=["localhost:18080"])
+    # Wildcard origins are rejected even in insecure mode.
+    assert "core.E007" in _ids(
+        tmp_path, ALLOW_INSECURE_HTTP=True, TRUSTED_ORIGINS=["http://*.localhost"]
+    )
+
+
+def test_s23_entrypoint_preflight_generates_secret_and_marker_before_checks(
+    tmp_path: Path,
+) -> None:
+    import shutil
+    import stat as stat_module
+
+    data_dir = tmp_path / "data"
+    env = _prod_env(tmp_path, create_marker=False, DJANGO_SECRET_KEY=None)
+    env["DATA_DIR"] = str(data_dir)
+    env["MEDIA_ROOT"] = str(data_dir / "media")
+    env["RUN_BOOTSTRAP"] = "false"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "apps.core.bootstrap_preflight",
+        ],
+        cwd=BACKEND_DIR,
+        env={**env, "PYTHONPATH": str(BACKEND_DIR)},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    key_path = data_dir / "secrets" / "secret_key"
+    marker = data_dir / "media" / MEDIA_MARKER
+    assert key_path.is_file()
+    assert marker.is_file()
+    assert stat_module.S_IMODE(key_path.stat().st_mode) == 0o600
+    assert stat_module.S_IMODE((data_dir / "secrets").stat().st_mode) == 0o700
+    assert "bootstrap-preflight" in result.stdout
+    # The generated key is never printed.
+    assert key_path.read_text().strip() not in result.stdout
+    assert shutil.which("sh") is not None
+
+
+def test_s23_entrypoint_only_backend_or_app_runs_bootstrap(tmp_path: Path) -> None:
+    script = ENTRYPOINT.read_text()
+    assert script.index("bootstrap_preflight") < script.index('manage.py" bootstrap')
+    assert script.index('manage.py" bootstrap') < script.rindex("check --tag production")
+    for role in ("worker", "beat", "importer"):
+        env = _prod_env(
+            tmp_path,
+            create_marker=role in ("worker",) or True,
+            APP_SERVICE_ROLE=role,
+            RUN_BOOTSTRAP="true",
+        )
+        result, marker = _run_entrypoint(tmp_path, env, marker_name=f"wrapped-{role}-ran")
+        assert result.returncode == 0, result.stderr
+        assert marker.exists()
+        assert "RUN_BOOTSTRAP ignored" in (result.stdout + result.stderr)
+        assert "bootstrap: bootstrap admin created" not in result.stdout

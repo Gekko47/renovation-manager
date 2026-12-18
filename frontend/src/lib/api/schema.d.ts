@@ -2108,6 +2108,7 @@ export interface components {
             display_name: string;
             can_create_projects: boolean;
             mfa_enabled: boolean;
+            readonly must_change_password: boolean;
             features: {
                 [key: string]: boolean;
             };

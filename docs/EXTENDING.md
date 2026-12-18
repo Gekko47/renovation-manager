@@ -305,3 +305,17 @@ For migrations: `cd backend && uv run python manage.py makemigrations` then
   states honestly. GitHub CI green is only claimed with an observed run ID/head/conclusion.
 - Current release state (v1.0.0-rc1 / Phase 15) and remaining operator steps are recorded in
   [`PROGRESS.md`](PROGRESS.md) and [`HANDOVER.md`](HANDOVER.md).
+
+## Consolidation Phase 3 extension points
+
+- New secrets should be read through `config/env.py` helpers (`env_str` /
+  `env_bool` or `resolve_secret`/`read_secret_file` for `_FILE` secrets) so
+  missing/empty/unreadable/insecure files fail closed and values are never
+  logged.
+- Services that must be blocked during the forced-password-change state are
+  automatically covered by `PasswordChangeRequiredMiddleware` unless added to
+  its explicit allowlist; keep that allowlist minimal and auth-related only.
+- Compose changes must update `compose.build.yaml`/overlays and
+  `backend/tests/infra/test_compose_render.py`; new third-party images must be
+  tag+digest pinned. Release image/version changes go through
+  `scripts/release.sh`/`.github/workflows/release.yml` (never legacy tags).

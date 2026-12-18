@@ -112,3 +112,24 @@ compose config` shows only the approved published port and loopback IP, and
 verifying spoofed `X-Forwarded-For`/`X-Forwarded-Proto` headers cannot change
 throttle buckets or HTTPS detection. No host-firewall verification is claimed
 by local tests.
+
+## Consolidation Phase 3 hop configuration
+
+- Release `compose.yaml` pins `private` (`${PRIVATE_NETWORK_SUBNET:-172.30.0.0/24}`,
+  internal) and `egress` (`${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}`). `backend`
+  trusts only `${BACKEND_TRUSTED_PROXY_CIDRS:-172.30.0.0/24}` (the pinned
+  frontend peer subnet); `frontend` defaults to trust-nothing
+  (`${FRONTEND_TRUSTED_PROXY_CIDRS:-}`) and its Node route handler never
+  forwards inbound `X-Forwarded-*`.
+- `compose.traefik.yaml` (and `deploy/examples/compose.traefik.example.yaml`)
+  clears the published port (`ports: !reset []`), joins only `frontend` to the
+  external `proxy` network and sets
+  `TRUSTED_PROXY_CIDRS=${TRAEFIK_TRUSTED_PROXY_CIDRS:-172.29.0.0/24}` for the
+  Traefik hop (pin this to your actual proxy CIDR; never wildcard). The proxy
+  body-limit/buffering note requires `maxRequestBodyBytes >= UPLOAD_MAX_BYTES`.
+- The single published port is loopback by default
+  (`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}`). Non-loopback `APP_BIND` requires
+  explicit `ALLOW_DIRECT_EXPOSURE=true` (core.E013) and forces trust-nothing.
+  Plain HTTP local/LAN/SSH-tunnel mode requires explicit
+  `ALLOW_INSECURE_HTTP=true` (noisy warning) plus scheme-qualified
+  `TRUSTED_ORIGINS`; production never accepts wildcard hosts/origins.

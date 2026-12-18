@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Security test register checker (consolidation plan 11.2 / 15, ADR 0031/0041).
 
-Parses the canonical S01-S31 register table from
+Parses the canonical S01-S36 register table from
 docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md §11.2, cross-checks that
 docs/SECURITY.md mirrors the exact normalized rows (id, requirement, phase cells
 and row order), and scans the real test locations for named tests carrying each
@@ -23,12 +23,13 @@ or string literals. Unreadable/unparseable test sources fail the gate instead
 of being skipped silently.
 
 Stdlib only, deterministic (all output sorted). Exits non-zero if parsing
-yields anything other than exactly 31 unique ids S01-S31, if docs/SECURITY.md
+yields anything other than exactly 36 unique ids S01-S36, if docs/SECURITY.md
 register rows drift from the canonical consolidation plan (changed id,
 requirement or phase cell, or changed row order), if a required discovery root
 is missing, if any test source cannot be read/parsed, or if any S-id has no
 named test. EXPECTED_IDS expands in lockstep as each phase's registered named
-tests land (ADR 0041 decision 6; Phase 1B added S28-S31; Phase 2 added S27).
+tests land (ADR 0041 decision 6; Phase 1B added S28-S31; Phase 2 added S27;
+Phase 3A/3B added S32-S36).
 """
 
 from __future__ import annotations
@@ -42,8 +43,10 @@ ROOT = Path(__file__).resolve().parent.parent
 PLAN_PATH = ROOT / "docs" / "CONSOLIDATION_IMPLEMENTATION_PLAN.md"
 SECURITY_PATH = ROOT / "docs" / "SECURITY.md"
 REGISTER_HEADING = "## 11.2 Security test register"
-# S01-S26 baseline, S27 Phase 2 trusted-proxy model, S28-S31 Phase 1B.
-EXPECTED_IDS = tuple(f"S{number:02d}" for number in range(1, 32))
+# S01-S26 baseline, S27 Phase 2 trusted-proxy model, S28-S31 Phase 1B,
+# S32-S36 Phase 3A/3B (release supply chain, base images, bootstrap/secret/
+# loopback posture).
+EXPECTED_IDS = tuple(f"S{number:02d}" for number in range(1, 37))
 
 
 def _display(path: Path) -> str:

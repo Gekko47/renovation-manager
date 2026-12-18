@@ -172,12 +172,14 @@ def test_login_success_me_payload_exact(user: User) -> None:
         "display_name",
         "can_create_projects",
         "mfa_enabled",
+        "must_change_password",
         "features",
     }
     assert body["email"] == "alice@example.com"
     assert body["display_name"] == "Alice"
     assert body["can_create_projects"] is True
     assert body["mfa_enabled"] is False
+    assert body["must_change_password"] is False
     assert body["features"] == {}
     assert "session_epoch" not in body and "is_superuser" not in body
     me = client.get("/api/v1/auth/me/")

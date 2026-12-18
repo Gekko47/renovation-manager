@@ -1,6 +1,6 @@
 # Security
 
-> Status: v1.0.0-rc1 / Phase 15 (hardening and release readiness, 2026-12-16; ADRs 0028–0036) plus Consolidation Phase 1B (ADR 0042, 2026-12-18) and Phase 2 (ADR 0043, 2026-12-18) implements the full §11 threat controls and the S01–S31 register, with scanner/allowlist/SBOM evidence, gate cross-references and data-protection defaults recorded below. Phase history: Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render). Phase 1 (ADR 0007) implements S01 (adjusted public set), S06 (login/MFA/reset parts), S07, S08 (login/MFA/reset parts), S21 (login paths), S23 (settings portion: E007-E009). Phase 2 (ADR 0015) implements S01–S05, S06 (invitation accept), S09, S10, S18. Phase 4 (ADR 0017) implements S05 (media shared-only), S11–S14, S15 (media text), S20 (media headers/timeout), S21 (media filenames), S22 (compose render; the bundled ClamAV profile it added was removed in Phase 1B, ADR 0042), S23 (media marker + scanner) — see Phase 4 implementation notes below. Phase 14 (ADR 0027) implements S25 (SSRF-safe URL import), S26 (suggestions never auto-overwrite), S22 extension (worker-imports profile/egress/hardening) — see Phase 14 implementation notes below. Consolidation Phase 1B (ADR 0042) implements S28–S31 and amends S12/S23 (image-only uploads, sandboxed decode, explicit `none`/optional external `clamav`). Consolidation Phase 2 (ADR 0043) implements S27 (trusted-proxy CIDR model, trusted throttles/IP source, Node-hop NO-GO fallback, `core.E013`).
+> Status: v1.0.0-rc2 / Phase 15 (hardening and release readiness, 2026-12-16; ADRs 0028–0036) plus Consolidation Phase 1B (ADR 0042, 2026-12-18), Phase 2 (ADR 0043, 2026-12-18) and Phase 3A/3B (ADR 0044, 2026-12-18) implements the full §11 threat controls and the S01–S36 register, with scanner/allowlist/SBOM evidence, gate cross-references and data-protection defaults recorded below. Phase history: Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render). Phase 1 (ADR 0007) implements S01 (adjusted public set), S06 (login/MFA/reset parts), S07, S08 (login/MFA/reset parts), S21 (login paths), S23 (settings portion: E007-E009). Phase 2 (ADR 0015) implements S01–S05, S06 (invitation accept), S09, S10, S18. Phase 4 (ADR 0017) implements S05 (media shared-only), S11–S14, S15 (media text), S20 (media headers/timeout), S21 (media filenames), S22 (compose render; the bundled ClamAV profile it added was removed in Phase 1B, ADR 0042), S23 (media marker + scanner) — see Phase 4 implementation notes below. Phase 14 (ADR 0027) implements S25 (SSRF-safe URL import), S26 (suggestions never auto-overwrite), S22 extension (worker-imports profile/egress/hardening) — see Phase 14 implementation notes below. Consolidation Phase 1B (ADR 0042) implements S28–S31 and amends S12/S23 (image-only uploads, sandboxed decode, explicit `none`/optional external `clamav`). Consolidation Phase 2 (ADR 0043) implements S27 (trusted-proxy CIDR model, trusted throttles/IP source, Node-hop NO-GO fallback, `core.E013`).
 
 ## Reporting a vulnerability
 
@@ -37,9 +37,9 @@ firewall/egress isolation, penetration testing and incident response are in
 
 ## 11.2 Security test register
 
-> **Canonical-source note (ADR 0041 decision 6; updated in consolidation Phase 2):** the canonical register table is `## 11.2 Security test register` in [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md); this section is the required byte-identical mirror and contains S01–S31 (Phase 2 added S27, ADR 0043). The historical `docs/IMPLEMENTATION_PLAN.md` §11.2 table is retained for traceability with a supersession marker. S12/S23 wording and named tests were amended in Phase 1B (ADR 0042); S20/S22 wording and named tests are amended only with their behaviour-change phases (3A/3B/6B).
+> **Canonical-source note (ADR 0041 decision 6; updated in consolidation Phase 2):** the canonical register table is `## 11.2 Security test register` in [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md); this section is the required byte-identical mirror and contains S01–S36 (Phase 2 added S27, ADR 0043; Phase 3A/3B added S32–S36 and amended S22/S23, ADR 0044). The historical `docs/IMPLEMENTATION_PLAN.md` §11.2 table is retained for traceability with a supersession marker. S12/S23 wording and named tests were amended in Phase 1B (ADR 0042); S22/S23 wording and named tests were amended in Phase 3A/3B (ADR 0044); S20 is amended only with its Phase 6B behaviour change.
 
-Tests named for the register live across `backend/tests/`, `backend/apps/*/tests/` and `frontend/tests/` (unit and e2e); `scripts/check_register.py` (`make check-register`) discovers them and fails if any S01–S31 id lacks a named test. Only real test modules/collected Python test definitions (`test_sNN_…`, for example `test_s03_cross_project_reference_rejected`) and executable frontend `it`/`test` titles containing the `sNN` token satisfy an id; helper classes, non-test modules, `describe`-only titles, comments and string literals do not, and unreadable/unparseable test sources fail the gate. Self-tests live in `backend/tests/infra/test_check_register.py`.
+Tests named for the register live across `backend/tests/`, `backend/apps/*/tests/` and `frontend/tests/` (unit and e2e); `scripts/check_register.py` (`make check-register`) discovers them and fails if any S01–S36 id lacks a named test. Only real test modules/collected Python test definitions (`test_sNN_…`, for example `test_s03_cross_project_reference_rejected`) and executable frontend `it`/`test` titles containing the `sNN` token satisfy an id; helper classes, non-test modules, `describe`-only titles, comments and string literals do not, and unreadable/unparseable test sources fail the gate. Self-tests live in `backend/tests/infra/test_check_register.py`.
 
 | Id | Requirement | Phase |
 |---|---|---|
@@ -64,8 +64,8 @@ Tests named for the register live across `backend/tests/`, `backend/apps/*/tests
 | S19 | CSV exports neutralise formulas in string cells and keep numeric cells numeric | 11 |
 | S20 | Frontend proxy forwards only `/api/v1/…`, strips disallowed headers, rejects traversal and oversize bodies | 1 |
 | S21 | Logs and error responses contain no passwords, tokens, cookies, `Authorization` values or secrets (log-capture test) | 1 |
-| S22 | `compose.yaml` renders with no published ports, no `privileged`, no `network_mode: host`, no Docker socket, application services run as non-root with `cap_drop: [ALL]`, `no-new-privileges` and read-only root filesystems | 0, 15 |
-| S23 | Production backend processes (`backend`, `worker`, `beat`, `worker-imports`) refuse to start with the stub scanner, debug on, a weak/missing secret key, `*` in allowed hosts or other bad production settings; `SCAN_BACKEND` accepts explicit `none` or `clamav` with an explicit non-default `CLAMAV_HOST` and rejects `eicar_stub`/empty/unknown; the media marker/writability check applies to media-using roles (`backend`, `worker`) only, `beat`/`worker-imports` are exempt from that check only, and production settings force the gate even when `APP_ENV` is unset | 1, 4, 15, 1B |
+| S22 | `compose.yaml` renders with exactly one published port on the web/app service (`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}`), no ports on `db`/`redis`/`backend`/`worker`/`beat`/`importer`, no `privileged`, no `network_mode: host`, no Docker socket, application services run as non-root with `cap_drop: [ALL]`, `no-new-privileges` and read-only root filesystems | 0, 15, 3A |
+| S23 | Production backend processes (`backend`, `app`, `worker`, `beat`, `importer`) refuse to start with the stub scanner, debug on, a weak/missing resolved secret key, `*` in allowed hosts, insecure HTTP/cookie/origin settings without explicit `ALLOW_INSECURE_HTTP=true`, a non-loopback `APP_BIND` without explicit `ALLOW_DIRECT_EXPOSURE=true`, or other bad production settings; `SCAN_BACKEND` accepts explicit `none` or `clamav` with an explicit non-default `CLAMAV_HOST` and rejects `eicar_stub`/empty/unknown; the media marker/writability check applies to media-using roles (`backend`, `app`, `worker`) only, `beat`/`importer` are exempt from that check only, and production settings force the gate even when `APP_ENV` is unset | 1, 4, 15, 1B, 3A, 3B |
 | S24 | Restoring a backup into an empty database passes `verify_restore` (row counts, media checksums) | 15 |
 | S25 | (Phase 14) URL import blocks loopback, private, link-local, multicast, reserved and metadata addresses (IPv4 and IPv6, including IPv4-mapped IPv6 and decimal, octal and hex IP forms), non-http(s) schemes and unusual ports; revalidates every redirect; resists DNS rebinding | 14 |
 | S26 | Imported data is only a suggestion and never overwrites saved fields without an explicit user action | 14 |
@@ -74,8 +74,13 @@ Tests named for the register live across `backend/tests/`, `backend/apps/*/tests
 | S29 | Decode/re-encode runs in the sandboxed child with memory/CPU/wall limits; output strips EXIF/GPS and preserves pixel/size limits | 1 |
 | S30 | Media and export responses set server-side content type, nosniff, sandbox CSP, CORP, `Content-Disposition`, private no-cache and safe 304 headers; never serve HTML/SVG | 1 |
 | S31 | Optional ClamAV deployment fails closed on unavailable/failing scanner and EICAR, ships no bundled daemon, and cannot silently fall back to `none` | 1 |
+| S32 | Bootstrap admin is created only from generated/operator secret material with no unauthenticated setup endpoint; unique credentials are local-only/0600/never logged; the account is restricted to allowed auth/change/logout endpoints until the first password change succeeds, which clears the flag and consumes the credentials file | 3 |
+| S33 | Secret key resolves from env or `_FILE` with validation, or is generated once to `/data/secrets/secret_key` 0600; never logged; backup inclusion/exclusion semantics tested | 3 |
+| S34 | Single-port posture defaults to loopback; `ALLOW_INSECURE_HTTP` is explicit and noisy; `TRUSTED_ORIGINS` requires schemes; `ALLOWED_HOSTS` never wildcard in production | 3 |
+| S35 | Release images are signed by digest with SBOM/provenance, scanned/allowlisted before push, third-party images digest-pinned, and CI uses Make wrappers/pinned tools | 3 |
+| S36 | Base-image hygiene: verified Debian 13 or narrowly justified bookworm allowlist; no `apt-get upgrade` removal without measured Trivy result; OCI labels | 3 |
 
-Register summary: S01–S31 are all mapped to named tests by `scripts/check_register.py` — observed `31/31 ids mapped, 272 named test occurrence(s)` (Phase 1B added S28–S31; Phase 2 added S27). Run `make check-register` for the current observed count; discovery rules and fail-closed scan behaviour are pinned by `backend/tests/infra/test_check_register.py`. Phase 9 implementation note (ADR 0022 A8): `core.IdempotencyKey` stores only
+Register summary: S01–S36 are all mapped to named tests by `scripts/check_register.py` (Phase 1B added S28–S31; Phase 2 added S27; Phase 3A/3B added S32–S36 and amended S22/S23 — ADR 0044). Run `make check-register` for the current observed count. Run `make check-register` for the current observed count; discovery rules and fail-closed scan behaviour are pinned by `backend/tests/infra/test_check_register.py`. Phase 9 implementation note (ADR 0022 A8): `core.IdempotencyKey` stores only
 2xx responses in the same transaction as the write (`request_hash` = SHA-256 of canonical JSON
 body); replay is verbatim (including order placement); same key with a different body → 409
 `idempotency_conflict`; missing/oversized (>100 chars) key → 400; keys are
@@ -204,7 +209,7 @@ Recorded locally for the release-candidate tree (not GitHub CI — see the limit
   lines** coverage; lint, typecheck, layers, schema-check, compose-check,
   the then-current Phase 15 register check (S01–S26), `check-production` and
   `migrations-check` all passed. (Phase 1B added S28–S31 and Phase 2 added S27;
-  the register is now S01–S31, observed 31/31 ids and 272 named occurrences; see §11.2.)
+  the register is now S01–S36, observed 31/31 ids and 272 named occurrences; see §11.2.)
 - `CI=1 make security` exited 0 against the rebuilt images (`14/14` allowlist entries
   matched, 0 unused, 0 errors) with severity-rank enforcement and its deterministic tests;
   SBOMs are written under `security-reports/sbom/` and are gitignored, not committed.
@@ -250,7 +255,7 @@ Recorded locally for the release-candidate tree (not GitHub CI — see the limit
   Observed percentages and suite counts are recorded in `docs/TESTING.md` and
   `docs/PROGRESS.md`. CI uploads `backend-coverage` and `frontend-coverage`
   artifacts.
-- **Register S01–S31, including S20/S23/S24/S27/S28–S31 (ADRs 0031, 0041, 0042, 0043):**
+- **Register S01–S36, including S20/S23/S24/S27/S28–S31 (ADRs 0031, 0041, 0042, 0043):**
   `make check-register` runs `scripts/check_register.py` in `make ci` and the
   CI lint job; it parses the canonical §11.2 register (above and in
   `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md`), scans backend app/test packages and
@@ -513,3 +518,81 @@ Limitations and follow-ups recorded honestly:
 - **Scanner seam (S31, amends S12):** `SCAN_BACKEND` accepts explicit `none` (base production default; one startup log line; mandatory validation/sandbox decode still apply and asset records `scan_backend=none`), optional external `clamav` (fails closed on outage/EICAR, never silent falls back, requires explicit non-default `CLAMAV_HOST` in production) and `eicar_stub` (dev/test/e2e only; rejected by production E011). The effective backend is stored on `MediaAsset.scan_backend` (read-only, blank for legacy) and upload audit metadata. No bundled ClamAV service/profile/volume; CI has a separated optional `clamav-integration` job.
 - **Serving headers (S30):** media content responses and export CSV/report/legacy PDF downloads set stored content type, `X-Content-Type-Options: nosniff`, CSP sandbox, `Cross-Origin-Resource-Policy: same-origin`, server-generated `Content-Disposition` (inline images, attachment CSV/legacy PDF), `Cache-Control: private, no-cache` and safe 304 headers; `text/html` and `image/svg+xml` are never served.
 - **Legacy PDF expand/contract (1A):** `ScheduleRevision.pdf_asset` remains nullable and unexposed; new revisions generate CSV only; legacy PDF route is a read-only attachment download when the asset exists; `report_legacy_pdfs` lists legacy references without deleting; purge keeps protecting `pdf_asset` references. ReportLab/pypdf removed from dependencies.
+
+
+## Consolidation Phase 3A/3B security notes (ADR 0044, S32–S36)
+
+- **Base images and measured Trivy evidence (S36):** Debian 13 (`trixie`) tags
+  were verified available and digest-pinned in both Dockerfiles
+  (`python:3.13.18-slim-trixie@sha256:168d3a5d…`,
+  `node:24.24.0-trixie-slim@sha256:dba4ec11…`), the uv builder image is
+  digest-pinned and `apt-get upgrade -y` is retained. OCI labels are present in
+  the runtime images. Measured Trivy 0.77.0 scans of the built images (observed
+  2026-12-18): backend and frontend each 0 critical; 13 unique high findings
+  with no fixed Debian 13 package (ncurses/libtinfo6, libsqlite3-0,
+  libsystemd0/libudev1, libacl1, util-linux packages, dpkg, perl-base), all
+  narrowly allowlisted in `docs/security-allowlist.md` until 2027-01-15 with
+  reasons. The previous bookworm advisory rows were replaced by this measured
+  set; third-party Compose images (`postgres`, `redis`, `mailpit`) are
+  tag+digest pinned and Dependabot covers actions/docker/npm/uv.
+- **Release supply chain (S35):** `.github/workflows/release.yml` accepts only
+  new `v*.*.*` tag pushes; manual `workflow_dispatch` requires an explicit
+  validated `version` input (default `v1.0.0-rc2`) and is dry-run only (no
+  push/sign/upload/release). Legacy `phase-15` and `v1.0.0-rc1` and invalid
+  versions are rejected by script-level `VERSION` validation in every
+  `release-*` wrapper (not only the workflow). Every step calls a Make wrapper
+  only; `release-login` authenticates GHCR before push and pipes the token via
+  `--password-stdin` without ever printing it. One buildx build (`--load
+  --iidfile`) produces a single image ID recorded in `build-evidence.env`; the
+  Trivy scan and allowlist gate run on that exact image ID with evidence in
+  `scan-evidence.env`; `release-push` pushes without rebuilding and refuses
+  unless scan evidence matches the pushed digests (recorded in `digests.env`).
+  CycloneDX SBOM and SLSA provenance attestations are attached to the pushed
+  digest and fail closed in release mode (local mode warns/skips); keyless
+  cosign sign/verify operate by digest and are pinned to the expected GitHub
+  Actions certificate identity/issuer. `release.sh verify` parses the
+  `release.py` JSON result and requires `status=verified` with
+  `by_digest=true` in release mode; malformed, skipped or unverified results
+  fail closed, as do a missing tool, non-digest reference, unauthorized
+  identity or timeout. The clean `skipped` result is accepted only in local
+  mode when the helper exits 0, never in the release job. Raw scanner report
+  dirs (`security-reports/release/.raw-*`)
+  are trap-removed on every exit path (including scan failure) and only
+  sanitized summaries/findings/SBOM artifacts are uploaded — never raw scanner
+  output or push logs. Release assets are `compose.yaml` + `.env.example` +
+  `README.md`. Static/mocked `test_s35_*` tests run offline.
+- **Bootstrap admin and forced change (S32):** generated per-deployment admin
+  credentials are local-only (`/data/secrets/bootstrap/admin-credentials.txt`,
+  0700/0600, atomic create, never logged/overwritten/committed); no setup HTTP
+  endpoint (S01 unchanged); `must_change_password` restricts every non-allowed
+  API route with 403 `password_change_required`; change clears the flag,
+  increments the session epoch and consumes the credentials file. Named
+  `test_s32_*` tests plus `test_s04_password_change_required_*` cover every
+  owner/editor/builder/viewer/anonymous/non-member/revoked/expired actor.
+- **Secrets (S33):** env wins; validated `_FILE` (0600; missing/empty/unreadable/
+  insecure fails closed naming variable+path, read once, never logged); otherwise
+  `/data/secrets/secret_key` is generated before production checks by the
+  stdlib-only preflight. Generated-key inclusion vs operator-store key separate
+  backup semantics are documented in README/HANDOVER/BACKUP_AND_RECOVERY and
+  tested.
+- **Local mode and origins (S34):** loopback default single port; non-loopback
+  bind requires explicit `ALLOW_DIRECT_EXPOSURE=true` (E013); insecure HTTP is
+  explicit and logs a warning; `TRUSTED_ORIGINS` requires a scheme; production
+  `ALLOWED_HOSTS` never accepts `*`; E004/E007/E008/E009/E013 and the
+  `make check-production` resolved-key/local-port cases are tested.
+- **Observed local verification (2026-12-18, PostgreSQL via `make test-db-up`):**
+  `make ci` PASS exit 0 — backend 2015 passed/2 skipped (92.99% overall, 98%
+  required paths), frontend 26 files/195 passed (77.5% lines, 74.17% branches,
+  72.14% functions), register 36/36 ids with 328 named test occurrences
+  (S32 14, S33 8, S34 5, S35 13, S36 3), layers 2 kept/0 broken,
+  schema/compose/migrations/production checks clean, security PASS
+  (`allowlist entries=14 matched=14 unused=0 errors=0`). `make lint`/
+  `make typecheck` clean; `make test-infra` 45 passed; `make e2e` 21 passed
+  (2.1m) including the forced-change journey with axe and 360 px.
+  `make release-validate`/`release-dry-run` passed; `make prod-boot` runtime
+  assertions are blocked locally only by host chown permissions (approved
+  deviation in ADR 0044 Decision 7: static/overlay trusted-proxy assertions
+  covered by the infra/security tests, runtime assertions run in the CI
+  `prod-boot` job) and
+  `make release-scan` by sandbox docker-socket access (see `docs/BLOCKERS.md`);
+  GitHub CI/release not observed.

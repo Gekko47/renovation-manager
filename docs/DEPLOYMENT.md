@@ -404,3 +404,32 @@ operator must still verify the runtime environment before exposing the service:
 - No cloud provisioning, DNS management, certificate issuance, secret generation, backup
   storage, offsite replication or monitoring service is automated by this repository.
   Follow [`HANDOVER.md`](HANDOVER.md) and [`OPERATIONS.md`](OPERATIONS.md).
+
+## Consolidation Phase 3 release layout (`v1.0.0-rc2`)
+
+- `compose.yaml` is image-only (build contexts live in `compose.build.yaml`);
+  exactly one published port exists on `frontend` at
+  `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}`. Requires Compose >= 2.24 for
+  `!reset`/`!override` in `compose.traefik.yaml` and the dev/e2e overrides.
+- One-time host prep before `docker compose up -d`:
+  `mkdir -p "${DATA_LOCATION:-./data}" "${DB_DATA_LOCATION:-./postgres}"`,
+  `sudo chown -R 10001:10001 "${DATA_LOCATION:-./data}"`,
+  `sudo chown -R 70:70 "${DB_DATA_LOCATION:-./postgres}"`. Bind mounts use
+  `create_host_path: false`; local disk only (no SMB/NFS).
+- Copy `.env.example` (minimal release template) to `.env`; dev uses
+  `.env.dev.example` via `make setup`.
+- First boot order: preflight resolves/generates `/data/secrets/secret_key`
+  (0600) and creates `/data` layout + media marker -> `manage.py bootstrap`
+  (advisory lock, migrations, bootstrap admin with one-time credentials at
+  `/data/secrets/bootstrap/admin-credentials.txt`, 0700/0600) -> production
+  check -> exec. `RUN_BOOTSTRAP=true` only applies to `backend`/`app`.
+- Service role rename: `worker-imports` is now `importer` (profile `imports`,
+  no `/data` mount, separate optional `IMPORTER_SECRET_KEY[_FILE]`).
+- Base images are digest-pinned Debian 13 (`trixie`) tags with OCI labels;
+  third-party images (`postgres`, `redis`, `mailpit`) are digest-pinned. Release
+  images are built/scanned/allowlisted before push, pushed with provenance and
+  SBOM attestations, signed keyless by digest and uploaded with `compose.yaml`,
+  `.env.example` and `README.md`.
+- `make prod-boot` (and the CI `prod-boot` job) verifies the release stack end
+  to end; incremental local/LAN plain HTTP requires `ALLOW_INSECURE_HTTP=true`
+  (explicit warning) and scheme-qualified `TRUSTED_ORIGINS`.

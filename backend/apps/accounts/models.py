@@ -62,6 +62,9 @@ class User(TimestampedModel, AbstractBaseUser):
     can_create_projects = models.BooleanField(default=False)
     session_epoch = models.PositiveIntegerField(default=0)
     anonymised_at = models.DateTimeField(null=True, blank=True)
+    # ADR 0041 decision 8 / ADR 0044: set only for bootstrap-created admins;
+    # server-side middleware restricts the account until the first password change.
+    must_change_password = models.BooleanField(default=False)
 
     objects = UserManager()
 
@@ -101,6 +104,7 @@ class SecurityEventType(models.TextChoices):
     PASSWORD_RESET = "password_reset", "Password reset"
     SESSIONS_REVOKED = "sessions_revoked", "Sessions revoked"
     USER_ANONYMISED = "user_anonymised", "User anonymised"
+    BOOTSTRAP_ADMIN_CREATED = "bootstrap_admin_created", "Bootstrap admin created"
 
 
 class SecurityEvent(TimestampedModel):

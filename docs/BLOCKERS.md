@@ -1,5 +1,39 @@
 # Blockers
 
+## Consolidation Phase 3 (2026-12-18) — local `make prod-boot` runtime assertions blocked by host chown privilege (approved deviation, ADR 0044 Decision 7); GitHub CI/release unobserved
+- **What:** `make prod-boot` (`scripts/prod_boot.sh`) fails closed in this sandbox at
+  `prod-boot: ERROR: cannot chown /home/gekko/repos/renovation-manager/.prod-boot-…/data to 10001:10001`
+  because the host user (uid 1000) lacks passwordless sudo; the release bind mounts require
+  `10001:10001` (`/data`) and `70:70` (`/var/lib/postgresql/data`) as documented in
+  `README.md`/`docs/DEPLOYMENT.md`/`docs/HANDOVER.md`. The script does not bypass ownership
+  checks and prints the exact manual `sudo chown -R …` command.
+- **Impact:** the live release-stack verification (health, generated credentials/secret key
+  modes, bootstrap login + forced change, 403 restriction, upload accept/reject, negative E013,
+  trusted-proxy spoof/throttle assertions and Traefik overlay chain) has not been observed
+  locally. Its static/unit coverage is green (`test_s32_*`–`test_s36_*`, `test_s23_*`,
+  `test_s35_*` 13 tests, `make ci` backend 2015 passed/2 skipped at 92.99%, `make test-infra`
+  45 passed, `make e2e` 21 passed (2.1m)), and the new CI `prod-boot` job
+  (main/schedule/dispatch) runs the full script on a runner with sudo.
+- **Approved deviation:** ADR 0044 Decision 7 records that the runtime `prod-boot` assertions
+  (including direct untrusted `X-Forwarded-*` stripped/single bucket, two clients via trusted
+  `frontend`→`backend` CIDRs getting distinct buckets, and the Traefik overlay chain) cannot run
+  in this sandbox; the static/overlay assertions are covered by the infra/security test suites
+  (`make test-infra` 45 passed, `make ci` green) and the script was not weakened. The CI
+  `prod-boot` job is the runtime gate.
+- **Workaround / operator action:** run `sudo make prod-boot` (or run as root / on a host where
+  the operator can chown the temp dirs, or in GitHub CI). No product change is required.
+- **Release scan/push/sign:** `make release-scan` cannot run in this sandbox because local Trivy
+  cannot reach `/var/run/docker.sock`; measured via `docker save` + `trivy image --input`
+  (0 critical, 13 unique high, allowlist matches) and `make ci` `security` PASS. Local buildx is
+  unavailable (classic builder), so GHCR push with digest-bound provenance/SBOM attestations and
+  keyless cosign signing are exercised only by `.github/workflows/release.yml` in CI. `make
+  release-validate` and `make release-dry-run` passed locally (tag `v1.0.0-rc2`; dry-run built
+  the frontend image and rendered `release-artifacts/compose.yaml`).
+- **Unobserved:** GitHub CI and the GitHub release workflow have not run (no commit/tag/push per
+  orchestrator-review instructions). Legacy tags `phase-15` (`deda1b1`) and `v1.0.0-rc1`
+  (`12e0902`) were not touched. Do not claim a live `prod-boot`, registry pull, signature or
+  GitHub-green result that was not observed.
+
 ## Consolidation Phase 1 (2026-12-18) — no open local blockers; GitHub CI not observed (not pushed)
 - Local Phase 1 gates passed on branch `consolidation` (base commit `2027921`; changes left uncommitted for orchestrator review): PostgreSQL-backed `make ci` exit 0, `make e2e` 20 passed, `make test-infra` 27 passed, `make check-register` 30/30/251, `make check-production` exit 0 for both accepted scan modes, schema/migrations/compose/layers checks clean. Before `make e2e` was green, baseline Playwright selectors stale from the ADR 0040 rooms-first UI were corrected (`a-media`, `a-requirements`, `a-suppliers`, `a-purchasing`, `auth`, `a-visits`) and a capture query-param supplier-prefill bug was fixed in `capture.tsx` with a unit regression test; no assertions or gates were weakened.
 - Unobserved: GitHub CI has not run for Phase 1 because no commit, tag or push was performed (per orchestrator-review instructions). External production `clamav` backend verification remains operator work only if scanning is enabled (see Optional ClamAV section). No local gate is blocked.

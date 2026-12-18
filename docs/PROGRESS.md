@@ -984,3 +984,237 @@ Exact observed gates (local PostgreSQL via `make test-db-up`, branch `consolidat
   ARCHITECTURE, DEPLOYMENT, README, TESTING, HANDOVER, env examples,
   PROGRESS/CHANGELOG.
 - [x] No commit, tag or push performed (orchestrator review/commit remains).
+
+## Consolidation Phase 3 (3A + 3B) — release pipeline, images, Compose layout, bootstrap admin, forced password change, local mode (ADR 0044, 2026-12-18)
+
+### Phase 3 task list and status
+- [x] **3A release supply chain (S35):** added `.github/workflows/release.yml`
+  (push/sign/attest/upload/release are tag-push only; manual
+  `workflow_dispatch` requires an explicit validated `version` input and is
+  dry-run-only; excludes legacy `phase-15`/`v1.0.0-rc1` on both paths;
+  `actions/checkout@v6`, pinned uv 0.13.15 / Node 24.24.0 / cosign-installer
+  v2.5.0, every step calls a `make release-*` wrapper), `scripts/release.py`
+  (tag validation in every entry point, legacy exclusion, image refs, compose
+  render, digest-bound signature verification with pinned certificate
+  identity/issuer that fails closed in release mode), `scripts/release.sh`
+  (validate/login/build/scan/push/attest/sign/verify/render-compose/upload/
+  dry-run; `release-login` pipes the GHCR token via `--password-stdin` and
+  never echoes it; single buildx `--load --iidfile` build-once; Trivy scans
+  the exact image ID and scan evidence/digests are written **before** push;
+  push without rebuild fails unless scan evidence matches pushed digests;
+  CycloneDX SBOM + SLSA provenance attestations attached to the pushed digest;
+  raw `security-reports/release/.raw-*` dirs trap-cleaned on every exit; only
+  sanitized summaries/findings/SBOM uploaded; uploads `compose.yaml` +
+  `.env.example` + `README.md`), Make `release-*` targets (including
+  `release-login`), `.github/dependabot.yml`, and offline digest-bound/
+  static/mocked `test_s35_*` tests (including behavioral shell coverage of
+  `release.sh verify` parsing `release.py` JSON: `status=verified` +
+  `by_digest=true` in release mode, clean local skip on `rc=0`, failure
+  fails closed).
+- [x] **3A base images/allowlist (S36):** both Dockerfiles on digest-pinned
+  Debian 13 trixie (`python:3.13.18-slim-trixie@sha256:168d3a5d…`,
+  `node:24.24.0-trixie-slim@sha256:dba4ec11…`), uv builder digest-pinned,
+  `apt-get upgrade` retained, OCI labels. Measured Trivy 0.77.0 scans
+  (obs. 2026-12-18): 0 critical, 13 unique high with no fixed Debian 13
+  package; `docs/security-allowlist.md` updated to the 13 measured rows
+  (expiry 2027-01-15) plus the existing gitleaks fixture row; `test_s36_*`
+  asserts image pins/labels/allowlist policy and evidence markers.
+- [x] **3A Compose layout and roles:** release `compose.yaml` is image-only
+  (no `build`), `compose.build.yaml` holds build contexts, `compose.traefik.yaml`
+  and `deploy/examples/compose.traefik.example.yaml` use `ports: !reset []` +
+  pinned `TRAEFIK_TRUSTED_PROXY_CIDRS` security-header middleware; single
+  published port on `frontend` (`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:3000`);
+  long-syntax local-disk binds (`${DATA_LOCATION:-./data}:/data`,
+  `${DB_DATA_LOCATION:-./postgres}:/var/lib/postgresql/data`) with
+  `create_host_path: false`; `.gitignore` `/data/` + `/postgres/`; pinned
+  private/egress subnets; `worker-imports` renamed `importer` across Compose,
+  scripts, docs and tests, `app` recognized as backend role; dev/test/e2e
+  overlays updated; `docker compose config` verified for base/dev/test/e2e/
+  traefik/media combinations; `test_compose_render.py` and S27/S34 tests updated.
+- [x] **3A+3B landing:** landed together before any Phase 3 tag/release claim;
+  `docs/decisions/0044-consolidation-phase3-release-bootstrap-local-mode.md`
+  records all decisions (including moving the `bootstrap` management command to
+  `apps/accounts/management/commands/bootstrap.py` because layer 0 `core`
+  cannot import layer 1 `accounts`, and the `release-artifacts/` gitignore).
+- [x] **3B.1 secret resolution (S33):** `backend/config/env.py` adds
+  `read_secret_file` / `resolve_secret_file` / `resolve_secret`
+  (`<NAME>` env wins; `<NAME>_FILE` validated regular/readable/non-empty/0600
+  else fail closed naming variable+path, cached, never logged; unset/empty path
+  = absent) and `clear_secret_cache()` test helper; `DJANGO_SECRET_KEY`,
+  `BOOTSTRAP_ADMIN_PASSWORD_FILE`, `IMPORTER_SECRET_KEY` wired.
+- [x] **3B.2 bootstrap command/entrypoint (S33):** stdlib-only
+  `backend/apps/core/bootstrap_preflight.py` runs before any Django settings
+  import: ensures `/data/{media,backups,secrets}` (secrets 0700) and media
+  marker, resolves env -> validated `_FILE` -> generates
+  `/data/secrets/secret_key` (atomic `O_CREAT|O_EXCL` 0600, never overwritten,
+  never printed) and exports `DJANGO_SECRET_KEY_FILE`; `manage.py bootstrap`
+  waits for DB, takes PostgreSQL advisory lock, ensures dirs/marker with exact
+  ownership advice (never auto-chowns), detects pending migrations (explicit
+  `BOOTSTRAP_PREMIGRATE_BACKUP=true` fails closed until Phase 4B), migrates,
+  creates the bootstrap admin only when zero users exist; `entrypoint.sh` runs
+  preflight -> bootstrap -> `check --tag production --fail-level ERROR` -> exec,
+  honours `RUN_BOOTSTRAP=true` only for `backend`/`app` (workers/beat/importer
+  log+ignore it and still run their checks), resolves generated key for all
+  roles; healthcheck path matches health views.
+- [x] **3B.3 bootstrap admin generated credentials (S32):** unique
+  `owner-<hex>@bootstrap.invalid` unless `BOOTSTRAP_ADMIN_EMAIL`; display name
+  override; generated valid password unless operator
+  `BOOTSTRAP_ADMIN_PASSWORD_FILE` (0600, validated); atomic `O_CREAT|O_EXCL`
+  0600 credentials JSON under 0700 dir at
+  `/data/secrets/bootstrap/admin-credentials.txt` (never logged/overwritten/
+  committed), idempotent when users exist; `SecurityEvent`
+  `bootstrap_admin_created` (not `AuditEvent`); no HTTP setup endpoint;
+  migration `accounts/0003` `User.must_change_password`, `accounts/0004`
+  event-type choices; `MeSerializer` exposes read-only
+  `must_change_password`; `PasswordChangeRequiredMiddleware` returns 403
+  `password_change_required` for everything except `GET /auth/me/`,
+  `POST /auth/password/change/`, `POST /auth/logout/`, `POST
+  /auth/sessions/revoke-all/`, public auth endpoints, health live/ready in
+  both slash and no-slash forms, and public invitation preview/accept
+  endpoints, and short-circuited 401/403 responses validate or generate the
+  request id and set `X-Request-ID`;
+  `change_password` clears the flag, bumps session epoch and records
+  `password_changed` in one transaction, then consumes only that admin's
+  matching credentials file; `set_password` clears flag/consumes file.
+- [x] **3B.4 frontend forced change:** `/change-password` route + form (zod
+  current/new/confirm, 12-char min, API envelope errors, throttle message),
+  `AuthGuard` normalizes trailing slashes (next `trailingSlash: true` fix found
+  by e2e) and redirects/hides app shell while flag true, login and MFA forms
+  redirect there; success invalidates `me` and redirects to validated `next`.
+- [x] **3B.5 local mode/origins/check-production (S34):** `ALLOW_INSECURE_HTTP`
+  explicit + warning, production cookie/HSTS settings follow it;
+  `TRUSTED_ORIGINS` requires scheme and maps to `CSRF_TRUSTED_ORIGINS`; E004/
+  E007/E008/E009 accept http only in explicit insecure mode; E013 loopback
+  guard retained; production hosts never wildcard; `make check-production`
+  exercises 0600 `DJANGO_SECRET_KEY_FILE`, explicit local/custom-port insecure
+  mode and ALLOW_INSECURE_HTTP/TRUSTED_ORIGINS/DATA_DIR; Compose-check validates
+  all override combinations.
+- [x] **3B.6 prod-boot verification:** added `scripts/prod_boot.sh` +
+  `make prod-boot` (unique `COMPOSE_PROJECT_NAME`/`-p` per run, refused on
+  collision and used on cleanup so the operator's stack cannot be stopped/
+  recreated; temp workdir under `.prod-boot-*` is gitignored and removed on
+  every exit path; build images, temp data/postgres with documented ownership,
+  release stack on loopback, health live/ready, generated credentials/key
+  modes, login + forced-change flag, 403 restriction, password change +
+  credential-file consumption, valid upload 202 vs hostile rejection, negative
+  E013, and trusted-proxy assertions: direct untrusted `X-Forwarded-*` ignored
+  with a single throttle bucket, two clients through trusted `frontend`→
+  `backend` CIDRs getting distinct throttle buckets, Traefik overlay chain when
+  the overlay is used) and CI `prod-boot` job on main/schedule/dispatch;
+  `scripts/e2e.sh` seeds a deterministic restricted user;
+  `a-change-password.spec.ts` e2e journey + axe/360 px; unit tests.
+- [x] **Register/checker:** S32–S36 rows added identically to canonical plan
+  §11.2 and `docs/SECURITY.md` (S22/S23 wording amended identically);
+  `scripts/check_register.py` expects S01–S36 and self-tests reject S37/S38 as
+  next unallocated ids; `test_permission_matrix.py` extended with
+  `test_s04_password_change_required_*` over every actor × allowed/blocked
+  route.
+- [x] **Docs:** ADR 0044; README, HANDOVER, DEPLOYMENT, OPERATIONS, TESTING,
+  ARCHITECTURE, API, DATA_MODEL, EXTENDING, BACKUP_AND_RECOVERY, NETWORKING,
+  SECURITY, .env examples, allowlist, BLOCKERS, CHANGELOG, PROGRESS.
+
+### Phase 3 observed gate results (local PostgreSQL via `make test-db-up`; 2026-12-18)
+- `make lint` / `make typecheck` -> exit 0 (ruff check/format clean, 331 files;
+  eslint 0 errors/1 pre-existing warning in `suppliers/hooks.ts`; mypy strict
+  297 files; tsc clean).
+- `make layers` -> `Contracts: 2 kept, 0 broken` (285 files, 685 dependencies;
+  initial run caught `core -> accounts` import in the new bootstrap command,
+  fixed by relocating the command to `apps/accounts/management/commands/`).
+- `make migrations-check` -> `No changes detected`.
+- `make schema-check` -> exit 0 (OpenAPI + generated frontend types already
+  regenerated for `must_change_password`; 10 pre-existing enum warnings, 0
+  errors).
+- `make check-register` -> **36/36 ids mapped, 328 named test occurrences**
+  (S21 7, S23 39, S24 17, S25 44, S26 21, S27 18, S28 3, S29 3, S30 1, S31 4,
+  S32 14, S33 8, S34 5, S35 13, S36 3; the new frontend trailing-slash guard
+  test adds one S04 occurrence).
+- `make check-production` -> exit 0 (production checks accepted for none mode,
+  resolved 0600 key, explicit insecure HTTP mode with logged warning; 13
+  pre-existing deploy warnings, 0 errors); `make compose-check` -> `docker
+  compose config OK`.
+- `make test-infra` -> **45 passed** in 2.58s.
+- `make ci` -> **PASS exit 0**: backend **2015 passed, 2 skipped** in 339.68s
+  (coverage **92.99%** overall ≥85; required paths **98%** ≥95); frontend
+  **26 files / 195 passed** (lines **77.5%** ≥70, branches 74.17%, functions
+  72.14%); layers/schema/compose/register/production/migrations checks clean;
+  security PASS (`allowlist entries=14 matched=14 unused=0 errors=0`;
+  gitleaks 4 findings all allowlisted; measured Trivy image findings
+  198 backend / 194 frontend with 49/48 high-critical covered by the allowlist
+  rows).
+- `make e2e` -> **PASS exit 0**: **21 Playwright tests passed (2.1m)** including
+  the new `a-change-password` forced-change journey (restricted 403, direct
+  navigation redirect, axe desktop + 360 px, change, reload persistence).
+  Two first-attempt failures were fixed properly (trailing-slash pathname
+  normalization in `AuthGuard`; ambiguous `getByLabel("New password")` made
+  `exact: true`).
+- `make release-validate` -> `tag v1.0.0-rc2 accepted`; `make release-dry-run`
+  -> PASS (local buildx unavailable → classic builder fallback; built images,
+  rendered `release-artifacts/compose.yaml`; no push/sign/upload);
+  `test_s35_*` 13 tests cover GHCR login token non-disclosure, build-once
+  digest binding and scan-evidence/pushed-digest match, dry-run-only dispatch
+  with validated version input, cosign fail-closed/identity pinning,
+  behavioral `release.sh verify` JSON parsing (`status=verified` +
+  `by_digest=true` in release mode, clean local skip on `rc=0`, failing
+  cosign fails closed), raw report cleanup.
+- `make prod-boot` -> runtime assertions **BLOCKED in this sandbox**: cannot
+  `chown` temp data dir to `10001:10001` / `70:70` (uid 1000, no passwordless
+  sudo). Script fails closed with the exact manual command; approved deviation
+  in ADR 0044 Decision 7 (static/overlay trusted-proxy assertions covered by
+  the infra/security suites — `make test-infra` 45 passed, `make ci` green;
+  runtime assertions run in the CI `prod-boot` job on a runner with sudo).
+  Recorded in `docs/BLOCKERS.md`; runtime path not claimed verified locally.
+- `make release-scan` -> not run locally because Trivy in this sandbox cannot
+  reach `/var/run/docker.sock`; measured earlier with `docker save` +
+  `trivy image --input` (0 critical, 13 unique high, allowlist matches).
+- Not observed / not claimed: GitHub CI and the GitHub release workflow (no
+  commit/tag/push per instruction), real GHCR push/cosign signing, live
+  `prod-boot` run.
+
+### Phase 3 §0.6 self-review checklist
+- [x] No new HTTP endpoint; bootstrap is a CLI command and there is no setup
+  endpoint. Forced-change middleware denies every non-allowlisted API route
+  with 403 `password_change_required`; permission matrix extended across all
+  actors (owner/editor/builder/viewer/anonymous/non-member/revoked/expired) for
+  allowed vs blocked endpoints; existing project scoping/capability/redaction
+  rules untouched.
+- [x] Multi-record writes are atomic: bootstrap admin creation + SecurityEvent
+  in one transaction (credentials file rolled back/unlinked on failure);
+  password change update + SecurityEvent in one transaction, credentials file
+  unlinked only after commit and only when the email matches. SecurityEvent (not
+  AuditEvent) is used because there is no project id; audit rows are untouched.
+- [x] No secrets/PII in logs, tests, docs or fixtures: generated credentials
+  never printed; file modes enforced; secret resolution errors name only
+  variable+path; gitleaks passes; `.env` examples contain placeholders only.
+- [x] `makemigrations --check` clean; migrations `accounts/0003`/`0004` apply
+  cleanly (additive defaulted field/choices).
+- [x] OpenAPI and generated frontend types regenerated (`make schema`) and
+  `make schema-check` clean.
+- [x] New UI `/change-password` keyboard-operable, 360 px safe, axe zero
+  violations in e2e; login/MFA/AuthGuard redirect and never render app shell
+  while restricted.
+- [x] Docs updated: ADR 0044, SECURITY (register + Phase 3 notes), plan §11.2,
+  allowlist, README, HANDOVER, DEPLOYMENT, OPERATIONS, TESTING, ARCHITECTURE,
+  API, DATA_MODEL, EXTENDING, BACKUP_AND_RECOVERY, NETWORKING, BLOCKERS,
+  CHANGELOG, PROGRESS.
+- [x] Security-review fix pass (8 blocking items): GHCR login token never
+  printed; build-once digest binding with scan evidence verified against
+  pushed digests; tag validation in every entry point and dry-run-only
+  dispatch; cosign fail-closed with pinned identity/issuer and `release.sh
+  verify` parsing `release.py` JSON (`status=verified` + `by_digest=true` in
+  release mode, clean local skip on `rc=0`, malformed/unverified results fail
+  closed); env examples allow `backend`/`localhost` with a validating test;
+  prod-boot unique compose project/cleanup/gitignored workdir; trusted-proxy
+  spoof/throttle/Traefik assertions (runtime blocked locally by chown,
+  approved deviation in ADR 0044 Decision 7); raw report dirs trap-cleaned
+  and only sanitized artifacts uploaded. S35 tests extended from 4 to 13.
+- [x] Middleware/request-id cleanup: forced-change allowlist covers health
+  slash and no-slash forms and public invitation preview/accept; short-
+  circuited 401/403 validate/generate the request id and set `X-Request-ID`
+  (permission-matrix tests added); stale docs/comments (`README.md`,
+  `docs/TESTING.md`, `backend/config/checks.py`, `.roo/skills`) and
+  `scripts/e2e.sh` trailing whitespace corrected.
+- [x] No gate/test/coverage/security check weakened (stale Compose test
+  assertions were updated to the new single-port/bind/importer design while
+  preserving stricter invariants; two e2e/unit bugs fixed in product code).
+- [x] No commit, tag or push performed (orchestrator review/commit remains);
+  no legacy tag touched.

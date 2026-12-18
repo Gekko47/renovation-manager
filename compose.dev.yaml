@@ -1,9 +1,16 @@
 # Dev override: localhost-only ports, source mounts, Mailpit (plan 12.1).
+# Layer with: docker compose -f compose.yaml -f compose.build.yaml -f compose.dev.yaml
+# Dev/test use named volumes for /data and postgres data so local runs need no
+# host chown; the release compose.yaml keeps the operator-owned bind mounts.
 services:
   db:
     # Host port 5433: 5432 is commonly taken by a host PostgreSQL (verified on
     # the Phase 0 dev host). Container-internal port stays 5432 (DATABASE_URLs).
     ports: ["127.0.0.1:5433:5432"]
+    volumes:
+      - type: volume
+        source: dev-pgdata
+        target: /var/lib/postgresql/data
   redis:
     ports: ["127.0.0.1:6379:6379"]
   backend:
@@ -18,9 +25,14 @@ services:
       EMAIL_HOST: mailpit
       EMAIL_PORT: "1025"
     volumes:
-      - ./backend:/app
+      - type: bind
+        source: ./backend
+        target: /app
+        bind: { create_host_path: false }
       - /app/.venv
-      - media:/data/media
+      - type: volume
+        source: dev-data
+        target: /data
     read_only: false
   worker:
     environment:
@@ -30,13 +42,18 @@ services:
       REDIS_URL: redis://redis:6379/0
       SCAN_BACKEND: eicar_stub
     volumes:
-      - ./backend:/app
+      - type: bind
+        source: ./backend
+        target: /app
+        bind: { create_host_path: false }
       - /app/.venv
-      - media:/data/media
+      - type: volume
+        source: dev-data
+        target: /data
     read_only: false
-  worker-imports:
+  importer:
     # Dev override only; base profile `imports`, queue `imports` and
-    # private+egress networks are inherited. No media volume (least privilege).
+    # private+egress networks are inherited. No /data or media volume.
     environment:
       APP_ENV: development
       DJANGO_SETTINGS_MODULE: config.settings.development
@@ -44,7 +61,10 @@ services:
       REDIS_URL: redis://redis:6379/0
       SCAN_BACKEND: eicar_stub
     volumes:
-      - ./backend:/app
+      - type: bind
+        source: ./backend
+        target: /app
+        bind: { create_host_path: false }
       - /app/.venv
     read_only: false
   beat:
@@ -54,28 +74,47 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-app}
       REDIS_URL: redis://redis:6379/0
       SCAN_BACKEND: eicar_stub
-    volumes: ["./backend:/app", "/app/.venv"]
+    volumes:
+      - type: bind
+        source: ./backend
+        target: /app
+        bind: { create_host_path: false }
+      - /app/.venv
+      - type: volume
+        source: dev-data
+        target: /data
     read_only: false
   frontend:
-    build: { context: ./frontend, target: dev }
+    build:
+      target: dev
     # Dev only: match host dev uid so bind-mounted source (next-env.d.ts,
     # .next) is writable; adjust locally if your uid differs. Prod stays 10001.
     user: "1000:1000"
-    ports: ["127.0.0.1:3000:3000"]
+    ports: !override ["127.0.0.1:3000:3000"]
     environment:
       BACKEND_INTERNAL_URL: http://backend:8000
       PUBLIC_APP_URL: http://localhost:3000
-    volumes: ["./frontend:/app", "/app/node_modules", "/app/.next"]
+    volumes:
+      - type: bind
+        source: ./frontend
+        target: /app
+        bind: { create_host_path: false }
+      - /app/node_modules
+      - /app/.next
     read_only: false
     command: ["npm", "run", "dev"]
   mailpit:
-    image: axllent/mailpit:v1.27.1
+    image: axllent/mailpit:v1.27.1@sha256:986b14ff7b253e62883ea19fd3112806f116e5e2f221e03f12fb81c7312ff532
     ports: ["127.0.0.1:8025:8025", "127.0.0.1:1025:1025"]
     networks: [private]
 
+volumes:
+  dev-data:
+  dev-pgdata:
+
 # Dev only: published localhost ports do not bind while the sole network is
 # internal:true (verified Phase 0: PortBindings set but NetworkSettings.Ports
-# null, no host listeners). Base compose.yaml stays internal:true.
+# null, no host listeners). Release compose.yaml keeps internal:true.
 networks:
   private:
     internal: false

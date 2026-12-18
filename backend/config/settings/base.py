@@ -5,27 +5,56 @@ from pathlib import Path
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 
-from config.env import env_bool, env_int, env_list, env_str
+from config.env import env_bool, env_int, env_list, env_str, resolve_secret
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
+APP_VERSION = env_str("APP_VERSION", "v1.0.0-rc2")
 APP_ENV = env_str("APP_ENV", "development")
 # Production services declare their role so S23 can require the media marker
 # only for services that mount the media volume. Default backend (fail closed).
+# Phase 3A (ADR 0044): `importer` replaces `worker-imports`; `app` is a
+# recognised media-using role (never exempt).
 APP_SERVICE_ROLE = env_str("APP_SERVICE_ROLE", "backend")
 DEBUG = env_bool("DEBUG", False)
-SECRET_KEY = env_str(
-    "DJANGO_SECRET_KEY", "dev-only-change-me-placeholder-not-for-production-0000000000"
-)
+# ADR 0044: secret key resolves from DJANGO_SECRET_KEY, else a validated
+# DJANGO_SECRET_KEY_FILE (missing/empty/unreadable/insecure fails closed), else
+# the entrypoint preflight generates /data/secrets/secret_key (0600). The
+# development placeholder stays only for non-production startup; E002 rejects
+# weak/missing/placeholder keys in production.
+_resolved_secret_key = resolve_secret("DJANGO_SECRET_KEY", "DJANGO_SECRET_KEY_FILE")
+IMPORTER_SECRET_KEY = resolve_secret("IMPORTER_SECRET_KEY", "IMPORTER_SECRET_KEY_FILE") or ""
+if _resolved_secret_key is None and APP_SERVICE_ROLE == "importer" and IMPORTER_SECRET_KEY:
+    _resolved_secret_key = IMPORTER_SECRET_KEY
+SECRET_KEY = _resolved_secret_key or "dev-only-change-me-placeholder-not-for-production-0000000000"
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,backend")
 PUBLIC_APP_URL = env_str("PUBLIC_APP_URL", "http://localhost:3000")
-CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS") or [PUBLIC_APP_URL]
+# ADR 0044 (3B.7): ALLOW_INSECURE_HTTP is explicit and noisy; TRUSTED_ORIGINS
+# requires a scheme and maps to CSRF_TRUSTED_ORIGINS.
+ALLOW_INSECURE_HTTP = env_bool("ALLOW_INSECURE_HTTP", False)
+TRUSTED_ORIGINS = env_list("TRUSTED_ORIGINS")
+CSRF_TRUSTED_ORIGINS = env_list("CSRF_TRUSTED_ORIGINS") or list(TRUSTED_ORIGINS) or [PUBLIC_APP_URL]
 # ADR 0041 decisions 3/5, ADR 0043: one approved web/app port (default loopback)
 # and an explicit trusted-proxy CIDR model. Empty CIDRs = trust no peer.
 APP_BIND = env_str("APP_BIND", "127.0.0.1")
 APP_PORT = env_int("APP_PORT", 8080)
 ALLOW_DIRECT_EXPOSURE = env_bool("ALLOW_DIRECT_EXPOSURE", False)
 TRUSTED_PROXY_CIDRS = env_list("TRUSTED_PROXY_CIDRS")
+
+# ADR 0044 (3B): bootstrap data/secrets layout and one-time admin credentials.
+DATA_DIR = env_str("DATA_DIR", "/data")
+BOOTSTRAP_ADMIN_EMAIL = env_str("BOOTSTRAP_ADMIN_EMAIL", "")
+BOOTSTRAP_ADMIN_DISPLAY_NAME = env_str("BOOTSTRAP_ADMIN_DISPLAY_NAME", "")
+BOOTSTRAP_ADMIN_PASSWORD_FILE = env_str("BOOTSTRAP_ADMIN_PASSWORD_FILE", "")
+BOOTSTRAP_ADMIN_CREDENTIALS_FILE = env_str(
+    "BOOTSTRAP_ADMIN_CREDENTIALS_FILE",
+    str(Path(DATA_DIR) / "secrets" / "bootstrap" / "admin-credentials.txt"),
+)
+# Phase 3B default false (bundle command lands in Phase 4B); explicit true
+# fails closed until the pre-migration backup hook exists.
+BOOTSTRAP_PREMIGRATE_BACKUP = env_bool("BOOTSTRAP_PREMIGRATE_BACKUP", False)
+BOOTSTRAP_DB_WAIT_SECONDS = env_int("BOOTSTRAP_DB_WAIT_SECONDS", 60)
+BOOTSTRAP_DB_WAIT_INTERVAL = env_int("BOOTSTRAP_DB_WAIT_INTERVAL", 2)
 
 INSTALLED_APPS = [
     "django.contrib.contenttypes",
@@ -72,6 +101,7 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "apps.accounts.middleware.SessionTimeoutMiddleware",
+    "apps.accounts.middleware.PasswordChangeRequiredMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "apps.core.middleware.RequestIdMiddleware",
     "apps.core.middleware.SecurityHeadersMiddleware",
@@ -220,14 +250,14 @@ REST_FRAMEWORK = {
 SPECTACULAR_SETTINGS = {
     "TITLE": "Renovation Manager API",
     "DESCRIPTION": (
-        "Renovation Manager API v1 (release candidate 1.0.0-rc1): health, "
+        "Renovation Manager API v1 (release candidate 1.0.0-rc2): health, "
         "accounts/authentication, projects/members/invitations/audit, "
         "rooms/categories/requirements/dashboard, media/documents, "
         "suppliers/branches/visits, product options/offers/prices, decisions/"
         "comments, purchasing/deliveries, budgets, schedule revisions/exports "
         "and optional SSRF-safe URL import."
     ),
-    "VERSION": "1.0.0-rc1",
+    "VERSION": "1.0.0-rc2",
     "SERVE_INCLUDE_SCHEMA": False,
 }
 

@@ -1,19 +1,34 @@
 # CI/e2e override (plan 12.1): seeded data hook + stub scanner.
+# Layer with: docker compose -f compose.yaml [-f compose.build.yaml] -f compose.test.yaml
 # PostgreSQL-only test settings (ADR 0041 decision 4): DATABASE_URL is inherited
 # from compose.yaml as postgres://...@db:5432/...; config.settings.test fails
-# closed without a PostgreSQL URL.
+# closed without a PostgreSQL URL. Named volumes replace the release host binds
+# so test/e2e stacks need no host directory ownership.
 services:
+  db:
+    volumes:
+      - type: volume
+        source: test-pgdata
+        target: /var/lib/postgresql/data
   backend:
     environment:
       APP_ENV: test
       DJANGO_SETTINGS_MODULE: config.settings.test
       SCAN_BACKEND: eicar_stub
+    volumes:
+      - type: volume
+        source: test-data
+        target: /data
   worker:
     environment:
       APP_ENV: test
       DJANGO_SETTINGS_MODULE: config.settings.test
       SCAN_BACKEND: eicar_stub
-  worker-imports:
+    volumes:
+      - type: volume
+        source: test-data
+        target: /data
+  importer:
     environment:
       APP_ENV: test
       DJANGO_SETTINGS_MODULE: config.settings.test
@@ -23,6 +38,14 @@ services:
       APP_ENV: test
       DJANGO_SETTINGS_MODULE: config.settings.test
       SCAN_BACKEND: eicar_stub
+    volumes:
+      - type: volume
+        source: test-data
+        target: /data
   frontend:
     environment:
       BACKEND_INTERNAL_URL: http://backend:8000
+
+volumes:
+  test-data:
+  test-pgdata:

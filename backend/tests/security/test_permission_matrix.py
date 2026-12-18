@@ -5,6 +5,7 @@ Extend EXPECTED_TEMPLATES + CASES every phase.
 """
 
 import re
+import time
 from typing import Any
 
 import pytest
@@ -13,7 +14,8 @@ from django.core.files.base import ContentFile
 from django.urls import get_resolver
 from django.utils import timezone
 
-from apps.accounts.tests.helpers import csrf_token, post
+from apps.accounts.models import User
+from apps.accounts.tests.helpers import NEW_PASSWORD, PASSWORD, csrf_token, post
 from apps.audit.models import AuditEvent
 from apps.budgets.models import BudgetAllocation
 from apps.budgets.views import BudgetAllocationViewSet, BudgetViewSet
@@ -3026,6 +3028,166 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
     if route_key == "import_detail":
         return client.get(f"/api/v1/projects/{pid}/imports/{scenario['import_job'].id}/")
     raise AssertionError(route_key)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "actor_kind",
+    ["owner", "editor", "builder", "viewer", "nonmember", "revoked", "expired"],
+)
+def test_s04_password_change_required_restricts_actor_to_allowed_endpoints(
+    actor_kind: str,
+) -> None:
+    method_by_key = {key: method for key, method, _expected in CASES}
+    scenario = _scenario(f"pw-{actor_kind}")
+    actor = scenario["actors"][actor_kind]
+    User.objects.filter(id=actor.id).update(must_change_password=True)
+    client = _client_for(scenario, actor_kind)
+
+    # Allowed endpoints behave normally (no 403 password_change_required).
+    me = client.get("/api/v1/auth/me/")
+    assert me.status_code == 200
+    assert me.json()["must_change_password"] is True
+    assert client.get("/api/v1/auth/csrf/").status_code == 204
+    wrong = post(
+        client,
+        "/api/v1/auth/password/change/",
+        {"current_password": "wrong-password", "new_password": NEW_PASSWORD},
+    )
+    assert wrong.status_code == 400
+    assert wrong.json()["error"]["code"] == "validation_error"
+
+    # Every other project/invitation route returns the 403 envelope and no data.
+    for route_key, method in method_by_key.items():
+        response = _call(scenario, route_key, method, client)
+        assert response.status_code == 403, (actor_kind, route_key, response.status_code)
+        body = response.json()
+        assert set(body) == {"error"}, (actor_kind, route_key)
+        assert body["error"]["code"] == "password_change_required", (actor_kind, route_key)
+        assert body["error"]["details"] == {}
+        assert "results" not in body
+        # Never leak project/media/audit payload fields in the blocked response.
+        assert not ({"name", "label", "storage_key", "project", "items"} & set(body))
+
+    # Change lifts the restriction immediately and persists; other actors are
+    # unaffected (owner of the same scenario remains a normal member).
+    changed = post(
+        client,
+        "/api/v1/auth/password/change/",
+        {"current_password": PASSWORD, "new_password": NEW_PASSWORD},
+    )
+    assert changed.status_code == 204
+    assert client.get("/api/v1/auth/me/").json()["must_change_password"] is False
+    # Some blocked route setup mutates rows before the request is rejected
+    # (e.g. project_restore marks archived); keep the project readable for the
+    # post-change assertion.
+    Project.objects.filter(id=scenario["project"].id).update(status="active")
+    after = _call(scenario, "project_detail", "GET", client)
+    assert after.status_code != 403
+    if actor_kind in {"owner", "editor", "builder", "viewer"}:
+        assert after.status_code == 200
+    else:
+        assert after.status_code == 404
+    # For non-owner actors the owner's session is untouched; when the owner
+    # itself changed its password the epoch intentionally invalidated the
+    # owner's older sessions.
+    if actor_kind != "owner":
+        owner_client = client_for(scenario["owner"])
+        assert owner_client.get(f"/api/v1/projects/{scenario['project'].id}/").status_code == 200
+
+
+@pytest.mark.django_db
+def test_s04_password_change_required_anonymous_and_public_unchanged() -> None:
+    client = anon_client()
+    assert client.get("/api/v1/projects/").status_code == 401
+    blocked = client.get("/api/v1/projects/")
+    assert blocked.json()["error"]["code"] == "unauthenticated"
+    assert client.get("/api/v1/auth/csrf/").status_code == 204
+    wrong = post(client, "/api/v1/auth/login/", {"email": "nobody@example.com", "password": "bad"})
+    assert wrong.status_code in (401, 400)
+    assert wrong.json()["error"]["code"] != "password_change_required"
+
+
+@pytest.mark.django_db
+def test_s04_password_change_required_keeps_health_and_invitation_public() -> None:
+    scenario = _scenario("pw-public")
+    actor = scenario["actors"]["owner"]
+    User.objects.filter(id=actor.id).update(must_change_password=True)
+    client = _client_for(scenario, "owner")
+
+    for path in (
+        "/api/v1/health/live",
+        "/api/v1/health/live/",
+        "/api/v1/health/ready",
+        "/api/v1/health/ready/",
+        "/api/v1/invitations/some-invite-token/",
+    ):
+        response = client.get(path)
+        assert response.status_code != 403, path
+        body = response.json()
+        assert isinstance(body, dict), path
+        assert body.get("error", {}).get("code") != "password_change_required", path
+        assert response["X-Request-ID"], path
+
+    accept = post(client, "/api/v1/invitations/some-invite-token/accept/", {})
+    assert accept.status_code != 403
+    accept_body = accept.json()
+    assert isinstance(accept_body, dict)
+    assert accept_body.get("error", {}).get("code") != "password_change_required"
+
+
+_UUID_REQUEST_ID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+)
+
+
+@pytest.mark.django_db
+def test_s04_short_circuit_403_validates_request_id() -> None:
+    restricted = _scenario("reqid-restricted")
+    restricted_actor = restricted["actors"]["owner"]
+    User.objects.filter(id=restricted_actor.id).update(must_change_password=True)
+    client = _client_for(restricted, "owner")
+
+    bad = client.get("/api/v1/projects/", HTTP_X_REQUEST_ID="bad id/with space")
+    assert bad.status_code == 403
+    bad_body = bad.json()
+    assert bad_body["error"]["code"] == "password_change_required"
+    assert bad_body["error"]["request_id"] == bad["X-Request-ID"]
+    assert _UUID_REQUEST_ID_RE.match(bad_body["error"]["request_id"])
+
+    good = client.get("/api/v1/projects/", HTTP_X_REQUEST_ID="test-req-456")
+    assert good.status_code == 403
+    good_body = good.json()
+    assert good_body["error"]["request_id"] == "test-req-456"
+    assert good["X-Request-ID"] == "test-req-456"
+
+
+@pytest.mark.django_db
+def test_s04_short_circuit_401_validates_request_id() -> None:
+    expired = _scenario("reqid-expired")
+    expired_client = _client_for(expired, "owner")
+    session = expired_client.session
+    session["last_activity"] = int(time.time()) - 13 * 3600
+    session.save()
+    timed_out = expired_client.get("/api/v1/auth/me/", HTTP_X_REQUEST_ID="bad id/with space")
+    assert timed_out.status_code == 401
+    timed_out_body = timed_out.json()
+    assert timed_out_body["error"]["code"] == "unauthenticated"
+    assert timed_out_body["error"]["request_id"] == timed_out["X-Request-ID"]
+    assert _UUID_REQUEST_ID_RE.match(timed_out_body["error"]["request_id"])
+
+
+@pytest.mark.django_db
+def test_s04_short_circuit_401_preserves_valid_request_id() -> None:
+    expired = _scenario("reqid-expired-valid")
+    expired_client = _client_for(expired, "owner")
+    session = expired_client.session
+    session["last_activity"] = int(time.time()) - 13 * 3600
+    session.save()
+    timed_out = expired_client.get("/api/v1/auth/me/", HTTP_X_REQUEST_ID="test-req-789")
+    assert timed_out.status_code == 401
+    assert timed_out.json()["error"]["request_id"] == "test-req-789"
+    assert timed_out["X-Request-ID"] == "test-req-789"
 
 
 @pytest.mark.django_db

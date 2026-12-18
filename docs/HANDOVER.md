@@ -346,3 +346,27 @@ in `docs/PROGRESS.md`.
   does not source `.env` or route through Compose; against a Compose dev stack use
   `docker compose ... exec backend python manage.py seed_demo` (as shown in README/DEPLOYMENT)
   or export the dev-stack environment first.
+
+## Consolidation Phase 3 operator steps (release `v1.0.0-rc2`)
+
+- Run the documented one-time `mkdir -p` + `chown 10001:10001 "${DATA_LOCATION:-./data}"`
+  and `chown 70:70 "${DB_DATA_LOCATION:-./postgres}"` before the first start;
+  Compose uses `create_host_path: false` and fails clearly if skipped.
+- First boot generates `/data/secrets/secret_key` (0600) and one-time bootstrap
+  admin credentials at `/data/secrets/bootstrap/admin-credentials.txt`
+  (0700/0600). Read them once with `docker compose exec backend cat
+  /data/secrets/bootstrap/admin-credentials.txt`, sign in and complete the forced
+  password change; the file is then removed. Never commit the file or paste
+  credentials into tickets. If you supply `DJANGO_SECRET_KEY` from an external
+  secret store instead of the generated file it must be backed up separately (Phase 4
+  in-container bundles include only the generated `/data/secrets/secret_key`).
+- Set `TRUSTED_PROXY_CIDRS` per hop: `BACKEND_TRUSTED_PROXY_CIDRS` must match
+  your pinned internal frontend subnet; for the Traefik overlay set
+  `TRAEFIK_TRUSTED_PROXY_CIDRS` to your proxy network CIDR (never `0.0.0.0/0`
+  or `::/0`). The default single published port is loopback-only; a non-loopback
+  `APP_BIND` requires explicit `ALLOW_DIRECT_EXPOSURE=true` (core.E013).
+- Local/LAN/SSH-tunnel plain HTTP requires explicit `ALLOW_INSECURE_HTTP=true`
+  and a noisy startup warning; set `TRUSTED_ORIGINS` with schemes and never
+  wildcard hosts. Publish release tags only through `.github/workflows/release.yml`
+  (it excludes legacy `phase-15` and `v1.0.0-rc1`); run the `prod-boot` job and
+  the operator host checks before announcing a release.

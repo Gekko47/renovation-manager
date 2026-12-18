@@ -31,7 +31,7 @@ Plan: §4.4 schedule revisions, §9 exports/reports, §11 S17–S19/S25/S26, Pha
 
 - `FEATURE_URL_IMPORT`/`URL_IMPORT_ENABLED` default **false**; nothing in Phases 0–13 fetches
   URLs (`product_url` is stored/shown only, `rel="noopener noreferrer"`). Separate
-  `worker-imports` service (Compose profile `imports`), queue `imports`, 20/hour/user throttle.
+  `importer` service (Compose profile `imports`), queue `imports`, 20/hour/user throttle.
 - `safe_http.py` rules are absolute: http(s) + ports 80/443 only; validate **inside the
   socket-creation hook** (connect to exactly the validated IP — no check-then-connect/DNS
   rebinding window); reject any non-global address (loopback/private/link-local/multicast/

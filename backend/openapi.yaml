@@ -1,8 +1,8 @@
 openapi: 3.0.3
 info:
   title: Renovation Manager API
-  version: 1.0.0-rc1
-  description: 'Renovation Manager API v1 (release candidate 1.0.0-rc1): health, accounts/authentication,
+  version: 1.0.0-rc2
+  description: 'Renovation Manager API v1 (release candidate 1.0.0-rc2): health, accounts/authentication,
     projects/members/invitations/audit, rooms/categories/requirements/dashboard, media/documents,
     suppliers/branches/visits, product options/offers/prices, decisions/comments,
     purchasing/deliveries, budgets, schedule revisions/exports and optional SSRF-safe
@@ -5882,6 +5882,9 @@ components:
           type: boolean
         mfa_enabled:
           type: boolean
+        must_change_password:
+          type: boolean
+          readOnly: true
         features:
           type: object
           additionalProperties:
@@ -5893,6 +5896,7 @@ components:
       - features
       - id
       - mfa_enabled
+      - must_change_password
     MediaAsset:
       type: object
       properties:

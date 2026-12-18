@@ -22,6 +22,7 @@ class MeSerializer(serializers.Serializer[Any]):
     display_name = serializers.CharField()
     can_create_projects = serializers.BooleanField()
     mfa_enabled = serializers.BooleanField()
+    must_change_password = serializers.BooleanField(read_only=True)
     features = serializers.DictField(child=serializers.BooleanField(), allow_empty=True)
 
 

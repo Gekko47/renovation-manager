@@ -1,15 +1,17 @@
-# EXAMPLE ONLY — operator-supplied media bind mount (plan 12.1).
-# create_host_path: false — app fails closed if the mount is absent.
+# EXAMPLE ONLY — operator-supplied data/media bind mount (plan 12.1, ADR 0041).
+# The release compose.yaml already binds ${DATA_LOCATION:-./data}:/data with
+# create_host_path: false; this example overrides that target with an
+# operator-managed host path (local disk only, no SMB/NFS; owned 10001:10001).
 services:
   backend:
     volumes:
       - type: bind
         source: ${MEDIA_HOST_PATH:?set MEDIA_HOST_PATH}
-        target: /data/media
+        target: /data
         bind: { create_host_path: false }
   worker:
     volumes:
       - type: bind
         source: ${MEDIA_HOST_PATH:?set MEDIA_HOST_PATH}
-        target: /data/media
+        target: /data
         bind: { create_host_path: false }

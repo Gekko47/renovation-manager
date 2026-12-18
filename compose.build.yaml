@@ -1,0 +1,13 @@
+# Build contexts (Phase 3A): the release compose.yaml is image-only. Dev,
+# test, e2e and CI layer this file to build the services locally.
+services:
+  backend:
+    build: { context: ./backend }
+  worker:
+    build: { context: ./backend }
+  importer:
+    build: { context: ./backend }
+  beat:
+    build: { context: ./backend }
+  frontend:
+    build: { context: ./frontend }

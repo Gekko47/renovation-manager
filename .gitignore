@@ -36,6 +36,7 @@ frontend/coverage/
 
 # Security scanner reports, normalized findings and CycloneDX SBOMs (ADR 0032)
 security-reports/
+/release-artifacts/
 
 # Local tools (provisioned toolchain, see docs/PROGRESS.md)
 .tools/
@@ -52,6 +53,13 @@ backups/
 /media/
 backend/media/
 *.dump
+# Phase 3A (ADR 0044): local data (media, backups, generated secrets/bootstrap
+# credentials) and PostgreSQL bind-mount data must never be committed.
+/data/
+/postgres/
+# `make prod-boot` isolated workdir (temp data, generated secret key and
+# bootstrap credentials); cleaned on exit but ignored if a run is interrupted.
+/.prod-boot-*/
 
 # OS / editors
 .DS_Store

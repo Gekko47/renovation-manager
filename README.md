@@ -103,7 +103,7 @@ decimal arithmetic, and people outside the household see only what the owner exp
 
 ### Optional product URL import (off by default)
 - `FEATURE_URL_IMPORT=false` by default. When enabled, a suggestion-only import that never
-  overwrites saved fields automatically and runs in a separate `worker-imports` queue/profile.
+  overwrites saved fields automatically and runs in a separate `importer` queue/profile.
 - Uses an SSRF-safe HTTP client that rejects loopback, private, link-local, metadata and
   reserved destinations, revalidates redirects and enforces explicit size and time limits.
 
@@ -144,7 +144,7 @@ Run `make doctor` (or `make preflight`) to confirm the toolchain.
 ### Run the development stack
 
 ```sh
-make setup     # check tools, copy .env.example to .env if absent, frozen uv sync, npm ci
+make setup     # check tools, copy .env.dev.example to .env if absent, frozen uv sync, npm ci
 make up        # Compose dev stack: http://localhost:3000/
 ```
 
@@ -349,14 +349,14 @@ services:
       start_period: 15s
 
 
-  worker-imports:
+  importer:
     <<: *app-hardening
     build: { context: ./backend }
     user: "10001:10001"
     command: ["celery", "-A", "config", "worker", "-Q", "imports", "--loglevel=INFO"]
     environment:
       <<: *backend-env
-      APP_SERVICE_ROLE: worker-imports
+      APP_SERVICE_ROLE: importer
     profiles: ["imports"]
     networks: [private, egress]
     depends_on:
@@ -366,7 +366,7 @@ services:
 networks:
   private:
     internal: true
-  egress: {}          # non-internal; only the optional worker-imports service uses it
+  egress: {}          # non-internal; only the optional importer service uses it
   proxy:
     external: true    # pre-created and managed by the operator's reverse proxy
 
@@ -386,7 +386,7 @@ volumes:
 | `beat` | default | Celery beat scheduler for periodic cleanup/expiry tasks | `private` |
 | `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`) | `private`; `pgdata` volume |
 | `redis` | default | Redis 7.4.2 with append-only persistence (broker, cache, throttles) | `private`; `redisdata` volume |
-| `worker-imports` | `imports` | Optional Celery worker for the URL import queue, off by default | `private` + non-internal `egress`; no media volume |
+| `importer` | `imports` | Optional Celery worker for the URL import queue, off by default | `private` + non-internal `egress`; no media volume |
 
 ### Adapting the sample
 
@@ -421,7 +421,7 @@ volumes:
 
 - **Optional URL import:** leave `FEATURE_URL_IMPORT=false` and the `imports` profile stopped
   unless you have reviewed egress isolation. To enable, set `FEATURE_URL_IMPORT=true`, start
-  `docker compose --profile imports up -d worker-imports`, and keep explicit
+  `docker compose --profile imports up -d importer`, and keep explicit
   `URL_IMPORT_MAX_BYTES` / `URL_IMPORT_TIMEOUT_SECONDS` values.
 
 For the full deployment guide, operator handover checklist and hardening notes, see
@@ -483,7 +483,7 @@ and `POST /api/v1/invitations/{token}/accept/`. Members and invitations are mana
 
 ### 4. Optional: fetch product suggestions from a URL (when enabled)
 
-With `FEATURE_URL_IMPORT=true` and `worker-imports` running, `POST
+With `FEATURE_URL_IMPORT=true` and `importer` running, `POST
 /api/v1/projects/{pid}/imports/` with `{"url": "https://shop.example.com/item/123"}` returns
 `202` with a pending job. Poll `GET /api/v1/projects/{pid}/imports/{id}/`: the result contains
 untrusted suggestion strings (name, brand, SKU, GTIN, display-only price) that the user may
@@ -504,7 +504,7 @@ flowchart LR
   W --> R
   W --> M
   BT["beat: Celery beat"] --> R
-  WI["worker-imports: Celery -Q imports<br/>profile imports, egress network"] --> DB
+  WI["importer: Celery -Q imports<br/>profile imports, egress network"] --> DB
   WI --> R
   W -. optional SCAN_BACKEND=clamav .-> EXT["external ClamAV daemon (optional; not bundled)"]
 ```
@@ -542,7 +542,9 @@ More detail, including request-flow and extension patterns, is in
 ## Configuration
 
 All configuration is environment variables. Development placeholders are in
-[`.env.example`](.env.example); production placeholders are in
+[`.env.dev.example`](.env.dev.example) (`make setup` copies it to `.env`);
+[`.env.example`](.env.example) is the minimal release template (placeholders only, copied by hand
+for releases and `make prod-boot`); production placeholders are in
 [`deploy/examples/env.production.example`](deploy/examples/env.production.example). Never commit
 `.env`, real secrets, real hostnames or real personal data.
 
@@ -579,7 +581,7 @@ All configuration is environment variables. Development placeholders are in
 | `APP_BIND` / `APP_PORT` | `127.0.0.1` / `8080` | Single approved web/app port (loopback default; added in Phase 3A) |
 | `ALLOW_DIRECT_EXPOSURE` | `false` | Explicit opt-in for non-loopback `APP_BIND` (`core.E013`); forces trust-nothing mode |
 | `TRUSTED_PROXY_CIDRS` | empty | Immediate proxy peer CIDRs trusted for forwarded headers; empty = trust none; never wildcard |
-| `APP_SERVICE_ROLE` | set per service | Set by Compose for each service (`backend`, `worker`, `beat`, `worker-imports`); do not override |
+| `APP_SERVICE_ROLE` | set per service | Set by Compose for each service (`backend`, `worker`, `beat`, `importer`); do not override |
 | `BACKUP_DIR` | `./backups` | Output directory for backup bundles |
 
 Production processes run `manage.py check --tag production` before starting and refuse to run
@@ -653,3 +655,80 @@ scanner setup and allowlist process.
 
 No `LICENSE` file is included in this repository, so no open-source license is granted by
 default. Contact the maintainer before redistributing or reusing the code.
+
+## Consolidation Phase 3 — release deployment, bootstrap admin and secrets
+
+The consolidated release is `v1.0.0-rc2`. `compose.yaml` is the image-only release
+file (build contexts are in `compose.build.yaml`), with exactly one published
+web port on `frontend` at `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}`. `db`,
+`redis`, `backend`, `worker`, `beat` and `importer` publish nothing.
+
+### One-time host directory prep (local disk only — no SMB/NFS)
+
+Compose uses bind mounts with `create_host_path: false`; create the directories
+and set the documented ownership before the first start:
+
+```bash
+mkdir -p "${DATA_LOCATION:-./data}" "${DB_DATA_LOCATION:-./postgres}"
+sudo chown -R 10001:10001 "${DATA_LOCATION:-./data}"
+sudo chown -R 70:70 "${DB_DATA_LOCATION:-./postgres}"
+```
+
+`/data/` and `/postgres/` are gitignored. Bootstrap prints this exact command
+and never auto-chowns. Dev/test/e2e overrides use named volumes and need no
+host ownership.
+
+### Release quick start
+
+```bash
+cp .env.example .env        # minimal release template (placeholders only)
+# edit PUBLIC_APP_URL, DJANGO_ALLOWED_HOSTS, CSRF_TRUSTED_ORIGINS,
+# POSTGRES_PASSWORD and the TRUSTED_PROXY_CIDRS values for your host
+docker compose up -d
+curl -fsS "http://127.0.0.1:8080/api/v1/health/ready"
+```
+
+Local development uses `.env.dev.example` (`make setup` copies it to `.env`) and
+the build overlay: `docker compose -f compose.yaml -f compose.build.yaml -f compose.dev.yaml up --build`.
+
+### Bootstrap admin (unique per deployment — no literal secrets)
+
+On the first production start with zero users, backend `RUN_BOOTSTRAP=true`
+generates the Django secret key (if no `DJANGO_SECRET_KEY`/`DJANGO_SECRET_KEY_FILE`
+is supplied), creates `/data` layout + media marker, applies migrations and
+creates one unique admin:
+
+- `BOOTSTRAP_ADMIN_EMAIL` (optional; default unique `owner-<random>@bootstrap.invalid`)
+- `BOOTSTRAP_ADMIN_DISPLAY_NAME` (optional; default `Owner`)
+- `BOOTSTRAP_ADMIN_PASSWORD_FILE` (optional operator-provided 0600 secret file)
+- `BOOTSTRAP_ADMIN_CREDENTIALS_FILE` (default `/data/secrets/bootstrap/admin-credentials.txt`)
+
+Without an operator password file, the one-time credentials are written
+atomically to that local-only file (directory 0700, file 0600, never logged,
+never overwritten, gitignored). Read them once while the file exists:
+
+```bash
+docker compose exec backend cat /data/secrets/bootstrap/admin-credentials.txt
+```
+
+The first sign-in is forced to `/change-password`; every other API route returns
+403 `password_change_required` until the password change succeeds, which clears
+the flag and removes the credentials file. Literal default passwords are never
+stored in this README or the repository (that would violate the no-secrets rule);
+credentials are always generated per deployment or supplied by the operator.
+
+### Secret key resolution and backup semantics
+
+`DJANGO_SECRET_KEY` wins; otherwise `DJANGO_SECRET_KEY_FILE` (0600, validated,
+missing/empty/unreadable/insecure fails closed); otherwise the backend preflight
+generates `/data/secrets/secret_key` (dir 0700, file 0600) before production
+checks run. Losing the key breaks HMAC email correlation/throttle keys, CSRF and
+signing; Phase 4 in-container backup bundles will include the generated
+`/data/secrets/secret_key`, while an operator-supplied environment/secret-store
+key must be backed up separately. Host `scripts/backup.sh` stays
+non-destructive and excludes the key. `IMPORTER_SECRET_KEY` (or
+`IMPORTER_SECRET_KEY_FILE`) is a separate optional key for the profile-gated
+`importer` service.
+
+`RUN_BOOTSTRAP=true` applies only to `backend`/`app`; workers, beat and importer
+never bootstrap, wait on backend health, and still run their production checks.

@@ -493,3 +493,13 @@ application:
 - **Operator responsibilities:** real ClamAV verification, restore-test execution, offsite
   replication, encryption-key custody, monitoring and incident response are described in
   [`HANDOVER.md`](HANDOVER.md) and [`OPERATIONS.md`](OPERATIONS.md).
+
+## Consolidation Phase 3 secret key location
+
+The backend preflight generates `/data/secrets/secret_key` (dir 0700, file 0600)
+when neither `DJANGO_SECRET_KEY` nor `DJANGO_SECRET_KEY_FILE` is supplied. Phase 4
+in-container backup bundles will include this generated key as a 0600
+manifest-listed entry; an operator-supplied environment/secret-store key is not
+in the bundle and must be backed up separately. Losing the key breaks HMAC email
+correlation/throttle keys, CSRF and signing. Host `scripts/backup.sh` remains
+non-destructive and never includes the secret key.

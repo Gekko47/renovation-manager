@@ -281,3 +281,18 @@ jobs:
           name: backup-restore-artifacts
           path: backups/
           if-no-files-found: warn
+  prod-boot:
+    # Phase 3B release-compose boot verification: bootstrap credentials +
+    # forced password change + health/upload/spoof/E013 checks. Runs on main
+    # pushes, nightly and manual dispatch (like integration) to control cost.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.13.15" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "24.24.0" }
+      - run: make setup
+      - run: make prod-boot

@@ -99,3 +99,30 @@ Rules:
 - Phase 12 adds no app or layer (ADR 0025): external access is an extension of layer 3 `projects` (expiry-noting daily task in `projects/tasks.py`, `Membership.expired_noted_at` dedupe marker, last-owner invariant in `services.py` with project-row locking for concurrent owner changes), the unified S05 sweep in `backend/tests/security/test_s05_full_sweep.py`, and builder-portal navigation/labelling in `features/projects/`. `MembershipSerializer` redacts member identity for external actors and fails closed without a matching member context; `issued_by_name` on shared revisions is shareable document attribution.
 - Phase 13 adds no app, layer or migration (ADR 0026): layer 6 `products` gains `complete_option()` (atomic row lock; requirement-only payload; clears `is_draft`; keeps `candidate`) plus the `complete` POST action and `Post /options/{id}/complete/` URL, and `CompleteOptionSerializer`; layer 4 `media` gains `MediaAssetFilterSet` with a declared `unassigned` method filter that composes the existing `visible_to` queryset (including external visibility, `schedule_export` and deleted exclusions) without importing any higher layer. Frontend adds the thin `/projects/[id]/capture` route composing `CaptureFlow` and `BarcodeField` in `features/products/components/` (native `BarcodeDetector` progressive fallback to lazily-imported `barcode-detector`, camera on tap only, upload retry reusing `uploadAssetXhr`, draft list with Resume), Capture nav gated on `catalog.write`, `Permissions-Policy: camera=(self)` in `src/proxy.ts`, and the "Unassigned only" toggle in the Files library.
 - Phase 14 adds layer 5 sub-layer `imports` (ADR 0027, off by default): standalone `ImportJob` (project FK, no FK to `ProductOption`; `imports` never imports `products`), `safe_http.py` SSRF-safe stdlib client (validation and connect inside the socket-creation hook, pinned validated IP, TLS against the original IDNA hostname, one monotonic 10 s deadline across DNS/connect/non-blocking TLS handshake/send/headers/body), suggestions-only `extraction.py`, fail-closed views (`FEATURE_URL_IMPORT` default false; `catalog.write`; imports throttle 20/hour on POST only), and `worker-imports` (Compose profile `imports`, queue `imports`, private + non-internal `egress` networks, no media volume/ports; default `worker` pinned `-Q celery`). `.importlinter` holds 2 contracts: `phase14-layers` (`imports` sub-layer between `suppliers` and `media`) and `phase14-imports-independence` (`requirements`/`suppliers` same layer must not import `imports`). Frontend: `features/imports/` panel in `OptionForm` with per-field "Use this" (no auto-save/overwrite) and polling that stops on terminal/error.
+
+## Consolidation Phase 3 architecture notes
+
+- Compose is split into an image-only release `compose.yaml`, a build overlay
+  `compose.build.yaml`, a Traefik overlay `compose.traefik.yaml` (`!reset []`
+  port, external proxy network) and dev/test/e2e overlays. The service list is
+  `db`, `redis`, `backend`, `worker`, `importer` (renamed from `worker-imports`,
+  profile `imports`, no `/data` mount), `beat`, `frontend`. Only `frontend`
+  publishes a port (loopback default).
+- Backend startup `backend/entrypoint.sh` -> `apps/core/bootstrap_preflight.py`
+  (stdlib-only key/dirs/marker pre-step) -> `manage.py bootstrap` -> production
+  checks -> service command; `RUN_BOOTSTRAP=true` is honoured only for
+  `backend`/`app`.
+- Accounts adds `User.must_change_password` (`accounts/0003`) and the
+  `bootstrap_admin_created` security event choice (`accounts/0004`), read-only
+  in `MeSerializer`; `PasswordChangeRequiredMiddleware` gates every non-allowed
+  API route with 403 `password_change_required`. Frontend adds
+  `/change-password` and AuthGuard redirect; the shell is never rendered while
+  the flag is set.
+- `config/env.py` provides fail-closed `env_secret`/file resolution (`*_FILE`
+  0600) for `DJANGO_SECRET_KEY`, `IMPORTER_SECRET_KEY` and bootstrap password
+  files; `config/checks.py` adds `importer`/`app` role handling,
+  `ALLOW_INSECURE_HTTP`, `TRUSTED_ORIGINS` and E004/E007/E008/E009/E013.
+- Release pipeline `.github/workflows/release.yml` + Make wrappers +
+  `scripts/release.sh`/`release.py`: pinned actions/tool images, Trivy+allowlist
+  before push, buildx provenance/SBOM, keyless cosign by digest, release assets
+  (compose/env/README) and legacy tag exclusion (`phase-15`, `v1.0.0-rc1`).

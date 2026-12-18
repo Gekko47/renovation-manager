@@ -1,8 +1,16 @@
-# Production-shaped base: NO host ports, hardened, private network (plan 12.1, S22).
-# Services: db, redis, backend, worker, beat, frontend + worker-imports
-# (imports profile, Phase 14, egress network). No bundled ClamAV service
-# (ADR 0041 decision 1 / ADR 0042): SCAN_BACKEND defaults to explicit `none`;
-# an operator may point `clamav` at an external daemon via CLAMAV_HOST.
+# Production release file (Phase 3A, ADR 0041 decisions 3/7, ADR 0044).
+# Image-only: build contexts live in compose.build.yaml (dev/test/e2e/CI).
+# Services: db, redis, backend, worker, importer (imports profile), beat,
+# frontend. Exactly ONE published port on the web entry point (frontend at
+# Phase 3): ${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}. db, redis, backend,
+# worker, beat and importer publish nothing. No bundled ClamAV (ADR 0042).
+#
+# Storage is local disk only (no SMB/NFS). Compose uses long-syntax bind mounts
+# with create_host_path: false; the operator runs the documented one-time prep:
+#   mkdir -p "${DATA_LOCATION:-./data}" "${DB_DATA_LOCATION:-./postgres}"
+#   sudo chown -R 10001:10001 "${DATA_LOCATION:-./data}"
+#   sudo chown -R 70:70 "${DB_DATA_LOCATION:-./postgres}"
+# Bootstrap fails with the exact ownership/chown command and never auto-chowns.
 x-app-hardening: &app-hardening
   read_only: true
   cap_drop: ["ALL"]
@@ -15,10 +23,19 @@ x-app-hardening: &app-hardening
 
 x-backend-env: &backend-env
   APP_ENV: ${APP_ENV:-production}
+  APP_VERSION: ${APP_VERSION:-v1.0.0-rc2}
   DJANGO_SETTINGS_MODULE: config.settings.production
-  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY}
+  # ADR 0044: env wins; else validated DJANGO_SECRET_KEY_FILE; else the
+  # entrypoint preflight generates /data/secrets/secret_key (0600).
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-}
+  DJANGO_SECRET_KEY_FILE: ${DJANGO_SECRET_KEY_FILE:-}
+  IMPORTER_SECRET_KEY: ${IMPORTER_SECRET_KEY:-}
+  IMPORTER_SECRET_KEY_FILE: ${IMPORTER_SECRET_KEY_FILE:-}
   DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-backend}
   PUBLIC_APP_URL: ${PUBLIC_APP_URL:?set PUBLIC_APP_URL}
+  CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-}
+  TRUSTED_ORIGINS: ${TRUSTED_ORIGINS:-}
+  ALLOW_INSECURE_HTTP: ${ALLOW_INSECURE_HTTP:-false}
   # ADR 0041 decisions 3/5, ADR 0043: loopback default; non-loopback bind
   # requires ALLOW_DIRECT_EXPOSURE=true (core.E013) and forces trust-nothing.
   APP_BIND: ${APP_BIND:-127.0.0.1}
@@ -29,6 +46,16 @@ x-backend-env: &backend-env
   DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-app}
   REDIS_URL: redis://redis:6379/0
   MEDIA_ROOT: /data/media
+  DATA_DIR: /data
+  BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+  BOOTSTRAP_ADMIN_DISPLAY_NAME: ${BOOTSTRAP_ADMIN_DISPLAY_NAME:-}
+  BOOTSTRAP_ADMIN_PASSWORD_FILE: ${BOOTSTRAP_ADMIN_PASSWORD_FILE:-}
+  BOOTSTRAP_ADMIN_CREDENTIALS_FILE: ${BOOTSTRAP_ADMIN_CREDENTIALS_FILE:-/data/secrets/bootstrap/admin-credentials.txt}
+  BOOTSTRAP_PREMIGRATE_BACKUP: ${BOOTSTRAP_PREMIGRATE_BACKUP:-false}
+  # RUN_BOOTSTRAP defaults false here; backend overrides to ${RUN_BOOTSTRAP:-true}.
+  # Workers, beat and importer never bootstrap; they wait on backend health and
+  # still run their own production checks.
+  RUN_BOOTSTRAP: "false"
   SCAN_BACKEND: ${SCAN_BACKEND:-none}
   CLAMAV_HOST: ${CLAMAV_HOST:-}
   CLAMAV_PORT: ${CLAMAV_PORT:-3310}
@@ -40,7 +67,7 @@ x-backend-env: &backend-env
 
 services:
   db:
-    image: postgres:17.4-alpine
+    image: postgres:17.4-alpine@sha256:7062a2109c4b51f3c792c7ea01e83ed12ef9a980886e3b3d380a7d2e5f6ce3f5
     # Official image, not our Dockerfile: no runAsUser override is needed.
     # Its entrypoint explicitly supports `--user` (skips root-only chown when
     # uid != 0); the image postgres account is 70:70. cap_drop ALL needs no
@@ -59,7 +86,11 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-app}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-app}
-    volumes: ["pgdata:/var/lib/postgresql/data"]
+    volumes:
+      - type: bind
+        source: ${DB_DATA_LOCATION:-./postgres}
+        target: /var/lib/postgresql/data
+        bind: { create_host_path: false }
     networks: [private]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-app} -d $${POSTGRES_DB:-app}"]
@@ -69,7 +100,7 @@ services:
       start_period: 15s
 
   redis:
-    image: redis:7.4.2-alpine
+    image: redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952
     # Official image, not our Dockerfile: the image /data volume and entrypoint
     # use the redis account 999:1000 (entrypoint only chowns/gosu's when root).
     # Running directly as that user keeps cap_drop ALL with no cap_add; /data
@@ -95,37 +126,50 @@ services:
 
   backend:
     <<: *app-hardening
-    build: { context: ./backend }
+    image: ${BACKEND_IMAGE:-ghcr.io/renovation-manager/renovation-backend}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
     environment:
       <<: *backend-env
       APP_SERVICE_ROLE: backend
-    volumes: ["media:/data/media"]
+      RUN_BOOTSTRAP: ${RUN_BOOTSTRAP:-true}
+      # Direct/dev topology: the immediate peer is the frontend container on the
+      # pinned private subnet; forwarded headers are trusted only from it.
+      TRUSTED_PROXY_CIDRS: ${BACKEND_TRUSTED_PROXY_CIDRS:-172.30.0.0/24}
+    volumes:
+      - type: bind
+        source: ${DATA_LOCATION:-./data}
+        target: /data
+        bind: { create_host_path: false }
     networks: [private]
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/live')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')"]
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 15s
+      start_period: 20s
 
   worker:
     <<: *app-hardening
-    build: { context: ./backend }
+    image: ${BACKEND_IMAGE:-ghcr.io/renovation-manager/renovation-backend}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
     # Pinned to the default queue so it never consumes `imports` tasks.
     command: ["celery", "-A", "config", "worker", "-Q", "celery", "--loglevel=INFO"]
     environment:
       <<: *backend-env
       APP_SERVICE_ROLE: worker
-    volumes: ["media:/data/media"]
+    volumes:
+      - type: bind
+        source: ${DATA_LOCATION:-./data}
+        target: /data
+        bind: { create_host_path: false }
     networks: [private]
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }
+      backend: { condition: service_healthy }
     healthcheck:
       # Celery has no HTTP health endpoint: ping this container's default node
       # (celery@<hostname>) through the broker. Start period/retries cover
@@ -136,22 +180,24 @@ services:
       retries: 3
       start_period: 20s
 
-  worker-imports:
+  importer:
     <<: *app-hardening
-    build: { context: ./backend }
+    image: ${BACKEND_IMAGE:-ghcr.io/renovation-manager/renovation-backend}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
-    # Phase 14 (ADR 0027): optional URL import; own queue, egress network,
-    # least privilege (no media volume, no published ports). S23 role exempts
-    # only the media marker; every other production check still runs.
+    # Phase 14 (ADR 0027) + Phase 3A rename: optional URL import; own queue,
+    # egress network, least privilege (no /data or media mount, no published
+    # ports). S23 role exempts only the media marker; every other production
+    # check still runs. Profile-off rendering never requires IMPORTER_SECRET_KEY.
     command: ["celery", "-A", "config", "worker", "-Q", "imports", "--loglevel=INFO"]
     environment:
       <<: *backend-env
-      APP_SERVICE_ROLE: worker-imports
+      APP_SERVICE_ROLE: importer
     profiles: ["imports"]
     networks: [private, egress]
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }
+      backend: { condition: service_healthy }
     healthcheck:
       # Same Celery ping for the imports-queue worker in its own container.
       test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$$(hostname) --timeout 5"]
@@ -162,7 +208,7 @@ services:
 
   beat:
     <<: *app-hardening
-    build: { context: ./backend }
+    image: ${BACKEND_IMAGE:-ghcr.io/renovation-manager/renovation-backend}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
     # Schedule on tmpfs: rootfs is read-only and /app is not writable by uid 10001.
     # S23 role: beat has no media volume, so only the media marker check is
@@ -171,10 +217,17 @@ services:
     environment:
       <<: *backend-env
       APP_SERVICE_ROLE: beat
+    volumes:
+      - type: bind
+        source: ${DATA_LOCATION:-./data}
+        target: /data
+        read_only: true
+        bind: { create_host_path: false }
     networks: [private]
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }
+      backend: { condition: service_healthy }
     healthcheck:
       # Beat has no remote ping protocol (ADR 0033): verify its persistent
       # schedule file exists on tmpfs; container restart policy covers hangs.
@@ -186,33 +239,44 @@ services:
 
   frontend:
     <<: *app-hardening
-    build: { context: ./frontend }
+    image: ${FRONTEND_IMAGE:-ghcr.io/renovation-manager/renovation-frontend}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
+    # The ONLY published port (S22, ADR 0041 decision 3): loopback default.
+    ports: ["${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:3000"]
     environment:
       BACKEND_INTERNAL_URL: http://backend:8000
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:?set PUBLIC_APP_URL}
       APP_BIND: ${APP_BIND:-127.0.0.1}
       APP_PORT: ${APP_PORT:-8080}
       ALLOW_DIRECT_EXPOSURE: ${ALLOW_DIRECT_EXPOSURE:-false}
+      # Direct/dev edge runs trust-nothing/overwrite mode (the Node hop sends
+      # only fixed same-origin forwarded headers derived from PUBLIC_APP_URL).
+      TRUSTED_PROXY_CIDRS: ${FRONTEND_TRUSTED_PROXY_CIDRS:-}
       UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-26214400}
     networks: [private]
     depends_on:
       backend: { condition: service_healthy }
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/healthz').then(r=>{if(!r.ok)process.exit(1)})"]
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 15s
 
 networks:
+  # Pinned, non-wildcard subnet so TRUSTED_PROXY_CIDRS can trust exactly the
+  # containers in this stack (backend trusts the frontend peer subnet).
   private:
     internal: true
-  # Non-internal network used only by worker-imports, which is profile-gated
+    ipam:
+      config:
+        - subnet: ${PRIVATE_NETWORK_SUBNET:-172.30.0.0/24}
+  # Non-internal network used only by importer, which is profile-gated
   # (`imports`) and off unless URL import is enabled.
-  egress: {}
+  egress:
+    ipam:
+      config:
+        - subnet: ${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}
 
 volumes:
-  pgdata:
   redisdata:
-  media:

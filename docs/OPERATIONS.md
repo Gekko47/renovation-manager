@@ -408,3 +408,23 @@ To enable (operator decision after reviewing egress isolation):
 4. To disable: set `FEATURE_URL_IMPORT=false`, stop/remove the `worker-imports` service and
    restart API workers/backend; pending jobs fail closed (`feature_disabled`), API returns
    404, and no fetches occur. See [`API.md`](API.md), ADR 0027 and [`HANDOVER.md`](HANDOVER.md).
+
+## Consolidation Phase 3 operations notes
+
+- Health paths stay canonical: `GET /api/v1/health/live` and
+  `GET /api/v1/health/ready` (backend readiness also checks the production media
+  marker). The published web origin proxies `/api/v1/...`; the backend
+  healthcheck now probes `/api/v1/health/ready`.
+- Bootstrap/secret ordering and `RUN_BOOTSTRAP` (backend/app only), generated
+  `/data/secrets/secret_key`, one-time bootstrap credentials
+  (`/data/secrets/bootstrap/admin-credentials.txt`, 0700/0600, consumed on first
+  password change) and the forced `/change-password` flow are documented in
+  README/HANDOVER. `bootstrap` waits for the DB, takes a PostgreSQL advisory
+  lock, detects pending migrations and refuses `BOOTSTRAP_PREMIGRATE_BACKUP=true`
+  until Phase 4B provides the verified bundle command (default false).
+- `worker`, `beat` and the renamed `importer` depend on backend health and never
+  run bootstrap; they still run their production checks with the generated key
+  file (mounted `/data`) or `IMPORTER_SECRET_KEY[_FILE]`.
+- Compose storage is local-disk only with `create_host_path: false`; `/data/`
+  and `/postgres/` are gitignored. Verify with `make compose-check`,
+  `make test-infra` and `make prod-boot`.

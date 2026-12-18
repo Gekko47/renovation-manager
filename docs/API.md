@@ -221,3 +221,20 @@ results are rendered as untrusted text suggestions; each per-field "Use this"
 only pre-fills that one field in the local option form, the suggested price is
 display-only text with no action, and nothing is saved until the user submits
 the existing option create/PATCH.
+
+## Consolidation Phase 3 API additions
+
+- `MeSerializer` (login, MFA verify and `GET /api/v1/auth/me/`) now includes the
+  read-only boolean `must_change_password`.
+- While `must_change_password` is true, every API route returns 403 with error
+  code `password_change_required` except `GET /api/v1/auth/me/`,
+  `POST /api/v1/auth/password/change/`, `POST /api/v1/auth/logout/`,
+  `POST /api/v1/auth/sessions/revoke-all/` and the public auth/health/invitation
+  endpoints. The response body contains only the standard error envelope.
+- A successful `POST /api/v1/auth/password/change/` clears the flag, increments
+  the session epoch (other sessions become 401), records `password_changed` and
+  consumes the generated bootstrap credentials file. No new project endpoints
+  were added.
+- Canonical health paths remain `GET /api/v1/health/live` and
+  `GET /api/v1/health/ready` (the frontend proxies them; backend healthcheck uses
+  readiness).

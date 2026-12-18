@@ -1,0 +1,100 @@
+name: Release
+# Phase 3A release workflow (ADR 0041 decision 7, ADR 0044).
+# Tag pushes (`v*.*.*`, excluding legacy `phase-15` / `v1.0.0-rc1`) run the
+# full pipeline: build once, scan the exact built image, login to GHCR, push
+# that same image, attach provenance+SBOM attestations, sign/verify by digest
+# and create the GitHub release. Manual workflow_dispatch is dry-run only
+# (build + render; no push, sign or upload) and requires an explicit version.
+# CI calls Makefile wrappers only; every job pins actions/checkout@v6,
+# uv 0.13.15 and Node 24.24.0.
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version to validate/render (dry-run only; e.g. v1.0.0-rc2)"
+        required: true
+        type: string
+        default: "v1.0.0-rc2"
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+  attestations: write
+concurrency:
+  group: release-${{ github.event.inputs.version || github.ref_name }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # Explicit legacy-tag exclusion for tag pushes and manual dispatch input
+    # (names appear here for policy tests).
+    if: >-
+      github.ref_name != 'v1.0.0-rc1' &&
+      github.ref_name != 'phase-15' &&
+      !contains(fromJSON('["phase-15", "v1.0.0-rc1"]'), github.event.inputs.version || '')
+    env:
+      RELEASE_MODE: release
+      RELEASE_VERSION: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.version }}
+      RELEASE_COSIGN_CERTIFICATE_IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/release.yml@${{ github.event_name == 'push' && github.ref || format('refs/tags/{0}', github.event.inputs.version) }}
+      RELEASE_COSIGN_OIDC_ISSUER: https://token.actions.githubusercontent.com
+    steps:
+      # ADR 0013: SHA-256 repository; checkout v6 initialises the right object format.
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.13.15" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "24.24.0" }
+      - name: Validate tag and configure buildx
+        run: make release-validate
+      - name: Setup pinned scanners and keyless signing
+        run: make security-tools
+      - uses: sigstore/cosign-installer@v3
+        with:
+          cosign-release: "v2.5.0"
+      - name: Setup project
+        run: make setup
+      - name: Dry run
+        if: github.event_name == 'workflow_dispatch'
+        run: make release-dry-run
+      - name: Build images
+        if: github.event_name == 'push'
+        run: make release-build
+      - name: Scan and enforce allowlist before push
+        if: github.event_name == 'push'
+        run: make release-scan
+      - name: Login to GHCR
+        if: github.event_name == 'push'
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          GHCR_USERNAME: ${{ github.actor }}
+        run: make release-login
+      - name: Push images and resolve digests
+        if: github.event_name == 'push'
+        run: make release-push
+      - name: Sign images by digest (keyless)
+        if: github.event_name == 'push'
+        run: make release-sign
+      - name: Verify signatures
+        if: github.event_name == 'push'
+        run: make release-verify
+      - name: Render compose and upload release assets
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: make release-upload
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-assets
+          path: |
+            release-artifacts/
+            security-reports/release/summary.json
+            security-reports/release/summary.md
+            security-reports/release/findings.json
+            security-reports/release/versions.txt
+            security-reports/release/sbom-*.cdx.json
+          if-no-files-found: warn

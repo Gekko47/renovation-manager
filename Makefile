@@ -1,4 +1,4 @@
-.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up coverage-backend coverage-backend-paths e2e e2e-deps schema schema-check security security-tools build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-s24 backup restore-test install-pg-client-17 ci preflight doctor
+.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up coverage-backend coverage-backend-paths e2e e2e-deps schema schema-check security security-tools build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-s24 backup restore-test install-pg-client-17 ci preflight doctor prod-boot release-validate release-login release-build release-scan release-push release-sign release-verify release-compose release-upload release-dry-run
 
 ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 # Tool resolution (ADR 0008): PATH first (CI provisions uv + Node 24 via setup
@@ -36,18 +36,18 @@ doctor:
 	@echo "doctor: uv=$(UV) node_bin=$(NODE_BIN) OK"
 
 setup: doctor
-	@test -f .env || { cp .env.example .env; echo 'Copied .env.example to .env (edit secrets locally; never commit)'; }
+	@test -f .env || { cp .env.dev.example .env; echo 'Copied .env.dev.example to .env (edit secrets locally; never commit)'; }
 	cd backend && $(UV) sync --frozen --python 3.13
 	cd frontend && npm ci --no-audit --no-fund
 
 up:
-	docker compose -f compose.yaml -f compose.dev.yaml up --build
+	docker compose -f compose.yaml -f compose.build.yaml -f compose.dev.yaml up --build
 
 down:
-	docker compose -f compose.yaml -f compose.dev.yaml down
+	docker compose -f compose.yaml -f compose.build.yaml -f compose.dev.yaml down
 
 logs:
-	docker compose -f compose.yaml -f compose.dev.yaml logs -f
+	docker compose -f compose.yaml -f compose.build.yaml -f compose.dev.yaml logs -f
 
 lint:
 	cd backend && $(UV) run ruff check . && $(UV) run ruff format --check .
@@ -157,8 +157,8 @@ e2e-deps:
 	fi
 
 build-images:
-	docker build -t renovation-backend:ci ./backend
-	docker build -t renovation-frontend:ci ./frontend
+	docker build --build-arg APP_VERSION="$${APP_VERSION:-v1.0.0-rc2}" -t renovation-backend:ci ./backend
+	docker build --build-arg APP_VERSION="$${APP_VERSION:-v1.0.0-rc2}" -t renovation-frontend:ci ./frontend
 
 schema:
 	cd backend && $(UV) run python manage.py spectacular --file openapi.yaml --validate
@@ -240,6 +240,9 @@ check-production:
 	tmpdir=$$(mktemp -d); \
 	trap 'rm -rf "$$tmpdir"' EXIT HUP INT TERM; \
 	touch "$$tmpdir/.renovation-media-ok"; \
+	secret_file="$$tmpdir/secret_key"; \
+	printf '%s' 'ci-only-synthetic-key-0123456789abcdef0123456789abcdef0123456789abcdef' > "$$secret_file"; \
+	chmod 600 "$$secret_file"; \
 	cd backend; \
 	env -i PATH="$$PATH" HOME="$$HOME" \
 		APP_ENV=production \
@@ -247,6 +250,7 @@ check-production:
 		APP_BIND=127.0.0.1 \
 		APP_PORT=8080 \
 		ALLOW_DIRECT_EXPOSURE=false \
+		ALLOW_INSECURE_HTTP=false \
 		TRUSTED_PROXY_CIDRS= \
 		DEBUG=false \
 		DJANGO_SECRET_KEY='ci-only-synthetic-key-0123456789abcdef0123456789abcdef0123456789abcdef' \
@@ -256,6 +260,7 @@ check-production:
 		DATABASE_URL='postgres://ci:ci@db.invalid:5432/ci' \
 		REDIS_URL='redis://redis.invalid:6379/0' \
 		MEDIA_ROOT="$$tmpdir" \
+		DATA_DIR="$$tmpdir" \
 		MEDIA_MIN_FREE_MB=0 \
 		SCAN_BACKEND=none \
 		ENABLE_HSTS=false \
@@ -267,6 +272,7 @@ check-production:
 		APP_BIND=127.0.0.1 \
 		APP_PORT=8080 \
 		ALLOW_DIRECT_EXPOSURE=false \
+		ALLOW_INSECURE_HTTP=false \
 		TRUSTED_PROXY_CIDRS= \
 		DEBUG=false \
 		DJANGO_SECRET_KEY='ci-only-synthetic-key-0123456789abcdef0123456789abcdef0123456789abcdef' \
@@ -276,6 +282,7 @@ check-production:
 		DATABASE_URL='postgres://ci:ci@db.invalid:5432/ci' \
 		REDIS_URL='redis://redis.invalid:6379/0' \
 		MEDIA_ROOT="$$tmpdir" \
+		DATA_DIR="$$tmpdir" \
 		MEDIA_MIN_FREE_MB=0 \
 		SCAN_BACKEND=clamav \
 		CLAMAV_HOST='scanner.invalid' \
@@ -288,6 +295,7 @@ check-production:
 		APP_BIND=127.0.0.1 \
 		APP_PORT=8080 \
 		ALLOW_DIRECT_EXPOSURE=false \
+		ALLOW_INSECURE_HTTP=false \
 		TRUSTED_PROXY_CIDRS= \
 		DEBUG=false \
 		DJANGO_SECRET_KEY='ci-only-synthetic-key-0123456789abcdef0123456789abcdef0123456789abcdef' \
@@ -297,12 +305,58 @@ check-production:
 		DATABASE_URL='postgres://ci:ci@db.invalid:5432/ci' \
 		REDIS_URL='redis://redis.invalid:6379/0' \
 		MEDIA_ROOT="$$tmpdir" \
+		DATA_DIR="$$tmpdir" \
 		MEDIA_MIN_FREE_MB=0 \
 		SCAN_BACKEND=clamav \
 		CLAMAV_HOST='scanner.invalid' \
 		ENABLE_HSTS=false \
 		FEATURE_URL_IMPORT=false \
-		$(UV) run python manage.py check --deploy --fail-level ERROR
+		$(UV) run python manage.py check --deploy --fail-level ERROR; \
+	env -i PATH="$$PATH" HOME="$$HOME" \
+		APP_ENV=production \
+		DJANGO_SETTINGS_MODULE=config.settings.production \
+		APP_BIND=127.0.0.1 \
+		APP_PORT=8080 \
+		ALLOW_DIRECT_EXPOSURE=false \
+		ALLOW_INSECURE_HTTP=false \
+		TRUSTED_PROXY_CIDRS= \
+		DEBUG=false \
+		DJANGO_SECRET_KEY_FILE="$$secret_file" \
+		DJANGO_ALLOWED_HOSTS='example.invalid' \
+		PUBLIC_APP_URL='https://example.invalid' \
+		CSRF_TRUSTED_ORIGINS='https://example.invalid' \
+		DATABASE_URL='postgres://ci:ci@db.invalid:5432/ci' \
+		REDIS_URL='redis://redis.invalid:6379/0' \
+		MEDIA_ROOT="$$tmpdir" \
+		DATA_DIR="$$tmpdir" \
+		MEDIA_MIN_FREE_MB=0 \
+		SCAN_BACKEND=none \
+		ENABLE_HSTS=false \
+		FEATURE_URL_IMPORT=false \
+		$(UV) run python manage.py check --tag production --fail-level ERROR; \
+	env -i PATH="$$PATH" HOME="$$HOME" \
+		APP_ENV=production \
+		DJANGO_SETTINGS_MODULE=config.settings.production \
+		APP_BIND=127.0.0.1 \
+		APP_PORT=18080 \
+		ALLOW_DIRECT_EXPOSURE=false \
+		ALLOW_INSECURE_HTTP=true \
+		TRUSTED_PROXY_CIDRS= \
+		DEBUG=false \
+		DJANGO_SECRET_KEY_FILE="$$secret_file" \
+		DJANGO_ALLOWED_HOSTS='localhost,127.0.0.1' \
+		PUBLIC_APP_URL='http://localhost:18080' \
+		TRUSTED_ORIGINS='http://localhost:18080' \
+		CSRF_TRUSTED_ORIGINS='http://localhost:18080' \
+		DATABASE_URL='postgres://ci:ci@db.invalid:5432/ci' \
+		REDIS_URL='redis://redis.invalid:6379/0' \
+		MEDIA_ROOT="$$tmpdir" \
+		DATA_DIR="$$tmpdir" \
+		MEDIA_MIN_FREE_MB=0 \
+		SCAN_BACKEND=none \
+		ENABLE_HSTS=false \
+		FEATURE_URL_IMPORT=false \
+		$(UV) run python manage.py check --tag production --fail-level ERROR
 
 # Pinned scanner provisioning (ADR 0032): standalone binaries with SHA-256
 # verification plus Semgrep in a pinned uv tool environment. CI runs this in
@@ -342,7 +396,56 @@ security:
 	./scripts/security.sh
 
 compose-check:
-	@if command -v docker >/dev/null 2>&1; then docker compose -f compose.yaml config >/dev/null && echo 'compose-check: docker compose config OK'; else echo 'compose-check: docker unavailable - YAML parse via test-infra (written-not-executed)'; cd backend && $(TEST_ENV) $(UV) run pytest tests/infra/test_compose_render.py::test_s22_compose_no_published_ports_and_hardened -q; fi
+	@if command -v docker >/dev/null 2>&1; then \
+		docker compose -f compose.yaml config >/dev/null && \
+		docker compose -f compose.yaml -f compose.build.yaml config >/dev/null && \
+		docker compose -f compose.yaml -f compose.build.yaml -f compose.dev.yaml config >/dev/null && \
+		docker compose -f compose.yaml -f compose.test.yaml config >/dev/null && \
+		docker compose -f compose.yaml -f compose.test.yaml -f compose.e2e.yaml config >/dev/null && \
+		docker compose -f compose.yaml -f compose.traefik.yaml config >/dev/null && \
+		echo 'compose-check: docker compose config OK'; \
+	else \
+		echo 'compose-check: docker unavailable - YAML parse via test-infra (written-not-executed)'; \
+		cd backend && $(TEST_ENV) $(UV) run pytest tests/infra/test_compose_render.py::test_s22_compose_no_published_ports_and_hardened -q; \
+	fi
+
+# Phase 3B prod-boot verification (release compose stack + bootstrap admin +
+# forced password change + health/upload/spoof/E013 checks).
+prod-boot:
+	./scripts/prod_boot.sh
+
+# Phase 3A release wrappers (CI calls Make targets only; D-18/C-07).
+release-validate:
+	./scripts/release.sh validate
+
+# Authenticate to GHCR without printing the token (reads GHCR_TOKEN/GITHUB_TOKEN
+# from env and pipes it to `docker login --password-stdin`).
+release-login:
+	./scripts/release.sh login
+
+release-build:
+	./scripts/release.sh build
+
+release-scan:
+	./scripts/release.sh scan
+
+release-push:
+	./scripts/release.sh push
+
+release-sign:
+	./scripts/release.sh sign
+
+release-verify:
+	./scripts/release.sh verify
+
+release-compose:
+	./scripts/release.sh render-compose
+
+release-upload:
+	./scripts/release.sh upload
+
+release-dry-run:
+	./scripts/release.sh dry-run
 
 layers:
 	cd backend && $(UV) run lint-imports

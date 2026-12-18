@@ -5,10 +5,12 @@ Views only call these services/selectors (AGENTS.md).
 
 import hashlib
 import hmac
+import json
 import secrets
 import time
 import uuid
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 from django.conf import settings
@@ -193,6 +195,7 @@ def me_payload(user: User) -> dict[str, Any]:
         "display_name": user.display_name,
         "can_create_projects": bool(user.can_create_projects),
         "mfa_enabled": has_confirmed_mfa(user),
+        "must_change_password": bool(user.must_change_password),
         "features": {},
     }
 
@@ -365,6 +368,39 @@ def _validate_new_password(new_password: str, user: User | None) -> None:
         raise ValidationError({"new_password": messages}) from exc
 
 
+def consume_bootstrap_credentials(user_email: str) -> bool:
+    """Unlink the generated bootstrap credentials file for this admin only.
+
+    Never reads or logs the file contents. Returns True only when a matching
+    deployment bootstrap credentials file existed and was removed (ADR 0044).
+    """
+    path_value = str(getattr(settings, "BOOTSTRAP_ADMIN_CREDENTIALS_FILE", "") or "")
+    if not path_value:
+        return False
+    path = Path(path_value)
+    try:
+        if not path.is_file():
+            return False
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    try:
+        data = json.loads(text)
+    except (ValueError, TypeError):
+        # Malformed file: leave it for the operator, never unlink blindly.
+        return False
+    if not isinstance(data, dict):
+        return False
+    stored_email = normalize_email(str(data.get("email", "") or ""))
+    if not stored_email or stored_email != normalize_email(user_email):
+        return False
+    try:
+        path.unlink()
+        return True
+    except OSError:
+        return False
+
+
 def change_password(request: Any, user: User, current_password: str, new_password: str) -> None:
     if not user.check_password(current_password or ""):
         raise ValidationError({"current_password": ["Current password is incorrect."]})
@@ -373,7 +409,17 @@ def change_password(request: Any, user: User, current_password: str, new_passwor
         locked = User.objects.select_for_update().get(pk=user.pk)
         locked.set_password(new_password)
         locked.session_epoch = int(locked.session_epoch) + 1
-        locked.save(update_fields=["password", "session_epoch", "updated_at"])
+        # ADR 0044: the first successful password change lifts the forced-change
+        # restriction in the same transaction as the credential/session update.
+        locked.must_change_password = False
+        locked.save(
+            update_fields=[
+                "password",
+                "session_epoch",
+                "must_change_password",
+                "updated_at",
+            ]
+        )
         record_event(
             locked,
             SecurityEventType.PASSWORD_CHANGED,
@@ -382,6 +428,10 @@ def change_password(request: Any, user: User, current_password: str, new_passwor
         )
         user.session_epoch = locked.session_epoch
         user.password = locked.password
+        user.must_change_password = False
+    # Consume the one-time credentials file only after the password change
+    # committed, and only when it matches this deployment's bootstrap admin.
+    consume_bootstrap_credentials(user.email)
     # Current session survives with new epoch; others die via epoch mismatch.
     cycle = getattr(request.session, "cycle_key", None) or getattr(
         request.session, "rotate_key", None

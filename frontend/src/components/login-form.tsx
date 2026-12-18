@@ -50,6 +50,10 @@ export function LoginForm() {
       }
       await fetchCsrf();
       queryClient.setQueryData(["me"], data);
+      if (data.must_change_password) {
+        router.push(`/change-password?next=${encodeURIComponent(next)}`);
+        return;
+      }
       router.push(next);
     } catch (err) {
       if (err instanceof ApiError && err.status === 429) {
