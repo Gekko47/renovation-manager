@@ -26,7 +26,7 @@ Production startup is separate from readiness: `backend/entrypoint.sh` runs
 runner or importer when `APP_ENV=production` **or**
 `DJANGO_SETTINGS_MODULE=config.settings.production`. A misconfigured process refuses to
 start rather than serving with a weak secret, rejected `SCAN_BACKEND` (`eicar_stub`/empty/unknown, or `clamav` without an explicit non-default `CLAMAV_HOST`), missing media marker or unsafe hosts. Default `SCAN_BACKEND=none` logs one startup line and still enforces image-only validation and sandbox decode. `APP_SERVICE_ROLE` is set per Compose service; only `importer` (no
-media volume) skips the media marker/writability checks (`E010`/`E012`), while every other
+`/data` or media mount) skips the media marker/writability checks (`E010`/`E012`), while every other
 production check is enforced for all roles (unknown/unset/case-variant roles fail closed).
 `GET /api/v1/health/ready` is an availability probe and does not replace startup validation.
 
@@ -72,7 +72,7 @@ docker compose --profile imports logs -f --tail=200 importer
 | Service | Queue / role | Notes |
 |---|---|---|
 | `app` (combined runner child) | `default` (`--concurrency 2`) | Default queue: media processing scans/purge/stale tasks, exports, email, invitations, expiry, maintenance and periodic schedule tasks (Procrastinate periodic deferrer). Updates `core.WorkerHeartbeat(queue="default")` every ~30 s while the Procrastinate worker loop/job liveness is fresh; a hung loop stops refreshing (Phase 5 review, ADR 0047). The app healthcheck checks both readiness and `manage.py worker_heartbeat --queue default --max-age 900`. The runner starts `gunicorn` + this worker as children; if either exits, the sibling is terminated and the container exits non-zero for automatic restart. Runs through the S23 entrypoint gate in production with `DB_STATEMENT_TIMEOUT_MS=60000`. |
-| `importer` | `imports` (`--concurrency 1`), Compose profile `imports` | Optional URL import worker only. Separate `IMPORTER_SECRET_KEY[_FILE]` (required when the profile runs; E002 rejects missing/weak). Joins `private` + non-internal `egress`, has **no media volume**, no published ports and is off unless the `imports` profile is started. Only `apps.imports.tasks.process_import_job` uses queue `imports`; the importer role does not register/run the periodic deferrer, so it never schedules `default` tasks. Healthcheck uses queue `imports` heartbeat. |
+| `importer` | `imports` (`--concurrency 1`), Compose profile `imports` | Optional URL import worker only. Separate `IMPORTER_SECRET_KEY[_FILE]` (required when the profile runs; E002 rejects missing/weak). Joins `private` + non-internal `egress`, has **no `/data` or media mount**, no published ports and is off unless the `imports` profile is started. Only `apps.imports.tasks.process_import_job` uses queue `imports`; the importer role does not register/run the periodic deferrer, so it never schedules `default` tasks. Healthcheck uses queue `imports` heartbeat. |
 | external ClamAV (optional) | external daemon | Not bundled/profile-gated; configure `SCAN_BACKEND=clamav` with an explicit non-default `CLAMAV_HOST`. Default production `SCAN_BACKEND=none` is explicit and recorded. |
 
 There is no Redis broker and no Celery beat process (Phase 5 GO, ADR 0046). Queue
@@ -108,14 +108,14 @@ The app runner and importer are safe to restart: tasks are idempotent/re-runnabl
 state by id (media processing, export generation and URL import worker check current state).
 Avoid starting `importer` without the operator enablement review in §12. If the app or
 importer appears unhealthy, inspect `docker compose ps` (`unhealthy`/heartbeat failures),
-database health and container logs; ensure the `media` volume is mounted on `app`; if assets are stuck in
+database health and container logs; ensure the `/data` bind mount is mounted on `app`; if assets are stuck in
 scanning and `SCAN_BACKEND=clamav`, confirm the external scanner is reachable (default
 `SCAN_BACKEND=none` still runs validation/sandbox decode).
 
 ## 4. Media and storage operations
 
 Commands are Django management commands; in production run them inside the `app`
-container (which has the media volume and environment):
+container (which has the media bind mount `/data` and environment):
 
 ```sh
 docker compose exec app python manage.py storage_check
@@ -500,7 +500,7 @@ To enable (operator decision after reviewing egress isolation):
 1. Set `FEATURE_URL_IMPORT=true` and keep explicit `URL_IMPORT_MAX_BYTES` (default
    `2097152`) and `URL_IMPORT_TIMEOUT_SECONDS` (default `10`) in `.env`/secret config.
 2. Start the profile-gated worker with exactly its queue/network posture (private + egress,
-   no media volume, no ports):
+   no `/data` or media mount, no ports):
 
    ```sh
    docker compose --profile imports up -d importer
@@ -508,8 +508,11 @@ To enable (operator decision after reviewing egress isolation):
 
 3. Verify the worker consumes queue `imports` (and only `imports`; it does not register the
    periodic deferrer or consume `default`), network egress is isolated from private/LAN
-   destinations, and jobs complete as suggestions only (no product fields change without an
-   explicit user action; audit event `import.requested` is ids-only and never stores the URL).
+   destinations (apply the `DOCKER-USER` rules and run
+   `scripts/check-egress-isolation.sh --confirm`, then test DNS forwarding per
+   [`NETWORKING.md`](NETWORKING.md)), and jobs complete as suggestions only (no product
+   fields change without an explicit user action; audit event `import.requested` is
+   ids-only and never stores the URL).
 4. To disable: set `FEATURE_URL_IMPORT=false`, stop/remove the `importer` service and
    restart `app`; pending jobs fail closed (`feature_disabled`), API returns
    404, and no fetches occur. See [`API.md`](API.md), ADR 0027 and [`HANDOVER.md`](HANDOVER.md).
@@ -599,3 +602,50 @@ To enable (operator decision after reviewing egress isolation):
   `.dist`/`out` directories and the app-image allowlist has 15 reviewed entries
   (including the no-fix krb5 advisory pulled by `postgresql-client-17`, expiry
   2027-01-15).
+
+## Consolidation Phase 8 operations notes (ADR 0051, S41, release candidate `v1.0.0-rc2`)
+
+- **Egress isolation (optional URL import, S41):** `private`
+  (`${PRIVATE_NETWORK_SUBNET:-172.30.0.0/24}`, `internal: true`) carries `db`,
+  `app` and `importer`; the pinned non-internal `egress` network
+  (`${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}`, no published ports) is joined
+  only by the profile-gated `importer`. Apply the `DOCKER-USER` drop rules in
+  [`NETWORKING.md`](NETWORKING.md) for RFC1918 (`10.0.0.0/8`, `172.16.0.0/12`,
+  `192.168.0.0/16`), CGNAT (`100.64.0.0/10`), link-local/metadata
+  (`169.254.0.0/16`, `169.254.169.254`) and IPv6 ULA/link-local (`fc00::/7`,
+  `fe80::/10`). Then test DNS forwarding from the egress network (a host
+  resolver on a private/LAN address may need an explicit allow) and run the
+  operator-only check:
+  `scripts/check-egress-isolation.sh --dry-run` then
+  `scripts/check-egress-isolation.sh --confirm [--network <project>_egress]`.
+  The script uses explicit confirmation, creates/removes only its own throwaway
+  network/container without privileged/host-net/host mounts/Docker socket,
+  prints `NOT VERIFIED` in dry-run, and fails closed on any reachable target or
+  untestable probe. NAS/OS firewalls may restrict `iptables`;
+  the app-level SSRF client (`safe_http.py`, S25) remains the primary control
+  and `FEATURE_URL_IMPORT` stays false unless explicitly enabled.
+- **Consolidated security verification:** run `make security-verify` (also the
+  `security-verify` CI job) to exercise the cross-cutting security suites
+  (S11–S14, S20–S23, S25–S34, S37–S41), register completeness, Compose/runtime
+  posture and SBOM/Trivy report verification. The CI `security-verify` job runs
+  with `SECURITY_VERIFY_RELEASE_VERIFY=0` and does not run release-mode
+  verification on tag pushes (where release digests are absent and it fails
+  closed); `.github/workflows/release.yml` owns `make release-verify`. Runtime
+  `docker inspect`, SBOM reports and cosign checks report `skipped`/`not claimed`
+  when their prerequisites (built image, `security-reports`, release
+  artifacts/tag) are absent; full host/live checks remain `make prod-boot`, the
+  release workflow and operator steps.
+- **Release candidate `v1.0.0-rc2`:** the tree is the Phase 8 release-candidate
+  tree; the tag is created by the orchestrator/operator only after review and
+  observed green gates. Tag policy: create new tag `v1.0.0-rc2` on the verified
+  commit and push; never move, delete, re-create or rewrite legacy tags
+  `phase-15` (`deda1b1`) or `v1.0.0-rc1` (`12e0902`); the release workflow
+  excludes both by name and runs `make release-verify` before upload.
+- **Cleanup/retention:** the host-mode compatibility scripts
+  `scripts/backup.sh`, `scripts/restore.sh`, `scripts/restore_test.sh` and
+  `scripts/_backup_common.sh` are retained in Phase 8 (not deleted). They stay
+  non-destructive, never auto-prune and never include the secret key; the
+  in-container `backup_bundle`/`backup_verify`/`backup_prune` pipeline remains
+  the scheduled/default path. `COMPOSE_BACKEND_SERVICE` defaults to `app` with
+  legacy `backend` mapped to `app`. No required script, S24 test or register
+  row was removed.

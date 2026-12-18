@@ -1,6 +1,6 @@
 # API conventions
 
-> Current status: v1.0.0-rc2 release-candidate work / Consolidation Phase 6 (ADR 0048/0049, 2026-12-18). These conventions follow plan §6; the endpoint sections below document behaviour pinned by each phase, and the generated [`backend/openapi.yaml`](../backend/openapi.yaml) (mirrored in `frontend/src/lib/api/schema.d.ts`) is the API contract. Regenerate with `make schema` and check drift with `make schema-check`.
+> Current status: v1.0.0-rc2 release-candidate work / Consolidation Phases 0–8 (ADRs 0041–0051, 2026-12-18). These conventions follow plan §6; the endpoint sections below document behaviour pinned by each phase, and the generated [`backend/openapi.yaml`](../backend/openapi.yaml) (mirrored in `frontend/src/lib/api/schema.d.ts`) is the API contract. Regenerate with `make schema` and check drift with `make schema-check`.
 
 - Base path `/api/v1/`. JSON only (plus multipart for uploads). UUID ids. Decimals are strings. Timestamps ISO 8601 UTC. Dates `YYYY-MM-DD`.
 - **Resource shape:** `/projects/{pid}/<resource>/` (list, create), `/projects/{pid}/<resource>/{id}/` (retrieve, partial update with `PATCH`). **No `PUT`.** State changes are `POST …/{id}/<verb>/` actions (`transition`, `archive`, `restore`, `approve`, `place`, `receive`, …). `DELETE` exists only for assets and asset links.
@@ -207,7 +207,7 @@ PATCH. `error_code` is one of: `invalid_url`, `blocked_address`, `dns_failure`,
 `feature_disabled`, `forbidden`.
 
 The worker (`importer`, Compose profile `imports`, egress + private networks, no
-media volume, Procrastinate queue `imports`) consumes only queue `imports`;
+`/data` or media mount, Procrastinate queue `imports`) consumes only queue `imports`;
 `process_import_job` retries up to 2 times for transient network failures
 (`dns_failure`/`connect_failure`/`timeout`) and treats validation/SSRF errors as
 terminal. Fetch limits are `URL_IMPORT_TIMEOUT_SECONDS` (10 s total monotonic
@@ -252,3 +252,7 @@ the existing option create/PATCH.
   `process_asset` exhausts its 3 scanner-unavailable retries; OpenAPI and
   frontend types/`rejectText` include it. Existing `scan_unavailable` remains for
   legacy rows.
+- Consolidation Phase 8 (ADR 0051) adds/changes no API routes, fields, error
+  codes or response shapes. Canonical health paths remain `GET /api/v1/health/live`,
+  `GET /api/v1/health/ready` and the `GET /healthz` liveness alias (no
+  `/health/ready`); egress isolation is operator/network-level (`docs/NETWORKING.md`).

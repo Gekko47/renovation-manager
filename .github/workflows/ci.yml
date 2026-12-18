@@ -147,6 +147,48 @@ jobs:
           name: security-reports
           path: security-reports/
           if-no-files-found: warn
+  security-verify:
+    # Phase 8 consolidated security verification (ADR 0051): cross-cutting
+    # security suites, register, compose/runtime posture, and SBOM/Trivy reports
+    # from the security job. Release signature verification is owned by
+    # .github/workflows/release.yml (`make release-verify`) where release
+    # digests exist; release-mode verification fails closed without those
+    # digests, so this job sets SECURITY_VERIFY_RELEASE_VERIFY=0.
+    # Same Make-parity/checkout@v6/frozen-install policy as every other job.
+    needs: [security]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17.4-alpine
+        env: { POSTGRES_PASSWORD: ci }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
+      SECURITY_VERIFY_RUNTIME: require
+      SECURITY_VERIFY_REPORTS_REQUIRED: "1"
+      # The tag release workflow produces release-artifacts/release/digests.env
+      # and runs `make release-verify`; CI has no release artifacts to verify.
+      SECURITY_VERIFY_RELEASE_VERIFY: "0"
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.13.15" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "24.24.0" }
+      - run: make setup
+      # upload-artifact stores a single directory's contents at the artifact
+      # root, so download it into security-reports/ for the verifier path.
+      - uses: actions/download-artifact@v4
+        with:
+          name: security-reports
+          path: security-reports
+      # Builds the pinned app image for runtime uid/node/Dockerfile posture checks.
+      - run: make build-images
+      - run: make security-verify
   integration:
     # Plan 12.4 job 8: nightly and on main (plus manual dispatch).
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')

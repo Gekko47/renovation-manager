@@ -1,4 +1,4 @@
-.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up coverage-backend coverage-backend-paths frontend-build e2e e2e-deps schema schema-check security security-tools build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-queue test-s24 test-phase4 test-phase5 test-phase6 test-phase7 backup restore-test install-pg-client-17 backup-bundle backup-verify backup-status backup-prune restore-bundle maintenance-mode apply-import-retention finalize-pending-assets export-audit ci-backup-restore-container ci preflight doctor prod-boot release-validate release-login release-build release-scan release-push release-sign release-verify release-compose release-upload release-dry-run
+.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up coverage-backend coverage-backend-paths frontend-build e2e e2e-deps schema schema-check security security-tools security-verify check-egress-isolation build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-queue test-s24 test-phase4 test-phase5 test-phase6 test-phase7 test-phase8 backup restore-test install-pg-client-17 backup-bundle backup-verify backup-status backup-prune restore-bundle maintenance-mode apply-import-retention finalize-pending-assets export-audit ci-backup-restore-container ci preflight doctor prod-boot release-validate release-login release-build release-scan release-push release-sign release-verify release-compose release-upload release-dry-run
 
 ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 # Tool resolution (ADR 0008): PATH first (CI provisions uv + Node 24 via setup
@@ -212,6 +212,22 @@ test-phase6:
 # combined health/Compose posture and compatibility aliases).
 test-phase7:
 	cd backend && $(TEST_ENV) $(UV) run pytest -q tests/security/test_phase7_s39_runner.py tests/security/test_phase7_s40_importer_isolation.py tests/security/test_s23_production_startup.py tests/security/test_s34_local_mode_network.py tests/security/test_phase6_s38_server_hardening.py tests/security/test_s24_backup_restore.py tests/infra/test_compose_render.py tests/infra/test_check_register.py apps/core/tests/test_health_and_envelope.py -k 'not real_postgres'
+
+# Phase 8 targeted suites (S41 egress isolation, final register S01-S45,
+# consolidated security verification wiring and release-candidate posture).
+test-phase8:
+	cd backend && $(TEST_ENV) $(UV) run pytest -q tests/security/test_s41_egress_isolation.py tests/infra/test_check_register.py tests/infra/test_compose_render.py tests/security/test_phase7_s39_runner.py tests/security/test_phase7_s40_importer_isolation.py -k 'not real_postgres'
+
+# Consolidated security verification (Phase 8, 8.2, ADR 0051): cross-cutting
+# security suites, register, optional runtime inspect/report/signature checks.
+security-verify:
+	./scripts/security_verify.sh
+
+# Operator-run network egress isolation check (Phase 8, S41, ADR 0051).
+# Requires explicit --confirm (or EGRESS_CHECK_CONFIRM=1); --dry-run prints the
+# planned throwaway network/container commands. App SSRF checks remain primary.
+check-egress-isolation:
+	./scripts/check-egress-isolation.sh $(ARGS)
 
 # S24 backup/restore suite; in CI with S24_REAL_POSTGRES_RESTORE=1 this runs
 # the live PostgreSQL backup -> scratch-restore -> verify_restore test too.

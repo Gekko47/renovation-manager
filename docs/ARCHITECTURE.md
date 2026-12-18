@@ -1,6 +1,6 @@
 # Architecture
 
-> Current status: v1.0.0-rc2 release-candidate work plus Consolidation Phases 2–7 (ADRs 0043–0050, 2026-12-18; Phase 5 GO replaced Celery/Redis/beat with Procrastinate + atomic DatabaseCache; Phase 6 GO moved the exported Next.js static frontend into the single Django `app` origin and removed the Node proxy/runtime; Phase 7 GO/GO merges the `default` worker into the non-root fail-together `app` runner and isolates the optional `importer` with a separate secret). The runtime and layering rules from plan §§3.1–3.3 are implemented; the diagram and layer list below reflect Phases 0–14 plus the Phase 15 hardening state, trusted-proxy model, Phase 5 PostgreSQL-only runtime, Phase 6 single-origin static export and Phase 7 combined runtime. Full plan: [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md). Deployment architecture and hardening are documented in [`DEPLOYMENT.md`](DEPLOYMENT.md); network trust/exposure in [`NETWORKING.md`](NETWORKING.md); extension patterns are in [`EXTENDING.md`](EXTENDING.md).
+> Current status: v1.0.0-rc2 release-candidate work plus Consolidation Phases 2–8 (ADRs 0043–0051, 2026-12-18; Phase 5 GO replaced Celery/Redis/beat with Procrastinate + atomic DatabaseCache; Phase 6 GO moved the exported Next.js static frontend into the single Django `app` origin and removed the Node proxy/runtime; Phase 7 GO/GO merges the `default` worker into the non-root fail-together `app` runner and isolates the optional `importer` with a separate secret; Phase 8 adds network-level egress isolation for the optional `importer`, consolidated security verification and the `v1.0.0-rc2` release candidate). The runtime and layering rules from plan §§3.1–3.3 are implemented; the diagram and layer list below reflect Phases 0–14 plus the Phase 15 hardening state, trusted-proxy model, Phase 5 PostgreSQL-only runtime, Phase 6 single-origin static export, Phase 7 combined runtime and Phase 8 egress isolation. Full plan: [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md). Deployment architecture and hardening are documented in [`DEPLOYMENT.md`](DEPLOYMENT.md); network trust/exposure in [`NETWORKING.md`](NETWORKING.md); extension patterns are in [`EXTENDING.md`](EXTENDING.md).
 
 ## 3.1 Runtime components
 
@@ -21,10 +21,10 @@ Browser ──HTTPS──> [operator's reverse proxy or direct edge]
                                     ──> non-internal `egress` network
                     app's default worker ──> external clamd (optional; no bundled service)
 
-Private media volume: mounted into app only; app/importer run as non-root 10001:10001 with read-only rootfs.
+Private media bind mount (`./data` at `/data`): mounted into app only; app/importer run as non-root 10001:10001 with read-only rootfs.
 ```
 
-Only `app` owns the single published port (`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`) and may join an external proxy network (Traefik overlay). `db` stays on the private (internal) Compose network. `app` runs `backend/runner.py` as a non-root fail-together supervisor for Gunicorn web + the Procrastinate `default` worker (`init: true`, `stop_grace_period: 60s`); it has no root supervisor. `importer` (Compose profile `imports`, queue `imports`, optional URL import per ADR 0027) is the sole other service, joins the non-internal `egress` network, has no media volume or published ports, requires its own `IMPORTER_SECRET_KEY[_FILE]`, and consumes only `imports` tasks (its role clears the periodic deferrer). Redis, Celery beat, the Node `frontend` and the separate `worker` services are removed on Phase 5/6/7 GO (ADR 0046/0048/0049/0050). Periodic schedules are registered with Procrastinate and run through the app runner's worker child.
+Only `app` owns the single published port (`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`) and may join an external proxy network (Traefik overlay). `db` stays on the private (internal) Compose network. `app` runs `backend/runner.py` as a non-root fail-together supervisor for Gunicorn web + the Procrastinate `default` worker (`init: true`, `stop_grace_period: 60s`); it has no root supervisor. `importer` (Compose profile `imports`, queue `imports`, optional URL import per ADR 0027) is the sole other service, joins the non-internal `egress` network, has no `/data` or media mount or published ports, requires its own `IMPORTER_SECRET_KEY[_FILE]`, and consumes only `imports` tasks (its role clears the periodic deferrer). Redis, Celery beat, the Node `frontend` and the separate `worker` services are removed on Phase 5/6/7 GO (ADR 0046/0048/0049/0050). Periodic schedules are registered with Procrastinate and run through the app runner's worker child.
 
 ## 3.2 Single-origin request flow
 
@@ -242,9 +242,30 @@ Rules:
   `UPLOAD_DECODE_CONCURRENCY=2` cap; app healthcheck combines canonical readiness with the
   default-queue durable heartbeat. Compatibility alias `COMPOSE_BACKEND_SERVICE=backend`
   maps to `app` in backup/restore/prod-boot tooling.
-- **Register/tests:** S39/S40 rows added to the canonical register and `docs/SECURITY.md`
-  mirror; `EXPECTED_IDS` is S01–S40 + S42–S45 (S41 reserved); `test_s39_*` unit,
-  integration (real signals), Compose/Dockerfile static assertions and `test_s40_*`
+- **Register/tests:** S39/S40 rows were added to the canonical register and
+  `docs/SECURITY.md` mirror (at Phase 7 `EXPECTED_IDS` was S01–S40 + S42–S45 with S41
+  reserved; Phase 8 adds S41 and completes S01–S45); `test_s39_*` unit, integration (real
+  signals), Compose/Dockerfile static assertions and `test_s40_*`
   profile-off/secret/isolation tests cover the phase; `scripts/prod_boot.sh` adds runtime
   `docker inspect` hardening (non-root/read-only/cap-drop/init/single loopback port) and
   kills the default worker child to verify fail-together restart.
+
+## Consolidation Phase 8 architecture notes (ADR 0051)
+
+- **Network egress path:** `db`, `app` and `importer` share the Docker-`internal`
+  `private` network (`${PRIVATE_NETWORK_SUBNET:-172.30.0.0/24}`). Only the optional,
+  profile-gated `importer` joins the pinned non-internal `egress` network
+  (`${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}`, no published ports); `app` and `db` never
+  join it. Host `DOCKER-USER` rules (documented in `docs/NETWORKING.md`) block egress-subnet
+  traffic to RFC1918/CGNAT/link-local/metadata/IPv6 ULA/link-local destinations and are
+  verified by the operator-run `scripts/check-egress-isolation.sh`; app-level SSRF
+  validation (`apps/imports/safe_http.py`, S25) remains the primary control.
+- **Consolidated verification:** `scripts/security_verify.sh` (`make security-verify`; CI
+  `security-verify` job with `SECURITY_VERIFY_RELEASE_VERIFY=0`) exercises the cross-cutting
+  security suites, register coverage (final S01–S45), Compose/runtime posture and conditional
+  report/signature checks (release-mode verification is owned by `.github/workflows/release.yml`);
+  it reports skipped/unobserved prerequisites honestly instead of claiming success.
+- **Release candidate:** `v1.0.0-rc2` (ADR 0041 decision 7) is the release-candidate tree;
+  legacy `phase-15` (`deda1b1`) and `v1.0.0-rc1` (`12e0902`) remain untouched and are
+  excluded by name in the release workflow. The tag itself is an operator/orchestrator step
+  after review and observed gates.

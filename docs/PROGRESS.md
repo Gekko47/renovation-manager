@@ -1,6 +1,6 @@
 # Progress
 
-Resume point: read this file + `AGENTS.md`, continue from first unfinished phase. Source of truth: `docs/IMPLEMENTATION_PLAN.md`.
+Resume point: read this file + `AGENTS.md`, continue from first unfinished phase. Source of truth during consolidation: `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md` (the historical `docs/IMPLEMENTATION_PLAN.md` is retained with a supersession marker).
 Consolidation (ADR 0041, 2026-12-17): source of truth during consolidation is `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md`; the legacy plan carries a supersession marker. The Phase 0 task list, status and pending items are in the `Consolidation Phase 0` section at the end of this file.
 
 ## Tool versions (preflight, 2026-12-13)
@@ -1749,6 +1749,225 @@ These supersede the earlier Phase 5 gate results above for this tree:
 - [x] Secrets: importer key separate from the main app key and never present on `app` (shared Compose anchor carries main key only; importer blanks main key); role-scoped resolution (bad `_FILE` cannot break the other role); env wins over validated 0600 `_FILE`; missing/empty/weak fails closed with variable/path error; no secrets/tokens introduced in logs, docs, env examples (placeholders only) or tests (gitleaks fixed by runtime-derived test constants).
 - [x] Non-root runtime: image user `10001:10001`, read-only rootfs, `cap_drop: [ALL]`, `no-new-privileges:true`, `init: true`, no privileged/host network/Docker socket, `/tmp` + `/dev/shm` tmpfs; only `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000` on `app`; `db`/`importer` unpublished; S22/S39/S40 assertions updated.
 - [x] Fail-together semantics tested (mock + real subprocess): child exit terminates sibling, SIGKILL escalation after grace (signal-path SIGKILL escalation exits non-zero), clean signal exit exits 0, spawn-failure cleanup, zero-exit child still treated as failure, no secrets logged; internal 55s grace under Compose 60s; single bootstrap ordering preserved.
-- [x] Register/checker/self-tests updated in the same tree: S39/S40 rows identical in canonical plan and `docs/SECURITY.md`; `EXPECTED_IDS` S01–S40 + S42–S45 (S41 reserved); `make check-register` 44/44, 416 occurrences; no test/gate/coverage/security check weakened.
+- [x] Register/checker/self-tests updated in the same tree: S39/S40 rows identical in canonical plan and `docs/SECURITY.md`; `EXPECTED_IDS` at Phase 7 was S01–S40 + S42–S45 (S41 reserved until Phase 8); `make check-register` 44/44, 416 occurrences; no test/gate/coverage/security check weakened.
 - [x] Docs coherent: README/DEPLOYMENT/OPERATIONS/HANDOVER/ARCHITECTURE/NETWORKING/SECURITY/TESTING/API/EXTENDING/BACKUP_AND_RECOVERY updated; `WORKER`/`redis`/`beat`/`frontend` references remaining are historical/negative-assertion text; ADR 0050 records topology row, S39/S40, resources and compatibility aliases; `make prod-boot` limitation recorded honestly.
 - [x] No commit, tag or push performed; legacy tags `phase-15` (`deda1b1`) and `v1.0.0-rc1` (`12e0902`) untouched. Working tree left for orchestrator review.
+
+## Consolidation Phase 8 — egress isolation, consolidated security verification, cleanup and release candidate `v1.0.0-rc2` (ADR 0051, 2026-12-18)
+
+### Phase 8 task list and status
+
+- [x] **8.1 Egress isolation (S41):** pinned `egress` network subnet
+  (`${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}`, non-internal, no ports) and `private`
+  internal posture documented; `scripts/check-egress-isolation.sh` (operator-run,
+  explicit `--confirm`/`EGRESS_CHECK_CONFIRM=1`, `--dry-run` prints `NOT VERIFIED`,
+  throwaway network/container only, no privileged/host-network/host-mount/Docker-socket,
+  probes RFC1918/CGNAT/link-local/metadata/IPv6 ULA/link-local, cleanup trap, no host
+  data/secrets); `DOCKER-USER` rules, DNS-forwarding test after rules, NAS/OS iptables
+  limitation and SSRF-primary posture documented in `docs/NETWORKING.md`,
+  `docs/OPERATIONS.md`, `docs/HANDOVER.md`, `docs/DEPLOYMENT.md`, README.
+- [x] **8.2 Consolidated security verification:** `scripts/security_verify.sh`
+  (`make security-verify`) runs forwarded-header/local-mode (S27/S34), hostile
+  uploads/media/export headers (S11–S14/S28–S31), SSRF URL import (S25/S26),
+  single-origin CSP/headers/health/startup/request limits (S20/S23/S30/S34/S37/S38),
+  log-secret/bootstrap/secret resolution (S21/S32/S33), egress isolation + Compose/
+  runtime posture (S22/S39/S40/S41), `scripts/check_register.py`, optional runtime
+  `docker inspect`/uid/no-Node checks, SBOM/Trivy report verification, and conditional
+  cosign verification via `scripts/release.sh verify` (local mode reports skipped/not
+  claimed; release mode fails closed when release artifacts/tag are absent). CI gains
+  the `security-verify` job (checkout@v6, pinned uv/Node, PostgreSQL service, downloads
+  the `security` job's reports artifact, `make build-images`, `make security-verify`
+  with required runtime/report checks and `SECURITY_VERIFY_RELEASE_VERIFY: "0"`);
+  `.github/workflows/release.yml` owns `make release-verify` after signing. No
+  gate/check weakened.
+- [x] **8.3 Cleanup:** retained `scripts/backup.sh`, `scripts/restore.sh`,
+  `scripts/restore_test.sh` and `scripts/_backup_common.sh` as documented
+  non-destructive host-mode compatibility tools (never auto-prune, never include the
+  secret key; in-container verified-bundle path remains the only approved retention
+  deletion); no required script, S24 test or register row removed; README sample
+  Compose/media storage/bootstrap text reconciled with the actual local-disk bind
+  mounts, automatic bootstrap and current topology.
+- [x] **8.4 Docs/register:** final register **S01–S45** (S41 added; S37/S38/S42 present
+  because ADR 0046/0048 recorded GO; no conditional ID skipped); identical S41 rows in
+  canonical plan §11.2 and `docs/SECURITY.md`; `scripts/check_register.py`
+  `EXPECTED_IDS` = S01–S45 and `backend/tests/infra/test_check_register.py` self-tests
+  updated (next unallocated ID S46). Updated README, DEPLOYMENT, OPERATIONS,
+  BACKUP_AND_RECOVERY, NETWORKING, SECURITY, TESTING, ARCHITECTURE, EXTENDING, API,
+  DATA_MODEL, IDEAS, BLOCKERS, HANDOVER, AGENTS.md and `.roo/rules/01`/`03`; ADR 0051;
+  env examples document the pinned network subnets.
+- [x] **8.5 Release candidate:** the working tree is the `v1.0.0-rc2` release-candidate
+  state for orchestrator review. **No commit, tag or push was performed**; neither the
+  new tag nor legacy `phase-15` (`deda1b1`) / `v1.0.0-rc1` (`12e0902`) was modified.
+  Recommended tag policy: after review and observed green gates, create a new
+  `v1.0.0-rc2` tag on the verified commit and push it; never move/delete/re-create
+  legacy tags; the release workflow excludes both by name, scans before push, signs by
+  digest and runs `make release-verify` before uploads.
+- [x] **Phase 8 test fix (hardening, no assertion weakened):**
+  `test_phase7_s39_runner.py` real-subprocess integration tests now install signal
+  handlers in a `prelude` before the child writes its readiness pid file, removing a
+  SIGTERM-vs-handler-install race that caused a flaky SIGKILL-escalation exit under
+  load. All three real-subprocess tests passed 5/5 consecutive reruns.
+
+### Phase 8 observed gate results (local PostgreSQL via `make test-db-up`, 2026-12-18; before security-review blocking-fix pass)
+
+> The results below were observed before the security-review blocking-fix pass. Post-fix
+> observed results are recorded under "Phase 8 security-review blocking-fix pass" below.
+
+- **`make test-db-up`** -> ready; pinned `postgres:17.4-alpine` container
+  `renovation-test-db` on `127.0.0.1:55432`, database `renovation_test`.
+- **`make test-phase8`** -> **41 passed** in 12.51s (S41, register self-tests, Compose
+  render, Phase 7 runner/importer suites; `-k 'not real_postgres'`).
+- **`make test-infra`** -> **45 passed** in 4.93s.
+- **`make check-register`** -> **PASS: 45/45 ids mapped, 426 named test
+  occurrence(s)** across `backend/tests`, `backend/apps/*/tests` and `frontend/tests`
+  (S41: 5 tests).
+- **`make check-production`** -> exit 0 (production checks pass; existing non-fatal
+  `check --deploy` issues only).
+- **`make compose-check`** -> `docker compose config OK`; **`make layers`** -> `2 kept,
+  0 broken`; **`make migrations-check`** -> `No changes detected`; **`make schema-check`**
+  -> exit 0.
+- **`make security-verify`** (after `make ci` regenerated reports) -> **exit 0**: suites
+  passed (30 + 55 with 1 existing skip + 196 + 127 + 56 + 41), register 45/45/426,
+  runtime `docker inspect` posture PASS on the built `renovation-app:ci` image
+  (non-root, read-only rootfs, cap-drop ALL, init, single loopback port, no Docker
+  socket, runtime uid/gid 10001:10001, no node/npm), reports OK (3 CycloneDX SBOMs,
+  allowlist entries=15, matched=15), cosign verification skipped honestly (conditional
+  on release artifacts/tag; release workflow runs `make release-verify`).
+- **`make ci`** -> **exit 0** (2026-12-18 16:06 UTC): ruff check/format clean; mypy
+  strict 330 files no issues; eslint 0 errors (1 pre-existing warning); tsc clean;
+  layers 2 kept/0 broken; backend **2147 passed, 2 skipped** in 288.71s, coverage
+  **90.74% overall** (gate >=85) and required paths **98%** (gate >=95); frontend
+  **25 files / 185 passed**, **76.88% lines**; schema-check/migrations-check clean;
+  compose-check OK; check-register **45/45** (426 occurrences); check-production exit 0;
+  security PASS (`gitleaks 5 findings` all allowlisted; semgrep 1 finding 0 high/crit;
+  pip-audit 0; npm-audit 0; trivy-fs 0; SBOMs generated; trivy-image-app 291 findings /
+  56 high-critical all allowlisted; **allowlist entries=15 matched=15 unused=0 errors=0**).
+  The first `make ci` attempt failed `lint` on a 112-char test name (fixed with
+  `# noqa: E501`/format) and the second failed on the flaky Phase 7 integration race
+  described above (fixed in the test handshake); the third run above is the observed
+  green result.
+- **`make e2e`** -> **exit 0**, **27 Playwright tests passed (2.4m)** including axe
+  desktop/360px, CSP inline-script `s37`, body-cap `s38`, untrusted forwarded-header
+  throttle bucket, deep-link refresh and health checks; cleanup removed containers and
+  `renovation-manager_private`.
+- **`make release-validate`** -> exit 0 (`release: tag v1.0.0-rc2 accepted`; local
+  buildx unavailable notice); **`make release-dry-run`** -> exit 0, built
+  `ghcr.io/renovation-manager/renovation-app:v1.0.0-rc2`
+  (`sha256:06d5cc095f88670f50ed630679347f11019f20f2c1f0ce47812f986c223a7778`) and
+  rendered `release-artifacts/compose.yaml` (no push/sign/upload performed).
+- **`make check-egress-isolation ARGS='--dry-run'`** -> exit 0, prints planned
+  throwaway network/container commands and `NOT VERIFIED`; no Docker probes executed.
+- **`bash -n scripts/*.sh backend/entrypoint.sh`** / `sh -n scripts/e2e.sh` -> OK;
+  **`git diff --check`** -> clean.
+- **Unobserved locally (recorded in `docs/BLOCKERS.md`):**
+  - `make prod-boot` -> exit 2:
+    `prod-boot: ERROR: cannot chown /home/gekko/repos/renovation-manager/.prod-boot-c1FDV7/data to 10001:10001`
+    (sandbox lacks passwordless sudo/chown privilege; live runtime assertions remain
+    CI `prod-boot`/operator gate).
+  - `make release-scan` -> exit 2 (script exit 1 right after tag validation; local
+    Trivy uses the Docker engine/socket path unavailable in this sandbox — no scan
+    evidence claimed; `make security` Trivy image scan via `docker save` is the
+    observed local equivalent).
+  - `make ci-backup-restore-container` -> not run (host lacks PostgreSQL 17 client
+    tools); `make prod-boot` and CI `prod-boot`/`backup-restore` remain the runtime
+    gates.
+  - Real host firewall/egress probe (`scripts/check-egress-isolation.sh --confirm`),
+    real `DB_MODE=compose` restore integration, production ClamAV verification, live
+    GHCR push/sign/cosign verification and GitHub CI/release remain unobserved; no
+    claim is made for them.
+  - Release-candidate tag `v1.0.0-rc2` was NOT created (orchestrator/operator action
+    after review); legacy tags untouched.
+
+### Phase 8 security-review blocking-fix pass (2026-12-18, uncommitted)
+
+- **CI tag-push release verification:** `.github/workflows/ci.yml` `security-verify` job
+  now sets `SECURITY_VERIFY_RELEASE_VERIFY: "0"`; `.github/workflows/release.yml` owns
+  `make release-verify` after signing. `scripts/security_verify.sh` header/log wording
+  corrected (release mode fails closed without release artifacts/tag; local mode reports
+  cosign skipped and not claimed). New test
+  `test_ci_security_verify_does_not_run_release_verification_on_tags` asserts the CI job
+  env and that no CI step runs release verification.
+- **Egress probe fail-closed classification:** `scripts/check-egress-isolation.sh` probe
+  classifies socket errors explicitly: timeout/unreachable/no-route/network-down ->
+  blocked; refused/reset/broken-pipe -> reachable (failure); `gaierror`/address/unknown ->
+  untestable (fail closed). IPv6 link-local target scoped via `socket.if_nameindex()`;
+  missing scope -> untestable. `--network` reports the actual network subnet parsed from
+  `docker network inspect`. ADR 0051/NETWORKING wording: any reachable target fails closed.
+- **No-Node runtime check fail-closed:** `scripts/security_verify.sh` no-Node check uses an
+  explicit exit protocol (exit 42 when node/npm present -> fail; exit 0 when absent; any
+  other status incl. docker/daemon/exec errors fails closed). Scratch dir via `mktemp`
+  outside the repo. Final PASS line reports stages as reported (skipped/conditional stages
+  not claimed).
+- **Tests added:** `test_egress_probe_classifies_errors_and_scopes_link_local`,
+  `test_egress_probe_main_fails_closed_on_reachable_or_untestable`,
+  `test_security_verify_no_node_check_fails_closed_on_docker_errors` (mocked docker
+  statuses 0/42/125/1/127) and
+  `test_ci_security_verify_does_not_run_release_verification_on_tags`; mocked sockets only,
+  no host firewall privileges; S41 docstring records the internal/non-internal deviation
+  referenced by ADR 0051.
+- **Docs reconciliation:** final register **S01–S45** (45/45 ids, 426 occurrences) and
+  `v1.0.0-rc2`/Phase 8 state replace stale S01–S26/S01–S36/31/272/`v1.0.0-rc1` claims in
+  plan/SECURITY/TESTING/EXTENDING/DEPLOYMENT/DATA_MODEL; release Compose local-disk bind
+  mounts (`./data`, `./postgres`) replace named-volume claims in
+  DEPLOYMENT/BACKUP_AND_RECOVERY/ARCHITECTURE/OPERATIONS/HANDOVER, with dev/test named
+  volumes noted separately; status headers in API/ARCHITECTURE include Phase 8.
+- **Observed locally after the fixes (2026-12-18, PostgreSQL via `make test-db-up`):**
+  - `make test-phase8` -> **45 passed** in 12.93s; `make test-infra` -> **45 passed** in
+    4.61s.
+  - `make typecheck` -> mypy strict 330 files no issues; tsc exit 0.
+  - `make lint` -> ruff check/format clean (380 files formatted); eslint 0 errors (1
+    pre-existing `SupplierBranch` unused warning).
+  - `make check-register` -> 45/45 ids, 426 occurrences; `make check-production`,
+    `make compose-check`, `make layers` (2 kept, 0 broken), `make migrations-check`,
+    `make schema-check` -> exit 0.
+  - `make ci` -> **exit 0**: backend **2151 passed, 2 skipped** in 294.76s, coverage
+    **90.74% overall** / **98% required paths**; frontend **25 files / 185 passed**,
+    **76.88% lines**; security PASS, allowlist 15/15 matched; image 291 findings / 56
+    high-critical all allowlisted.
+  - `SECURITY_VERIFY_RELEASE_VERIFY=0 make security-verify` -> **exit 0**: suites 30 + 55
+    (1 skip) + 196 + 127 + 56 + 45; register 45/45/426; runtime `docker inspect` PASS;
+    reports OK (3 SBOMs, allowlist 15/15); cosign skipped and not claimed; final PASS
+    reports stages as reported.
+  - `make release-validate` -> exit 0 (`v1.0.0-rc2` accepted); `make release-dry-run` ->
+    exit 0, built `sha256:06d5cc095f88670f50ed630679347f11019f20f2c1f0ce47812f986c223a7778`,
+    rendered `release-artifacts/compose.yaml` (no push/sign/upload).
+  - `make check-egress-isolation ARGS='--dry-run'` -> exit 0 (`NOT VERIFIED`);
+    `bash -n scripts/*.sh backend/entrypoint.sh`, `sh -n backend/entrypoint.sh` OK;
+    `git diff --check` clean.
+  - `make e2e` skipped after the blocking-fix pass (only scripts/workflows/docs/tests
+    changed; latest observed e2e result 27 passed / 2.4m before the pass).
+  - Unobserved locally unchanged: live host `--confirm` firewall probe, `make prod-boot`
+    runtime assertions, `make release-scan`, `make ci-backup-restore-container`, live GHCR
+    push/sign/cosign, GitHub CI/release for the uncommitted tree; legacy tags untouched and
+    no `v1.0.0-rc2` tag created.
+
+### Phase 8 §0.6-equivalent self-review checklist
+
+- [x] No new API endpoint, model/migration, project-scoped data path or access-control rule;
+  schema/migrations/layers clean; canonical health paths unchanged (`/api/v1/health/live`,
+  `/api/v1/health/ready`, `/healthz`; no `/health/ready`).
+- [x] Every new test is offline/static/mocked or real-subprocess with no host firewall
+  privileges and no real network/DNS/third-party calls; `test_s41_*` covers script safety,
+  explicit confirmation/honest claims, Compose/network posture + docs, SSRF primary,
+  `security-verify` wiring, mocked probe classification/scoped link-local + `main()`
+  fail-closed, no-Node fail-closed, and the CI job not running release verification on
+  tags; no skipped required S-test, no gate/coverage/security check weakened.
+- [x] Register/checker/self-tests coherent in the same tree: S41 identical in canonical
+  plan §11.2 and `docs/SECURITY.md`; `EXPECTED_IDS = S01–S45`; next unallocated S46;
+  `make check-register` 45/45 / 426 occurrences; no conditional ID skipped (ADR 0046/0048
+  recorded GO).
+- [x] Egress script safety: executable, no privileged/host network/host bind mounts/Docker
+  socket, throwaway network/container cleanup, explicit `--confirm`, dry-run `NOT
+  VERIFIED`, never claims CI-verified host firewall; NAS/DNS limitations documented.
+- [x] CI parity: `security-verify` job uses pinned checkout@v6/uv 0.13.15/Node 24.24.0,
+  frozen `make setup`, PostgreSQL service, artifact download, Make targets only and
+  `SECURITY_VERIFY_RELEASE_VERIFY: "0"` (release mode fails closed without release
+  artifacts/tag; `.github/workflows/release.yml` owns `make release-verify`); no
+  secret/hostname/personal data/telemetry added; env examples placeholders only.
+- [x] Docs reconciled: README/sample Compose/local-disk storage/automatic bootstrap fixed;
+  stale/historical counts clearly marked; NETWORKING/OPERATIONS/HANDOVER/DEPLOYMENT/
+  BACKUP_AND_RECOVERY/SECURITY/TESTING/ARCHITECTURE/EXTENDING/IDEAS/BLOCKERS/AGENTS/rules
+  updated; ADR 0051 records decisions and unobserved limitations truthfully.
+- [x] No commit, tag or push performed; legacy tags `phase-15` (`deda1b1`) and
+  `v1.0.0-rc1` (`12e0902`) untouched; no `v1.0.0-rc2` tag created. Working tree left for
+  orchestrator review.

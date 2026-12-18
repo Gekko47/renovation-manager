@@ -1,7 +1,7 @@
 # Extending
 
-> Current state: v1.0.0-rc2 release-candidate work / Consolidation Phase 6
-> (ADR 0048/0049, 2026-12-18). The application is a layered Django backend plus a
+> Current state: v1.0.0-rc2 release-candidate work / Consolidation Phases 0–8
+> (ADRs 0041–0051, 2026-12-18). The application is a layered Django backend plus a
 > statically exported Next.js frontend served by Django on the single app origin,
 > built phase by phase from [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) and
 > [`AGENTS.md`](../AGENTS.md). This guide describes the implemented extension points;
@@ -216,9 +216,11 @@ These tests are part of the definition of done for any endpoint or field change:
 - `backend/tests/security/test_s05_response_redaction.py` and app security tests —
   response-level redaction and price gating.
 - `scripts/check_register.py` / `make check-register` — parses the canonical §11.2 register
-  (and cross-checks `docs/SECURITY.md`) and fails if any S01–S26 id lacks a named test
-  (`test_sNN_*` in backend test functions or `sNN` token in frontend test titles). Add named
-  tests for new security controls; S25/S26 are required.
+  (and cross-checks `docs/SECURITY.md`) and fails if any registered S-id in the final
+  S01–S45 set lacks a named test (`test_sNN_*` in backend test functions or `sNN` token in
+  frontend test titles). Add named tests for new security controls; S25/S26 are required.
+  Extending the register requires both register tables, `EXPECTED_IDS`, docstrings/errors
+  and `test_check_register.py` self-tests in the same commit (ADR 0041 decision 6/ADR 0051).
 
 Every endpoint must be authenticated (except the exact §5.3 public set), project-scoped,
 capability-declared and consider external redaction. Error ordering: capability check first
@@ -281,10 +283,12 @@ make test-phase6            # Phase 6 SPA/CSP/S20/S37/S38 single-origin tests
 make schema                 # regenerate backend/openapi.yaml + frontend types
 make schema-check           # fail on generated schema drift
 make migrations-check       # makemigrations --check --dry-run
-make check-register         # S01–S38 + S42–S45 named-test register check
+make check-register         # final S01–S45 named-test register check
 make check-production       # production-tagged check + check --deploy
 make security-tools         # provision pinned scanner binaries (SHA-256 verified)
 make security               # gitleaks/semgrep/pip-audit/npm audit/trivy/SBOM + allowlist
+make security-verify        # consolidated security suites/register/posture (Phase 8)
+make test-phase8            # Phase 8 targeted suites (S41/register/Compose)
 make test-infra             # S22 Compose render/hardening tests
 make test-integration       # integration-marked optional ClamAV + PostgreSQL row-lock tests
 make test-s24               # backup/restore/verify_restore suite
@@ -319,7 +323,7 @@ For migrations: `cd backend && uv run python manage.py makemigrations` then
   backups.
 - Hardware: verify commands actually run; record observed vs simulated vs blocked-on-push
   states honestly. GitHub CI green is only claimed with an observed run ID/head/conclusion.
-- Current release state (v1.0.0-rc1 / Phase 15) and remaining operator steps are recorded in
+- Current release state (v1.0.0-rc2 / Consolidation Phase 8) and remaining operator steps are recorded in
   [`PROGRESS.md`](PROGRESS.md) and [`HANDOVER.md`](HANDOVER.md).
 
 ## Consolidation Phase 3 extension points

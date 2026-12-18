@@ -1,6 +1,6 @@
 # Data model
 
-> Current status: v1.0.0-rc1 / Phase 15 (2026-12-16). The field-level models below are implemented through Phase 14 (verified against migrations where noted in each app section; see [`ARCHITECTURE.md`](ARCHITECTURE.md) for layer rules and [`API.md`](API.md) for serialization conventions). Phase 0 ships only UUID/timestamp bases in core (ADR 0002); Phase 1 adds accounts (ADR 0007); Phase 2 adds audit and projects (ADR 0015); later sections record Phases 3–14. **Phase 15 adds no new domain models, app or layer**: it adds the `accounts` migration `0002_alter_securityevent_event_type.py` (adds `user_anonymised` to `SecurityEvent.event_type`) and implements in-place user anonymisation (`anonymise_account()` sets `anonymised_at`, `is_active=False`, unique non-identifying email/display-name placeholders, an unusable password, increments `session_epoch`, invalidates unused reset tokens and removes MFA devices; `projects/services.py` revokes memberships except an active sole-owner membership and revokes pending invitations; `user_anonymised` security events and `user.anonymised` project audit events are recorded; the user row is never deleted). See [`OPERATIONS.md`](OPERATIONS.md) for the operator runbook.
+> Current status: v1.0.0-rc2 release-candidate tree / Consolidation Phases 0–8 (ADRs 0041–0051, 2026-12-18; Phase 15 hardening retained historically). The field-level models below are implemented through Phase 14 (verified against migrations where noted in each app section; see [`ARCHITECTURE.md`](ARCHITECTURE.md) for layer rules and [`API.md`](API.md) for serialization conventions). Phase 0 ships only UUID/timestamp bases in core (ADR 0002); Phase 1 adds accounts (ADR 0007); Phase 2 adds audit and projects (ADR 0015); later sections record Phases 3–14. **Phase 15 (historical, 2026-12-16) adds no new domain models, app or layer**: it adds the `accounts` migration `0002_alter_securityevent_event_type.py` (adds `user_anonymised` to `SecurityEvent.event_type`) and implements in-place user anonymisation (`anonymise_account()` sets `anonymised_at`, `is_active=False`, unique non-identifying email/display-name placeholders, an unusable password, increments `session_epoch`, invalidates unused reset tokens and removes MFA devices; `projects/services.py` revokes memberships except an active sole-owner membership and revokes pending invitations; `user_anonymised` security events and `user.anonymised` project audit events are recorded; the user row is never deleted). See [`OPERATIONS.md`](OPERATIONS.md) for the operator runbook.
 
 ## 4.1 Conventions
 
@@ -234,3 +234,10 @@ Verified field-for-field against `apps/decisions/migrations/0001_initial.py`, `a
   `accounts/0004_alter_securityevent_event_type.py`). Security events remain
   per-user (`email_hash`, `request_id`) and are never project-scoped
   `AuditEvent` rows.
+
+## Consolidation Phase 8 model changes
+
+Phase 8 (ADR 0051) adds no models, fields, constraints or migrations;
+`make migrations-check` reports no changes. Egress isolation is a Compose/
+network/host-firewall posture (pinned `private`/`egress` subnets and the
+operator script) rather than a data-model change.

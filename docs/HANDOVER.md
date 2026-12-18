@@ -127,7 +127,7 @@ entrypoint override until the marker exists (see [`DEPLOYMENT.md`](DEPLOYMENT.md
   exec/proxy checks.
 - [ ] **Never run `seed_demo` in production.** It is development/test only and refuses
   production; create real accounts with `create_user` and invite members from the app.
-- [ ] If the media volume/marker is ever replaced, recreate `.renovation-media-ok` with the
+- [ ] If the media bind-mount directory/marker is ever replaced, recreate `.renovation-media-ok` with the
   bootstrap override before starting production services.
 
 ## 5. Optional ClamAV and integration verification (operator only)
@@ -213,6 +213,13 @@ network isolation and accepting the SSRF-safe client limits (ADR 0027):
   Procrastinate queue `imports`, joins `private` + non-internal `egress`, has no media
   volume and no ports; provide its separate `IMPORTER_SECRET_KEY`/0600 `_FILE` and the
   app worker child consumes only the `default` queue.
+- [ ] Apply the host `DOCKER-USER` rules in [`NETWORKING.md`](NETWORKING.md) blocking
+  private (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`),
+  link-local/metadata (`169.254.0.0/16`, `169.254.169.254`) and IPv6 equivalents
+  (`fc00::/7`, `fe80::/10`) from the egress subnet; then test DNS forwarding from the
+  egress network and run `scripts/check-egress-isolation.sh --confirm` (operator-run;
+  `--dry-run` prints the plan). NAS/OS hosts may restrict `iptables`; the app-level
+  SSRF checks remain primary.
 - [ ] Set `FEATURE_URL_IMPORT=true` and explicit `URL_IMPORT_MAX_BYTES` (default
   `2097152`) and `URL_IMPORT_TIMEOUT_SECONDS` (default `10`) if desired; review whether the
   egress network could reach private/LAN addresses (the client itself rejects loopback,
@@ -254,8 +261,10 @@ network isolation and accepting the SSRF-safe client limits (ADR 0027):
   (`docker compose run --rm --no-deps app python manage.py migrate --noinput`
   when the marker/env are healthy, or with the entrypoint override if needed); recreate
   services; verify healthchecks and a sign-in/page smoke test.
-- [ ] Never delete `pgdata`, `media` or backup directories as a rollback step. (Phase 5
-  GO removed Redis and its `redisdata` volume; PostgreSQL holds the queue/cache.)
+- [ ] Never delete the release local-disk bind-mount directories (`./postgres`, `./data`)
+  or backup directories as a rollback step. (Dev/test stacks use the separate named
+  `dev-*`/`test-*` volumes. Phase 5 GO removed Redis and its `redisdata` volume;
+  PostgreSQL holds the queue/cache.)
 - [ ] Periodically run `storage_check`, `media_audit`, `verify_media`, backup restore tests,
   dependency/security scanners (`make security-tools` + `CI=1 make security` in a review
   environment) and review allowlist expiry dates. Keep `SECURITY.md`/`PROGRESS.md`
@@ -323,10 +332,12 @@ make e2e                   # Compose test stack + Playwright + axe sweep (needs 
 make security-tools
 CI=1 make security         # requires built images for trivy image scans/SBOMs
 make test-s24              # S24 suite; live PostgreSQL restore test needs PG env
-make check-register        # S01–S40 + S42–S45 named-test mapping (S41 reserved for Phase 8)
+make check-register        # final S01–S45 named-test mapping
 make check-production      # production-tagged checks + check --deploy
 make migrations-check
 make schema-check
+make security-verify       # consolidated security verification (Phase 8, ADR 0051)
+make test-phase8           # Phase 8 targeted suites (S41/register/Compose)
 ```
 
 Fresh-clone validation uses the committed `scripts/fresh_clone_test.sh` (ADRs 0034, 0038).
@@ -388,18 +399,24 @@ in `docs/PROGRESS.md`.
   `/home/gekko/fresh-clone-phase15-20261216/fresh_clone_test.log`). The operator may re-run
   the same command on the deployment/review host; no GitHub CI evidence exists for it.
 - **Optional ClamAV (ADR 0042):** no bundled ClamAV service is shipped; production defaults to explicit `SCAN_BACKEND=none` with mandatory validation/sandbox decode. The optional external-daemon backend fails closed and is proven by the separate `clamav-integration` CI job; production scanner verification remains an operator step. Local/e2e default stacks explicitly use `eicar_stub`.
-- **Local `make ci` counts:** the latest local Phase 2 observation is recorded in
-  [`PROGRESS.md`](PROGRESS.md) (register now S01–S31, 31/31 ids and 272 occurrences).
-  The earlier Phase 1 local observation (2026-12-18) was backend 1915 passed / 2 skipped
-  (93.48 % overall / 99 % required paths), frontend 189 passed / 77.28 % lines, register
-  30/30 (251 occurrences, S01–S26 + S28–S31); full `make e2e` passed 20/20 (2.3m). The earlier Phase 15 local
-  observation was backend 1880 passed / 8 skipped, frontend 187 passed, and GitHub CI
-  run #25 (`50029838239`, head `2d88a58`) is the observed green workflow run for that tree.
-- **Full gate items still pending:** real `DB_MODE=compose` backup/restore integration and
-  production ClamAV verification remain pending; the legacy-tag/release decision is resolved
-  by ADR 0041 decision 7 (legacy `phase-15` on `deda1b1` and `v1.0.0-rc1` on `12e0902`, both
-  untouched; next `v1.0.0-rc2`); fresh-clone verification was observed locally on `ae7e862`
-  (20 passed, 2.2m) and not re-run on `2d88a58`.
+- **Local `make ci` counts (historical observations vs current):** the current Phase 8
+  local observations are in [`PROGRESS.md`](PROGRESS.md) (`make ci`: backend 2147 passed /
+  2 skipped, 90.74% overall / 98% required paths; frontend 25 files / 185 passed, 76.88%
+  lines; register 45/45 ids, 426 occurrences; security PASS 15/15 allowlist). Earlier
+  phase observations (Phase 1 `1915 passed / 2 skipped`, register `30/30`; Phase 15
+  `1880 passed / 8 skipped`, frontend `187 passed`, and GitHub CI run #25
+  `50029838239`/head `2d88a58` green) are historical for those phase trees and do not
+  describe the consolidation release candidate. Do not quote old counts as current.
+- **Full gate items unobserved locally at Phase 8:** live `make prod-boot` runtime
+  assertions (host chown privilege: `prod-boot: ERROR: cannot chown .../data to
+  10001:10001`), `make release-scan` (exit 2 in the sandbox; release.sh scan exits 1
+  before scan evidence because local Trivy cannot use the Docker socket/engine path),
+  `make ci-backup-restore-container` (host lacks PostgreSQL 17 client tools), real
+  `DB_MODE=compose` backup/restore integration, production ClamAV verification, host
+  firewall/egress probe (`scripts/check-egress-isolation.sh --confirm`), and GitHub
+  CI/release (no commit/tag/push). `make release-validate` and `make release-dry-run`
+  passed locally for `v1.0.0-rc2`; legacy `phase-15` (`deda1b1`) and `v1.0.0-rc1`
+  (`12e0902`) remain untouched.
 - **Residual Debian 13 base-image advisories:** 15 distinct high/critical advisories with no
   fixed trixie package (including the krb5 packages pulled by `postgresql-client-17`) are
   narrowly allowlisted per CVE through 2027-01-15 (plus one path-scoped synthetic gitleaks
@@ -499,3 +516,68 @@ in `docs/PROGRESS.md`.
 - After an upgrade or resource-limit change, run a photo-batch/browsing load check and
   sample `docker stats --no-stream app db`; record the observation and any limit/decode
   concurrency adjustment in `docs/PROGRESS.md`. Do not expose `db` or `importer` ports.
+
+## 13. Consolidation Phase 8 operator steps (release candidate `v1.0.0-rc2`, S41)
+
+This repository tree is the Phase 8 release-candidate state for `v1.0.0-rc2`. The
+following remain operator-only; nothing here was claimed as observed by the agent.
+
+- **Release-candidate tag policy (operator/orchestrator after review):** confirm the
+  review and the recorded gates in `docs/PROGRESS.md`/`docs/BLOCKERS.md` are observed
+  green, then create a new tag `v1.0.0-rc2` on the verified commit and push it. Never
+  move, delete, re-create or rewrite legacy tags `phase-15` (`deda1b1`) or `v1.0.0-rc1`
+  (`12e0902`). The release workflow excludes both legacy tags by name. `make release-validate`
+  and `make release-dry-run` can be run locally before tagging; only a tag push exercises
+  image push/sign/verify (`make release-verify`) in CI. No `v1.0.0-rc2` tag is created by
+  the agent in this task.
+- **Egress isolation (S41, optional URL import):** on the target Docker host, apply the
+  `DOCKER-USER` rules from [`NETWORKING.md`](NETWORKING.md) for the pinned egress subnet
+  (`${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}`): block RFC1918 (`10.0.0.0/8`,
+  `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`), link-local/metadata
+  (`169.254.0.0/16`, `169.254.169.254`) and IPv6 ULA/link-local (`fc00::/7`, `fe80::/10`),
+  persist them, and re-apply after Docker/OS upgrades. Test DNS forwarding from the
+  egress/importer network after applying rules (a host resolver on a private/LAN address
+  may need an explicit allow). Run:
+  `scripts/check-egress-isolation.sh --dry-run` then
+  `scripts/check-egress-isolation.sh --confirm [--network <compose-project>_egress]`.
+  The script is operator-run, requires explicit `--confirm`, uses only a throwaway
+  network/container with no privileged/host networking/host mounts/Docker socket, and
+  fails closed on any reachable target or untestable probe. NAS platforms may restrict
+  `iptables`; app-level SSRF checks (`safe_http.py`, S25) remain primary. Never enable
+  URL import before this review.
+- **Real-data decision:** before storing real project/personal data, decide data
+  classification, retention/RPO/RTO, deletion/anonymisation expectations, backup
+  encryption/offsite custody and access controls; record the decision in operator notes
+  (not this repository).
+- **Optional production scanner:** default `SCAN_BACKEND=none` is supported and secure;
+  if malware scanning is required, deploy an external clamd reachable from the private
+  network, set `SCAN_BACKEND=clamav` with an explicit non-default `CLAMAV_HOST`, and
+  verify clean/EICAR/outage behaviour. Do not claim verification not performed.
+- **Backup/restore/retention drills:** verify the in-container schedule and
+  `backup_bundle` → `backup_verify` pipeline, run a fresh-scratch `restore_bundle --confirm`
+  (including `--restore-secret` semantics), check `backup_prune --dry-run`/retention
+  status, confirm `/data/backups` 0700/files 0600 and offsite encryption, and confirm the
+  host-mode `scripts/backup.sh` stays non-destructive and excludes the secret key.
+  Pre-migration backups (`BOOTSTRAP_PREMIGRATE_BACKUP=true`) must be verified before
+  upgrades.
+- **Secret handling:** prefer the generated `/data/secrets/secret_key` (0600, included in
+  in-container bundles when present) or an operator secret store/file; back up
+  externally supplied keys separately. Read generated bootstrap credentials once from
+  `/data/secrets/bootstrap/admin-credentials.txt` (0700/0600), complete the forced
+  password change, and confirm the file is consumed. Rotate `DJANGO_SECRET_KEY`,
+  `IMPORTER_SECRET_KEY`, PostgreSQL/SMTP credentials and TLS keys per
+  [`OPERATIONS.md`](OPERATIONS.md); never commit or log secret values.
+- **Consolidated security verification and host checks:** run `make security-verify` on a
+  host with the built image (or in CI) and optionally `make prod-boot` with chown
+  privileges; in the release workflow confirm `make release-verify` (cosign by digest,
+  SBOM/provenance attestations). From another host, confirm the loopback-default published
+  port refuses remote access when loopback-bound and that spoofed `X-Forwarded-*` headers
+  cannot change HTTPS detection or throttle buckets. Verify `docker inspect` shows only
+  the single expected published port on `app`, non-root/read-only/cap-drop/no-new-
+  privileges/init, no host networking/privileged/Docker socket, and no `node` in the
+  runtime image.
+- **Observed vs unobserved:** the agent's local observed results are in
+  `docs/PROGRESS.md`; `docs/BLOCKERS.md` lists unobserved local items (live host egress
+  probe, `make prod-boot` runtime assertions, `make release-scan`,
+  `make ci-backup-restore-container`, GitHub CI/release). Never claim an unobserved host
+  or CI result.

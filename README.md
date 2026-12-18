@@ -176,7 +176,7 @@ Local backend tests require PostgreSQL (the consolidated target is PostgreSQL-on
 make test-db-up              # starts/reuses pinned postgres:17.4-alpine on 127.0.0.1:55432
 ```
 
-The documented test URL is `postgres://postgres:postgres@127.0.0.1:55432/renovation_test` (override with `TEST_DB_PORT`/`TEST_DB_NAME`/`TEST_DB_USER`/`TEST_DB_PASSWORD`/`TEST_DATABASE_URL` or export your own `DATABASE_URL`). `make test-backend`, `make test-infra`, `make test-s24`, `make test-integration`, `make test-queue`, `make test-phase5`, `make test-phase6`, `make test-phase7` and `make ci` default to that URL. `backend/config/settings/test.py` fails closed with the exact `make test-db-up` command/message when no PostgreSQL `DATABASE_URL` is configured; SQLite is not supported.
+The documented test URL is `postgres://postgres:postgres@127.0.0.1:55432/renovation_test` (override with `TEST_DB_PORT`/`TEST_DB_NAME`/`TEST_DB_USER`/`TEST_DB_PASSWORD`/`TEST_DATABASE_URL` or export your own `DATABASE_URL`). `make test-backend`, `make test-infra`, `make test-s24`, `make test-integration`, `make test-queue`, `make test-phase5`, `make test-phase6`, `make test-phase7`, `make test-phase8`, `make security-verify` and `make ci` default to that URL. `backend/config/settings/test.py` fails closed with the exact `make test-db-up` command/message when no PostgreSQL `DATABASE_URL` is configured; SQLite is not supported.
 
 ```sh
 make down                     # free localhost:3000 before the e2e stack
@@ -200,14 +200,17 @@ make test-queue               # Procrastinate queue/isolation/retry/heartbeat + 
 make test-phase5              # targeted Phase 5 suites (queue, S42, S23/S26/S27/S45, tokens, health, Compose)
 make test-phase6              # Phase 6 SPA/CSP/S20/S37/S38 and single-origin app tests
 make test-phase7              # Phase 7 runner S39/S40/S23/S24/S34/S38/Compose/register tests
+make test-phase8              # Phase 8 S41 egress isolation/register/Compose/Phase 7 tests
 make schema                   # regenerate backend/openapi.yaml + frontend API types
 make schema-check             # fail if generated API artifacts drift
 make migrations-check         # makemigrations --check --dry-run
-make check-register           # verify security register ids have named tests
+make check-register           # verify final S01–S45 security register ids have named tests
 make check-production         # production-tagged checks + check --deploy
 make compose-check            # validate the Compose configuration
 make security-tools           # one-time pinned scanner provisioning (SHA-256 verified)
 make security                 # scanners, SBOMs and allowlist gate
+make security-verify          # consolidated security suites/register/posture (Phase 8)
+make check-egress-isolation ARGS='--dry-run'  # operator egress script dry-run (S41)
 make backup                   # timestamped DB dump, manifest and row counts
 make restore-test             # scratch-database restore verification
 ```
@@ -274,7 +277,11 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-app}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: ${POSTGRES_DB:-app}
-    volumes: ["pgdata:/var/lib/postgresql/data"]
+    volumes:
+      - type: bind
+        source: ${DB_DATA_LOCATION:-./postgres}
+        target: /var/lib/postgresql/data
+        bind: { create_host_path: false }
     networks: [private]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-app} -d $${POSTGRES_DB:-app}"]
@@ -296,7 +303,11 @@ services:
       RUN_BOOTSTRAP: "true"
       DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
       UPLOAD_DECODE_CONCURRENCY: ${UPLOAD_DECODE_CONCURRENCY:-2}
-    volumes: ["media:/data"]
+    volumes:
+      - type: bind
+        source: ${DATA_LOCATION:-./data}
+        target: /data
+        bind: { create_host_path: false }
     networks: [private]
     depends_on:
       db: { condition: service_healthy }
@@ -338,20 +349,22 @@ services:
 networks:
   private:
     internal: true
-  egress: {}          # non-internal; only the optional importer service uses it
-
-volumes:
-  pgdata:
-  media:
+    ipam:
+      config:
+        - subnet: ${PRIVATE_NETWORK_SUBNET:-172.30.0.0/24}
+  egress:             # non-internal; only the optional importer uses it
+    ipam:
+      config:
+        - subnet: ${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}
 ```
 
 ### Sample stack
 
 | Service | Profile | Role | Network / storage |
 |---|---|---|---|
-| `app` | default | Fail-together non-root runner: Django 5.2 + gunicorn on port 8000 serving the REST API at `/api/v1/` and the exported Next.js static frontend on one origin, plus the Procrastinate `default` worker (concurrency 2) + durable heartbeat; the only published port (loopback default) | `private` (only service eligible for the operator proxy network via the Traefik example); media volume at `/data` |
-| `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`); stores business data, Procrastinate queue tables and `renovation_cache` | `private`; `pgdata` volume |
-| `importer` | `imports` | Optional Procrastinate worker for the URL import queue, off by default; separate `IMPORTER_SECRET_KEY`; no media volume | `private` + non-internal `egress` |
+| `app` | default | Fail-together non-root runner: Django 5.2 + gunicorn on port 8000 serving the REST API at `/api/v1/` and the exported Next.js static frontend on one origin, plus the Procrastinate `default` worker (concurrency 2) + durable heartbeat; the only published port (loopback default) | `private` (only service eligible for the operator proxy network via the Traefik example); local-disk bind mount at `/data` |
+| `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`); stores business data, Procrastinate queue tables and `renovation_cache` | `private`; local-disk bind mount at `/var/lib/postgresql/data` |
+| `importer` | `imports` | Optional Procrastinate worker for the URL import queue, off by default; separate `IMPORTER_SECRET_KEY`; no `/data` or media mount | `private` + non-internal `egress` (pinned subnet; host `DOCKER-USER` isolation) |
 
 Redis, Celery beat and the separate Node `frontend`/`worker` services are not part of the stack (Phase 5/6/7 GO, ADR 0046/0048/0049/0050). The app healthcheck verifies both canonical readiness and the `default` queue worker heartbeat.
 
@@ -362,10 +375,14 @@ Redis, Celery beat and the separate Node `frontend`/`worker` services are not pa
   random characters; `POSTGRES_PASSWORD` must be a distinct strong value; known placeholder
   strings are rejected at startup. `DJANGO_ALLOWED_HOSTS` must list explicit hosts (no `*`) and
   `PUBLIC_APP_URL` must use `https://`.
-- **Media storage:** use the named `media` volume by default, or the host bind mount in
+- **Local storage (local disk only, no SMB/NFS):** run the documented one-time prep
+  `mkdir -p "${DATA_LOCATION:-./data}" "${DB_DATA_LOCATION:-./postgres}"`,
+  `sudo chown -R 10001:10001 "${DATA_LOCATION:-./data}"` and
+  `sudo chown -R 70:70 "${DB_DATA_LOCATION:-./postgres}"`; the bind mounts use
+  `create_host_path: false` and fail closed if the directories are missing. `/data/`
+  and `/postgres/` are gitignored. To place media on a separate host directory, use
   [`deploy/examples/compose.media-bind.example.yaml`](deploy/examples/compose.media-bind.example.yaml)
-  (set `MEDIA_HOST_PATH`, create the directory, and chown it to `10001:10001`; the mount fails
-  closed if the path is missing).
+  (set `MEDIA_HOST_PATH`, create the directory and chown it to `10001:10001`).
 - **Reverse proxy and TLS:** use [`deploy/examples/compose.traefik.example.yaml`](deploy/examples/compose.traefik.example.yaml)
   as a starting point. It clears the base published port (`!reset []`), joins only `app`
   to the external network named by `PROXY_NETWORK`, routes to port 8000 and pins
@@ -374,25 +391,28 @@ Redis, Celery beat and the separate Node `frontend`/`worker` services are not pa
   Configure the proxy body limit (`>= UPLOAD_MAX_BYTES`) and timeouts above gunicorn's
   120 s. Keep `ENABLE_HSTS=false` until HTTPS is verified, then set it to `true` and
   restart.
-- **First start bootstrap:** production processes run a fail-closed startup check and need the
-  media marker `.renovation-media-ok` under `MEDIA_ROOT`. Bootstrap with an entrypoint override:
+- **First start bootstrap:** after the one-time directory prep, copy the minimal
+  template (`cp .env.example .env && chmod 600 .env`, edit placeholders) and run
+  `docker compose up -d`. The `app` preflight generates `/data/secrets/secret_key`
+  (0600) when no key is supplied, creates the `/data` layout and media marker,
+  applies migrations (with a verified pre-migration backup when the DB already
+  has schema), creates one unique bootstrap admin when zero users exist, writes
+  one-time credentials to `/data/secrets/bootstrap/admin-credentials.txt`
+  (0700/0600, never logged), runs the production checks and starts both runner
+  children. Read the credentials once with
+  `docker compose exec app cat /data/secrets/bootstrap/admin-credentials.txt`
+  and complete the forced first-login password change (which consumes the file).
+  The manual `manage.py init_media_marker`/`migrate`/`create_user` entrypoint
+  override remains a documented fallback. Never use `seed_demo` in production.
 
-  ```sh
-  cp deploy/examples/env.production.example .env && chmod 600 .env   # then edit placeholders
-  docker compose up -d db
-  docker compose run --rm --no-deps --entrypoint /bin/sh app \
-    -c "python manage.py init_media_marker"
-  docker compose run --rm --no-deps --entrypoint /bin/sh app \
-    -c "python manage.py migrate --noinput"
-  docker compose run --rm -it --no-deps --entrypoint /bin/sh app \
-    -c "python manage.py create_user admin@example.invalid 'Operator Name'"
-  docker compose up -d --build
-  ```
-
-- **Optional URL import:** leave `FEATURE_URL_IMPORT=false` and the `imports` profile stopped
-  unless you have reviewed egress isolation. To enable, set `FEATURE_URL_IMPORT=true`, start
+- **Optional URL import (egress isolation):** leave `FEATURE_URL_IMPORT=false` and the
+  `imports` profile stopped unless you have reviewed egress isolation. Apply the host
+  `DOCKER-USER` rules in [`docs/NETWORKING.md`](docs/NETWORKING.md), test DNS forwarding
+  from the egress network, and run `scripts/check-egress-isolation.sh --confirm`
+  (operator-run; `--dry-run` prints the plan). Then set `FEATURE_URL_IMPORT=true`, start
   `docker compose --profile imports up -d importer`, and keep explicit
-  `URL_IMPORT_MAX_BYTES` / `URL_IMPORT_TIMEOUT_SECONDS` values.
+  `URL_IMPORT_MAX_BYTES` / `URL_IMPORT_TIMEOUT_SECONDS` values. App-level SSRF checks
+  remain primary; NAS/OS hosts may restrict `iptables`.
 
 For the full deployment guide, operator handover checklist and hardening notes, see
 [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md), [`docs/HANDOVER.md`](docs/HANDOVER.md) and the
@@ -466,7 +486,7 @@ flowchart LR
   B["Browser"] -->|HTTPS| RP["Operator reverse proxy / TLS or direct loopback edge"]
   RP --> APP["app: fail-together runner (non-root)<br/>Django + gunicorn on :8000 + Procrastinate default worker<br/>API /api/v1/* + static SPA via WhiteNoise"]
   APP --> DB[("db: PostgreSQL 17<br/>business data + Procrastinate queue + DatabaseCache")]
-  APP --> M["media volume /data/media"]
+  APP --> M["media storage: local-disk bind mount /data/media"]
   APP -. optional SCAN_BACKEND=clamav .-> EXT["external ClamAV daemon (optional; not bundled)"]
   WI["importer: Procrastinate queue imports (profile imports)<br/>egress network; separate secret; no media"] --> DB
 ```
@@ -547,8 +567,12 @@ for releases and `make prod-boot`); production placeholders are in
 | `FEATURE_URL_IMPORT` | `false` | Optional URL import, off by default |
 | `URL_IMPORT_MAX_BYTES` / `URL_IMPORT_TIMEOUT_SECONDS` | `2097152` / `10` | Explicit fetch limits when URL import is enabled |
 | `CSRF_TRUSTED_ORIGINS` | `https://app.example.com` | Derived from `PUBLIC_APP_URL` by default; override only for another trusted HTTPS origin |
+| `TRUSTED_ORIGINS` | empty | Explicit scheme-qualified origins for insecure local/LAN mode; no wildcard |
+| `ALLOW_INSECURE_HTTP` | `false` | Explicit, noisy opt-in for plain HTTP local/LAN/SSH-tunnel mode |
 | `APP_BIND` / `APP_PORT` | `127.0.0.1` / `8080` | Single approved web/app port (loopback default; added in Phase 3A) |
 | `ALLOW_DIRECT_EXPOSURE` | `false` | Explicit opt-in for non-loopback `APP_BIND` (`core.E013`); forces trust-nothing mode |
+| `DATA_LOCATION` / `DB_DATA_LOCATION` | `./data` / `./postgres` | Local-disk bind mount sources; `create_host_path: false`; run the documented one-time `mkdir`/`chown` prep (`10001:10001` / `70:70`); gitignored; no SMB/NFS |
+| `PRIVATE_NETWORK_SUBNET` / `EGRESS_NETWORK_SUBNET` | `172.30.0.0/24` / `172.31.0.0/24` | Pinned Compose subnets (`private` internal; `egress` non-internal for the optional isolated `importer`); never wildcard |
 | `TRUSTED_PROXY_CIDRS` | empty | Immediate proxy peer CIDRs trusted for forwarded headers; empty = trust none; never wildcard |
 | `APP_SERVICE_ROLE` | set per service | Set by Compose for each service (`app`, `importer`); do not override |
 | `APP_TRUSTED_PROXY_CIDRS` / `TRAEFIK_TRUSTED_PROXY_CIDRS` | empty / `172.29.0.0/24` (placeholder) | Direct-edge trust-nothing default vs pinned Traefik proxy hop CIDR; never wildcard |
@@ -718,3 +742,31 @@ still runs its production checks.
 Rotating `DJANGO_SECRET_KEY` invalidates existing sessions and pending
 password-reset/invitation links (derived from `SECRET_KEY` + row nonce); re-issue
 them after rotation.
+
+## Consolidation Phase 8 — egress isolation, security verification and release candidate `v1.0.0-rc2`
+
+- **Final security register:** the canonical `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md`
+  §11.2 and `docs/SECURITY.md` mirror are the full **S01–S45** set; `make check-register`
+  enforces that every id has a named test (S37/S38/S42 are present because the Phase 5/6
+  spikes recorded GO; Phase 8 added S41). See [`docs/SECURITY.md`](docs/SECURITY.md).
+- **Egress isolation (optional URL import):** the `egress` network has a pinned subnet
+  (`${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}`), is non-external and publishes no ports; only
+  the profile-gated `importer` joins it. Apply the host `DOCKER-USER` drop rules in
+  [`docs/NETWORKING.md`](docs/NETWORKING.md) for RFC1918/CGNAT/link-local/metadata/IPv6
+  ULA/link-local destinations, test DNS forwarding, then run the operator-only
+  `scripts/check-egress-isolation.sh --confirm` (`--dry-run` prints the plan and
+  `NOT VERIFIED`). NAS/OS hosts may restrict `iptables`; the app-level SSRF checks remain
+  primary and `FEATURE_URL_IMPORT=false` stays the default.
+- **Consolidated security verification:** `make security-verify` runs the cross-cutting
+  security suites, register, Compose posture and conditional runtime/SBOM/signature checks;
+  CI runs it in the `security-verify` job (downloading the `security` job reports artifact
+  and building the app image). `make test-phase8` runs the Phase 8 targeted suites.
+  Unobserved host/CI items are listed in [`docs/BLOCKERS.md`](docs/BLOCKERS.md) and
+  [`docs/HANDOVER.md`](docs/HANDOVER.md); never claim an unobserved result.
+- **Release candidate `v1.0.0-rc2`:** this tree is the release-candidate state. The tag is
+  not created by the agent: after review and observed gates the operator/orchestrator
+  creates a new tag `v1.0.0-rc2` on the verified commit and pushes it. Legacy tags
+  `phase-15` (`deda1b1`) and `v1.0.0-rc1` (`12e0902`) remain untouched and are excluded by
+  name in `.github/workflows/release.yml`; `make release-validate`/`make release-dry-run`
+  are available before tagging and the release workflow scans, signs by digest and verifies
+  before upload.

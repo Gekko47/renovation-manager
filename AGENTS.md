@@ -8,7 +8,7 @@ Resume point: `docs/PROGRESS.md`. Work phase by phase; do not skip ahead.
 - Exactly one published web/app port is approved (`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}`, loopback default; web/app service only). db, redis, backend, worker, beat and importer stay unpublished; the trusted-proxy model lands before exposure; local-only data/DB storage and the documented bind-mount ownership apply.
 - Automatic backup-retention deletion is approved only for the in-container verified-bundle path with the ADR 0041 decision 2 safety controls. Host `scripts/backup.sh` stays non-destructive and excludes the secret key; never delete or rewrite backups otherwise.
 - Next published revision is `v1.0.0-rc2`. Legacy `phase-15` (`deda1b1`) and `v1.0.0-rc1` (`12e0902`) remain untouched; baseline tag `pre-consolidation`; no history/tag rewrite.
-- Security register canonical table is `## 11.2 Security test register` in the consolidation plan, mirrored in `docs/SECURITY.md`; start from S01–S26 and add S27–S45 only with named tests, both register rows, `scripts/check_register.py` and self-tests in the same commit. S12/S20/S22/S23 wording/tests change only in their behaviour-change phases.
+- Security register canonical table is `## 11.2 Security test register` in the consolidation plan, mirrored in `docs/SECURITY.md`; the final Phase 8 register is **S01–S45** (S37/S38/S42 are registered because the Phase 5/6 spikes recorded GO; S41 was added in Phase 8). Any change to the register requires named tests, both register rows, `scripts/check_register.py` and self-tests in the same commit. S12/S20/S22/S23 wording/tests changed only in their behaviour-change phases.
 - Image-only uploads/PDF removal/optional ClamAV, backup retention/secret-key inclusion, single-port/S22, PostgreSQL-only and spike go/no-go gates take effect per phase as recorded in ADR 0041 and the consolidation plan.
 
 ## Every task
@@ -18,7 +18,7 @@ Resume point: `docs/PROGRESS.md`. Work phase by phase; do not skip ahead.
 4. Every endpoint: authenticated, project-scoped, capability declared, external redaction considered.
 5. Tests with the change. Run `make ci` before finishing a task.
 6. Regenerate `backend/openapi.yaml` and frontend types (`make schema`).
-7. Ambiguity: choose the simplest secure option, write an ADR in `docs/decisions/` (next free number 0042+), continue.
+7. Ambiguity: choose the simplest secure option, write an ADR in `docs/decisions/` (next free number **0052** after Phase 8; phase ADRs 0042–0051 exist), continue.
 
 ## Never
 - Disable CSRF, auth, throttling or permission checks; wildcard CORS or hosts.

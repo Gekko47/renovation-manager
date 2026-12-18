@@ -16,8 +16,9 @@ A recoverable deployment needs all of the following:
 
 1. **PostgreSQL database** — `pg_dump -Fc` custom-format dump created by
    `scripts/backup.sh`.
-2. **Media files** — the private media directory (`MEDIA_ROOT`, `/data/media` in Compose;
-   named `media` volume or `${MEDIA_HOST_PATH}` bind mount). The script writes a manifest
+2. **Media files** — the private media directory (`MEDIA_ROOT`, `/data/media` on the
+   release local-disk bind mount `${DATA_LOCATION:-./data}` at `/data`, or the
+   `${MEDIA_HOST_PATH}` media-bind example). The script writes a manifest
    of every ready asset and can optionally archive the directory; copying media bytes and
    keeping offsite copies remain the operator's job.
 3. **Configuration and release artifacts** — `.env`/secret-store entries, Compose and
@@ -154,7 +155,7 @@ Environment contract (from the script header):
 - `MEDIA_DIR` (optional) or `MEDIA_ROOT` fallback — host media directory to manifest and
   optionally archive. `BACKUP_DIR` must not be inside the media directory. In compose mode
   `MEDIA_DIR` is mounted read-only for `verify_media`; when unset the app service's own
-  `MEDIA_ROOT` (`/data/media` volume) is used.
+  `MEDIA_ROOT` (`/data/media` bind mount) is used.
 - `APP_ENV`, `DJANGO_SETTINGS_MODULE`, etc. are required by `manage.py` in local mode;
   compose mode uses the app service environment instead.
 
@@ -322,7 +323,7 @@ precedence), `PYTHON_BIN` (defaults to `backend/.venv/bin/python` when present, 
 local mode set `APP_ENV`, `DJANGO_SETTINGS_MODULE` and other `manage.py` settings; in
 compose mode `manage.py` runs through `COMPOSE_BACKEND_SERVICE` using the app service
 environment. Host Python 3 (stdlib) is still required for manifest/checksum helpers. Also
-set `MEDIA_ROOT` (or configure the app service's own media volume) when
+set `MEDIA_ROOT` (or configure the app service's own media bind mount at `/data`) when
 `--seed-if-missing` invokes `backup.sh`.
 
 `--seed-if-missing` is for development/test environments only: when no backup dump exists
@@ -616,3 +617,14 @@ layout is readable by `backup_verify`/`restore_bundle`, and `restore_bundle`
 restores host bundles without a secret key. Use the host scripts when no
 container runtime is available; use the in-container commands for scheduled,
 verified, retention-managed backups.
+
+### Phase 8 retention decision (ADR 0051)
+
+Phase 8 retains the host-mode compatibility scripts (`scripts/backup.sh`,
+`scripts/restore.sh`, `scripts/restore_test.sh`, `scripts/_backup_common.sh`)
+rather than deleting them. They remain non-destructive, never auto-prune and
+never include the secret key; automatic retention deletion remains limited to
+the approved in-container verified-bundle path (ADR 0041 decision 2, S45). No
+required script, S24 test or register row was removed in cleanup. Never delete
+or rewrite backups outside that approved path, and keep `/data/backups` 0700,
+bundle files 0600 and offsite copies encrypted.

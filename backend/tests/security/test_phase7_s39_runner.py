@@ -289,9 +289,11 @@ def _driver_code(
     ).strip()
 
 
-def _pid_script(pid_file: Path, body: str) -> str:
+def _pid_script(pid_file: Path, body: str, *, prelude: str = "") -> str:
+    # `prelude` runs before the pid file signals readiness, so signal handling
+    # (installed by a test body) cannot race the parent's SIGTERM/SIGKILL send.
     prefix = (
-        f"from pathlib import Path; import os; "
+        f"from pathlib import Path; import os; {prelude} "
         f"Path({str(pid_file)!r}).write_text(str(os.getpid())); "
     )
     return prefix + body
@@ -329,8 +331,8 @@ def test_s39_runner_integration_fails_together_on_child_exit(tmp_path: Path) -> 
     web_script = _pid_script(web_pid, "import sys, time; time.sleep(0.5); sys.exit(7)")
     worker_script = _pid_script(
         worker_pid,
-        "import signal, sys, time; "
-        "signal.signal(signal.SIGTERM, lambda *_: sys.exit(0)); time.sleep(60)",
+        "import time; time.sleep(60)",
+        prelude="import signal, sys; signal.signal(signal.SIGTERM, lambda *_: sys.exit(0));",
     )
     process = subprocess.Popen(
         [
@@ -362,12 +364,10 @@ def test_s39_runner_integration_fails_together_on_child_exit(tmp_path: Path) -> 
 def test_s39_runner_integration_forwards_sigterm_gracefully(tmp_path: Path) -> None:
     web_pid = tmp_path / "web.pid"
     worker_pid = tmp_path / "worker.pid"
-    body = (
-        "import signal, sys, time; "
-        "signal.signal(signal.SIGTERM, lambda *_: sys.exit(0)); time.sleep(60)"
-    )
-    web_script = _pid_script(web_pid, body)
-    worker_script = _pid_script(worker_pid, body)
+    body = "import time; time.sleep(60)"
+    prelude = "import signal, sys; signal.signal(signal.SIGTERM, lambda *_: sys.exit(0));"
+    web_script = _pid_script(web_pid, body, prelude=prelude)
+    worker_script = _pid_script(worker_pid, body, prelude=prelude)
     process = subprocess.Popen(
         [
             sys.executable,
@@ -401,9 +401,10 @@ def test_s39_runner_integration_forwards_sigterm_gracefully(tmp_path: Path) -> N
 def test_s39_runner_integration_sigkill_escalation_exits_nonzero(tmp_path: Path) -> None:
     web_pid = tmp_path / "web.pid"
     worker_pid = tmp_path / "worker.pid"
-    body = "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"
-    web_script = _pid_script(web_pid, body)
-    worker_script = _pid_script(worker_pid, body)
+    body = "import time; time.sleep(60)"
+    prelude = "import signal; signal.signal(signal.SIGTERM, signal.SIG_IGN);"
+    web_script = _pid_script(web_pid, body, prelude=prelude)
+    worker_script = _pid_script(worker_pid, body, prelude=prelude)
     process = subprocess.Popen(
         [
             sys.executable,

@@ -17,9 +17,9 @@ For the human-only checklist see [`HANDOVER.md`](HANDOVER.md); for backup/restor
 
 | Service | Profile | Role | Network / storage |
 |---|---|---|---|
-| `app` | default | Fail-together non-root runner (`backend/runner.py`): Django 5.2 + gunicorn on :8000 serving the REST API and the exported Next.js static frontend on one origin (`/app/frontend-dist`), plus the Procrastinate `default` worker (concurrency 2, 55 s internal stop grace under Compose's 60 s) + heartbeat; the only published port | `private` (only service eligible for the operator proxy network via the Traefik example); `media` volume at `/data/media` |
-| `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`); also holds the Procrastinate queue and `renovation_cache` table | `private`; `pgdata` volume |
-| `importer` | `imports` | Optional Procrastinate worker for URL import queue `imports`; separate `IMPORTER_SECRET_KEY[_FILE]` | `private` + non-internal `egress`; **no media volume** |
+| `app` | default | Fail-together non-root runner (`backend/runner.py`): Django 5.2 + gunicorn on :8000 serving the REST API and the exported Next.js static frontend on one origin (`/app/frontend-dist`), plus the Procrastinate `default` worker (concurrency 2, 55 s internal stop grace under Compose's 60 s) + heartbeat; the only published port | `private` (only service eligible for the operator proxy network via the Traefik example); local-disk bind mount at `/data` (media at `/data/media`) |
+| `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`); also holds the Procrastinate queue and `renovation_cache` table | `private`; local-disk bind mount at `/var/lib/postgresql/data` |
+| `importer` | `imports` | Optional Procrastinate worker for URL import queue `imports`; separate `IMPORTER_SECRET_KEY[_FILE]` | `private` + non-internal `egress`; **no `/data` or media mount** |
 
 Redis, Celery beat, the separate Node `frontend` service/image and the separate `worker`
 service are removed (Phase 5/6/7 GO, ADR 0046/0048/0049/0050; GO/GO topology row). There is
@@ -38,7 +38,7 @@ Security boundary facts:
 - The `private` network is `internal: true`. Only `app` may join an operator reverse
   proxy network, via the example override.
 - `importer` is the only service that may join the non-internal `egress` network; it
-  is profile-gated (`imports`), has no media volume and is off unless the optional URL
+  is profile-gated (`imports`), has no `/data` or media mount and is off unless the optional URL
   import feature is explicitly enabled and started by the operator.
 - Application services (`app`, `importer`) run as non-root uid/gid
   `10001:10001`, read-only root filesystems with tmpfs `/tmp` and `/dev/shm` (gunicorn
@@ -228,7 +228,7 @@ Notes:
   `${MEDIA_HOST_PATH}` first and make it writable by container uid/gid `10001:10001`
   (`create_host_path: false` fails closed if the host directory is absent).
 - `init_media_marker` creates `.renovation-media-ok` inside the media root. If you recreate
-  the media volume or restore an empty media directory, create the marker again with the
+  the media bind-mount directory or restore an empty media directory, create the marker again with the
   entrypoint override (or ensure your restored media archive includes it) before starting
   the production processes.
 - `create_user` is the only way to create the first account; there is no open registration.
@@ -312,11 +312,11 @@ starting points; never apply them from CI:
   read/write/idle timeouts above gunicorn's 120 s timeout so streaming uploads are not
   buffered/truncated before Django's 413 response and slow requests are bounded end to end.
 - **Media bind-mount example** (`deploy/examples/compose.media-bind.example.yaml`):
-  replaces the named `media` volume for the combined `app` service with a host bind mount
-  of `${MEDIA_HOST_PATH}` using `bind: { create_host_path: false }`. Create the host
-  directory yourself and set ownership for uid/gid `10001:10001` (and group-readable/writable
-  as appropriate for your backup tooling). The example intentionally does not add a media
-  mount to `importer`.
+  overrides the combined `app` service's base `${DATA_LOCATION:-./data}` bind mount with a
+  host bind mount of `${MEDIA_HOST_PATH}` at `/data` using `bind: { create_host_path: false }`.
+  Create the host directory yourself and set ownership for uid/gid `10001:10001` (and
+  group-readable/writable as appropriate for your backup tooling). The example intentionally
+  does not add a `/data` or media mount to `importer`.
 
 Example invocation with the Traefik override (operator applies only after configuring the
 proxy network and `.env`):
@@ -374,12 +374,12 @@ Before changing anything:
 
    ```sh
    git fetch --tags
-   git checkout v1.0.0-rc1   # operator pushes/verifies the release tag first
+   git checkout v1.0.0-rc2   # operator pushes/verifies the release tag first
    docker compose build --pull
    ```
 
 4. Because the media marker already exists on a healthy deployment, apply migrations with
-   the normal service entrypoint (or the override if the media directory/volume was
+   the normal service entrypoint (or the override if the media directory/bind mount was
    replaced):
 
    ```sh
@@ -408,9 +408,10 @@ Rollback:
   the pre-upgrade backup into a **named, empty** recovery database using
   `scripts/restore.sh` (never drop the production database via a script), verify with
   `manage.py verify_restore`, then point the stack at the verified database.
-- Never delete named volumes (`pgdata`, `media`) or backup directories as a rollback
-  step. Keep backups/offsite copies per operator retention. (Phase 5 GO removed Redis
-  and its volume; PostgreSQL holds the queue/cache.)
+- Never delete the release local-disk bind-mount directories (`./postgres`, `./data`)
+  or backup directories as a rollback step. Keep backups/offsite copies per operator
+  retention. (Dev/test stacks use the separate named `dev-*`/`test-*` volumes. Phase 5
+  GO removed Redis and its volume; PostgreSQL holds the queue/cache.)
 
 ## 8. Network isolation checklist (operator action)
 
@@ -429,11 +430,15 @@ verify the runtime environment before exposing the service:
       database, app, importer or scanner ports are reachable from untrusted
       networks.
 - [ ] Keep `importer` stopped/disabled (`FEATURE_URL_IMPORT=false`, no `imports`
-      profile) unless URL import is explicitly approved. If enabled, verify the egress
-      network is isolated from private/internal destinations, start only the
-      `importer` service with its own profile/queue, and note that its SSRF client
-      rejects private/loopback/link-local/metadata/reserved destinations; it has no media
-      volume and no ports.
+      profile) unless URL import is explicitly approved. If enabled, apply the
+      `DOCKER-USER` rules from [`NETWORKING.md`](NETWORKING.md) for the pinned egress
+      subnet (`${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}`) blocking RFC1918/link-local/
+      metadata/CGNAT destinations, test DNS forwarding from the egress network, run
+      `scripts/check-egress-isolation.sh --confirm`, start only the `importer` service
+      with its own profile/queue, and note that its SSRF client rejects
+      private/loopback/link-local/metadata/reserved destinations; it has no media
+      volume and no ports. NAS/OS hosts may restrict `iptables`; the app-level SSRF
+      checks remain primary.
 - [ ] Verify outbound network policy for application containers: no telemetry or third-
       party calls occur, and URL import (when enabled) is the sole explicit exception.
 - [ ] Test that a compromised container cannot reach LAN/NAS administration endpoints and
@@ -446,21 +451,19 @@ verify the runtime environment before exposing the service:
 
 - ClamAV is optional and not bundled (ADR 0041 decision 1 / ADR 0042). Production defaults to explicit `SCAN_BACKEND=none`; mandatory image validation and sandboxed re-encode still apply. Operators who need malware scanning point `SCAN_BACKEND=clamav` at an external daemon with an explicit non-default `CLAMAV_HOST`; an unreachable/failing scanner fails closed and never falls back to `none`. The optional `clamav-integration` CI job (which pins `clamav/clamav:1.4.7` and sets `REQUIRE_CLAMAV=1`) proves the external daemon backend; production verification remains an operator step. See [`BLOCKERS.md`](BLOCKERS.md).
 - Trusted-proxy/exposure model (Phase 2/6, ADR 0043/0048): `TRUSTED_PROXY_CIDRS` defaults empty (trust nothing), untrusted forwarded headers are stripped, and non-loopback `APP_BIND` requires `ALLOW_DIRECT_EXPOSURE=true` (`core.E013`), which forces trust-nothing mode. Django is now the single origin (no Node hop): behind Traefik pin `TRAEFIK_TRUSTED_PROXY_CIDRS` to the exact proxy subnet; the direct edge remains trust-nothing. See [`NETWORKING.md`](NETWORKING.md).
-- Phase 15 local verification is recorded in [`PROGRESS.md`](PROGRESS.md) (latest local
-  `make ci`: backend 1880 passed / 8 skipped, 94.34 % overall / 99 % required paths,
-  frontend 187 passed / 76.9 % lines, register 26/26 with 236 occurrences; full `make e2e`
-  20 passed in 2.2m on 2026-12-17; scripted fresh-clone verification from commit `ae7e862`
-  PASS exit 0 with 20 e2e tests in 2.2m and cleanup verified; local real PostgreSQL S24
-  backup/restore verification observed). `main` and lightweight tags `phase-15`/`v1.0.0-rc1`
-  were pushed (tags at `deda1b1`). GitHub CI run #21 (`49938703249`, head `deda1b1`)
-  observed failure on 3 test-only issues; run #23 (`49945832124`, head `9e52df7`) observed
-  8/9 jobs success with the `e2e` cumulative anonymous-throttle failure; **run #25
-  (`50029838239`, head `2d88a58`, completed `2026-12-17T10:22:26Z`) observed SUCCESS with
-  all 9 jobs success**, and scheduled run #24 (`50020232244`, head `9e52df7`) also
-  succeeded all 9 jobs (ADR 0039). Real `DB_MODE=compose` backup/restore integration and
-  optional external ClamAV verification remain operator actions/unobserved; the operator must
-  also decide the release-tag action because the published tags still point at the pre-fix
-  run #21 head `deda1b1`.
+- **Historical Phase 15 observations (not current):** the Phase 15 local `make ci`
+  evidence (backend 1880 passed / 8 skipped, 94.34 % overall / 99 % required paths;
+  frontend 187 passed / 76.9 % lines; register 26/26; `make e2e` 20 passed; fresh-clone
+  verification from `ae7e862`) and GitHub CI runs #21/#23/#25 (run #25 observed SUCCESS
+  on head `2d88a58`, ADR 0039) describe the pre-consolidation tree. Current local
+  observations for the consolidation Phases 0–8 are recorded in
+  [`PROGRESS.md`](PROGRESS.md); do not quote Phase 15 counts as current.
+- **Release/tag policy resolved (ADR 0041 decision 7):** legacy tags `phase-15`
+  (`deda1b1`) and `v1.0.0-rc1` (`12e0902`) are never moved, deleted, re-created or
+  rewritten. The next published revision is `v1.0.0-rc2`; the Phase 8 tree is the
+  release-candidate state and the tag is created only after review/observed gates. Real
+  `DB_MODE=compose` backup/restore integration and optional external ClamAV verification
+  remain operator actions/unobserved.
 - Residual Debian 13 base-image advisories with no fixed trixie package (15 entries,
   including the krb5 packages pulled by `postgresql-client-17`) are narrowly allowlisted
   until 2027-01-15. Review [`security-allowlist.md`](security-allowlist.md) before
@@ -599,7 +602,7 @@ verify the runtime environment before exposing the service:
   checks `--queue imports`. Readiness itself intentionally excludes worker liveness
   (ADR 0047).
 - **Importer isolation:** same image, profile `imports` (off by default), `init: true`,
-  `stop_grace_period: 60s`, no `/data` or media volume, no published ports, `private` +
+  `stop_grace_period: 60s`, no `/data` or media mount, no published ports, `private` +
   non-internal `egress`, and only queue `imports`. It requires a separate
   `IMPORTER_SECRET_KEY`/`IMPORTER_SECRET_KEY_FILE` (env wins; `_FILE` 0600 validated;
   missing/weak fails `core.E002` for the importer role); the main app key is never reused
@@ -614,3 +617,33 @@ verify the runtime environment before exposing the service:
   with `docker stats` under a 50-photo batch when changing upload limits, decode
   concurrency or image contents. Local sandbox limitations are recorded in
   `docs/BLOCKERS.md`.
+
+## Consolidation Phase 8: egress isolation, consolidated verification and release candidate `v1.0.0-rc2` (ADR 0051)
+
+- **Egress isolation (S41):** the pinned `egress` network
+  (`${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}`, non-internal, no ports) is joined only by
+  the profile-gated `importer`; `private` remains `internal: true` for `db`, `app` and
+  `importer`. Document the host `DOCKER-USER` drop rules (`10.0.0.0/8`, `172.16.0.0/12`,
+  `192.168.0.0/16`, `100.64.0.0/10`, `169.254.0.0/16`/`169.254.169.254`, `fc00::/7`,
+  `fe80::/10`), test DNS forwarding after applying them, and run the operator-only
+  `scripts/check-egress-isolation.sh --confirm` (explicit confirmation; throwaway
+  network/container; no privileged/host networking/host mounts/Docker socket; dry-run
+  prints `NOT VERIFIED`). NAS/OS platforms may restrict `iptables`; keep the app-level
+  SSRF checks (S25) primary and `FEATURE_URL_IMPORT=false` unless explicitly enabled.
+- **Consolidated security verification:** `make security-verify` /
+  `make check-egress-isolation` / `make test-phase8` are available locally; CI adds the
+  `security-verify` job (downloads the `security` job's `security-reports` artifact,
+  builds the app image, and runs the verification script with required runtime/report
+  checks and `SECURITY_VERIFY_RELEASE_VERIFY=0`, so it does not run release-mode
+  verification on tag pushes where release digests are absent and verification fails
+  closed). Cosign verification of release images is run by `.github/workflows/release.yml`
+  via `make release-verify` (which produces and checks `release-artifacts/release/digests.env`).
+- **Cleanup/retained tools:** host-mode `scripts/backup.sh`, `scripts/restore.sh`,
+  `scripts/restore_test.sh` and `scripts/_backup_common.sh` are retained (non-destructive,
+  never auto-prune, exclude the secret key); in-container backup/verify/retention remains
+  the default path. No required script, S24 test or register row was removed.
+- **Release candidate:** the tag `v1.0.0-rc2` is not created by the agent; recommended
+  policy is a new tag on the verified commit after review and observed gates, never
+  moving/deleting/re-creating legacy `phase-15`/`v1.0.0-rc1`. The release workflow excludes
+  both legacy tags by name and uploads `compose.yaml`, `.env.example` and `README.md`
+  after scan/sign/verify.

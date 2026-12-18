@@ -51,3 +51,15 @@ Post-v1 ideas live in plan section 17. Nothing here is implemented in Phase 0.
   the offer form's supplier select assumes `catalog.write` implies
   `internal.view` (true for every current role); gate the query explicitly
   if a future role breaks that assumption.
+- **Operator egress appliance/proxy path for NAS hosts (Phase 8, S41):** hosts
+  whose OS restricts or resets `iptables`/`DOCKER-USER` rules (for example some
+  NAS platforms) cannot enforce the documented host-level egress isolation. A
+  future optional egress-proxy/gateway topology or pre-flight OS compatibility
+  check could give those operators a portable network-layer control; until then
+  the app-level SSRF client stays primary and the limitation is documented in
+  `docs/NETWORKING.md`/`docs/BLOCKERS.md`.
+- **Automatic release-tag/evidence verification (Phase 8 note):** `make
+  release-verify` runs in the release workflow on tag pushes; a future
+  post-release verification artifact could capture cosign/Trivy/SBOM evidence
+  for an operator dashboard, but no telemetry or third-party service should be
+  added to the app.

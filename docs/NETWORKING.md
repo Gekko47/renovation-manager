@@ -141,3 +141,96 @@ by local tests.
   trust-nothing. Plain HTTP local/LAN/SSH-tunnel mode requires explicit
   `ALLOW_INSECURE_HTTP=true` (noisy warning) plus scheme-qualified
   `TRUSTED_ORIGINS`; production never accepts wildcard hosts/origins.
+
+## Egress isolation for the optional URL import (Phase 8, S41, ADR 0051)
+
+The consolidated topology keeps `db` and `app` on the Docker-`internal`
+`private` network and gives only the profile-gated `importer` an `egress`
+network. The `egress` network is intentionally **not** `internal` because the
+optional URL import must reach the public internet; its isolation from
+private/LAN/metadata destinations is enforced one layer lower by host
+`DOCKER-USER` firewall rules and verified by the operator-run script. The
+application-level SSRF validation (`backend/apps/imports/safe_http.py`, S25:
+public-IP-only connect-time validation, redirect revalidation, time/size caps,
+`FEATURE_URL_IMPORT=false` by default) remains the **primary** control.
+
+### Compose network posture (S41)
+
+- `private` (`${PRIVATE_NETWORK_SUBNET:-172.30.0.0/24}`, `internal: true`):
+  `db`, `app`, `importer`.
+- `egress` (`${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}`, pinned subnet,
+  non-external, no published ports): `importer` only. `db` and `app` never join
+  it.
+- Only `app` publishes the single loopback-default port
+  (`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`); `db` and `importer`
+  publish no ports. `importer` has no `/data`/media volume, runs read-only
+  non-root with all capabilities dropped and uses its separate
+  `IMPORTER_SECRET_KEY[_FILE]`.
+- The `imports` profile stays off unless an operator explicitly enables it
+  and sets `FEATURE_URL_IMPORT=true` after reviewing this section.
+
+### Host firewall rules (`DOCKER-USER`)
+
+Pin the egress subnet (for example `172.31.0.0/24`; substitute your
+`EGRESS_NETWORK_SUBNET`) and insert drop rules in `DOCKER-USER` ahead of
+Docker's per-network accept rules. They must block traffic **from** the egress
+subnet **to** private, link-local, CGNAT and metadata ranges while leaving
+public internet egress (and the chosen DNS resolver path) working:
+
+```sh
+# IPv4 (root on the Docker host)
+sudo iptables -I DOCKER-USER -s 172.31.0.0/24 -d 10.0.0.0/8 -j DROP
+sudo iptables -I DOCKER-USER -s 172.31.0.0/24 -d 172.16.0.0/12 -j DROP
+sudo iptables -I DOCKER-USER -s 172.31.0.0/24 -d 192.168.0.0/16 -j DROP
+sudo iptables -I DOCKER-USER -s 172.31.0.0/24 -d 169.254.0.0/16 -j DROP
+sudo iptables -I DOCKER-USER -s 172.31.0.0/24 -d 100.64.0.0/10 -j DROP
+# IPv6 equivalents when IPv6 is enabled
+sudo ip6tables -I DOCKER-USER -s <egress-v6-subnet> -d fc00::/7 -j DROP
+sudo ip6tables -I DOCKER-USER -s <egress-v6-subnet> -d fe80::/10 -j DROP
+# Persist through your OS firewall tooling (netfilter-persistent, firewalld...).
+```
+
+- Cloud metadata `169.254.169.254` is covered by `169.254.0.0/16`.
+- Rules filter forwarded container traffic; verify they sit in `DOCKER-USER`
+  (before Docker's own rules), persist across Docker/OS restarts, and are
+  re-applied after Docker network upgrades.
+- **DNS forwarding must be tested after the rules are applied.** Resolve a
+  public name from the importer/egress network (for example
+  `docker compose --profile imports run --rm --no-deps --entrypoint python3 importer -c "import socket; print(socket.getaddrinfo('example.com', 443))"`).
+  If the host resolver is on a private/LAN address (common on home/NAS hosts),
+  the private-range drop also blocks DNS forwarding; explicitly allow traffic to
+  that resolver (only) or configure a public resolver in the container. Retest
+  after every firewall or network change.
+- **NAS/OS limitations:** NAS platforms (for example Synology DSM, QNAP QTS,
+  TrueNAS SCALE) may restrict, reset or hide `iptables`/`DOCKER-USER` rules on
+  reboot/upgrade. The repository makes no portable host-firewall guarantee.
+  Record the limitation in operator notes, keep the app-level SSRF checks as
+  primary, and consider an operator-managed egress firewall/proxy appliance
+  when the host cannot enforce the rules.
+- Never allow wildcard rules (`0.0.0.0/0`, `::/0`) for proxy trust or egress,
+  never publish `db`/`importer` ports, and never use host networking,
+  privileged containers or the Docker socket.
+
+### Operator verification script
+
+`scripts/check-egress-isolation.sh` (operator-run, **not** run by CI; it never
+claims CI-verified host firewall rules):
+
+```sh
+scripts/check-egress-isolation.sh --dry-run   # print planned throwaway commands
+scripts/check-egress-isolation.sh --confirm   # real host probe
+scripts/check-egress-isolation.sh --confirm --network <compose-project>_egress
+```
+
+- Requires explicit `--confirm` (or `EGRESS_CHECK_CONFIRM=1`); `--dry-run`
+  runs no Docker commands and prints `NOT VERIFIED`.
+- Creates/removes only its own throwaway bridge network in the pinned egress
+  subnet (or probes an operator-named network without removing it), and runs a
+  read-only, non-root (`10001:10001`), `cap_drop: ALL`, `no-new-privileges`
+  container with no host mounts and no Docker socket. It probes RFC1918, CGNAT,
+  link-local, metadata (`169.254.169.254`) and IPv6 ULA/link-local targets.
+- Any reachable target fails closed with remediation guidance; the public DNS
+  lookup result is reported as a warning to test DNS forwarding separately.
+- Offline/static/mocked `test_s41_*` tests verify script safety, the egress
+  network posture and that app SSRF checks remain primary with no host firewall;
+  they need no host firewall privileges.

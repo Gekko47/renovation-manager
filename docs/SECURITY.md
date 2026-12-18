@@ -1,6 +1,6 @@
 # Security
 
-> Status: v1.0.0-rc2 / Phase 15 (hardening and release readiness, 2026-12-16; ADRs 0028–0036) plus Consolidation Phase 1B (ADR 0042, 2026-12-18), Phase 2 (ADR 0043, 2026-12-18), Phase 3A/3B (ADR 0044), Phase 4A/4B (ADR 0045: S43–S45 backup/restore, secret-key handling and safety-gated retention), Phase 5 GO (ADR 0046: Procrastinate queue, atomic DatabaseCache, plain-token email design, Redis/Celery/beat removal, S42); Phase 6 GO (ADR 0048/0049, 2026-12-18: static-export single-origin Django serving, CSP nonce placeholder/substitution, S20 retarget, S37/S38, single Node-free app image, frontend proxy removal) plus Phase 7 GO/GO (ADR 0050, 2026-12-18: combined non-root fail-together app runner with web + default worker, importer separate secret/isolation, S39/S40) implement the full §11 threat controls and the S01–S40 plus S42–S45 register, with scanner/allowlist/SBOM evidence, gate cross-references and data-protection defaults recorded below. Phase history: Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render). Phase 1 (ADR 0007) implements S01 (adjusted public set), S06 (login/MFA/reset parts), S07, S08 (login/MFA/reset parts), S21 (login paths), S23 (settings portion: E007-E009). Phase 2 (ADR 0015) implements S01–S05, S06 (invitation accept), S09, S10, S18. Phase 4 (ADR 0017) implements S05 (media shared-only), S11–S14, S15 (media text), S20 (media headers/timeout), S21 (media filenames), S22 (compose render; the bundled ClamAV profile it added was removed in Phase 1B, ADR 0042), S23 (media marker + scanner) — see Phase 4 implementation notes below. Phase 14 (ADR 0027) implements S25 (SSRF-safe URL import), S26 (suggestions never auto-overwrite), S22 extension (worker-imports profile/egress/hardening) — see Phase 14 implementation notes below. Consolidation Phase 1B (ADR 0042) implements S28–S31 and amends S12/S23 (image-only uploads, sandboxed decode, explicit `none`/optional external `clamav`). Consolidation Phase 2 (ADR 0043) implements S27 (trusted-proxy CIDR model, trusted throttles/IP source, Node-hop NO-GO fallback, `core.E013`). Consolidation Phase 5 GO (ADR 0046) adds S42 and removes Redis/Celery/beat (`core.E006`, Redis readiness/CI services eliminated; PostgreSQL queue/cache only). Consolidation Phase 6 GO (ADR 0048/0049) retargets S20 to Django single-origin serving, adds S37/S38 and removes the Next.js proxy/route handlers and Node frontend runtime.
+> Status: v1.0.0-rc2 release candidate / Phase 15 (hardening and release readiness, 2026-12-16; ADRs 0028–0036) plus Consolidation Phase 1B (ADR 0042, 2026-12-18), Phase 2 (ADR 0043, 2026-12-18), Phase 3A/3B (ADR 0044), Phase 4A/4B (ADR 0045: S43–S45 backup/restore, secret-key handling and safety-gated retention), Phase 5 GO (ADR 0046: Procrastinate queue, atomic DatabaseCache, plain-token email design, Redis/Celery/beat removal, S42); Phase 6 GO (ADR 0048/0049, 2026-12-18: static-export single-origin Django serving, CSP nonce placeholder/substitution, S20 retarget, S37/S38, single Node-free app image, frontend proxy removal); Phase 7 GO/GO (ADR 0050, 2026-12-18: combined non-root fail-together app runner with web + default worker, importer separate secret/isolation, S39/S40); and Phase 8 (ADR 0051, 2026-12-18: S41 network-level egress isolation/operator verification script, consolidated `security-verify`, final register S01–S45) implement the full §11 threat controls and the final **S01–S45** register, with scanner/allowlist/SBOM evidence, gate cross-references and data-protection defaults recorded below. Phase history: Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render). Phase 1 (ADR 0007) implements S01 (adjusted public set), S06 (login/MFA/reset parts), S07, S08 (login/MFA/reset parts), S21 (login paths), S23 (settings portion: E007-E009). Phase 2 (ADR 0015) implements S01–S05, S06 (invitation accept), S09, S10, S18. Phase 4 (ADR 0017) implements S05 (media shared-only), S11–S14, S15 (media text), S20 (media headers/timeout), S21 (media filenames), S22 (compose render; the bundled ClamAV profile it added was removed in Phase 1B, ADR 0042), S23 (media marker + scanner) — see Phase 4 implementation notes below. Phase 14 (ADR 0027) implements S25 (SSRF-safe URL import), S26 (suggestions never auto-overwrite), S22 extension (worker-imports profile/egress/hardening) — see Phase 14 implementation notes below. Consolidation Phase 1B (ADR 0042) implements S28–S31 and amends S12/S23 (image-only uploads, sandboxed decode, explicit `none`/optional external `clamav`). Consolidation Phase 2 (ADR 0043) implements S27 (trusted-proxy CIDR model, trusted throttles/IP source, Node-hop NO-GO fallback, `core.E013`). Consolidation Phase 5 GO (ADR 0046) adds S42 and removes Redis/Celery/beat (`core.E006`, Redis readiness/CI services eliminated; PostgreSQL queue/cache only). Consolidation Phase 6 GO (ADR 0048/0049) retargets S20 to Django single-origin serving, adds S37/S38 and removes the Next.js proxy/route handlers and Node frontend runtime.
 
 ## Reporting a vulnerability
 
@@ -37,7 +37,7 @@ firewall/egress isolation, penetration testing and incident response are in
 
 ## 11.2 Security test register
 
-> **Canonical-source note (ADR 0041 decision 6; updated in consolidation Phase 5/6/7):** the canonical register table is `## 11.2 Security test register` in [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md); this section is the required byte-identical mirror and contains S01–S40 plus S42–S45 (Phase 2 added S27, ADR 0043; Phase 3A/3B added S32–S36 and amended S22/S23, ADR 0044; Phase 4 added S43–S45, ADR 0045; Phase 5 GO added S42, ADR 0046; Phase 6 GO added S37/S38 and retargeted S20, ADR 0048/0049; Phase 7 added S39/S40, ADR 0050). The historical `docs/IMPLEMENTATION_PLAN.md` §11.2 table is retained for traceability with a supersession marker. S12/S23 wording and named tests were amended in Phase 1B (ADR 0042); S22/S23 wording and named tests were amended in Phase 3A/3B (ADR 0044); S20 was amended with its Phase 6B behaviour change.
+> **Canonical-source note (ADR 0041 decision 6; final in consolidation Phase 8):** the canonical register table is `## 11.2 Security test register` in [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md); this section is the required byte-identical mirror and contains the final **S01–S45** register (Phase 2 added S27, ADR 0043; Phase 3A/3B added S32–S36 and amended S22/S23, ADR 0044; Phase 4 added S43–S45, ADR 0045; Phase 5 GO added S42, ADR 0046; Phase 6 GO added S37/S38 and retargeted S20, ADR 0048/0049; Phase 7 added S39/S40, ADR 0050; Phase 8 added S41, ADR 0051). The historical `docs/IMPLEMENTATION_PLAN.md` §11.2 table is retained for traceability with a supersession marker. S12/S23 wording and named tests were amended in Phase 1B (ADR 0042); S22/S23 wording and named tests were amended in Phase 3A/3B (ADR 0044); S20 was amended with its Phase 6B behaviour change.
 
 Tests named for the register live across `backend/tests/`, `backend/apps/*/tests/` and `frontend/tests/` (unit and e2e); `scripts/check_register.py` (`make check-register`) discovers them and fails if any registered S-id lacks a named test. Only real test modules/collected Python test definitions (`test_sNN_…`, for example `test_s03_cross_project_reference_rejected`) and executable frontend `it`/`test` titles containing the `sNN` token satisfy an id; helper classes, non-test modules, `describe`-only titles, comments and string literals do not, and unreadable/unparseable test sources fail the gate. Self-tests live in `backend/tests/infra/test_check_register.py`.
 
@@ -83,12 +83,13 @@ Tests named for the register live across `backend/tests/`, `backend/apps/*/tests
 | S38 | Slow-client/request-limit protection: gthread workers/threads/timeouts/request limits, `/dev/shm` tmpdir, DB/external deadlines, body cap; tested against the published server | 6 (GO only; skipped/not registered on NO-GO) |
 | S39 | No root supervisor: fail-together runner for web/worker, `init: true`, stop grace, non-root/read-only/cap-drop runtime verified by `docker inspect` | 7 |
 | S40 | Importer isolation: separate secret key, no media mount, egress-only network, read-only/hardened, profile off by default, only consumes `imports` | 7 |
+| S41 | Network-level egress isolation rules/subnet documented and verified by the operator script; app SSRF checks remain primary; offline/static/mocked tests require no host firewall privileges | 8 |
 | S42 | Adopted shared cache (`DatabaseCache`) preserves throttle semantics/concurrency/trusted IP on real PostgreSQL; test DB cache table handling verified (conditional on Phase 5 GO; fallback keeps Redis pinned tests) | 5 (GO only; skipped/not registered on NO-GO) |
 | S43 | Pre-migration backup is automatic and verified; in-container restore into a fresh stack passes row counts/media checksums/triggers in CI | 4 |
 | S44 | Backup bundles contain secret-key entry only when present with mode 0600/manifest checksum, restore only with explicit opt-in, backups 0700 and offsite encryption documented, no secret leaks | 4 |
 | S45 | Automatic retention deletes only verified whole bundle sets under the backup root **after a same-run scheduled backup and `backup_verify` of the new bundle succeed; refuses on backup/verify failure or no-new-bundle**; never newest verified/pre-migration/invalid/manifest-missing/extra-path/symlink/outside-path bundles; dry-run/status/opt-out and tests | 4B |
 
-Register summary: S01–S40 plus S42–S45 are all mapped to named tests by `scripts/check_register.py` (Phase 1B added S28–S31; Phase 2 added S27; Phase 3A/3B added S32–S36 and amended S22/S23 — ADR 0044; Phase 4A/4B added S43–S45 — ADR 0045; Phase 5 GO added S42 — ADR 0046; Phase 6 GO added S37/S38 and retargeted S20 — ADR 0048/0049; Phase 7 added S39/S40 — ADR 0050; S41 remains reserved for Phase 8). Run `make check-register` for the current observed count; discovery rules and fail-closed scan behaviour are pinned by `backend/tests/infra/test_check_register.py`. Phase 9 implementation note (ADR 0022 A8): `core.IdempotencyKey` stores only
+Register summary: the final **S01–S45** register is fully mapped to named tests by `scripts/check_register.py` (Phase 1B added S28–S31; Phase 2 added S27; Phase 3A/3B added S32–S36 and amended S22/S23 — ADR 0044; Phase 4A/4B added S43–S45 — ADR 0045; Phase 5 GO added S42 — ADR 0046; Phase 6 GO added S37/S38 and retargeted S20 — ADR 0048/0049; Phase 7 added S39/S40 — ADR 0050; Phase 8 added S41 — ADR 0051; no conditional ID is skipped because both spike ADRs recorded GO). Run `make check-register` for the current observed count; discovery rules and fail-closed scan behaviour are pinned by `backend/tests/infra/test_check_register.py`. Phase 9 implementation note (ADR 0022 A8): `core.IdempotencyKey` stores only
 2xx responses in the same transaction as the write (`request_hash` = SHA-256 of canonical JSON
 body); replay is verbatim (including order placement); same key with a different body → 409
 `idempotency_conflict`; missing/oversized (>100 chars) key → 400; keys are
@@ -224,9 +225,9 @@ Recorded locally for the release-candidate tree (not GitHub CI — see the limit
   run) with **94.34 % overall coverage** and **99 %** on the required
   `services.py`/`selectors.py`/permission paths; frontend **187 passed** with **76.9 %
   lines** coverage; lint, typecheck, layers, schema-check, compose-check,
-  the then-current Phase 15 register check (S01–S26), `check-production` and
-  `migrations-check` all passed. (Phase 1B added S28–S31 and Phase 2 added S27;
-  the register is now S01–S36, observed 31/31 ids and 272 named occurrences; see §11.2.)
+  the then-current Phase 15 register check (S01–S26; historical — the register
+  completes at S01–S45, 45/45 ids and 426 named occurrences; see §11.2),
+  `check-production` and `migrations-check` all passed.
 - `CI=1 make security` exited 0 against the rebuilt images (`14/14` allowlist entries
   matched, 0 unused, 0 errors) with severity-rank enforcement and its deterministic tests;
   SBOMs are written under `security-reports/sbom/` and are gitignored, not committed.
@@ -272,13 +273,15 @@ Recorded locally for the release-candidate tree (not GitHub CI — see the limit
   Observed percentages and suite counts are recorded in `docs/TESTING.md` and
   `docs/PROGRESS.md`. CI uploads `backend-coverage` and `frontend-coverage`
   artifacts.
-- **Register S01–S36, including S20/S23/S24/S27/S28–S31 (ADRs 0031, 0041, 0042, 0043):**
+- **Final register S01–S45, including S20/S23/S24/S27/S28–S31 and the consolidation
+  additions S32–S45 (ADRs 0031, 0041, 0042, 0043, 0044, 0045, 0046, 0048, 0049, 0050, 0051):**
   `make check-register` runs `scripts/check_register.py` in `make ci` and the
   CI lint job; it parses the canonical §11.2 register (above and in
   `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md`), scans backend app/test packages and
-  `frontend/tests/`, and fails if any of the 31 ids lacks a named test
-  (`S25`/`S26` are required — Phase 14 is complete; S27 landed with Phase 2).
-  Matching is restricted to
+  `frontend/tests/`, and fails if any of the 45 ids lacks a named test
+  (`S25`/`S26` are required — Phase 14 is complete; S27 landed with Phase 2;
+  S37/S38/S42 are registered because ADR 0046/0048 recorded GO; S41 landed with
+  Phase 8). Matching is restricted to
   real test modules/collected Python test definitions and executable frontend
   `it`/`test` titles (not describes/comments/strings/helpers), unreadable or
   unparseable sources fail the gate, and self-tests live in
@@ -287,8 +290,9 @@ Recorded locally for the release-candidate tree (not GitHub CI — see the limit
   `backend/tests/security/test_s23_production_startup.py`; S24 named tests live
   in `backend/tests/security/test_s24_backup_restore.py`; S27 named tests live in
   `backend/tests/security/test_s27_trusted_proxy.py` and
-  `backend/tests/infra/test_compose_render.py`. Current observed
-  output: `31/31 ids mapped, 272 named test occurrence(s)`.
+  `backend/tests/infra/test_compose_render.py`; S41 named tests live in
+  `backend/tests/security/test_s41_egress_isolation.py`. Current observed
+  output: `45/45 ids mapped, 426 named test occurrence(s)`.
 - **S23 production startup (ADR 0029):** `backend/entrypoint.sh` runs
   `manage.py check --tag production --fail-level ERROR` (including the
   capability-map check) before `exec` when `APP_ENV=production` **or**
@@ -829,7 +833,63 @@ Limitations and follow-ups recorded honestly:
   the readiness probe with `worker_heartbeat --queue default --max-age 900`; importer
   keeps `--queue imports`. `COMPOSE_BACKEND_SERVICE` defaults to `app` and legacy `backend`
   maps to `app` for backup/restore/prod-boot tooling.
-- **Register/tests:** canonical `## 11.2` and this mirror now include identical S39/S40
-  rows; `EXPECTED_IDS` is S01–S40 + S42–S45 (`S41` reserved for Phase 8). Observed local
-  Phase 7 results are recorded in `docs/PROGRESS.md`; unobserved runtime/CI items are
-  recorded honestly in `docs/BLOCKERS.md`.
+- **Register/tests:** canonical `## 11.2` and this mirror include identical S39/S40
+  rows; `EXPECTED_IDS` at Phase 7 was S01–S40 + S42–S45 (S41 reserved until Phase 8).
+  Observed local Phase 7 results are recorded in `docs/PROGRESS.md`; unobserved
+  runtime/CI items are recorded honestly in `docs/BLOCKERS.md`.
+
+## Consolidation Phase 8 security notes (ADR 0051, S41, 2026-12-18)
+
+- **S41 network-level egress isolation:** the pinned `egress` network
+  (`${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}`, non-internal, no published ports,
+  non-external) is joined only by the profile-gated `importer`; `db` and `app`
+  stay on the Docker-`internal` `private` network. Host `DOCKER-USER` drop rules
+  (documented in `docs/NETWORKING.md`) block RFC1918 (`10.0.0.0/8`,
+  `172.16.0.0/12`, `192.168.0.0/16`), CGNAT (`100.64.0.0/10`),
+  link-local/metadata (`169.254.0.0/16`, `169.254.169.254`) and IPv6 ULA/link-local
+  (`fc00::/7`, `fe80::/10`) destinations from the egress subnet. DNS forwarding
+  must be tested after rules are applied; NAS/OS hosts may restrict `iptables`
+  (documented limitation, no portable guarantee). The operator-run
+  `scripts/check-egress-isolation.sh` requires explicit `--confirm`, creates/removes
+  only a throwaway network/container with no privileged mode, host networking,
+  host bind mounts or Docker socket, probes private/link-local/metadata targets,
+  prints `NOT VERIFIED` in `--dry-run`, and never claims CI-verified host firewall
+  rules. The probe fails closed on any reachable target or untestable probe:
+  socket errors are classified explicitly (refused/reset/broken-pipe or a
+  successful connect means reachable → failure; timeout/unreachable/no-route
+  means blocked; DNS/address errors and unknown errors are untestable → failure),
+  and the IPv6 link-local probe uses a scoped `fe80::1%<iface>` when a
+  non-loopback interface exists (no scoped interface → untestable → failure).
+  App-level SSRF validation (`backend/apps/imports/safe_http.py`, S25)
+  remains the primary control and `FEATURE_URL_IMPORT` stays false by default.
+  Named `test_s41_*` tests are offline/static/mocked and require no host firewall
+  privileges: script safety + throwaway network, explicit operator confirmation +
+  honest dry-run/claims, Compose egress/private posture + docs, SSRF-primary
+  fallback, `security-verify` wiring, mocked probe error classification/scoped
+  link-local and `main()` fail-closed cases, no-Node runtime check fail-closed,
+  and CI `security-verify` job not running release-mode verification on tags.
+- **Consolidated verification (`security-verify`):** `scripts/security_verify.sh`
+  (`make security-verify`; CI `security-verify` job) runs the cross-cutting
+  security suites (S11–S14, S20–S23, S25–S34, S37–S41), `scripts/check_register.py`,
+  Compose/register self-tests, and conditional runtime/report/signature checks:
+  `docker inspect`/uid/no-Node posture when Docker + built image exist (the
+  no-Node check uses an explicit exit status — `42` means node/npm present, `0`
+  means absent — and any other non-zero status fails closed as "could not run"),
+  SBOM/Trivy report verification against `security-reports/summary.json` (downloaded
+  from the `security` job in CI), and cosign release signature verification
+  (conditional on release artifacts/tag/digests; release-mode verification fails
+  closed when release digests are absent, and the release workflow owns
+  `make release-verify`; the CI `security-verify` job sets
+  `SECURITY_VERIFY_RELEASE_VERIFY=0` so tag pushes do not run it without digests).
+  Absent prerequisites report `skipped`/`not claimed` rather than success; the
+  final log line reports completion with the stages as reported above; live
+  `prod-boot`, host egress probes and production scanner verification remain
+  operator/CI-only steps recorded in `docs/BLOCKERS.md`/`docs/HANDOVER.md`.
+- **Final register:** Phase 8 registers S41, completing the **S01–S45** set;
+  `scripts/check_register.py` `EXPECTED_IDS = S01–S45` with byte-identical mirror
+  rows in the canonical plan §11.2 and this document. Conditional IDs S37/S38/S42
+  are registered because ADR 0046/0048 recorded GO; no conditional ID is skipped.
+- **Release candidate `v1.0.0-rc2`:** the tag is not created by the agent; legacy
+  `phase-15` (`deda1b1`) and `v1.0.0-rc1` (`12e0902`) remain untouched. Observed
+  local gates and unobserved host/CI items are recorded in `docs/PROGRESS.md` and
+  `docs/BLOCKERS.md`; never claim unobserved CI/host verification.
