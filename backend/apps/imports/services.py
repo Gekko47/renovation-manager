@@ -92,12 +92,17 @@ def create_import_job(
     return job
 
 
-def process_import_job(job_id: str) -> None:
-    """Worker entry (ids only, re-runnable): fetch, extract, store suggestions."""
+def process_import_job(job_id: str, *, allow_retry: bool = False) -> str:
+    """Worker entry (ids only, re-runnable): fetch, extract, store suggestions.
+
+    Returns the sanitised error code ("" on success). Transient network
+    failures leave the job pending when ``allow_retry`` is true so the task
+    layer can schedule the bounded Procrastinate retry (ADR 0046).
+    """
     try:
         job_uuid = uuid.UUID(str(job_id))
     except (ValueError, TypeError, AttributeError):
-        return
+        return ""
     with transaction.atomic():
         job = (
             ImportJob.objects.select_for_update()
@@ -106,13 +111,13 @@ def process_import_job(job_id: str) -> None:
             .first()
         )
         if job is None or job.status in TERMINAL_STATUSES:
-            return
+            return ""
         if not _feature_enabled():
             _mark_failed(job, "feature_disabled")
-            return
+            return "feature_disabled"
         if not _membership_allows(job):
             _mark_failed(job, "forbidden")
-            return
+            return "forbidden"
         job.status = ImportStatus.RUNNING
         job.error_code = ""
         job.result = {}
@@ -143,25 +148,33 @@ def process_import_job(job_id: str) -> None:
             .first()
         )
         if job is None or job.status != ImportStatus.RUNNING:
-            return
+            return error_code
         if not _feature_enabled():
             _mark_failed(job, "feature_disabled")
-            return
+            return "feature_disabled"
         if not _membership_allows(job):
             _mark_failed(job, "forbidden")
-            return
+            return "forbidden"
         if error_code:
-            job.status = ImportStatus.FAILED
-            job.error_code = (
-                error_code if error_code in safe_http.ERROR_CODES else "invalid_response"
-            )
-            job.result = {}
+            sanitised = error_code if error_code in safe_http.ERROR_CODES else "invalid_response"
+            if allow_retry and sanitised in safe_http.TRANSIENT_ERROR_CODES:
+                job.status = ImportStatus.PENDING
+                job.error_code = ""
+                job.result = {}
+                job.completed_at = None
+            else:
+                job.status = ImportStatus.FAILED
+                job.error_code = sanitised
+                job.result = {}
+            error_code = sanitised
         else:
             job.status = ImportStatus.SUCCEEDED
             job.error_code = ""
             job.result = result
-        job.completed_at = timezone.now()
+            error_code = ""
+        job.completed_at = timezone.now() if job.status != ImportStatus.PENDING else None
         job.save(update_fields=["status", "error_code", "result", "completed_at", "updated_at"])
+    return error_code
 
 
 @transaction.atomic

@@ -180,8 +180,9 @@ def test_invitation_email_sent_only_on_commit(
                 cb()
             assert delay.call_count == 1
             args = delay.call_args.args
-            assert args[0] == str(resp.json()["id"])
-            assert args[1]  # plain token passed only to task, not stored
+            # Id-only payload: the plain token is never queued (ADR 0046).
+            assert args == (str(resp.json()["id"]),)
+            assert "invitation_token" not in delay.call_args.kwargs
 
 
 @pytest.mark.django_db
@@ -270,3 +271,85 @@ def test_invitation_flags_validation() -> None:
     resp = _invite(client, project.id, "f@example.com", role="editor", can_approve=True)
     assert resp.status_code == 201, resp.content
     assert resp.json()["can_approve"] is True
+
+
+@pytest.mark.django_db
+def test_invitation_legacy_blank_nonce_rejected_preview_and_accept() -> None:
+    owner = make_user("owner-legacy@example.com")
+    project = make_project(owner)
+    created = _invite(client_for(owner), project.id, "legacy@example.com")
+    plain = created.json()["invitation_token"]
+    invitation = Invitation.objects.get(id=created.json()["id"])
+    Invitation.objects.filter(pk=invitation.pk).update(token_nonce="")
+    anon = csrf_client()
+    assert anon.get(f"/api/v1/invitations/{plain}/").status_code == 400
+    resp = post(
+        anon,
+        f"/api/v1/invitations/{plain}/accept/",
+        {"display_name": "Legacy", "password": PASSWORD},
+    )
+    assert resp.status_code == 400
+    assert not User.objects.filter(email="legacy@example.com").exists()
+    from apps.projects.tasks import send_invitation_email
+
+    assert send_invitation_email.delay(str(invitation.id)) is False
+
+
+@pytest.mark.django_db
+def test_invitation_rotated_secret_key_invalidates_pending_link() -> None:
+    owner = make_user("owner-rotate@example.com")
+    project = make_project(owner)
+    created = _invite(client_for(owner), project.id, "rotate@example.com")
+    plain = created.json()["invitation_token"]
+    invitation = Invitation.objects.get(id=created.json()["id"])
+    from apps.projects.tasks import send_invitation_email
+
+    assert send_invitation_email.delay(str(invitation.id)) is True
+    with override_settings(SECRET_KEY="rotated-invite-secret-" + "z" * 40):
+        anon = csrf_client()
+        assert anon.get(f"/api/v1/invitations/{plain}/").status_code == 400
+        resp = post(
+            anon,
+            f"/api/v1/invitations/{plain}/accept/",
+            {"display_name": "Rotated", "password": PASSWORD},
+        )
+        assert resp.status_code == 400
+        assert send_invitation_email.delay(str(invitation.id)) is False
+    # Original key remains usable and was not consumed by rejected attempts.
+    assert csrf_client().get(f"/api/v1/invitations/{plain}/").status_code == 200
+    ok = post(
+        csrf_client(),
+        f"/api/v1/invitations/{plain}/accept/",
+        {"display_name": "Original", "password": PASSWORD},
+    )
+    assert ok.status_code == 201, ok.content
+
+
+@pytest.mark.django_db
+def test_invitation_tampered_nonce_or_hash_rejected() -> None:
+    owner = make_user("owner-tamper@example.com")
+    project = make_project(owner)
+    created = _invite(client_for(owner), project.id, "tamper@example.com")
+    plain = created.json()["invitation_token"]
+    invitation = Invitation.objects.get(id=created.json()["id"])
+    original_nonce = invitation.token_nonce
+    from apps.projects.tasks import send_invitation_email
+
+    Invitation.objects.filter(pk=invitation.pk).update(token_nonce="tampered-nonce")
+    anon = csrf_client()
+    assert anon.get(f"/api/v1/invitations/{plain}/").status_code == 400
+    resp = post(
+        anon,
+        f"/api/v1/invitations/{plain}/accept/",
+        {"display_name": "Tamper", "password": PASSWORD},
+    )
+    assert resp.status_code == 400
+    assert send_invitation_email.delay(str(invitation.id)) is False
+
+    Invitation.objects.filter(pk=invitation.pk).update(
+        token_nonce=original_nonce,
+        token_hash=hashlib.sha256(b"different-invite-token").hexdigest(),
+    )
+    assert csrf_client().get(f"/api/v1/invitations/{plain}/").status_code == 400
+    assert send_invitation_email.delay(str(invitation.id)) is False
+    assert not User.objects.filter(email="tamper@example.com").exists()

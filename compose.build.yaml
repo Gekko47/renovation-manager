@@ -7,7 +7,5 @@ services:
     build: { context: ./backend }
   importer:
     build: { context: ./backend }
-  beat:
-    build: { context: ./backend }
   frontend:
     build: { context: ./frontend }

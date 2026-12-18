@@ -66,7 +66,7 @@ Operator checklist:
   `deploy/examples/compose.media-bind.example.yaml` alongside the base file. The example
   has `create_host_path: false` and fails closed if the directory is absent.
 - [ ] Confirm host firewall/Docker forwarding exposes only the reverse proxy TLS port(s)
-  and never database, Redis, backend, worker or scanner ports. Complete the network
+  and never database, backend, worker, importer or scanner ports. Complete the network
   isolation checklist in [`DEPLOYMENT.md`](DEPLOYMENT.md) §8, including a test that
   containers cannot reach LAN/NAS administration interfaces and that only `frontend` is
   attached to the proxy network.
@@ -101,8 +101,8 @@ Run from the deployment directory with `.env` and the chosen Compose files prese
 the production entrypoint gate requires the media marker, initial bootstrap commands use an
 entrypoint override until the marker exists (see [`DEPLOYMENT.md`](DEPLOYMENT.md) §4):
 
-- [ ] Start bootstrap dependencies (no bundled scanner service):
-  `docker compose up -d db redis`.
+- [ ] Start bootstrap dependencies (no bundled scanner or Redis service):
+  `docker compose up -d db`.
 - [ ] Create the media marker with the override:
   `docker compose run --rm --no-deps --entrypoint /bin/sh backend -c "python manage.py init_media_marker"`.
 - [ ] Apply migrations with the override:
@@ -180,8 +180,10 @@ Host prerequisites for the backup/restore scripts:
 
 - [ ] Forward container stdout JSON logs (structured with `request_id`; secret fields
   redacted) to your log collector with access controls/retention; wire alerts for
-  `/api/v1/health/ready` 503, `/healthz` failure, unhealthy containers, worker/beat/imports
-  optional external-scanner failures, `storage_check` failure/free-space thresholds,
+  `/api/v1/health/ready` 503 (database/migrations/media marker), `/healthz` failure,
+  unhealthy containers, worker/importer heartbeat failures
+  (`manage.py worker_heartbeat --queue default|imports --max-age 900`), optional
+  external-scanner failures, `storage_check` failure/free-space thresholds,
   `verify_media`/`media_audit` anomalies, backup/offsite failures, 429 spikes, repeated
   login failures/security events, and TLS/ACME renewal failures.
 - [ ] Confirm no telemetry is enabled and no third-party service is called by the app;
@@ -195,16 +197,16 @@ Host prerequisites for the backup/restore scripts:
 The feature is **off by default** (`FEATURE_URL_IMPORT=false`). Enable only after reviewing
 network isolation and accepting the SSRF-safe client limits (ADR 0027):
 
-- [ ] Review the egress network and worker isolation: `worker-imports` is profile `imports`,
-  queue `imports`, joins `private` + non-internal `egress`, has no media volume and no
-  ports; the default `worker` is pinned to `-Q celery`.
+- [ ] Review the egress network and worker isolation: `importer` is profile `imports`,
+  Procrastinate queue `imports`, joins `private` + non-internal `egress`, has no media
+  volume and no ports; the default `worker` consumes only the `default` queue.
 - [ ] Set `FEATURE_URL_IMPORT=true` and explicit `URL_IMPORT_MAX_BYTES` (default
   `2097152`) and `URL_IMPORT_TIMEOUT_SECONDS` (default `10`) if desired; review whether the
   egress network could reach private/LAN addresses (the client itself rejects loopback,
   private, link-local, metadata, reserved and special-purpose destinations and revalidates
   redirects).
-- [ ] Start `worker-imports` under the `imports` profile
-  (`docker compose --profile imports up -d worker-imports`) and verify jobs complete as suggestions only: no saved option/offer/price
+- [ ] Start `importer` under the `imports` profile
+  (`docker compose --profile imports up -d importer`) and verify jobs complete as suggestions only: no saved option/offer/price
   fields change without explicit user action (S26), and audit `import.requested` contains no
   URL/query. To disable, set the flag `false`, stop/remove the worker and restart API
   processes; API returns 404 and workers fail closed.
@@ -213,9 +215,10 @@ network isolation and accepting the SSRF-safe client limits (ADR 0027):
 
 - [ ] Commission an independent penetration test before public exposure and address any
   findings, or explicitly accept/document residual risk per your policy.
-- [ ] Verify only the reverse proxy is publicly reachable; confirm base Compose has no
-  published ports, no `privileged`, no host network and no Docker socket; confirm private
-  network remains internal and `worker-imports` egress is isolated/off unless enabled.
+- [ ] Verify only the reverse proxy is publicly reachable; confirm base Compose has only
+  the approved loopback-default web/app port, no `privileged`, no host network and no
+  Docker socket; confirm private network remains internal and `importer` egress is
+  isolated/off unless enabled.
 - [ ] Review [`SECURITY.md`](SECURITY.md), [`security-allowlist.md`](security-allowlist.md)
   and ADR 0036 for residual Debian 12 allowlisted advisories (expiry 2027-01-15) and scanner
   scope limits; rebuild images after Debian/base updates and re-run scanners; re-review
@@ -238,13 +241,34 @@ network isolation and accepting the SSRF-safe client limits (ADR 0027):
   (`docker compose run --rm --no-deps backend python manage.py migrate --noinput`
   when the marker/env are healthy, or with the entrypoint override if needed); recreate
   services; verify healthchecks and a sign-in/page smoke test.
-- [ ] Never delete `pgdata`, `redisdata` or `media` volumes as a rollback step.
+- [ ] Never delete `pgdata`, `media` or backup directories as a rollback step. (Phase 5
+  GO removed Redis and its `redisdata` volume; PostgreSQL holds the queue/cache.)
 - [ ] Periodically run `storage_check`, `media_audit`, `verify_media`, backup restore tests,
   dependency/security scanners (`make security-tools` + `CI=1 make security` in a review
   environment) and review allowlist expiry dates. Keep `SECURITY.md`/`PROGRESS.md`
   evidence current.
 - [ ] Re-run the local acceptance gates and, after pushing, observe GitHub CI for every
   release commit; record run ID/head/conclusion.
+
+## 10a. Phase 5 GO operator notes (Procrastinate + DatabaseCache, ADR 0046)
+
+- [ ] Verify the stack has no Redis/beat container and only the approved web/app port is
+  published. Worker/importer healthchecks must report fresh heartbeats:
+  `docker compose exec -T worker python manage.py worker_heartbeat --queue default --max-age 900`
+  and `--queue imports` when the imports profile is enabled.
+- [ ] After upgrading a pre-Phase-5 deployment, run `manage.py migrate` (applies the
+  Procrastinate schema migrations plus `core/0002` worker heartbeat and `core/0003`
+  `renovation_cache`); `renovation_cache` is created automatically and
+  `manage.py createcachetable` is an idempotent repair command. Pending password-reset and
+  invitation rows created before Phase 5 lack a `token_nonce` and fail closed — re-issue
+  them. Rotating `DJANGO_SECRET_KEY` invalidates pending email-link tokens.
+- [ ] Worker-only `DB_STATEMENT_TIMEOUT_MS` (Compose default `60000`) and
+  `EMAIL_TIMEOUT` (default `20`) bound task work; failed/aborted/cancelled jobs remain
+  in `procrastinate_jobs` for inspection for `TASK_FAILED_JOB_RETENTION_HOURS`
+  (default 168 h) and are then removed by the periodic `purge_old_jobs` task
+  (ADR 0047); `retry-stalled-jobs` recovers stalled work.
+- [ ] Backups/restores cover the queue and cache tables together with the database; no
+  separate Redis persistence/backup step is required.
 
 ## 11. Acceptance and validation commands
 

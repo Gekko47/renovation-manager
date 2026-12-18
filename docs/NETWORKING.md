@@ -39,14 +39,15 @@ interpreted.
 
 The approved posture is **exactly one published web/app port**
 (`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}`), defaulting to loopback. `db`,
-`redis`, `backend`, `worker`, `beat` and `importer`/`worker-imports` stay
-unpublished. Never use `network_mode: host`, `privileged: true` or mount the
-Docker socket.
+`backend`, `worker` and `importer` stay unpublished. Never use
+`network_mode: host`, `privileged: true` or mount the Docker socket. Phase 5 GO
+(ADR 0046) removed the `redis` service and `beat`; the queue/cache are
+PostgreSQL-only inside the private network.
 
-Phase 2 does **not** publish a port in `compose.yaml`; Phase 3A adds the single
+Phase 2 did **not** publish a port in `compose.yaml`; Phase 3A added the single
 loopback-default port after this trusted-proxy model is in place. The env
 wiring (`APP_BIND`, `APP_PORT`, `ALLOW_DIRECT_EXPOSURE`, `TRUSTED_PROXY_CIDRS`)
-is already present in Compose and the env examples.
+is present in Compose and the env examples.
 
 ### 1. Direct loopback (default, recommended)
 

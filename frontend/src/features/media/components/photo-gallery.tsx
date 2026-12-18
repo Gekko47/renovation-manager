@@ -30,6 +30,8 @@ function rejectText(asset: MediaAsset): string {
       return "Rejected: invalid or corrupt image.";
     case "stale_pending":
       return "Rejected: processing timed out.";
+    case "processing_failed":
+      return "Rejected: image processing failed after retries.";
     default:
       return "Rejected.";
   }

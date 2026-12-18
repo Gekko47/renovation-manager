@@ -284,7 +284,7 @@ Consolidation (ADR 0041, 2026-12-17): source of truth during consolidation is `d
 - [x] Tests exist for anonymous, non-member and each role (where the endpoint is role-sensitive): S26 actor matrix (owner/editor/builder/viewer/anonymous/non-member/revoked/expired), feature-off fail-closed for every actor, S04 permission matrix (2 routes × 8 actors), cross-project detail 404, worker membership/flag recheck matrix.
 - [x] New UI is keyboard-operable, usable at 360 px width, and passes the axe check in end-to-end tests: prior observed `taskset -c 0 make e2e` **PASS exit 0 — 18 Playwright tests** including `a-url-import.spec.ts` (keyboard Enter "Use this", no auto-save/overwrite, feature-off notice, builder denial, axe desktop + 360 px no overflow); e2e not rerun in this backend/docs polish (frontend unchanged).
 - [x] Documentation updated (`docs/DATA_MODEL.md`, `docs/ARCHITECTURE.md`, `docs/EXTENDING.md` where relevant): DATA_MODEL Phase 14 section (field-for-field, migration verified); ARCHITECTURE runtime/`worker-imports`/`egress` + Phase 14 layer bullet; EXTENDING 2 contracts/strict sub-layer; API/SECURITY/TESTING/CHANGELOG/PROGRESS + ADR 0027 addendum updated; historical counts labelled vs final 1657/133/206.
-- Residual risks: e2e not rerun in this polish pass; migration apply on a separately seeded Phase 13 PostgreSQL DB not exercised here (CI/test DB applies all migrations); timed-out DNS resolver daemon thread is abandoned until libc returns (bounded by Celery task hard limit, ADR 0027); `worker-imports` egress isolation is operator-verified per ADR 0027/API enablement notes; coverage gates remain deferred/report-only (ADR 0004).
+- Residual risks: e2e not rerun in this polish pass; migration apply on a separately seeded Phase 13 PostgreSQL DB not exercised here (CI/test DB applies all migrations); timed-out DNS resolver daemon thread is abandoned until libc returns (bounded by the Phase 5 resolver semaphore, ADR 0047; no task hard time limit assumed); `worker-imports` egress isolation is operator-verified per ADR 0027/API enablement notes; coverage gates remain deferred/report-only (ADR 0004).
 - Handoff: implementation complete; committed on `main` and tagged `phase-14` (lightweight, matching prior tags) locally in the final gate; not pushed; GitHub-green NOT claimed.
 - Final gate + commit (2026-12-16): `make ci` re-run on the reviewed tree immediately before commit → **PASS exit 0** — backend **1657 passed + 7 skipped**, frontend **133 passed** (21 files), infra **3 passed**; ruff check/format, mypy (265 files), eslint (0 errors; 1 pre-existing warning in `suppliers/hooks.ts`), tsc, layers **2 kept, 0 broken** (`phase14-imports-independence`, `phase14-layers`), schema-check clean (no diff), compose-check OK. Committed on `main` and tagged `phase-14` locally (lightweight); not pushed; GitHub CI green NOT claimed.
 
@@ -1444,3 +1444,221 @@ Exact observed gates (local PostgreSQL via `make test-db-up`, branch `consolidat
   updated for Phase 4 behaviour).
 - [x] Docs/register/checker/progress/changelog/blockers updated; no commit, tag
   or push performed; legacy tags untouched.
+
+### Phase 5 task list (plan Phase 5A/5B, ADR 0046)
+- [x] **P5 spike (5A, ADR 0046):** time-boxed one-day PoC in a fresh Python 3.13
+  venv before production code. Installed Procrastinate 3.12.0
+  (`procrastinate[django]==3.12`; transitive asgiref 3.14.0, attrs 26.1.0,
+  croniter 8.0.0, packaging 26.4, psycopg-pool 3.3.4, python-dateutil 4.0.0,
+  sqlparse 0.6.1, typing-extensions 4.16.0, tzdata 2026.6; MIT; 1,484 stars;
+  3.12.0 published 2026-11-19). Observed: task defer + worker execution with
+  `default`/`imports` queue isolation; `@app.periodic(periodic_id=...)` dedupe;
+  `RetryStrategy(max_attempts=3, wait=1)` failing twice then succeeding and
+  `max_attempts=2` ending `failed` (`max_attempts` counts retries after the
+  first attempt); 47 Procrastinate migrations auto-applied, second `migrate` a
+  no-op, `migrate --check` exit 0, `procrastinate healthchecks` OK,
+  `createcachetable` idempotent; enqueue-after-commit rollback → no row and
+  committed `on_commit` → row inserted; `InMemoryConnector` eager execution;
+  per-worker periodic deferrer → role-aware `PROCRASTINATE_ON_APP_READY`; all 19
+  task entry points enumerated with exact queue/payload; plain-token email
+  design (`HMAC-SHA256(SECRET_KEY, "<purpose>:<row id>:<nonce>")` base64url,
+  43 chars, DB stores `token_nonce` + SHA-256 `token_hash`, queue payload
+  `{"row_id": "<uuid>"}`); stock `DatabaseCache.incr` lost updates (25/200) vs
+  `AtomicDatabaseCache` (`SELECT ... FOR UPDATE`) 200/200, `cache.add` one
+  winner in 16 threads and 5 of 20 concurrent throttle requests allowed; 200
+  jobs in 0.183 s (~0.91 ms/job), worker VmRSS ≈ 63.9 MiB / VmPeak 230.8 MiB,
+  4 queue tables 155,648/73,728/24,576/40,960 bytes; heartbeat missing → exit 1,
+  1000 s stale → exit 1, fresh → exit 0, survives restart. Decision: **GO**
+  (ADR 0046); optional `django-tasks` evaluation not started; time-box not
+  exceeded (NO-GO path not taken). S42 registered; S37–S41 reserved.
+- [x] **5B.1 queue wiring and dependency swap:** removed `backend/config/celery.py`,
+  the Celery import in `config/__init__.py`, Celery/beat settings and
+  `REDIS_URL`/`REDIS_HEALTH_REQUIRED`; added `procrastinate.contrib.django` +
+  `psycopg[binary,pool]` (`backend/pyproject.toml`/`uv.lock`); settings for
+  queues `default`/`imports`, `PROCRASTINATE_ON_APP_READY`,
+  `TASK_ALWAYS_EAGER`, `EMAIL_TIMEOUT`, worker-only PostgreSQL
+  `statement_timeout`; `config/checks.py` updated.
+- [x] **5B.2 task adapter and all 19 entry points:** `apps/core/tasking.py`
+  (`RegisteredTask` positional-compatible `.delay()`, eager inline execution
+  and retry emulation under `TASK_ALWAYS_EAGER`, `enqueue_after_commit`,
+  `configure_procrastinate_app`); `@app.periodic(cron=..., periodic_id=...)`
+  (`scheduled-backup` uses `BACKUP_SCHEDULE`, empty disables;
+  `retry-stalled-jobs` recovery via `get_stalled_jobs()`/`retry_job()`; worker
+  `delete_jobs: "successful"` + daily `purge_old_jobs` failed/cancelled/aborted
+  retention task, ADR 0047); all apps' `tasks.py`
+  migrated (17 id-only/no-payload tasks plus `process_import_job` on `imports`,
+  `process_asset`/`generate_revision_files` on `default`); services enqueue only
+  after commit; retries/timeouts per task; `process_asset` retries 3 times then
+  rejects with `RejectReason.PROCESSING_FAILED` (`media/0003`).
+- [x] **5B.3 plain-token email handling:** `apps/core/tokens.py` derives the
+  link token from `SECRET_KEY` + purpose + row id + nonce; DB stores
+  `token_nonce` + `token_hash` (`accounts/0005`, `projects/0003`); email tasks
+  take only the row id and re-derive/verify in constant time; the shared helper
+  also enforces fail-closed verification at reset-confirm/invitation-preview/
+  invitation-accept consumption (legacy blank nonce, tampered row and
+  SECRET_KEY rotation rejected; ADR 0047); no plaintext token in the queue
+  payload or audit metadata.
+- [x] **5B.4 DatabaseCache and throttles:** `apps/core/cache.py`
+  (`AtomicDatabaseCache` with PostgreSQL `SELECT ... FOR UPDATE` atomic
+  `add`/`incr`, `ttl()` for `Retry-After`, and Django-compatible max-entry/
+  expired-row culling with explicit `CACHE_MAX_ENTRIES`/`CACHE_CULL_FREQUENCY`,
+  ADR 0047), `apps/core/cache_router.py` (`django_cache` model routed to the
+  `cache` alias, `TEST: {"MIRROR": "default"}`), migration
+  `core/0003_cache_table.py` creating `renovation_cache` with
+  `CREATE TABLE IF NOT EXISTS`, idempotent `createcachetable` repair;
+  fixed-window trusted-IP throttles in `apps/core/throttling.py` and atomic
+  reserve/consume account counters in `accounts` that fail closed on cache
+  errors (ADR 0047); `backend/conftest.py` adds `databases=["default","cache"]`
+  and closes connections/terminates lingering test-DB sessions at teardown.
+- [x] **5B.5 worker heartbeat and health:** `core.WorkerHeartbeat` (`queue` PK,
+  `last_seen_at`, `worker_name`; `core/0002_workerheartbeat.py`), refreshed only
+  while a `LoopLiveness` timestamp updated by the real Procrastinate worker
+  loop/job middleware is fresh (ADR 0047; a hung loop stops refreshing);
+  `manage.py worker_heartbeat --queue ... --max-age 900` (missing → exit 1,
+  stale → exit 1, fresh → exit 0); readiness keeps DB + pending-migration +
+  production media-marker checks (worker liveness is a documented Compose
+  healthcheck deviation).
+- [x] **5B.6 Compose/CI/Makefile/env/scripts:** Redis and Celery beat removed
+  from `compose.yaml`/dev/test/e2e layering and `.github/workflows/ci.yml`;
+  `worker` (default) and profile-gated `importer` services with heartbeat
+  healthchecks; `make test-queue` and `make test-phase5`; `scripts/e2e.sh`
+  fixed to migrate before starting the full stack; `.env.example`,
+  `.env.dev.example`, `deploy/examples/env.production.example` updated;
+  `docs/security-allowlist.md` unchanged (14 entries, all matched).
+- [x] **Register/S42:** identical S42 rows in canonical plan §11.2 and
+  `docs/SECURITY.md`; `scripts/check_register.py` `EXPECTED_IDS` = S01–S36 +
+  S42–S45 with updated `backend/tests/infra/test_check_register.py`; new
+  `backend/tests/security/test_s42_database_cache.py` (17 named `test_s42_*`
+  tests covering cache table/migrations, atomic increments, throttle
+  limits/rates, real scoped-view and middleware-bound trusted-IP spoof
+  behaviour, cache volume culling, and exact account throttle limits for
+  login email/IP, reset request, MFA verify and invitation accept under real
+  PostgreSQL concurrency).
+- [x] **Frontend/OpenAPI:** `make schema` regenerated `backend/openapi.yaml` and
+  `frontend/src/lib/api/schema.d.ts` for `RejectReason.PROCESSING_FAILED`;
+  `frontend/src/features/media/components/photo-gallery.tsx` `rejectText` and
+  `frontend/tests/unit/media.test.tsx` fixture updated (media unit test).
+- [x] **e2e fix:** `scripts/e2e.sh` now runs `compose build`, `compose up -d
+  --wait db`, `compose run --rm --no-deps backend python manage.py migrate
+  --noinput`, then `compose up -d` — migrations complete before the backend
+  readiness probe is consulted so worker/importer/frontend dependency gating
+  succeeds.
+- [x] **Docs/ADR:** ADR 0046 added; ARCHITECTURE, API, EXTENDING, NETWORKING,
+  DATA_MODEL, BACKUP_AND_RECOVERY, DEPLOYMENT, OPERATIONS, HANDOVER, TESTING,
+  SECURITY, README and env examples updated for the PostgreSQL queue,
+  DatabaseCache, heartbeat and Redis/Celery/beat removal.
+
+### Phase 5 observed gate results (local PostgreSQL via `make test-db-up`; 2026-12-18)
+- `make test-db-up` -> local PostgreSQL test database available (server and test
+  database up before every backend run).
+- `make test-queue` -> **21 passed** in 9.60s.
+- `make test-phase5` -> **247 passed** in 49.42s.
+- `make test-backend` -> **2080 passed, 2 skipped** in 261.83s.
+- `make check-register` -> PASS: **40/40 ids mapped, 374 named test
+  occurrence(s)**.
+- `make layers` -> PASS (`Contracts: 2 kept, 0 broken`).
+- `make migrations-check` -> `No changes detected`.
+- `make schema-check` -> exit 0 (OpenAPI + frontend schema in sync).
+- `make check-production` -> exit 0; `make compose-check` -> `docker compose
+  config OK`.
+- `make test-infra` -> **45 passed** (4.97s before the `scripts/e2e.sh` edit;
+  7.28s after it).
+- `make ci` -> exit 0: backend 2080 passed/2 skipped in 264.45s, coverage 90.93%
+  overall and 98% on required paths; frontend 26 files/195 passed, 77.5% lines;
+  register 40/40; security PASS with 14/14 allowlist matched; layers 2 kept/0
+  broken; schema/migrations/compose/check-production clean.
+- `make e2e` -> first run failed (`compose up -d --build` exit 2;
+  `renovation-manager-backend-1 is unhealthy`); after the `scripts/e2e.sh`
+  migration-before-stack fix, **21 passed (3.6m)** with exit 0 (axe sweeps,
+  journeys, auth/MFA, healthz, change-password, URL import ×2); cleanup removed
+  containers and the `renovation-manager_private` network.
+- Unobserved locally (recorded in `docs/BLOCKERS.md`): GitHub CI, `make
+  prod-boot` runtime assertions, `make release-scan`,
+  `make ci-backup-restore-container`.
+
+### Phase 5 §0.6-equivalent self-review checklist
+- [x] No secrets/PII in logs/tests/docs/fixtures; queue payloads carry row ids
+  only; audit metadata stays ids/enums/amounts; email tokens are derived (HMAC
+  of purpose/row-id/nonce), never stored plaintext and never placed in the
+  queue; legacy blank nonce fails closed; SECRET_KEY rotation invalidates
+  pending links.
+- [x] Money/Decimal, append-only history, audit triggers and idempotency paths
+  untouched; no new hard deletes; D-32 soft-retention and existing triggers
+  unchanged.
+- [x] Access control, capability declarations and external redaction untouched
+  except surfacing the new `processing_failed` reject reason in the frontend;
+  every route remains authenticated, project-scoped and capability-declared.
+- [x] No Redis/Celery/beat service, port, credential or setting remains in the
+  current stack; PostgreSQL-only target and the single published web port are
+  preserved (the `imports` queue is internal, not a published port).
+- [x] No test, gate, coverage threshold or security check weakened: S22/S23/
+  S24/S25/S26/S27/S32/S34/S35/S36 tests updated only for the new runtime; S42
+  added with 17 named tests (strengthened in the Phase 5 review, ADR 0047);
+  `check_register.py` expects S01–S36 + S42–S45.
+- [x] Tests added with the change: `backend/tests/queue/test_phase5_queue.py`
+  (14 tests incl. real-worker process-death heartbeat, loop-liveness staleness
+  and token-task tamper/rotation), `backend/tests/security/test_s42_database_cache.py`
+  (17 named tests), `backend/tests/infra/test_check_register.py` updated;
+  `make test-queue` and `make test-phase5` targets wired into CI.
+- [x] Docs/register/checker/progress/changelog/blockers updated; ADR 0046
+  added; no commit, tag or push performed; legacy tags untouched.
+
+### Phase 5 review remediation — B1–B6 and related fixes (ADR 0047, 2026-12-18)
+- **B1/B2:** shared constant-time `verify_email_token` used by worker email
+  tasks and reset-confirm/invitation-preview/invitation-accept consumption;
+  blank legacy nonces, rotated `SECRET_KEY` and tampered nonce/hash fail closed;
+  tests added in `test_password_reset.py`, `test_invitations.py` and
+  `test_phase5_queue.py`.
+- **B3:** atomic reserve/consume account throttles with fail-closed cache
+  errors; clear-on-success preserved for login/MFA/invite-accept; real
+  PostgreSQL concurrency tests for login email/IP, reset request, MFA verify
+  and invitation accept in `test_s42_database_cache.py`.
+- **B4:** `AtomicDatabaseCache.add`/`incr` culling restored with explicit
+  `CACHE_MAX_ENTRIES=10000`/`CACHE_CULL_FREQUENCY=3`; S42 volume test verifies
+  bounded rows/expired cleanup under many adds and concurrent increments.
+- **B5:** bounded DNS resolver slots (`MAX_CONCURRENT_DNS_LOOKUPS=4`) fail fast
+  when saturated; Celery hard-limit claim removed; residual risk documented;
+  S25 bounded-thread test added (142 S25 tests passed); stale Celery comments
+  cleaned in `core/logging.py`/`config/checks.py`.
+- **B6:** heartbeat derives from `LoopLiveness` ticks in the real worker
+  loop/job middleware; a hung loop stops refreshing; real worker subprocess
+  termination test verifies `worker_heartbeat` exits non-zero/stale; backend
+  `/health/ready` keeps DB/migrations/media checks and Compose worker/importer
+  healthchecks remain the worker-liveness gate (explicit ADR 0047 deviation).
+- **Related:** daily `purge_old_jobs` failed/aborted/cancelled job retention
+  (`TASK_FAILED_JOB_RETENTION_HOURS=168`); S42 vacuous assert removed, real
+  scoped view + middleware-bound spoof tests added; `core.E014` rejects
+  `TASK_ALWAYS_EAGER=true` in production; `croniter>=8.0,<9` declared directly
+  and `uv.lock` updated; docs drift fixed (DATA_MODEL WorkerHeartbeat/
+  token_nonce/PROCESSING_FAILED, SECURITY Django P5 spike wording, S23 beat
+  param removal, active `.roo` rules/skills Celery references, `compose.yaml`
+  EOF blank line).
+
+### Phase 5 review remediation observed gate results (local PostgreSQL via `make test-db-up`; 2026-12-18, after B1–B6)
+These supersede the earlier Phase 5 gate results above for this tree:
+- `make test-db-up` -> ready (`renovation-test-db` running on
+  `127.0.0.1:55432/renovation_test`).
+- `make test-queue` -> **31 passed** in 19.03s.
+- `make test-phase5` -> **263 passed** in 54.95s.
+- Targeted `test_s42_database_cache.py` + `test_s23_production_startup.py` +
+  queue (via review runs) -> **129 passed** in 47.50s.
+- `make test-infra` -> **45 passed** in 4.63s.
+- `make check-register` -> PASS: **40/40 ids mapped, 383 named test
+  occurrence(s)**.
+- `make layers` -> PASS (`Contracts: 2 kept, 0 broken`).
+- `make migrations-check` -> `No changes detected`.
+- `make schema-check` -> exit 0 (OpenAPI + frontend schema in sync).
+- `make check-production` -> exit 0; `make compose-check` -> `docker compose
+  config OK`.
+- `make ci` -> exit 0: backend **2097 passed, 2 skipped** in 248.99s;
+  coverage **90.77% overall**, **98% required paths**; frontend **26
+  files/195 passed**, **77.5% lines**; register 40/40 (383 occurrences);
+  security PASS with 14/14 allowlist matched; layers 2 kept/0 broken;
+  schema/migrations/compose/check-production clean.
+- `make e2e` -> exit 0, **21 Playwright tests passed (2.3m)** including axe
+  sweeps, journeys, auth/MFA, healthz, change-password and URL import ×2;
+  cleanup removed containers and the `renovation-manager_private` network.
+- `git diff --check` -> clean (exit 0).
+- Unobserved locally (unchanged; recorded in `docs/BLOCKERS.md`): GitHub CI
+  for this uncommitted tree, `make prod-boot` runtime assertions, `make
+  release-scan`, `make ci-backup-restore-container`.

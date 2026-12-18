@@ -1,5 +1,51 @@
 # Blockers
 
+## Consolidation Phase 5 (2026-12-18) — no open local blockers; fresh container build, queue-container CI and GitHub CI unobserved locally
+- **Observed local gates:** PostgreSQL-backed `make ci` exit 0 (backend 2080
+  passed/2 skipped, coverage 90.93% overall, required paths 98%; frontend 26
+  files/195 passed, 77.5% lines; lint/typecheck/layers 2 kept/schema-check/
+  migrations-check/compose-check/check-register 40/40 with 374 occurrences/
+  check-production/security PASS with 14/14 allowlist matched),
+  `make test-phase5` 247 passed, `make test-queue` 21 passed, `make test-infra`
+  45 passed (re-run after the `scripts/e2e.sh` fix), `make check-register` 40/40,
+  plus migrations/layers/schema/compose/production checks. `make e2e` first failed
+  (`compose up -d --build` exit 2; `renovation-manager-backend-1 is unhealthy`
+  because `/api/v1/health/ready` returns 503 while migrations are pending and
+  worker/importer/frontend wait on `backend: service_healthy`) and passed after
+  the migration-before-stack fix in `scripts/e2e.sh` (21 passed, 3.6m). No local
+  gate is blocked.
+- **What is unobserved locally — `make ci-backup-restore-container`:** unchanged
+  from Phase 4 — the in-container restore drill needs Docker plus host
+  `psql`/`pg_dump`/`pg_restore` binaries the sandbox does not provide; the CI
+  `backup-restore` job remains the place it runs.
+- **What is unobserved locally — `make prod-boot` runtime assertions:** unchanged
+  — host chown privileges block the runtime assertions (Phase 3 entry above /
+  ADR 0044 Decision 7).
+- **What is unobserved locally — `make release-scan`:** unchanged — Trivy cannot
+  reach `/var/run/docker.sock` in this sandbox.
+- **What is unobserved — GitHub CI:** no commit, tag or push was performed (per
+  orchestrator-review instructions), so GitHub CI has not been observed,
+  including the fresh Docker build without Redis/Celery, the Compose
+  worker/importer healthchecks, the CI integration queue-isolation run and the
+  `make test-queue` step. Do not claim GitHub-green for Phase 5.
+- **Unchanged prior sandbox limitations:** `make prod-boot` and `make
+  release-scan` blockers as recorded in Phase 3/4; legacy tags `phase-15`
+  (`deda1b1`) and `v1.0.0-rc1` (`12e0902`) were not touched. The Redis service
+  removal exists only in the working tree until the orchestrator commits.
+- **Gitleaks note:** `make ci` security reported 4 gitleaks findings, all matched
+  by the existing 14-entry allowlist (0 unused, 0 errors); no new allowlist
+  entry was required.
+- **Operator action:** for a Phase 5 GO upgrade, stop the legacy Celery
+  worker/importer/beat services and drain in-flight jobs, take and verify a
+  backup (`backup_bundle`/`backup_verify`), run `migrate` (applies the 47
+  Procrastinate migrations plus `core/0002_workerheartbeat`,
+  `core/0003_cache_table` and `media/0003`), start `worker` and the optional
+  `importer`, then confirm `manage.py worker_heartbeat --queue default --max-age
+  900` exits 0. Pending email links issued before the upgrade are invalidated
+  because tokens are re-derived from `SECRET_KEY` + nonce (legacy blank nonce
+  fails closed), so re-send as needed. See `docs/HANDOVER.md` §10a and
+  `docs/OPERATIONS.md` §3.
+
 ## Consolidation Phase 4 (2026-12-18) — no open local blockers; in-container CI restore step and GitHub CI unobserved locally
 - **Observed local gates:** PostgreSQL-backed `make ci` exit 0 (backend 2051
   passed/2 skipped, coverage 90.79% overall; frontend 26 files/195 passed; lint/
@@ -131,3 +177,8 @@
 - **Decision/status:** ClamAV is optional and no longer bundled (ADR 0041 decision 1, ADR 0042). Production defaults to explicit `SCAN_BACKEND=none`; mandatory image-only magic-byte validation, pixel/size limits and sandboxed decode/re-encode still run, and `none` logs one startup line and is recorded on the asset.
 - **What was observed:** the external `clamav` backend is implemented fail-closed (unreachable/failing scanner rejects `scan_unavailable`, never falls back to `none`); the optional CI job `clamav-integration` pins `clamav/clamav:1.4.7` and sets `REQUIRE_CLAMAV=1` so the EICAR/outage tests fail rather than skip when required. The earlier local pinned-image healthcheck/EICAR check and CI runs #21/#24/#25 remain historical evidence for the external daemon path.
 - **Operator action (only if scanning is desired):** deploy an external clamd reachable from the private network, set `SCAN_BACKEND=clamav` with an explicit non-default `CLAMAV_HOST`, and verify clean/EICAR verdicts through the backend. Default production without ClamAV is supported and secure; do not claim production scanner verification that was not performed.
+
+## Consolidation Phase 5 review remediation (ADR 0047, 2026-12-18) — local gates observed; GitHub CI still unobserved
+- **Observed locally (uncommitted tree on `consolidation`, HEAD `69281c2`):** `make test-db-up` ready; `make test-queue` 31 passed; `make test-phase5` 263 passed; targeted S42/S23/queue 129 passed; `make test-infra` 45 passed; `make check-register` 40/40 ids mapped (383 named occurrences); `make layers` 2 kept/0 broken; `make migrations-check` No changes detected; `make schema-check` exit 0; `make check-production` exit 0; `make compose-check` OK; `make ci` exit 0 (backend 2097 passed/2 skipped, coverage 90.77% overall and 98% required paths; frontend 195 passed/26 files, 77.5% lines; security PASS 14/14 allowlist); `make e2e` exit 0 (21 Playwright tests passed in 2.3m, cleanup verified); `git diff --check` clean.
+- **Unobserved (no commit/tag/push):** GitHub CI for this tree; `make prod-boot` runtime assertions (host chown privilege limitation, ADR 0044 Decision 7); `make release-scan` (Trivy cannot reach `/var/run/docker.sock` locally); `make ci-backup-restore-container` (host lacks PostgreSQL 17 client tools). Do not claim these observed.
+- **Residual risks documented, not blockers:** abandoned libc `getaddrinfo` threads are bounded per process by `MAX_CONCURRENT_DNS_LOOKUPS=4` but cannot be forcibly cancelled (worker restart remains operator control); failed/aborted/cancelled queue jobs are retained for `TASK_FAILED_JOB_RETENTION_HOURS` (default 168 h) then purged daily; backend `/api/v1/health/ready` intentionally excludes worker liveness (ADR 0047 explicit deviation; Compose worker/importer healthchecks are the worker-liveness gate). Legacy tags `phase-15` (`deda1b1`) and `v1.0.0-rc1` (`12e0902`) were not touched.

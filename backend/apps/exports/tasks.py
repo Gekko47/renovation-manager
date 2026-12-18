@@ -1,10 +1,15 @@
-"""Exports Celery tasks (plan 8): ids only, reload + re-check, re-runnable."""
+"""Exports tasks (Phase 5, ADR 0046): ids only, reload + re-check, re-runnable."""
 
-from celery import shared_task
+from procrastinate import RetryStrategy
 
+from apps.core.tasking import task
 from apps.exports import services
 
 
-@shared_task(soft_time_limit=300, time_limit=360)
+@task(
+    name="apps.exports.tasks.generate_revision_files",
+    queue="default",
+    retry=RetryStrategy(max_attempts=3, exponential_wait=2),
+)
 def generate_revision_files(revision_id: str) -> None:
     services.generate_revision_files(revision_id)

@@ -30,7 +30,7 @@ Inside each app:
 - `serializers.py`, `views.py`, `urls.py` — explicit fields, project-scoped viewsets and
   capability maps; no `__all__`, no `PUT`.
 - `workflow.py` — state tables/registries (where the app has a workflow); `tasks.py` —
-  Celery tasks; `tests/`.
+  Procrastinate tasks via `apps.core.tasking` (ADR 0046); `tests/`.
 
 Cross-cutting pieces:
 
@@ -67,7 +67,7 @@ models see [`DATA_MODEL.md`](DATA_MODEL.md); for API conventions see [`API.md`](
 | A role or capability | Edit `projects/capabilities.py` only. Extend `capability_map` declarations and the permission-matrix test expectations; `make ci` must stay green. |
 | An export/report | Reuse `csv_safe()` for any CSV and existing selectors; exports render from snapshots where immutable; add `S19`-style tests and authorisation checks. |
 | A media target | Register the target type in `media/targets.py` from the owning app's `AppConfig.ready()` with a fail-closed visibility hook; ensure link services re-verify same-project/archived targets; add tests. |
-| A background job | Add an ids-only, re-runnable, time-limited Celery task that reloads and rechecks state; route it to a queue/profile explicitly (see `CELERY_TASK_ROUTES`), add beat schedule only if needed, eager in unit tests. |
+| A background job | Add an ids-only, re-runnable Procrastinate task via `apps.core.tasking.task` that reloads and rechecks state; choose queue `default` unless it is an isolated importer task (`imports`), declare a bounded `RetryStrategy`, add a `periodic_cron`/`periodic_id` only for recurring work (no beat), and rely on `TASK_ALWAYS_EAGER` in unit tests. |
 | A feature flag | Add `FEATURE_<NAME>` to `config/env.py`/settings, default false; gate API routes fail-closed after auth/membership/capability; expose enabled set only if intentionally designed; document operator enablement. |
 | An external integration | Add a provider interface and a disabled-by-default flag; run only in a dedicated worker; use the SSRF-safe client pattern (ADR 0027) and record an ADR. |
 | A storage backend | Add an entry to Django `STORAGES` selected by environment variable; application code uses only the storage API (`apps.media.storage`). |
@@ -137,11 +137,15 @@ models see [`DATA_MODEL.md`](DATA_MODEL.md); for API conventions see [`API.md`](
    that fails closed for external members/archived targets. The link service verifies
    target existence, same project and edit permission; assets/targets are archived, never
    deleted. `media` stays below owning apps and resolves targets lazily via `apps.get_model`.
-10. **Background tasks (if applicable).** Celery tasks take ids only, reload and recheck
-    state, are idempotent/re-runnable and time-limited; route queues explicitly in
-    `CELERY_TASK_ROUTES`; use beat schedule only for recurring cleanup/expiry. Tests run
-    eager; optional real Redis/ClamAV integration is marked `integration` and skips honestly when
-    absent locally.
+10. **Background tasks (if applicable).** Procrastinate tasks (`apps.core.tasking.task`)
+    take ids only (or a row id for token re-derivation; never a plaintext token), reload
+    and recheck state, are idempotent/re-runnable, declare a bounded `RetryStrategy`, and
+    rely on worker `statement_timeout`/task limits (no per-task Celery time limits). Use
+    queue `default` (or `imports` only for importer work); register recurring work with
+    `periodic_cron`/`periodic_id` (procrastinate periodic deferrer; no Celery beat). Add
+    enqueue sites after commit (`enqueue_after_commit`). Tests run eager
+    (`TASK_ALWAYS_EAGER=True`); queue integration tests live in `backend/tests/queue/`
+    (`make test-queue`); optional real ClamAV integration is marked `integration`.
 11. **Tests.** For every service: success, validation failure, permission failure and
     concurrency where relevant (two-thread PostgreSQL-backed tests skip honestly on SQLite;
     CI runs PostgreSQL). Extend `backend/tests/security/test_permission_matrix.py` for every

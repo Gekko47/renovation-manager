@@ -19,22 +19,24 @@ For the human-only checklist see [`HANDOVER.md`](HANDOVER.md); for backup/restor
 |---|---|---|---|
 | `frontend` | default | Next.js 16 standalone server on :3000; same-origin proxy for `/api/v1/*` | `private` (only service eligible for the operator proxy network via the Traefik example) |
 | `backend` | default | Django + gunicorn on :8000 | `private`; `media` volume at `/data/media` |
-| `worker` | default | Celery worker pinned to `-Q celery` | `private`; `media` volume |
-| `beat` | default | Celery beat daily/hourly cleanup and expiry tasks; schedule on `/tmp/celerybeat-schedule` | `private` |
-| `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`) | `private`; `pgdata` volume |
-| `redis` | default | Redis 7.4.2 (`redis:7.4.2-alpine`) with append-only persistence | `private`; `redisdata` volume |
-| `worker-imports` | `imports` | Optional Celery worker for URL import queue `imports` | `private` + non-internal `egress`; **no media volume** |
+| `worker` | default | Procrastinate worker pinned to queue `default` (concurrency 2, stop grace 60 s) + heartbeat | `private`; `media` volume |
+| `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`); also holds the Procrastinate queue and `renovation_cache` table | `private`; `pgdata` volume |
+| `importer` | `imports` | Optional Procrastinate worker for URL import queue `imports` | `private` + non-internal `egress`; **no media volume** |
+
+Redis and Celery beat are removed on Phase 5 GO (ADR 0046); there is no broker or
+separate scheduler service. Periodic schedules run through Procrastinate's periodic
+deferrer inside the `default`-queue worker.
 
 Security boundary facts:
 
-- **No service publishes a host port in `compose.yaml` yet (Phase 2; the approved
-  policy is exactly one web/app port `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}`
-  added in Phase 3A, with `db`/`redis`/`backend`/`worker`/`beat`/`importer` always
-  unpublished).** The dev/test/e2e overrides add loopback-only ports for local use;
-  they are not production files. See [`NETWORKING.md`](NETWORKING.md).
+- **Exactly one web/app port is approved in `compose.yaml`:
+  `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}` on `frontend`; `db`/`backend`/`worker`
+  and `importer` are always unpublished.** The dev/test/e2e overrides add
+  loopback-only ports for local use; they are not production files. See
+  [`NETWORKING.md`](NETWORKING.md).
 - The `private` network is `internal: true`. Only `frontend` may join an operator reverse
   proxy network, via the example override.
-- `worker-imports` is the only service that may join the non-internal `egress` network; it
+- `importer` is the only service that may join the non-internal `egress` network; it
   is profile-gated (`imports`), has no media volume and is off unless the optional URL
   import feature is explicitly enabled and started by the operator.
 - Application services run as non-root uid/gid `10001:10001`, read-only root filesystems
@@ -55,8 +57,8 @@ Operator responsibilities before starting the stack:
    in repository files.
 3. Check out the release commit/tag (`v1.0.0-rc1` once pushed by the operator) into a
    deployment directory.
-4. Make sure the host firewall and Docker forwarding cannot expose database, Redis,
-   backend, worker or scanner ports. See the network isolation checklist in §9.
+4. Make sure the host firewall and Docker forwarding cannot expose database,
+   backend, worker, importer or scanner ports. See the network isolation checklist in §9.
 5. Backup/restore host prerequisites depend on the chosen mode:
    - `DB_MODE=local` runs database tools and `manage.py` on the host; install PostgreSQL 17
      client tools (`pg_dump`, `pg_restore`, `psql`) matching `postgres:17.4-alpine`, provide
@@ -125,11 +127,16 @@ Additional values you may set:
 - Media bind-mount example variable: `MEDIA_HOST_PATH`.
 - `GUNICORN_WORKERS` (honoured through the backend image command; default `3`; keep within
   the container CPU/memory limits).
-- `APP_SERVICE_ROLE` is set explicitly per Compose service (`backend`, `worker`, `beat`,
-  `worker-imports`; settings default `backend`). Only `beat` and `worker-imports` are
-  exempt from the S23 media marker/writability checks because they mount no media volume;
-  every other production check is enforced for all roles, and an unset/unknown/case-variant
-  role fails closed on the media checks. Do not override it to bypass checks.
+- `DB_STATEMENT_TIMEOUT_MS`: worker/importer-only PostgreSQL statement timeout
+  (Compose default `60000`; web leaves it `0`). `EMAIL_TIMEOUT` defaults to 20 s.
+  `WORKER_HEARTBEAT_INTERVAL_SECONDS`/`WORKER_HEARTBEAT_MAX_AGE_SECONDS` default
+  30/900 and govern the durable `core.WorkerHeartbeat` rows used by Compose
+  healthchecks (`manage.py worker_heartbeat --queue ... --max-age 900`).
+- `APP_SERVICE_ROLE` is set explicitly per Compose service (`backend`, `worker`,
+  `importer`; settings default `backend`). Only `importer` (no media volume) is
+  exempt from the S23 media marker/writability checks; every other production check
+  is enforced for all roles, and an unset/unknown/case-variant role fails closed on
+  the media checks. Do not override it to bypass checks.
 
 Secret handling:
 
@@ -145,7 +152,7 @@ Secret handling:
 
 ## 4. Bootstrap ordering and the production startup gate (S23)
 
-Production processes (`backend`, `worker`, `beat`, `worker-imports`) run through
+Production processes (`backend`, `worker`, `importer`) run through
 `backend/entrypoint.sh`. When `APP_ENV=production` **or**
 `DJANGO_SETTINGS_MODULE=config.settings.production`, normal listener/worker startup
 runs bootstrap (backend/app only) and then:
@@ -156,11 +163,11 @@ python manage.py check --tag production --fail-level ERROR
 
 and refuses to `exec` the service if any production check fails. Checks include debug off,
 strong/non-placeholder secret, explicit non-wildcard hosts, HTTPS public URL, valid
-database/Redis URLs, HTTPS CSRF trusted origins, secure session/CSRF cookies, the media
+database URL, HTTPS CSRF trusted origins, secure session/CSRF cookies, the media
 marker present **and writable** under `MEDIA_ROOT`, an explicit accepted scanner mode (`none`, or `clamav` with a non-default explicit `CLAMAV_HOST`), and the
 capability-map system check. The media marker/writability checks are role-aware: Compose
-sets `APP_SERVICE_ROLE` per service and only `beat` and `worker-imports` (which have no
-media volume by design) are exempt from `E010`/`E012`; all other production checks still
+sets `APP_SERVICE_ROLE` per service and only `importer` (which has no
+media volume by design) is exempt from `E010`/`E012`; all other production checks still
 run for every role, and unset/empty/unknown/case-variant roles fail closed. No secret
 values are printed. Explicit operator `manage.py` backup/restore/maintenance verbs
 (`restore_bundle`, `maintenance_mode`, `backup_bundle`, `backup_verify`, `backup_status`,
@@ -174,7 +181,8 @@ override until the marker exists:
 
 ```sh
 # 1. Start dependencies needed for bootstrap (no bundled ClamAV service).
-docker compose up -d db redis
+#    PostgreSQL also hosts the Procrastinate queue and DatabaseCache table.
+docker compose up -d db
 
 # 2. Create the media marker and run migrations with the entrypoint override.
 docker compose run --rm --no-deps --entrypoint /bin/sh backend \
@@ -205,7 +213,7 @@ Notes:
   history or env var on a shared host.
 - `seed_demo` is development/test only and refuses production. Never run it on a production
   deployment.
-- No bundled `clamav` service/profile/volume is shipped (ADR 0042). Production defaults to explicit `SCAN_BACKEND=none`; operators who need malware scanning configure an external daemon via `SCAN_BACKEND=clamav` and an explicit non-default `CLAMAV_HOST`. `worker-imports` is in the `imports` profile and is
+- No bundled `clamav` service/profile/volume is shipped (ADR 0042). Production defaults to explicit `SCAN_BACKEND=none`; operators who need malware scanning configure an external daemon via `SCAN_BACKEND=clamav` and an explicit non-default `CLAMAV_HOST`. `importer` is in the `imports` profile and is
   optional and off by default.
 
 ### Verify health after bootstrap
@@ -226,9 +234,11 @@ curl -fsS https://app.example.com/api/v1/health/ready
 ```
 
 `GET /api/v1/health/live` reports process liveness; `GET /api/v1/health/ready` returns
-`200 {"status":"ok"}` or `503 {"status":"unavailable"}` based on database, Redis and (in
-production) the media marker. Readiness is an availability probe only; it does not replace
-startup validation or expose configuration details.
+`200 {"status":"ok"}` or `503 {"status":"unavailable"}` based on the database,
+pending migrations and (in production) the media marker (no Redis; Phase 5 GO).
+Worker/importer container healthchecks read durable `core.WorkerHeartbeat` rows via
+`manage.py worker_heartbeat --queue ... --max-age 900`. Readiness is an availability
+probe only; it does not replace startup validation or expose configuration details.
 
 ### Production startup checks summary (S23)
 
@@ -238,11 +248,12 @@ The production-tagged checks (`backend/config/checks.py`, ADR 0029) fail closed 
 - `core.E002` — `DJANGO_SECRET_KEY` missing, shorter than 50 characters or placeholder;
 - `core.E003` — `DJANGO_ALLOWED_HOSTS` empty or containing `*`;
 - `core.E004` — `PUBLIC_APP_URL` not `https://`;
-- `core.E005` / `core.E006` — missing/invalid `DATABASE_URL` / `REDIS_URL`;
+- `core.E005` — missing/invalid `DATABASE_URL` (PostgreSQL only; `core.E006`/Redis
+  retired on Phase 5 GO);
 - `core.E007`–`core.E009` — non-HTTPS/wildcard CSRF trusted origins, insecure session or
   CSRF cookie;
 - `core.E010` / `core.E012` — missing media marker, or media marker/root not writable
-  (enforced for all roles except the explicitly exempt `beat` and `worker-imports`);
+  (enforced for all roles except the explicitly exempt `importer`);
 - `core.E011` — `SCAN_BACKEND` is not `none` or `clamav`, or `clamav` lacks an explicit non-default `CLAMAV_HOST`;
 - `core.E013` — `APP_BIND` is non-loopback while `ALLOW_DIRECT_EXPOSURE` is not explicitly `true` (ADR 0043);
 - the capability-map system check from `backend/apps/projects/checks.py`.
@@ -270,7 +281,7 @@ starting points; never apply them from CI:
   `${MEDIA_HOST_PATH}` using `bind: { create_host_path: false }`. Create the host directory
   yourself and set ownership for uid/gid `10001:10001` (and group-readable/writable as
   appropriate for your backup tooling). The example intentionally does not add a media
-  mount to `worker-imports`.
+  mount to `importer`.
 
 Example invocation with the Traefik override (operator applies only after configuring the
 proxy network and `.env`):
@@ -288,27 +299,30 @@ restart the backend processes/app stack.
 The base file is tested by `backend/tests/infra/test_compose_render.py` (S22) for both YAML
 and `docker compose config --format json` rendered invariants. Key postures:
 
-- No `ports:` on any base service; no `privileged`, no `network_mode: host`, no Docker
-  socket mounts; base `private` network is internal; overrides only add loopback ports for
-  dev/test/e2e.
-- Application services (`frontend`, `backend`, `worker`, `beat`, `worker-imports`):
-  `user: "10001:10001"`, `read_only: true`, tmpfs `/tmp` (beat also uses tmpfs schedule),
-  `cap_drop: ["ALL"]`, `security_opt: ["no-new-privileges:true"]`, `pids_limit: 256`,
-  `mem_limit`/`cpus`, `restart: unless-stopped`, healthchecks and healthy `depends_on`.
+- Exactly one `ports:` entry on `frontend` (`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:3000`);
+  no ports on `db`/`backend`/`worker`/`importer`; no `privileged`, no `network_mode: host`,
+  no Docker socket mounts; base `private` network is internal; overrides only add loopback
+  ports for dev/test/e2e.
+- Application services (`frontend`, `backend`, `worker`, `importer`):
+  `user: "10001:10001"`, `read_only: true`, tmpfs `/tmp`, `cap_drop: ["ALL"]`,
+  `security_opt: ["no-new-privileges:true"]`, `pids_limit: 256`, `mem_limit`/`cpus`,
+  `restart: unless-stopped`, healthchecks and healthy `depends_on`. `worker`/`importer`
+  use `stop_grace_period: 60s` for graceful Procrastinate shutdown.
 - `db`: official `postgres:17.4-alpine`, runs as its image `postgres` account `70:70`
   (supported non-root entrypoint path), read-only rootfs with tmpfs `/tmp` and
-  `/var/run/postgresql`, `cap_drop: ALL`, no extra capabilities.
-- `redis`: official `redis:7.4.2-alpine`, runs as the image `redis` account `999:1000`
-  (supported direct-user path), read-only rootfs with tmpfs `/tmp`, `cap_drop: ALL`, no
-  extra capabilities.
+  `/var/run/postgresql`, `cap_drop: ALL`, no extra capabilities. PostgreSQL stores the
+  Procrastinate queue tables and `renovation_cache` table; Redis/beat are removed
+  (Phase 5 GO, ADR 0046).
 - **No bundled ClamAV:** the bundled `clamav` service/profile/volume is not shipped (ADR 0042). `SCAN_BACKEND=none` is explicit and secure because mandatory image-only detection, pixel/size limits and sandboxed decode/re-encode still run; an external daemon is optional and fails closed when unreachable. CI keeps a separate optional `clamav-integration` job.
 
-Worker/beat/imports healthchecks:
+Worker/importer healthchecks:
 
-- `worker` and `worker-imports`: `celery -A config inspect ping -d celery@$(hostname)
-  --timeout 5` against the broker.
-- `beat`: verifies `/tmp/celerybeat-schedule` exists (beat has no remote ping protocol);
-  the restart policy covers hangs.
+- `worker`: `python manage.py worker_heartbeat --queue default --max-age 900` (fresh
+  durable heartbeat derived from the Procrastinate worker loop/job liveness; a hung
+  loop stops refreshing and the check exits non-zero).
+- `importer`: `python manage.py worker_heartbeat --queue imports --max-age 900`.
+- Both workers consume only their configured queue; the importer does not run the
+  periodic deferrer, and the default worker runs the Procrastinate periodic schedules.
 
 ## 7. Upgrades and rollback
 
@@ -356,27 +370,30 @@ Rollback:
   the pre-upgrade backup into a **named, empty** recovery database using
   `scripts/restore.sh` (never drop the production database via a script), verify with
   `manage.py verify_restore`, then point the stack at the verified database.
-- Never delete named volumes (`pgdata`, `redisdata`, `media`) as a rollback
-  step. Keep backups/offsite copies per operator retention.
+- Never delete named volumes (`pgdata`, `media`) or backup directories as a rollback
+  step. Keep backups/offsite copies per operator retention. (Phase 5 GO removed Redis
+  and its volume; PostgreSQL holds the queue/cache.)
 
 ## 8. Network isolation checklist (operator action)
 
-The repository publishes no host ports and uses an internal private network, but the
-operator must still verify the runtime environment before exposing the service:
+The repository publishes exactly one host port (the approved web/app entry point,
+loopback default) and uses an internal private network, but the operator must still
+verify the runtime environment before exposing the service:
 
-- [ ] Confirm `docker compose -f compose.yaml config` shows no `ports:` on any service and
+- [ ] Confirm `docker compose -f compose.yaml config` shows only the approved loopback-default
+      port on `frontend`, no ports on `db`/`backend`/`worker`/`importer`, and
       `private.internal: true`; confirm only the frontend is attached to the operator
       proxy network.
 - [ ] Configure the host firewall and Docker forwarding rules so containers cannot reach
       the home LAN, NAS administration interfaces or other private services. Consider a
       dedicated VM or VLAN if strong isolation is required.
 - [ ] Confirm the host exposes only the reverse proxy ports (typically 443/80); no
-      database, Redis, backend, worker or scanner ports are reachable from untrusted
+      database, backend, worker, importer or scanner ports are reachable from untrusted
       networks.
-- [ ] Keep `worker-imports` stopped/disabled (`FEATURE_URL_IMPORT=false`, no `imports`
+- [ ] Keep `importer` stopped/disabled (`FEATURE_URL_IMPORT=false`, no `imports`
       profile) unless URL import is explicitly approved. If enabled, verify the egress
       network is isolated from private/internal destinations, start only the
-      `worker-imports` service with its own profile/queue, and note that its SSRF client
+      `importer` service with its own profile/queue, and note that its SSRF client
       rejects private/loopback/link-local/metadata/reserved destinations; it has no media
       volume and no ports.
 - [ ] Verify outbound network policy for application containers: no telemetry or third-
@@ -432,9 +449,11 @@ operator must still verify the runtime environment before exposing the service:
   `/data/secrets/bootstrap/admin-credentials.txt`, 0700/0600) -> production
   check -> exec. `RUN_BOOTSTRAP=true` only applies to `backend`/`app`.
 - Service role rename: `worker-imports` is now `importer` (profile `imports`,
-  no `/data` mount, separate optional `IMPORTER_SECRET_KEY[_FILE]`).
+  no `/data` mount, separate optional `IMPORTER_SECRET_KEY[_FILE]`). Phase 5 GO
+  (ADR 0046) removed Redis and Celery beat; `worker`/`importer` are Procrastinate
+  workers with durable heartbeat healthchecks.
 - Base images are digest-pinned Debian 13 (`trixie`) tags with OCI labels;
-  third-party images (`postgres`, `redis`, `mailpit`) are digest-pinned. Release
+  third-party images (`postgres`, `mailpit`) are digest-pinned. Release
   images are built/scanned/allowlisted before push, pushed with provenance and
   SBOM attestations, signed keyless by digest and uploaded with `compose.yaml`,
   `.env.example` and `README.md`.
@@ -464,8 +483,8 @@ operator must still verify the runtime environment before exposing the service:
   a pinned `pre_migration: true` bundle first and refuses to migrate if backup/verification
   fails. Fresh databases skip it. These bundles are never auto-pruned.
 - **Upgrade checklist (forward-only / expand-contract):** review `CHANGELOG.md`, verify a
-  current backup, stop/drain `beat` and in-flight `worker`/`importer` tasks (Phase 5
-  upgrade drain in `docs/OPERATIONS.md`), enable maintenance mode if a restore may be
+  current backup, stop/drain old task workers (for a pre-Phase-5 upgrade also stop
+  `beat`/Redis; Phase 5 upgrade drain in `docs/OPERATIONS.md`), enable maintenance mode if a restore may be
   needed, run the new release bootstrap (automatic pre-migration bundle + migrations),
   verify `manage.py check --tag production --fail-level ERROR` and
   `/api/v1/health/ready`, then confirm the audit append-only triggers and row counts.

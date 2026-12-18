@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from rest_framework.exceptions import Throttled
 from rest_framework.exceptions import ValidationError as DRFValidationError
 
 from apps.accounts import services as accounts_services
@@ -421,10 +422,6 @@ def test_accounts_client_ip_and_request_id_helpers() -> None:
 
 
 def test_accounts_throttle_cache_failure_branches(monkeypatch: pytest.MonkeyPatch) -> None:
-    failing_get = _FakeCache(get_raises=True)
-    monkeypatch.setattr(accounts_services, "cache", failing_get)
-    assert accounts_services._cache_count("k") == 0
-
     ttl_ok = _FakeCache(ttl_result=42)
     monkeypatch.setattr(accounts_services, "cache", ttl_ok)
     assert accounts_services._cache_retry_after("k", 60) == 42
@@ -433,29 +430,52 @@ def test_accounts_throttle_cache_failure_branches(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(accounts_services, "cache", ttl_error)
     assert accounts_services._cache_retry_after("k", 60) == 60
 
+    # Security counters fail closed: backend errors are never treated as 0
+    # (allow) or as a successful no-op increment.
     all_fail = _FakeCache(
         add_result=RuntimeError("add failed"),
         incr_result=RuntimeError("incr failed"),
-        set_raises=True,
     )
     monkeypatch.setattr(accounts_services, "cache", all_fail)
-    assert accounts_services.increment_throttle("scope", "id", 60) == 1
+    with pytest.raises(RuntimeError):
+        accounts_services.increment_throttle("scope", "id", 60)
+    with pytest.raises(Throttled):
+        accounts_services.reserve_throttle("scope", "id", 5, 60)
 
     add_ok_incr_fail = _FakeCache(
         add_result=True,
         incr_result=RuntimeError("incr failed"),
     )
     monkeypatch.setattr(accounts_services, "cache", add_ok_incr_fail)
-    assert accounts_services.increment_throttle("scope", "id", 60) == 1
+    with pytest.raises(Throttled):
+        accounts_services.reserve_throttle("scope", "id", 5, 60)
 
-    set_ok = _FakeCache(
+    add_lost_incr_fail = _FakeCache(
         add_result=False,
         incr_result=RuntimeError("incr failed"),
-        set_raises=False,
     )
-    monkeypatch.setattr(accounts_services, "cache", set_ok)
-    assert accounts_services.increment_throttle("scope", "id", 60) == 1
+    monkeypatch.setattr(accounts_services, "cache", add_lost_incr_fail)
+    with pytest.raises(Throttled):
+        accounts_services.reserve_throttle("scope", "id", 5, 60)
 
+    # A key that expires between add and incr is re-initialized and retried.
+    class _ExpiresOnceCache(_FakeCache):
+        def __init__(self) -> None:
+            super().__init__(add_result=True, incr_result=2)
+            self.incr_calls = 0
+
+        def incr(self, _key: str) -> int:
+            self.incr_calls += 1
+            if self.incr_calls == 1:
+                raise ValueError("expired between add and incr")
+            return 2
+
+    retry_cache = _ExpiresOnceCache()
+    monkeypatch.setattr(accounts_services, "cache", retry_cache)
+    assert accounts_services.increment_throttle("scope", "id", 60) == 2
+    assert retry_cache.incr_calls == 2
+
+    # Clearing after success is best effort; a failure leaves counters intact.
     delete_fail = _FakeCache(delete_raises=True)
     monkeypatch.setattr(accounts_services, "cache", delete_fail)
     accounts_services.clear_throttle("scope", "id")

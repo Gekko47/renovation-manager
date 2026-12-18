@@ -1,4 +1,4 @@
-.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up coverage-backend coverage-backend-paths e2e e2e-deps schema schema-check security security-tools build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-s24 test-phase4 backup restore-test install-pg-client-17 backup-bundle backup-verify backup-status backup-prune restore-bundle maintenance-mode apply-import-retention finalize-pending-assets export-audit ci-backup-restore-container ci preflight doctor prod-boot release-validate release-login release-build release-scan release-push release-sign release-verify release-compose release-upload release-dry-run
+.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up coverage-backend coverage-backend-paths e2e e2e-deps schema schema-check security security-tools build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-queue test-s24 test-phase4 test-phase5 backup restore-test install-pg-client-17 backup-bundle backup-verify backup-status backup-prune restore-bundle maintenance-mode apply-import-retention finalize-pending-assets export-audit ci-backup-restore-container ci preflight doctor prod-boot release-validate release-login release-build release-scan release-push release-sign release-verify release-compose release-upload release-dry-run
 
 ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 # Tool resolution (ADR 0008): PATH first (CI provisions uv + Node 24 via setup
@@ -182,13 +182,22 @@ seed-demo:
 	if [ -n "$${MEDIA_ROOT:-}" ]; then mkdir -p "$${MEDIA_ROOT}"; fi; \
 	cd backend && $(UV) run python manage.py seed_demo
 
-# Real PostgreSQL/Redis integration coverage (plan 12.4/13): the integration-
-# marked ClamAV EICAR test plus the PostgreSQL row-lock concurrency tests that
-# honestly skip on SQLite. CI supplies real PostgreSQL, Redis and ClamAV
-# services; the target is safe to run locally (skips honestly when absent).
+# Real PostgreSQL integration coverage (plan 12.4/13): the integration-marked
+# ClamAV EICAR test plus the PostgreSQL row-lock concurrency tests. CI supplies
+# real PostgreSQL; optional ClamAV is verified in its separate CI job (ADR 0042).
 test-integration:
 	cd backend && $(TEST_ENV) $(UV) run pytest -q -m integration
 	cd backend && $(TEST_ENV) $(UV) run pytest -q -k "test_s16_"
+
+# Phase 5 queue/cache integration coverage (ADR 0046): real PostgreSQL queue
+# schema/isolation/eager/retry/heartbeat tests and S42 DatabaseCache/throttle
+# concurrency tests. CI runs this after test-integration in the integration job.
+test-queue:
+	cd backend && $(TEST_ENV) $(UV) run pytest -q tests/queue tests/security/test_s42_database_cache.py
+
+# Phase 5 targeted suites (tasks/token/heartbeat/health/cache + S23/S26/S27/S45).
+test-phase5:
+	cd backend && $(TEST_ENV) $(UV) run pytest -q tests/queue tests/security/test_s42_database_cache.py tests/security/test_s23_production_startup.py tests/security/test_s26_url_import.py tests/security/test_s27_trusted_proxy.py tests/security/test_s45_backup_retention.py apps/accounts/tests/test_password_reset.py apps/projects/tests/test_invitations.py apps/core/tests/test_health_and_envelope.py tests/infra/test_throttle_settings.py tests/infra/test_compose_render.py
 
 # S24 backup/restore suite; in CI with S24_REAL_POSTGRES_RESTORE=1 this runs
 # the live PostgreSQL backup -> scratch-restore -> verify_restore test too.
@@ -295,7 +304,6 @@ check-production:
 		PUBLIC_APP_URL='https://example.invalid' \
 		CSRF_TRUSTED_ORIGINS='https://example.invalid' \
 		DATABASE_URL='postgres://ci:ci@db.invalid:5432/ci' \
-		REDIS_URL='redis://redis.invalid:6379/0' \
 		MEDIA_ROOT="$$tmpdir" \
 		DATA_DIR="$$tmpdir" \
 		MEDIA_MIN_FREE_MB=0 \
@@ -317,7 +325,6 @@ check-production:
 		PUBLIC_APP_URL='https://example.invalid' \
 		CSRF_TRUSTED_ORIGINS='https://example.invalid' \
 		DATABASE_URL='postgres://ci:ci@db.invalid:5432/ci' \
-		REDIS_URL='redis://redis.invalid:6379/0' \
 		MEDIA_ROOT="$$tmpdir" \
 		DATA_DIR="$$tmpdir" \
 		MEDIA_MIN_FREE_MB=0 \
@@ -340,7 +347,6 @@ check-production:
 		PUBLIC_APP_URL='https://example.invalid' \
 		CSRF_TRUSTED_ORIGINS='https://example.invalid' \
 		DATABASE_URL='postgres://ci:ci@db.invalid:5432/ci' \
-		REDIS_URL='redis://redis.invalid:6379/0' \
 		MEDIA_ROOT="$$tmpdir" \
 		DATA_DIR="$$tmpdir" \
 		MEDIA_MIN_FREE_MB=0 \
@@ -363,7 +369,6 @@ check-production:
 		PUBLIC_APP_URL='https://example.invalid' \
 		CSRF_TRUSTED_ORIGINS='https://example.invalid' \
 		DATABASE_URL='postgres://ci:ci@db.invalid:5432/ci' \
-		REDIS_URL='redis://redis.invalid:6379/0' \
 		MEDIA_ROOT="$$tmpdir" \
 		DATA_DIR="$$tmpdir" \
 		MEDIA_MIN_FREE_MB=0 \
@@ -386,7 +391,6 @@ check-production:
 		TRUSTED_ORIGINS='http://localhost:18080' \
 		CSRF_TRUSTED_ORIGINS='http://localhost:18080' \
 		DATABASE_URL='postgres://ci:ci@db.invalid:5432/ci' \
-		REDIS_URL='redis://redis.invalid:6379/0' \
 		MEDIA_ROOT="$$tmpdir" \
 		DATA_DIR="$$tmpdir" \
 		MEDIA_MIN_FREE_MB=0 \

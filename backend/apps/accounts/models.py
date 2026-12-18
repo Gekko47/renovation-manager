@@ -137,6 +137,9 @@ class PasswordResetToken(TimestampedModel):
         related_name="password_reset_tokens",
     )
     token_hash = models.CharField(max_length=64, unique=True, db_index=True)
+    # ADR 0046: non-secret nonce used to re-derive the link token in the worker;
+    # blank for legacy rows (those require a fresh reset request).
+    token_nonce = models.CharField(max_length=64, blank=True, default="")
     expires_at = models.DateTimeField()
     used_at = models.DateTimeField(null=True, blank=True)
 

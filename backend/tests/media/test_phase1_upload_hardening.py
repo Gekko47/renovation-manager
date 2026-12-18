@@ -375,7 +375,7 @@ def test_s31_clamav_outage_fails_closed_without_silent_fallback(tmp_path: Any) -
             resp = upload(client, project.id, make_png_bytes(), kind="photo", label="Outage")
         asset = MediaAsset.objects.get(id=resp.json()["id"])
         assert asset.status == "rejected"
-        assert asset.reject_reason == "scan_unavailable"
+        assert asset.reject_reason == "processing_failed"
         assert asset.scan_backend == "clamav"
         assert client.get(asset_url(project.id, asset.id) + "content/").status_code == 404
         assert not [p for p in Path(tmp_path).rglob("*") if p.is_file()]

@@ -204,10 +204,10 @@ def test_s12_scanner_outage_fail_closed(tmp_path: Any) -> None:
             side_effect=ScannerUnavailable("down"),
         ):
             resp = upload(client, project.id, make_png_bytes(), kind="photo", label="Outage")
-        # Eager task retries exhaust -> rejected(scan_unavailable), never ready.
+        # Eager task retries exhaust -> rejected(processing_failed), never ready.
         asset = MediaAsset.objects.get(id=resp.json()["id"])
         assert asset.status == "rejected"
-        assert asset.reject_reason == "scan_unavailable"
+        assert asset.reject_reason == "processing_failed"
         content = client.get(asset_url(project.id, asset.id) + "content/")
         assert content.status_code == 404
 

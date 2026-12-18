@@ -831,6 +831,55 @@ def test_s25_slow_dns_resolver_wall_clock_wait_bounded() -> None:
     assert connector.calls == []
 
 
+def test_s25_repeated_dns_timeouts_cannot_accumulate_unbounded_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    release = threading.Event()
+    calls: list[tuple[str, int]] = []
+
+    def blocking_resolver(host: str, port: int) -> list[tuple[Any, ...]]:
+        calls.append((host, port))
+        release.wait(timeout=5.0)
+        return [_addr_info(PUBLIC_V4, port)]
+
+    slots = threading.BoundedSemaphore(2)
+    monkeypatch.setattr(safe_http, "_RESOLVER_SLOTS", slots)
+    before = [thread for thread in threading.enumerate() if thread.name == "imports-dns-lookup"]
+    try:
+        for _ in range(12):
+            with pytest.raises(FetchError) as exc_info:
+                fetch(
+                    "https://shop.example.com/",
+                    resolver=blocking_resolver,
+                    connector=ConnectorSpy(),
+                    timeout_seconds=0.05,
+                )
+            assert exc_info.value.code == "timeout"
+        live = [thread for thread in threading.enumerate() if thread.name == "imports-dns-lookup"]
+        assert len(live) - len(before) <= 2
+        assert len(calls) == 2
+        # Release abandoned lookups and confirm slots are reusable.
+        release.set()
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            if not any(
+                thread.name == "imports-dns-lookup" and thread.is_alive()
+                for thread in threading.enumerate()
+            ):
+                break
+            time.sleep(0.05)
+        infos = safe_http._resolve_with_deadline(
+            "shop.example.com",
+            443,
+            lambda host, port: [_addr_info(PUBLIC_V4, port)],
+            time.monotonic() + 1.0,
+            time.monotonic,
+        )
+        assert infos == [_addr_info(PUBLIC_V4, 443)]
+    finally:
+        release.set()
+
+
 # --------------------------------------------------------------------------- redirects
 
 

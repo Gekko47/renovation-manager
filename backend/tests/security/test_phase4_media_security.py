@@ -91,7 +91,7 @@ def test_s12_scanner_outage_fails_closed(tmp_path: Any) -> None:
         with mock.patch("apps.media.services.get_scanner", side_effect=ScannerUnavailable("down")):
             resp = upload(client, project.id, make_png_bytes(), kind="photo", label="Outage")
         asset = MediaAsset.objects.get(id=resp.json()["id"])
-        assert asset.status == "rejected" and asset.reject_reason == "scan_unavailable"
+        assert asset.status == "rejected" and asset.reject_reason == "processing_failed"
         assert client.get(asset_url(project.id, asset.id) + "content/").status_code == 404
 
 
@@ -232,7 +232,6 @@ def _prod_overrides(tmp_path: Any, **extra: Any) -> Any:
         "ALLOWED_HOSTS": ["example.com"],
         "PUBLIC_APP_URL": "https://example.com",
         "DATABASE_URL": "postgres://u:p@db:5432/app",
-        "REDIS_URL": "redis://redis:6379/0",
         "CSRF_TRUSTED_ORIGINS": ["https://example.com"],
         "SESSION_COOKIE_SECURE": True,
         "CSRF_COOKIE_SECURE": True,

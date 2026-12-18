@@ -8223,12 +8223,14 @@ components:
       - scan_unavailable
       - invalid_image
       - stale_pending
+      - processing_failed
       type: string
       description: |-
         * `malware` - Malware
         * `scan_unavailable` - Scan unavailable
         * `invalid_image` - Invalid image
         * `stale_pending` - Stale pending
+        * `processing_failed` - Processing failed
     Requirement:
       type: object
       properties:

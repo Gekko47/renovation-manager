@@ -33,6 +33,7 @@ class RejectReason(models.TextChoices):
     SCAN_UNAVAILABLE = "scan_unavailable", "Scan unavailable"
     INVALID_IMAGE = "invalid_image", "Invalid image"
     STALE_PENDING = "stale_pending", "Stale pending"
+    PROCESSING_FAILED = "processing_failed", "Processing failed"
 
 
 class ScanBackend(models.TextChoices):

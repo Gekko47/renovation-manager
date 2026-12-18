@@ -69,6 +69,7 @@ INSTALLED_APPS = [
     "django_otp",
     "django_otp.plugins.otp_totp",
     "django_otp.plugins.otp_static",
+    "procrastinate.contrib.django",
     "apps.core",
     "apps.accounts",
     "apps.audit",
@@ -113,14 +114,22 @@ ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi"
 ASGI_APPLICATION = "config.asgi"
 
+# Phase 5 (ADR 0046): worker processes get a bounded DB statement timeout
+# without affecting the web process (separate env/connection per role).
+DB_STATEMENT_TIMEOUT_MS = env_int("DB_STATEMENT_TIMEOUT_MS", 0)
 DATABASE_URL = env_str("DATABASE_URL", "")
 if DATABASE_URL:
     try:
-        DATABASES = {"default": dj_database_url.parse(DATABASE_URL, conn_max_age=600)}
+        _db_config = dj_database_url.parse(DATABASE_URL, conn_max_age=600)
     except Exception as exc:
         raise ImproperlyConfigured(
             "DATABASE_URL is invalid; expected a supported database URL."
         ) from exc
+    if DB_STATEMENT_TIMEOUT_MS > 0 and _db_config.get("ENGINE") == "django.db.backends.postgresql":
+        _options = dict(_db_config.get("OPTIONS") or {})
+        _options["options"] = f"-c statement_timeout={DB_STATEMENT_TIMEOUT_MS}"
+        _db_config["OPTIONS"] = _options
+    DATABASES = {"default": _db_config}
 else:
     DATABASES = {
         "default": {
@@ -129,19 +138,53 @@ else:
         }
     }
 
-REDIS_URL = env_str("REDIS_URL", "")
-REDIS_HEALTH_REQUIRED = bool(REDIS_URL)
+# Phase 5A/5B (ADR 0046): the cache alias uses its own connection to the same
+# database so cache/throttle writes survive a rolled-back business transaction
+# (mirrors external Redis semantics). Test databases mirror the default DB.
+DATABASES["cache"] = {**DATABASES["default"], "TEST": {"MIRROR": "default"}}
+DATABASE_ROUTERS = ["apps.core.cache_router.CacheRouter"]
 
+# Phase 5A/5B (ADR 0046/0047): PostgreSQL-backed cache; the fixed table name is
+# created by a migration (apps/core) so fresh/test databases need no manual
+# step. Redis is removed on Phase 5 GO. Explicit max-entry/cull options keep
+# the table bounded (Django's DatabaseCache culling semantics).
+CACHE_TABLE_NAME = "renovation_cache"
+CACHE_MAX_ENTRIES = env_int("CACHE_MAX_ENTRIES", 10000)
+CACHE_CULL_FREQUENCY = env_int("CACHE_CULL_FREQUENCY", 3)
 CACHES = {
     "default": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "BACKEND": "apps.core.cache.AtomicDatabaseCache",
+        "LOCATION": CACHE_TABLE_NAME,
+        "OPTIONS": {
+            "MAX_ENTRIES": CACHE_MAX_ENTRIES,
+            "CULL_FREQUENCY": CACHE_CULL_FREQUENCY,
+        },
     }
 }
-if REDIS_URL:
-    CACHES["default"] = {
-        "BACKEND": "django.core.cache.backends.redis.RedisCache",
-        "LOCATION": REDIS_URL,
-    }
+# Task execution in tests: run task functions inline (no worker needed).
+TASK_ALWAYS_EAGER = env_bool("TASK_ALWAYS_EAGER", False)
+# Procrastinate Django settings (ADR 0046). The importer role clears the
+# periodic registry in apps.core.tasking.configure_procrastinate_app.
+PROCRASTINATE_ON_APP_READY = "apps.core.tasking.configure_procrastinate_app"
+PROCRASTINATE_WORKER_DEFAULTS = {
+    "shutdown_graceful_timeout": 60,
+    "fetch_job_polling_interval": 2.0,
+    "update_heartbeat_interval": 10.0,
+    "stalled_worker_timeout": 30.0,
+    # Delete successful jobs on completion so completed queue rows/events do
+    # not grow without bound (ADR 0046); failed jobs remain for inspection.
+    "delete_jobs": "successful",
+}
+PROCRASTINATE_PERIODIC_DEFAULTS = {"max_delay": 600}
+WORKER_HEARTBEAT_INTERVAL_SECONDS = env_int("WORKER_HEARTBEAT_INTERVAL_SECONDS", 30)
+WORKER_HEARTBEAT_MAX_AGE_SECONDS = env_int("WORKER_HEARTBEAT_MAX_AGE_SECONDS", 900)
+# A hung/wedged worker loop stops refreshing the durable heartbeat once no
+# liveness tick has been observed for this many seconds.
+WORKER_LOOP_STALE_SECONDS = env_int("WORKER_LOOP_STALE_SECONDS", 120)
+# Failed/aborted/cancelled queue jobs older than this are purged periodically;
+# successful jobs are deleted on completion.
+TASK_FAILED_JOB_RETENTION_HOURS = env_int("TASK_FAILED_JOB_RETENTION_HOURS", 168)
+EMAIL_TIMEOUT = env_int("EMAIL_TIMEOUT", 20)
 
 LANGUAGE_CODE = "en-gb"
 TIME_ZONE = env_str("DEFAULT_TIME_ZONE", "Europe/London")
@@ -263,106 +306,35 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
 }
 
-CELERY_BROKER_URL = REDIS_URL or "redis://localhost:6379/0"
-CELERY_RESULT_BACKEND = REDIS_URL or "redis://localhost:6379/1"
-CELERY_TASK_ACKS_LATE = True
-CELERY_WORKER_PREFETCH_MULTIPLIER = 1
-# Phase 14 (ADR 0027): URL import jobs run on their own queue/worker only.
-# Phase 4B: the ImportJob soft-retention task must run on the default worker
-# even when the optional `imports` profile is off; other import tasks stay on
-# the isolated `imports` queue. Route order matters (first match wins).
-CELERY_TASK_ROUTES = {
-    "apps.imports.tasks.apply_import_job_retention": {"queue": "celery"},
-    "apps.imports.tasks.*": {"queue": "imports"},
-}
-CELERY_TASK_SOFT_TIME_LIMIT = 300
-CELERY_TASK_TIME_LIMIT = 360
+# Phase 5 (ADR 0046): Celery/beat and Redis are removed. Periodic schedules
+# are registered with Procrastinate (@app.periodic) in each app's tasks.py.
+_CRON_FIELD_RE = re.compile(r"^(?:\*|\d{1,2}(?:-\d{1,2})?)(?:/\d{1,2})?$")
 
 
-def _parse_backup_cron(expression: str) -> object:
+def _validate_backup_cron(expression: str) -> str:
+    if not expression:
+        return ""
     parts = expression.split()
     if len(parts) != 5:
         raise ImproperlyConfigured(
             "BACKUP_SCHEDULE must be a 5-field cron expression or empty to disable."
         )
-    field_re = re.compile(r"^(?:\*|\d{1,2}(?:-\d{1,2})?)(?:/\d{1,2})?$")
-    if not all(field_re.fullmatch(part) for part in parts):
+    if not all(_CRON_FIELD_RE.fullmatch(part) for part in parts):
         raise ImproperlyConfigured(
             "BACKUP_SCHEDULE contains an invalid cron field; use 5 simple fields "
             "(for example '0 3 * * *') or empty to disable."
         )
-    from celery.schedules import crontab
+    from croniter import croniter
 
-    minute, hour, day_of_month, month_of_year, day_of_week = parts
-    return crontab(
-        minute=minute,
-        hour=hour,
-        day_of_month=day_of_month,
-        month_of_year=month_of_year,
-        day_of_week=day_of_week,
-    )
+    if not croniter.is_valid(expression):
+        raise ImproperlyConfigured(
+            "BACKUP_SCHEDULE is not a valid cron expression; use 5 fields "
+            "(for example '0 3 * * *') or empty to disable."
+        )
+    return expression
 
 
-BACKUP_SCHEDULE = env_str("BACKUP_SCHEDULE", "0 3 * * *").strip()
-CELERY_BEAT_SCHEDULE = {
-    "core-health": {
-        "task": "apps.core.tasks.health_task",
-        "schedule": 300.0,
-    },
-    "purge-idempotency-keys": {
-        "task": "apps.core.tasks.purge_idempotency_keys",
-        "schedule": 86400.0,
-    },
-    "purge-security-events": {
-        "task": "apps.accounts.tasks.purge_security_events",
-        "schedule": 86400.0,
-    },
-    "purge-deleted-assets": {
-        "task": "apps.media.tasks.purge_deleted_assets",
-        "schedule": 86400.0,
-    },
-    "reject-stale-pending-assets": {
-        "task": "apps.media.tasks.reject_stale_pending_assets",
-        "schedule": 3600.0,
-    },
-    "note-expired-memberships": {
-        "task": "apps.projects.tasks.note_expired_memberships",
-        "schedule": 86400.0,
-    },
-    "backup-verify-weekly": {
-        "task": "apps.core.tasks.verify_latest_backup",
-        "schedule": 604800.0,
-    },
-    "clearsessions-daily": {
-        "task": "apps.core.tasks.clear_sessions",
-        "schedule": 86400.0,
-    },
-    "verify-media-daily": {
-        "task": "apps.media.tasks.verify_media_report",
-        "schedule": 86400.0,
-    },
-    "media-audit-daily": {
-        "task": "apps.media.tasks.media_audit_report",
-        "schedule": 86400.0,
-    },
-    "storage-check-hourly": {
-        "task": "apps.media.tasks.storage_check_report",
-        "schedule": 3600.0,
-    },
-    "import-job-retention-daily": {
-        "task": "apps.imports.tasks.apply_import_job_retention",
-        "schedule": 86400.0,
-    },
-    "finalize-pending-assets": {
-        "task": "apps.media.tasks.finalize_pending_assets",
-        "schedule": 1800.0,
-    },
-}
-if BACKUP_SCHEDULE:
-    CELERY_BEAT_SCHEDULE["scheduled-backup"] = {
-        "task": "apps.core.tasks.scheduled_backup",
-        "schedule": _parse_backup_cron(BACKUP_SCHEDULE),
-    }
+BACKUP_SCHEDULE = _validate_backup_cron(env_str("BACKUP_SCHEDULE", "0 3 * * *").strip())
 
 LOG_LEVEL = env_str("LOG_LEVEL", "INFO")
 LOGGING = {

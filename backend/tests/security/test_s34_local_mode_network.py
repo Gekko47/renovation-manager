@@ -34,12 +34,12 @@ def _prod_settings(tmp_path: Path, **overrides: Any) -> dict[str, Any]:
         "ALLOWED_HOSTS": ["app.invalid"],
         "PUBLIC_APP_URL": "https://app.invalid",
         "DATABASE_URL": "postgres://app:pw@db:5432/app",
-        "REDIS_URL": "redis://redis:6379/0",
         "CSRF_TRUSTED_ORIGINS": ["https://app.invalid"],
         "SESSION_COOKIE_SECURE": True,
         "CSRF_COOKIE_SECURE": True,
         "MEDIA_ROOT": str(tmp_path),
         "SCAN_BACKEND": "none",
+        "TASK_ALWAYS_EAGER": False,
     }
     values.update(overrides)
     return values

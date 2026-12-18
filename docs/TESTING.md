@@ -1,13 +1,13 @@
 # Testing
 
-> Current status: v1.0.0-rc1 / Phase 15 (2026-12-16). The plan §13 strategy is implemented and
+> Current status: v1.0.0-rc1 / Phase 15 (2026-12-16) plus Consolidation Phases 0–5 (ADRs 0041–0046, 2026-12-18). The plan §13 strategy is implemented and
 > coverage gates from ADR 0028 are enforced. The final Phase 15 test pyramid, commands,
 > observed metrics, integration caveats, query-count convention, axe/keyboard coverage and
 > fresh-clone instructions are below; later sections preserve the historical per-phase test
 > additions and review evidence. See [`PROGRESS.md`](PROGRESS.md) for the release-candidate
 > verification record.
 >
-> Consolidation Phase 0 (ADR 0041 decision 4, 2026-12-17): the consolidated target is PostgreSQL-only. Local backend tests use `make test-db-up`; the ADR 0005 SQLite fallback is superseded for consolidation. Historical observations below that mention the SQLite local fallback are retained as phase history only.
+> Consolidation Phase 0 (ADR 0041 decision 4, 2026-12-17): the consolidated target is PostgreSQL-only. Local backend tests use `make test-db-up`; the ADR 0005 SQLite fallback is superseded for consolidation. Historical observations below that mention the SQLite local fallback are retained as phase history only. Consolidation Phase 5 GO (ADR 0046, 2026-12-18) replaced Celery/Redis/beat with Procrastinate and PostgreSQL `AtomicDatabaseCache`; queue/cache/S42 tests run with `make test-queue` and `make test-phase5`.
 
 # 13. Testing strategy
 
@@ -15,8 +15,8 @@
 |---|---|---|
 | Unit | pytest | models, constraints, services, money, workflows (table-driven), csv_safe |
 | API | pytest + DRF test client | auth, permissions, validation, error envelope, pagination, idempotency |
-| Security | pytest (`security` marker) | register S01–S31 (S27 trusted proxy, S28–S31 Phase 1B) |
-| Integration | pytest (`integration` marker) | PostgreSQL triggers and locks, Redis, Celery, optional external ClamAV |
+| Security | pytest (`security` marker) | register S01–S36 plus S42–S45 (S27 trusted proxy, S28–S31 Phase 1B, S32–S36 release/local mode, S42 DatabaseCache/throttles, S43–S45 backup/restore/retention) |
+| Integration | pytest (`integration` marker) + `tests/queue` | PostgreSQL triggers/locks, Procrastinate queue schema/isolation/retry/heartbeat, DatabaseCache atomic throttle concurrency, optional external ClamAV |
 | Infra | pytest (`backend/tests/infra`) | `docker compose config --format json` assertions (S22), startup checks (S23) |
 | Frontend unit | Vitest + Testing Library | forms, components, `lib/money.ts` formatting, capability gating |
 | End to end | Playwright + axe | the seven journeys below, on desktop and 390 px mobile viewports |
@@ -35,9 +35,9 @@ Standards:
 | Layer | Tooling | What it covers |
 |---|---|---|
 | Backend unit/API | pytest + DRF test client (Django 5.2 + DRF 3.18.3) | models, constraints, services, money/tax (`core/money.py`), table-driven workflows, auth, permissions, validation, error envelope, pagination, idempotency, audit metadata, `csv_safe`, operator commands |
-| Backend security | pytest (`backend/tests/security/`, app `tests/`) | S01–S31 named tests (31/31 mapped by `scripts/check_register.py`), permission matrix (every project route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired), visibility guard introspection, S05 full sweep, S23 startup/check tests, S24 backup/restore tests, S25 hostile address table, S27 trusted-proxy unit + real-socket IPv4/IPv6 spoof/bucket tests |
-| Backend integration | pytest `-m integration` + PostgreSQL-only S16 tests | real PostgreSQL row locks/triggers, Redis/Celery, optional external ClamAV EICAR/INSTANCE test when a scanner is reachable (separate optional `clamav-integration` CI job; skips honestly locally) |
-| Infra | pytest (`backend/tests/infra/test_compose_render.py`) | Compose YAML and rendered JSON hardening invariants (S22), profiles, no published ports, URL-import defaults |
+| Backend security | pytest (`backend/tests/security/`, app `tests/`) | S01–S36 plus S42–S45 named tests (40/40 mapped by `scripts/check_register.py`), permission matrix (every project route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired), visibility guard introspection, S05 full sweep, S23 startup/check tests, S24 backup/restore tests, S25 hostile address table, S27 trusted-proxy unit + real-socket IPv4/IPv6 spoof/bucket tests, S42 DatabaseCache/throttle concurrency tests |
+| Backend integration | pytest `-m integration` + PostgreSQL-only S16 tests + `tests/queue` | real PostgreSQL row locks/triggers, Procrastinate queue/isolation/retry/stalled-recovery/heartbeat/token payloads, DatabaseCache atomic increments/throttle limits, optional external ClamAV EICAR/INSTANCE test when a scanner is reachable (separate optional `clamav-integration` CI job; skips honestly locally) |
+| Infra | pytest (`backend/tests/infra/test_compose_render.py`) | Compose YAML and rendered JSON hardening invariants (S22), profiles, single published port, no Redis/beat, heartbeat healthchecks, URL-import defaults |
 | Frontend unit/component | Vitest + Testing Library + `@vitest/coverage-v8` | forms/components, zod schemas, `lib/money.ts` strings, capability gating/no-fetch, confirm dialogs, imports/capture/media/schedules/purchasing/budgets/decisions/visits/suppliers/projects |
 | End to end | Playwright + `@axe-core/playwright` | full Compose test/e2e stack journeys (auth, projects/invitations, rooms/requirements, media, products, decisions, budgets, purchasing, schedules, builder portal, capture, URL import) plus route-enumerated axe sweep at desktop and 360 px |
 
@@ -115,11 +115,12 @@ never forwarded.
   `renovation-test-db` on `127.0.0.1:55432` (database `renovation_test`); the documented URL
   is `postgres://postgres:postgres@127.0.0.1:55432/renovation_test`, and the Make test
   targets default to it unless `DATABASE_URL` is already set. CI's `test-backend` job runs
-  against real PostgreSQL 17.4 and Redis 7.4.2 services (existing service containers kept);
+  against real PostgreSQL 17.4 (no Redis service since Phase 5 GO, ADR 0046);
   `make test-integration` runs the `integration`-marked optional ClamAV EICAR test plus
-  `-k test_s16_` tests against real PostgreSQL/Redis. The default CI `integration` job
-  (nightly, manual dispatch, and pushes to `main`) runs against PostgreSQL 17.4 and Redis
-  with `SCAN_BACKEND=eicar_stub` and no ClamAV service; the separate optional
+  `-k test_s16_` tests, and `make test-queue` runs the Procrastinate queue and S42
+  DatabaseCache/throttle concurrency suites against real PostgreSQL. The default CI
+  `integration` job (nightly, manual dispatch, and pushes to `main`) runs against
+  PostgreSQL 17.4 with `SCAN_BACKEND=eicar_stub` and no ClamAV service; the separate optional
   `clamav-integration` job pins `clamav/clamav:1.4.7` (1.4.2 has no runnable Docker Hub
   tag), uses the image's official `clamdcheck.sh` healthcheck and sets `REQUIRE_CLAMAV=1`.
 - **Optional ClamAV status (updated 2026-12-18, ADR 0042):** ClamAV is optional and not
@@ -189,7 +190,7 @@ guard test is `backend/tests/infra/test_throttle_settings.py`.
 
 `scripts/e2e.sh` starts `docker compose -f compose.yaml -f compose.test.yaml -f
 compose.e2e.yaml up -d --build` (production standalone frontend on `127.0.0.1:3000`,
-test-settings backend/worker/beat, explicit `SCAN_BACKEND=eicar_stub`, no bundled ClamAV
+test-settings backend/worker/importer, explicit `SCAN_BACKEND=eicar_stub`, no bundled ClamAV
 service, URL import off by default), waits for
 `http://localhost:3000/healthz`, migrates, seeds the e2e operator user via `create_user
 --password-env` (falling back to `set_password`), clears stale MFA devices for reruns, and
@@ -221,9 +222,11 @@ make coverage-backend-paths # coverage report --fail-under=95 over required path
 make test-frontend          # Vitest coverage with >=70% lines gate
 make test-infra             # S22 Compose YAML/rendered JSON tests
 make test-integration       # integration-marked optional ClamAV + PostgreSQL S16 tests (skips if absent outside CI; default CI job uses SCAN_BACKEND=eicar_stub, optional clamav-integration job uses REQUIRE_CLAMAV=1)
+make test-queue             # Phase 5 Procrastinate queue/isolation/retry/heartbeat + S42 DatabaseCache/throttle concurrency (real PostgreSQL)
+make test-phase5            # targeted Phase 5 suites (queue, S42, S23/S26/S27/S45, password reset, invitations, health, throttle, Compose)
 make test-s24               # S24 backup/restore/verify suite (live PG when enabled)
 make migrations-check       # makemigrations --check --dry-run
-make check-register         # S01–S31 named-test register check (31/31; Phase 2 added S27)
+make check-register         # S01–S36 plus S42–S45 named-test register check (40/40)
 make check-production       # production-tagged checks + check --deploy --fail-level ERROR
 make schema-check           # OpenAPI + generated frontend types drift check
 make compose-check          # docker compose config (or YAML fallback)
@@ -395,7 +398,7 @@ cd frontend && npx vitest run
 - Backend `apps/imports/tests/test_s25_safe_http.py` (141 tests): hostile URL/address table incl. full IANA special-purpose IPv4/IPv6 deny prefixes (`2001::/23` ORCHIDv2/DETs, `5f00::/16`, `2620:4f:8000::/48`, AS112/AMT IPv4), validated-IP binding, IDNA hostname TLS verification, default verifying-context path, redirects/downgrade/body cap/content-type/duplicate `Content-Encoding` (`get_all()`), and one monotonic deadline across DNS (clock-advancing and wall-clock blocked resolver daemon bounded wait), connect, TLS handshake (including the production default path's non-blocking `do_handshake()` loop driven through `select` and deadline abort closing both sockets), headers and body; insecure `ssl_context` seam rejection.
 - Backend `apps/imports/tests/test_extraction.py` (11 tests): untrusted title/OG/JSON-LD suggestions, tag stripping, prices remain strings, malformed input tolerance, extraction caps aligned with ProductOption API/frontend limits (name/manufacturer/sku 200, gtin/barcode 64, description 500).
 - Backend `backend/tests/security/test_s26_url_import.py` (54 tests): suggestions-only (never creates/overwrites products), actor matrix redaction, worker rechecks/idempotency, feature-off ordering (repeated disabled POSTs always 404, archived project feature-off 404, anonymous 401, non-member/revoked/expired 404, builder/viewer 403), cross-project detail rejection (job of B via A URL 404, own project 200; non-member denied), POST throttle 20/hour and GET detail unthrottled.
-- Infra `backend/tests/infra/test_compose_render.py` (3 tests): URL-import Compose env defaults, `worker-imports` profile/queue/networks/hardening (no ports, no media volume), dev override and env examples.
+- Infra `backend/tests/infra/test_compose_render.py`: URL-import Compose env defaults, `importer` profile/queue/networks/hardening (no ports, no media volume), dev override and env examples (expanded in Phase 5 for no Redis/beat and heartbeat healthchecks).
 - Frontend `frontend/tests/unit/imports.test.tsx` (12 tests): schema/result parsing, all error codes, per-field suggestions, capability gating, pending→running→succeeded polling, per-field Use this without auto-save/overwrite, edit-form PATCH only on Save, failed job, POST 404 feature-off, 429 throttle, and a mid-flight poll error (200 running → 404 feature-off) stopping polling with no stale spinner after one interval.
 - Observed 2026-12-16 (final pre-commit polish): targeted backend imports + S26 **206 passed** (S25 **141**, extraction **11**, S26 **54**); `make layers` **2 kept, 0 broken** (`phase14-imports-independence`, `phase14-layers`); infra **3 passed**; `makemigrations --check --dry-run` clean; `make schema-check` clean; `make ci` **PASS exit 0** (backend **1657 passed + 7 skipped**, frontend **133 passed** in 21 files, infra **3 passed**; lint/types/schema-check/compose-check clean). `make e2e` was not re-run in this backend/docs polish (frontend unchanged); the prior frontend subtask observed `taskset -c 0 make e2e` **PASS exit 0** (**18 passed**), after an unpinned run hit only the pre-existing `a-purchasing.spec.ts` cumulative-throttle timeout (17 passed incl. both `a-url-import.spec.ts`).
 
@@ -462,7 +465,7 @@ Keyboard walkthrough results and automated checks:
   backup failure, verify failure, no-new-bundle, mismatched verify/backup status, stale and
   replayed/consumed run status, daily/weekly/monthly bucket deletion, newest/pre-migration/
   invalid/missing-manifest/extra-path/symlink/outside/traversal protections, dry-run and
-  opt-out, scheduled-run orchestration/failure recording, latest-verify and beat/task
+  opt-out, scheduled-run orchestration/failure recording, latest-verify and periodic/task
   configuration); D-32 ImportJob soft-retention tests in
   `apps/imports/tests/test_retention.py` (redaction preserves rows/audit links, selector
   exclusion, boundary/idempotence/disabled setting, no hard delete/purge command);
@@ -474,8 +477,37 @@ Keyboard walkthrough results and automated checks:
   verify -> dry-run prune -> fresh scratch DB/media/secret restore -> audit triggers/secret
   opt-in, scratch DB dropped on exit). S24 scripts tests stay green and S44 pins host-mode
   secret exclusion. Register is S01–S36 plus S43–S45 (39 ids; S37/S38 and S39–S42 remain
-  unallocated/reserved).
+  unallocated/reserved at that phase; Phase 5 GO later registers S42).
 - Gates: `make check-register`, `make migrations-check`, `make schema-check`, `make
   compose-check`, `make check-production`, `make test-infra`, `make test-s24`,
   `make test-phase4`, PostgreSQL `make ci`; `make e2e` not required for user-visible
   changes (no UI change in Phase 4).
+
+## Consolidation Phase 5 additions (ADR 0046, 2026-12-18)
+
+- **Queue/task integration (`backend/tests/queue/test_phase5_queue.py`):** real
+  PostgreSQL Procrastinate register/queue/retry matrix (all 20 entry points including
+  `retry_stalled_jobs`, queue `default` vs `imports`, periodic registry keys),
+  importer-role periodic registry clearing, idempotent `migrate`/`migrate --check`,
+  enqueue-after-commit/rollback, eager inline execution/retry, real worker isolation
+  (imports-only worker leaves `default` job `todo`), worker retry then success,
+  terminal failure retained as `failed`, id-only token payloads (no plaintext),
+  missing/stale/fresh heartbeat plus daemon loop, worker command queue/name wiring,
+  and stalled `doing` job recovery via `retry-stalled-jobs`.
+- **S42 cache/throttle (`backend/tests/security/test_s42_database_cache.py`):** settings/
+  router (`cache` alias mirror, `AtomicDatabaseCache`, no Redis), cache table created
+  by migration + idempotent `createcachetable`, TTL/add/non-integer handling, exact
+  200/200 concurrent `incr`, single concurrent `add` winner, DRF throttle exact limit
+  under concurrency (5 of 20), trusted-IP buckets/spoof/rate preservation, cache
+  increment surviving business transaction rollback, accounts throttle concurrent
+  increments, `Retry-After` from remaining TTL.
+- **Other updated suites:** S23/S34/phase4 media security no longer require
+  `REDIS_URL`; S23 asserts retired `core.E006`; S26/S45 task configuration assertions
+  use Procrastinate strategies/periodic keys; media/upload tests use
+  `processing_failed`; Compose render tests assert no redis/beat and heartbeat
+  healthchecks; `backend/conftest.py` allows the `cache` DB alias on every test and
+  cleans up lingering test-DB sessions.
+- **Targets/gates:** `make test-queue`, `make test-phase5`, `make check-register`
+  (S01–S36 + S42–S45 = 40/40), `make test-infra`, PostgreSQL `make ci`, `make e2e`
+  (Phase 5 has a small frontend reject-text/type update), `make schema`/`schema-check`,
+  `make compose-check`, `make check-production`, `make migrations-check`, `make layers`.

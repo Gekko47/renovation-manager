@@ -41,15 +41,8 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 3s --health-retries 20
-      redis:
-        image: redis:7.4.2-alpine
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s --health-timeout 3s --health-retries 20
     env:
       DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
-      REDIS_URL: redis://localhost:6379/0
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v6
@@ -58,7 +51,7 @@ jobs:
         with: { node-version: "24.24.0" }
       - run: make setup
       # `make test-backend` runs coverage (overall >=85% and services/selectors/
-      # permission paths >=95%, ADR 0028) against real PostgreSQL and Redis.
+      # permission paths >=95%, ADR 0028) against real PostgreSQL (Phase 5: DatabaseCache, no Redis).
       - run: make test-backend
       - uses: actions/upload-artifact@v4
         if: always()
@@ -167,15 +160,8 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 3s --health-retries 20
-      redis:
-        image: redis:7.4.2-alpine
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s --health-timeout 3s --health-retries 20
     env:
       DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
-      REDIS_URL: redis://localhost:6379/0
       SCAN_BACKEND: eicar_stub
     steps:
       - uses: actions/checkout@v6
@@ -184,10 +170,11 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "24.24.0" }
       - run: make setup
-      # Real PostgreSQL/Redis integration coverage: PostgreSQL row-lock
-      # concurrency (test_s16_*). ClamAV is optional and verified separately
-      # in the optional clamav-integration job (ADR 0042).
+      # Real PostgreSQL integration coverage: PostgreSQL row-lock concurrency
+      # (test_s16_*) plus Phase 5 queue/cache isolation (ADR 0046). ClamAV is
+      # optional and verified separately in the clamav-integration job (ADR 0042).
       - run: make test-integration
+      - run: make test-queue
   clamav-integration:
     # Optional external-ClamAV backend verification (ADR 0042): clearly
     # separated from default production (SCAN_BACKEND=none). Not required for
@@ -203,12 +190,6 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 3s --health-retries 20
-      redis:
-        image: redis:7.4.2-alpine
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s --health-timeout 3s --health-retries 20
       clamav:
         # Pinned tag verified locally on Docker Hub 2026-12-16 (1.4.2 has no
         # runnable image tag; 1.4.7 is the current 1.4.x patch release). The
@@ -223,7 +204,6 @@ jobs:
           --health-start-period 120s
     env:
       DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
-      REDIS_URL: redis://localhost:6379/0
       CLAMAV_HOST: 127.0.0.1
       CLAMAV_PORT: "3310"
       SCAN_BACKEND: clamav

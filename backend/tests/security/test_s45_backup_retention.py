@@ -688,35 +688,47 @@ def test_s45_verify_latest_backup_and_periodic_task_configuration(tmp_path: Path
     assert status["last_verify"]["ok"] is True
     assert status["last_verify"]["bundle_timestamp"] == NEW_TS
 
-    beat = django_settings.CELERY_BEAT_SCHEDULE
-    for name in (
-        "scheduled-backup",
-        "backup-verify-weekly",
-        "clearsessions-daily",
-        "verify-media-daily",
-        "media-audit-daily",
-        "storage-check-hourly",
-        "import-job-retention-daily",
-        "finalize-pending-assets",
-    ):
-        assert name in beat, name
-    assert beat["scheduled-backup"]["task"] == "apps.core.tasks.scheduled_backup"
-    assert beat["scheduled-backup"]["schedule"].hour == {3}
-    assert beat["scheduled-backup"]["schedule"].minute == {0}
+    # Phase 5 (ADR 0046): periodic schedules live in the Procrastinate app
+    # registry; the backup task keeps its default queue and cron; retention
+    # stays on the default queue with bounded retries.
+    from procrastinate import RetryStrategy
+    from procrastinate.contrib.django import app as procrastinate_app
 
     from apps.core import tasks as core_tasks
 
-    assert core_tasks.scheduled_backup.soft_time_limit == 1800
-    assert core_tasks.verify_latest_backup.soft_time_limit == 300
-    assert core_tasks.clear_sessions.time_limit == 180
-    assert django_settings.CELERY_TASK_ROUTES["apps.imports.tasks.apply_import_job_retention"] == {
-        "queue": "celery"
+    periodic = {
+        (item.task.name, item.periodic_id): item
+        for item in procrastinate_app.periodic_registry.periodic_tasks.values()
     }
-    assert django_settings.CELERY_TASK_ROUTES["apps.imports.tasks.*"] == {"queue": "imports"}
+    for key in (
+        ("apps.core.tasks.scheduled_backup", "scheduled-backup"),
+        ("apps.core.tasks.verify_latest_backup", "backup-verify-weekly"),
+        ("apps.core.tasks.clear_sessions", "clearsessions-daily"),
+        ("apps.media.tasks.verify_media_report", "verify-media-daily"),
+        ("apps.media.tasks.media_audit_report", "media-audit-daily"),
+        ("apps.media.tasks.storage_check_report", "storage-check-hourly"),
+        ("apps.imports.tasks.apply_import_job_retention", "import-job-retention-daily"),
+        ("apps.media.tasks.finalize_pending_assets", "finalize-pending-assets"),
+    ):
+        assert key in periodic, key
+    scheduled = periodic[("apps.core.tasks.scheduled_backup", "scheduled-backup")]
+    assert scheduled.cron == django_settings.BACKUP_SCHEDULE == "0 3 * * *"
+    assert core_tasks.scheduled_backup.queue == "default"
+    assert core_tasks.verify_latest_backup.queue == "default"
+    assert core_tasks.clear_sessions.queue == "default"
+    for task_obj in (
+        core_tasks.scheduled_backup,
+        core_tasks.verify_latest_backup,
+        core_tasks.clear_sessions,
+    ):
+        assert isinstance(task_obj._raw.retry_strategy, RetryStrategy)
+    retention_task = procrastinate_app.tasks["apps.imports.tasks.apply_import_job_retention"]
+    assert retention_task.queue == "default"
 
     from config.settings import base as base_settings
 
-    schedule = base_settings._parse_backup_cron("0 3 * * *")
-    assert schedule.hour == {3}
+    assert base_settings._validate_backup_cron("0 3 * * *") == "0 3 * * *"
     with pytest.raises(ImproperlyConfigured):
-        base_settings._parse_backup_cron("not-a-cron")
+        base_settings._validate_backup_cron("not-a-cron")
+    with pytest.raises(ImproperlyConfigured):
+        base_settings._validate_backup_cron("61 3 * * *")

@@ -1,6 +1,7 @@
-"""S22 (Phase 3A) Compose posture: exactly one published web port, release
+"""S22 (Phase 3A/5) Compose posture: exactly one published web port, release
 compose is image-only, local-disk bind mounts with create_host_path: false,
-pinned trusted-proxy hop CIDRs, role rename worker-imports -> importer.
+pinned trusted-proxy hop CIDRs, role rename worker-imports -> importer, and
+PostgreSQL-backed queue roles (no Redis/beat; ADR 0046).
 
 Runs on raw YAML (custom loader accepting Compose `!reset`/`!override` tags,
 Compose >= 2.24 documented in docs/DEPLOYMENT.md) and, when Docker is
@@ -24,30 +25,24 @@ ROOT = Path(__file__).resolve().parents[3]
 
 EXPECTED_SERVICES = {
     "db",
-    "redis",
     "backend",
     "worker",
     "importer",
-    "beat",
     "frontend",
 }
-APP_SERVICES = ("frontend", "backend", "worker", "beat", "importer")
+APP_SERVICES = ("frontend", "backend", "worker", "importer")
 EXPECTED_PROFILES = {"importer": ["imports"]}
 EXPECTED_DEPENDENCIES = {
     "db": set(),
-    "redis": set(),
-    "backend": {"db", "redis"},
-    "worker": {"db", "redis", "backend"},
-    "importer": {"db", "redis", "backend"},
-    "beat": {"db", "redis", "backend"},
+    "backend": {"db"},
+    "worker": {"db", "backend"},
+    "importer": {"db", "backend"},
     "frontend": {"backend"},
 }
 EXPECTED_NETWORKS = {
     "db": {"private"},
-    "redis": {"private"},
     "backend": {"private"},
     "worker": {"private"},
-    "beat": {"private"},
     "frontend": {"private"},
     "importer": {"private", "egress"},
 }
@@ -55,9 +50,6 @@ EXPECTED_IMAGES = {
     "db": (
         "postgres:17.4-alpine@sha256:"
         "7062a2109c4b51f3c792c7ea01e83ed12ef9a980886e3b3d380a7d2e5f6ce3f5"
-    ),
-    "redis": (
-        "redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952"
     ),
 }
 # Deterministic, fictional placeholders for `docker compose config`.
@@ -258,14 +250,12 @@ def _assert_full_s22_posture(services: dict[str, Any]) -> None:
             assert "/healthz" in command
         elif name == "db":
             assert "pg_isready" in command
-        elif name == "redis":
-            assert "redis-cli" in command
-        elif name in ("worker", "importer"):
-            assert "celery -A config inspect ping" in command
-            assert "celery@$(hostname)" in command
-            assert "--timeout 5" in command
-        elif name == "beat":
-            assert "test -f /tmp/celerybeat-schedule" in command
+        elif name == "worker":
+            assert "worker_heartbeat" in command
+            assert "--queue default" in command
+        elif name == "importer":
+            assert "worker_heartbeat" in command
+            assert "--queue imports" in command
 
         depends_on = service.get("depends_on") or {}
         assert set(depends_on) == EXPECTED_DEPENDENCIES[name], name
@@ -278,31 +268,28 @@ def _assert_full_s22_posture(services: dict[str, Any]) -> None:
 
     for name in APP_SERVICES:
         assert _is_non_root_user(services[name].get("user")), name
-    for name in ("db", "redis"):
-        assert _is_non_root_user(services[name].get("user")), name
+    assert _is_non_root_user(services["db"].get("user"))
 
     targets = {name: set(_volume_targets(service)) for name, service in services.items()}
     assert "/data" in targets["backend"]
     assert "/data" in targets["worker"]
-    assert "/data" in targets["beat"]
     assert "/data" not in targets["importer"]
     assert "/var/lib/postgresql/data" in targets["db"]
-    assert "/data" in targets["redis"]
 
     worker_command = services["worker"].get("command")
     assert isinstance(worker_command, list)
-    assert worker_command[worker_command.index("-Q") + 1] == "celery"
-    assert "imports" not in worker_command
+    assert worker_command[0:3] == ["python", "manage.py", "worker"]
+    assert worker_command[worker_command.index("--queue") + 1] == "default"
+    assert "--name" in worker_command
     imports_command = services["importer"].get("command")
     assert isinstance(imports_command, list)
-    assert imports_command[imports_command.index("-Q") + 1] == "imports"
-    beat_command = services["beat"].get("command")
-    assert isinstance(beat_command, list)
-    assert "--schedule=/tmp/celerybeat-schedule" in beat_command
+    assert imports_command[0:3] == ["python", "manage.py", "worker"]
+    assert imports_command[imports_command.index("--queue") + 1] == "imports"
+    assert "celery" not in " ".join(worker_command + imports_command).lower()
 
     # S23 (ADR 0029): production processes use the image ENTRYPOINT rather than
     # a Compose entrypoint override.
-    for name in ("backend", "worker", "beat", "importer"):
+    for name in ("backend", "worker", "importer"):
         assert services[name].get("entrypoint") is None, name
 
 
@@ -313,11 +300,12 @@ def test_s22_compose_no_published_ports_and_hardened() -> None:
     networks = compose["networks"]
     assert networks["private"].get("internal") is True
     assert not (networks.get("egress") or {}).get("internal", False)
-    # Phase 14 (ADR 0027) + Phase 3A rename: importer is profile-gated on the
-    # imports queue, joins egress + private, has no /data volume and no ports.
+    # Phase 14 (ADR 0027) + Phase 3A rename + Phase 5 (ADR 0046): importer is
+    # profile-gated on the imports queue, joins egress + private, has no /data
+    # volume and no ports.
     importer = services["importer"]
     assert importer.get("profiles") == ["imports"]
-    assert importer.get("command", [])[:5] == ["celery", "-A", "config", "worker", "-Q"]
+    assert importer.get("command", [])[:3] == ["python", "manage.py", "worker"]
     assert "imports" in importer.get("command", [])
     assert importer.get("networks") == ["private", "egress"]
     assert "/data" not in str(importer.get("volumes", []))
@@ -325,7 +313,9 @@ def test_s22_compose_no_published_ports_and_hardened() -> None:
     assert importer.get("read_only") is True
     assert "no-new-privileges:true" in importer.get("security_opt", [])
     assert importer.get("user") == "10001:10001"
-    assert services["worker"].get("command", [])[-3:] == ["-Q", "celery", "--loglevel=INFO"]
+    worker_command = services["worker"].get("command", [])
+    assert worker_command[:3] == ["python", "manage.py", "worker"]
+    assert worker_command[worker_command.index("--queue") + 1] == "default"
     assert services["worker"].get("networks") == ["private"]
     # ADR 0042: no bundled ClamAV service/profile/volume is shipped.
     assert "clamav" not in services
@@ -334,8 +324,8 @@ def test_s22_compose_no_published_ports_and_hardened() -> None:
     assert backend_env.get("SCAN_BACKEND") == "${SCAN_BACKEND:-none}"
     assert backend_env.get("CLAMAV_HOST") == "${CLAMAV_HOST:-}"
     # S22 amendment (ADR 0041 decision 3): exactly ONE published port on the
-    # web/app entry point (`frontend` at Phase 3), loopback default; db, redis,
-    # backend, worker, beat and importer publish nothing.
+    # web/app entry point (`frontend` at Phase 3), loopback default; db,
+    # backend, worker and importer publish nothing.
     assert services["frontend"]["ports"] == ["${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:3000"]
     for name, svc in services.items():
         if name != "frontend":
@@ -344,7 +334,7 @@ def test_s22_compose_no_published_ports_and_hardened() -> None:
         assert svc.get("network_mode") != "host"
         blob = str(svc)
         assert "/var/run/docker.sock" not in blob
-    for name in ("frontend", "backend", "worker", "beat"):
+    for name in ("frontend", "backend", "worker", "importer"):
         svc = services[name]
         assert svc.get("cap_drop") == ["ALL"], name
         assert svc.get("read_only") is True, name
@@ -365,7 +355,6 @@ def test_s22_compose_url_import_env_defaults_and_dev_override() -> None:
         assert env.get("URL_IMPORT_MAX_BYTES") == "${URL_IMPORT_MAX_BYTES:-2097152}", name
         assert env.get("URL_IMPORT_TIMEOUT_SECONDS") == "${URL_IMPORT_TIMEOUT_SECONDS:-10}", name
         assert env.get("APP_SERVICE_ROLE") == name, name
-    assert services["beat"]["environment"].get("APP_SERVICE_ROLE") == "beat"
     importer = services["importer"]
     assert importer.get("profiles") == ["imports"]
     assert importer.get("networks") == ["private", "egress"]
@@ -493,7 +482,7 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
     assert "build" not in base["services"]["frontend"]
     for name, image in EXPECTED_IMAGES.items():
         assert base["services"][name]["image"] == image, name
-    for name in ("backend", "worker", "importer", "beat", "frontend"):
+    for name in ("backend", "worker", "importer", "frontend"):
         assert ":${APP_VERSION:-v1.0.0-rc2}" in base["services"][name]["image"], name
     backend_volume = base["services"]["backend"]["volumes"][0]
     assert backend_volume["type"] == "bind"
@@ -505,14 +494,13 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
     assert db_volume["source"] == "${DB_DATA_LOCATION:-./postgres}"
     assert db_volume["target"] == "/var/lib/postgresql/data"
     assert db_volume["bind"] == {"create_host_path": False}
-    assert base["services"]["beat"]["volumes"][0].get("read_only") is True
     # .gitignore excludes local data/secret and postgres paths (Phase 3A).
     gitignore = (ROOT / ".gitignore").read_text().splitlines()
     assert "/data/" in gitignore
     assert "/postgres/" in gitignore
     # compose.build.yaml holds the build contexts.
     build = _load("compose.build.yaml")
-    for name in ("backend", "worker", "importer", "beat"):
+    for name in ("backend", "worker", "importer"):
         assert build["services"][name]["build"] == {"context": "./backend"}
     assert build["services"]["frontend"]["build"] == {"context": "./frontend"}
 
@@ -522,7 +510,7 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
     dev_ports = {
         name: service["ports"] for name, service in dev["services"].items() if service.get("ports")
     }
-    assert set(dev_ports) == {"db", "redis", "backend", "frontend", "mailpit"}
+    assert set(dev_ports) == {"db", "backend", "frontend", "mailpit"}
     for name, ports in dev_ports.items():
         for port in ports:
             assert isinstance(port, str) and port.startswith("127.0.0.1:"), (
@@ -536,10 +524,9 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
         "backend",
         "worker",
         "importer",
-        "beat",
         "frontend",
     }
-    for name in ("backend", "worker", "beat", "importer"):
+    for name in ("backend", "worker", "importer"):
         env = test_override["services"][name]["environment"]
         assert env["APP_ENV"] == "test", f"{name} must not use production settings in test stack"
         assert env["DJANGO_SETTINGS_MODULE"] == "config.settings.test", name
@@ -635,7 +622,7 @@ def test_s22_compose_config_when_docker_available() -> None:
         bind = volume.get("bind") or {}
         assert set(bind) <= {"create_host_path"}, (name, bind)
         assert bind.get("create_host_path", False) is False, name
-    for name in ("backend", "worker", "importer", "beat"):
+    for name in ("backend", "worker", "importer"):
         env = services[name]["environment"]
         assert env["APP_ENV"] == "production", name
         assert env["APP_SERVICE_ROLE"] == name, name
@@ -655,7 +642,7 @@ def test_s22_compose_config_when_docker_available() -> None:
     backend_env = services["backend"]["environment"]
     assert backend_env["TRUSTED_PROXY_CIDRS"] == "172.30.0.0/24"
     assert backend_env["RUN_BOOTSTRAP"] == "true"
-    for name in ("worker", "beat", "importer"):
+    for name in ("worker", "importer"):
         assert services[name]["environment"]["RUN_BOOTSTRAP"] == "false", name
     assert "clamav" not in services
     frontend_env = services["frontend"]["environment"]
@@ -678,7 +665,7 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
         for name, service in dev["services"].items()
         if service.get("ports")
     }
-    assert set(dev_ports) == {"db", "redis", "backend", "frontend", "mailpit"}
+    assert set(dev_ports) == {"db", "backend", "frontend", "mailpit"}
     for name, ports in dev_ports.items():
         for port in ports:
             assert port.get("host_ip") == "127.0.0.1", f"{name} dev port not loopback: {port}"
@@ -698,13 +685,13 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
             assert ports[0].get("host_ip") == "127.0.0.1"
         else:
             assert not ports, f"{name} publishes ports in test stack"
-    for name in ("backend", "worker", "beat", "importer"):
+    for name in ("backend", "worker", "importer"):
         env = test_only["services"][name]["environment"]
         assert env["APP_ENV"] == "test", name
         assert env["DJANGO_SETTINGS_MODULE"] == "config.settings.test", name
         assert env["SCAN_BACKEND"] == "eicar_stub", name
     # Test override replaces host binds with named volumes.
-    for name in ("backend", "worker", "beat"):
+    for name in ("backend", "worker"):
         volume = test_only["services"][name]["volumes"][0]
         assert volume.get("type") == "volume", name
 
@@ -724,7 +711,7 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
     assert frontend_env["PUBLIC_APP_URL"] == "http://localhost:3000"
     assert frontend_env["BACKEND_INTERNAL_URL"] == "http://backend:8000"
     assert frontend_env["NODE_ENV"] == "production"
-    for name in ("backend", "worker", "beat", "importer"):
+    for name in ("backend", "worker", "importer"):
         env = e2e["services"][name]["environment"]
         assert env["APP_ENV"] == "test", name
         assert env["DJANGO_SETTINGS_MODULE"] == "config.settings.test", name
@@ -771,12 +758,12 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
         bind = volume.get("bind") or {}
         assert set(bind) <= {"create_host_path"}, (name, bind)
         assert bind.get("create_host_path", False) is False, name
-    for name in ("redis", "frontend", "importer"):
+    for name in ("frontend", "importer"):
         for volume in media["services"][name].get("volumes") or []:
             assert volume.get("type") != "bind", f"{name} unexpectedly has bind mount"
-    # Base local-disk binds stay in place for db (/var/lib/postgresql/data) and
-    # beat (/data read-only) with create_host_path: false (Phase 3A).
-    for name, target in (("db", "/var/lib/postgresql/data"), ("beat", "/data")):
+    # Base local-disk bind stays in place for db (/var/lib/postgresql/data) with
+    # create_host_path: false (Phase 3A).
+    for name, target in (("db", "/var/lib/postgresql/data"),):
         binds = [
             volume
             for volume in media["services"][name].get("volumes") or []
@@ -792,7 +779,11 @@ def test_s22_ci_integration_clamav_pin_and_required_gate() -> None:
     # Optional ClamAV is a clearly separated CI job (ADR 0042), not the
     # default integration job.
     assert "clamav" not in (ci["jobs"]["integration"].get("services") or {})
+    assert "redis" not in (ci["jobs"]["integration"].get("services") or {})
     assert ci["jobs"]["integration"]["env"]["SCAN_BACKEND"] == "eicar_stub"
+    integration_runs = [step.get("run") for step in ci["jobs"]["integration"]["steps"]]
+    assert "make test-integration" in integration_runs
+    assert "make test-queue" in integration_runs
     clamav_job = ci["jobs"]["clamav-integration"]
     clamav = clamav_job["services"]["clamav"]
     assert clamav["image"] == "clamav/clamav:1.4.7"

@@ -36,6 +36,11 @@ from apps.core.trusted_proxy import (
 )
 from config.checks import trusted_proxy_checks
 
+# The real-socket tests drive the WSGI app from worker threads, so the test
+# must not wrap the cache DB alias in a main-thread transaction (Phase 5,
+# ADR 0046).
+pytestmark = pytest.mark.django_db(transaction=True)
+
 FORWARDED_HEADERS = {
     "HTTP_X_FORWARDED_FOR": "198.51.100.2",
     "HTTP_X_FORWARDED_PROTO": "https",

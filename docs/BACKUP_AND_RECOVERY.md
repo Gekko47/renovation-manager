@@ -579,7 +579,8 @@ created mode 0700; bundle files are mode 0600.
 - Default schedule: `BACKUP_SCHEDULE=0 3 * * *` (empty disables). Weekly
   `backup-verify-weekly`, daily `clearsessions`/`verify_media`/`media_audit`
   and ImportJob retention, hourly `storage_check`, 30-minute
-  `finalize_pending_assets` tasks are scheduled via Celery beat.
+  `finalize_pending_assets` tasks are scheduled via Procrastinate periodic
+  registrations on the `default` queue (Phase 5 GO, ADR 0046; no Celery beat).
 - `BACKUP_MIN_FREE_GB` (default 5) guards the backup destination; it is
   distinct from `MEDIA_MIN_FREE_MB` (default 1024) used by `storage_check`
   for the media filesystem.

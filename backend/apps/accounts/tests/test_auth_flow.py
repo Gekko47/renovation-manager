@@ -443,7 +443,7 @@ def test_s23_settings_portion_and_prod_checks() -> None:
     assert base.PASSWORD_HASHERS[0].endswith("Argon2PasswordHasher")
     assert base.SESSION_ENGINE == "django.contrib.sessions.backends.db"
     assert base.AUTH_USER_MODEL == "accounts.User"
-    # Production checks: Phase 1 items E007-E009 appended, E001-E006 intact.
+    # Production checks: Phase 1 items E007-E009 appended; Phase 5 retired E006.
     from django.test import override_settings
 
     from config.checks import production_checks
@@ -455,13 +455,11 @@ def test_s23_settings_portion_and_prod_checks() -> None:
         ALLOWED_HOSTS=["example.com"],
         PUBLIC_APP_URL="https://example.com",
         DATABASE_URL="postgres://x",
-        REDIS_URL="redis://x",
         CSRF_TRUSTED_ORIGINS=["http://insecure.example.com"],
         SESSION_COOKIE_SECURE=False,
         CSRF_COOKIE_SECURE=False,
     ):
         ids = {e.id for e in production_checks()}
     assert {"core.E007", "core.E008", "core.E009"} <= ids
-    assert not (
-        {"core.E001", "core.E002", "core.E003", "core.E004", "core.E005", "core.E006"} & ids
-    )
+    assert not ({"core.E001", "core.E002", "core.E003", "core.E004", "core.E005"} & ids)
+    assert "core.E006" not in ids

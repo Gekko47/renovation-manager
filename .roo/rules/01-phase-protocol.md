@@ -1,7 +1,7 @@
 # Phase protocol (always on)
 Consolidation override (ADR 0041): during consolidation the source of truth is
 `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md` (with `docs/decisions/0041-consolidation-owner-decisions.md`); the historical `docs/IMPLEMENTATION_PLAN.md` carries a supersession marker and its text is retained for traceability. Where they conflict, the consolidation plan and ADR 0041 win. Resume point: `docs/PROGRESS.md`. The "Current state" and legacy-plan references below are historical; verify the current phase and gate in `docs/PROGRESS.md` before acting.
-Recorded consolidation amendments: PostgreSQL-only target (`make test-db-up` for local tests; SQLite fallback superseded); exactly one published web/app port (loopback default; db/redis/backend/worker/beat/importer unpublished; trusted-proxy model first); automatic backup retention only via the approved in-container verified-bundle path (host `scripts/backup.sh` stays non-destructive and excludes the secret key); `v1.0.0-rc2` next revision with legacy `phase-15` (`deda1b1`) and `v1.0.0-rc1` (`12e0902`) untouched; canonical security register in the consolidation plan §11.2 mirrored in `docs/SECURITY.md` (S01–S26 baseline).
+Recorded consolidation amendments: PostgreSQL-only target (`make test-db-up` for local tests; SQLite fallback superseded); exactly one published web/app port (loopback default; db/backend/worker/importer unpublished; Redis and beat were removed in Phase 5, ADR 0046; trusted-proxy model first); automatic backup retention only via the approved in-container verified-bundle path (host `scripts/backup.sh` stays non-destructive and excludes the secret key); `v1.0.0-rc2` next revision with legacy `phase-15` (`deda1b1`) and `v1.0.0-rc1` (`12e0902`) untouched; canonical security register in the consolidation plan §11.2 mirrored in `docs/SECURITY.md` (S01–S26 baseline).
 Historical legacy plan (superseded; retained for traceability): docs/IMPLEMENTATION_PLAN.md. Resume point: docs/PROGRESS.md.
 Read AGENTS.md + docs/PROGRESS.md + current phase section (§15) and every
 section it references before writing code. Check existing code/tests first.
@@ -24,7 +24,7 @@ independent work; add deps only when needed with reason in commit.
 Hard prohibitions: never disable CSRF/auth/throttling/permissions or wildcard
 CORS/hosts; never commit secrets/real data/hostnames, add telemetry, or call
 third-party services (Phase 14 URL import sole off-by-default exception); never
-publish db/redis/backend/internal service ports — the single approved web/app
+publish db/backend/internal service ports — the single approved web/app
 port with loopback default is the only exception; never use host network,
 privileged mode or the Docker socket; never delete/rewrite git history, tagged
 migrations or backups except the approved in-container automatic retention path

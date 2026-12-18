@@ -639,4 +639,4 @@ def test_import_service_validation_and_stale_worker_return(
             "extract_suggestions",
             lambda *_args, **_kwargs: {},
         )
-        assert import_services.process_import_job(str(job.id)) is None
+        assert import_services.process_import_job(str(job.id)) == ""

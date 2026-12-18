@@ -1,27 +1,47 @@
-"""Projects tasks: invitation email + daily expiry noting (ids only, recheck)."""
+"""Projects tasks (Phase 5, ADR 0046): invitation email + expiry noting.
 
-import hashlib
+The invitation email task receives only the invitation id; the plain token is
+re-derived in memory from the stored nonce + SECRET_KEY and verified against
+the stored hash in constant time (never stored in the queue payload or logs).
+"""
+
 import logging
+from typing import Any
 
-from celery import shared_task
 from django.conf import settings
 from django.core.mail import send_mail
 from django.utils import timezone
+from procrastinate import RetryStrategy
+
+from apps.core.tasking import task
+from apps.core.tokens import INVITATION_TOKEN_PURPOSE, verify_email_token
 
 logger = logging.getLogger(__name__)
+_MAX_EMAIL_RETRIES = 5
 
 
-@shared_task(name="apps.projects.tasks.send_invitation_email")  # type: ignore[untyped-decorator]
-def send_invitation_email(invitation_id: str, plain_token: str) -> bool:
+@task(
+    name="apps.projects.tasks.send_invitation_email",
+    queue="default",
+    pass_context=True,
+    retry=RetryStrategy(max_attempts=_MAX_EMAIL_RETRIES, exponential_wait=2),
+)
+def send_invitation_email(context: Any, invitation_id: str) -> bool:
     from apps.projects.models import Invitation
 
     try:
         invitation = Invitation.objects.select_related("project").get(id=invitation_id)
-    except Invitation.DoesNotExist:
+    except (Invitation.DoesNotExist, ValueError, TypeError):
         return False
     if not invitation.is_pending_at(timezone.now()):
         return False
-    if hashlib.sha256(plain_token.encode()).hexdigest() != invitation.token_hash:
+    plain_token = verify_email_token(
+        INVITATION_TOKEN_PURPOSE,
+        invitation.id,
+        invitation.token_nonce,
+        invitation.token_hash,
+    )
+    if plain_token is None:
         return False
     public_url = str(getattr(settings, "PUBLIC_APP_URL", "http://localhost:3000")).rstrip("/")
     link = f"{public_url}/invite/{plain_token}"
@@ -37,12 +57,21 @@ def send_invitation_email(invitation_id: str, plain_token: str) -> bool:
         send_mail(subject, body, from_email, [invitation.email], fail_silently=False)
     except Exception:
         logger.warning("send_invitation_email failed")
-        return False
+        attempts = int(getattr(getattr(context, "job", None), "attempts", 0) or 0)
+        if attempts >= _MAX_EMAIL_RETRIES:
+            return False
+        raise
     return True
 
 
-@shared_task(name="apps.projects.tasks.note_expired_memberships")  # type: ignore[untyped-decorator]
-def note_expired_memberships() -> int:
+@task(
+    name="apps.projects.tasks.note_expired_memberships",
+    queue="default",
+    retry=RetryStrategy(max_attempts=3, exponential_wait=2),
+    periodic_cron="10 4 * * *",
+    periodic_id="note-expired-memberships",
+)
+def note_expired_memberships(timestamp: int | None = None) -> int:
     """Note each expired, not-yet-noted membership once (ADR 0025).
 
     Selects ids only; the service reloads, locks and rechecks each row.

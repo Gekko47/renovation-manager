@@ -149,9 +149,10 @@ make up        # Compose dev stack: http://localhost:3000/
 ```
 
 The development override (`compose.yaml` + `compose.dev.yaml`) publishes loopback-only ports:
-frontend `3000`, backend `8000`, PostgreSQL `5433`, Redis `6379`, Mailpit SMTP `1025` and UI
-`8025`. It runs the frontend, backend, database, Redis, Celery worker, Celery beat and Mailpit
-with source bind mounts and the `eicar_stub` scanner.
+frontend `3000`, backend `8000`, PostgreSQL `5433`, Mailpit SMTP `1025` and UI `8025`. It runs
+the frontend, backend, PostgreSQL database (Procrastinate queue + `renovation_cache` table),
+Procrastinate `worker` and the optional `importer`, plus Mailpit, with source bind mounts and
+the `eicar_stub` scanner. Redis and Celery beat are removed (Phase 5 GO, ADR 0046).
 
 In a second terminal, load the fictional demo data (refuses production; uses `example.invalid`
 addresses and obviously fictional records):
@@ -170,7 +171,7 @@ Local backend tests require PostgreSQL (the consolidated target is PostgreSQL-on
 make test-db-up              # starts/reuses pinned postgres:17.4-alpine on 127.0.0.1:55432
 ```
 
-The documented test URL is `postgres://postgres:postgres@127.0.0.1:55432/renovation_test` (override with `TEST_DB_PORT`/`TEST_DB_NAME`/`TEST_DB_USER`/`TEST_DB_PASSWORD`/`TEST_DATABASE_URL` or export your own `DATABASE_URL`). `make test-backend`, `make test-infra`, `make test-s24`, `make test-integration` and `make ci` default to that URL. `backend/config/settings/test.py` fails closed with the exact `make test-db-up` command/message when no PostgreSQL `DATABASE_URL` is configured; SQLite is not supported.
+The documented test URL is `postgres://postgres:postgres@127.0.0.1:55432/renovation_test` (override with `TEST_DB_PORT`/`TEST_DB_NAME`/`TEST_DB_USER`/`TEST_DB_PASSWORD`/`TEST_DATABASE_URL` or export your own `DATABASE_URL`). `make test-backend`, `make test-infra`, `make test-s24`, `make test-integration`, `make test-queue`, `make test-phase5` and `make ci` default to that URL. `backend/config/settings/test.py` fails closed with the exact `make test-db-up` command/message when no PostgreSQL `DATABASE_URL` is configured; SQLite is not supported.
 
 ```sh
 make down                     # free localhost:3000 before the e2e stack
@@ -189,6 +190,8 @@ make layers                   # import-linter layering contracts
 make test-backend             # pytest + backend coverage gates
 make test-frontend            # Vitest + coverage gate
 make test-integration         # PostgreSQL lock/trigger + optional real-ClamAV integration (skips if absent; CI has a separate clamav-integration job)
+make test-queue               # Procrastinate queue/isolation/retry/heartbeat + S42 DatabaseCache/throttle concurrency tests
+make test-phase5              # targeted Phase 5 suites (queue, S42, S23/S26/S27/S45, tokens, health, Compose)
 make schema                   # regenerate backend/openapi.yaml + frontend API types
 make schema-check             # fail if generated API artifacts drift
 make migrations-check         # makemigrations --check --dry-run
@@ -206,15 +209,17 @@ make restore-test             # scratch-database restore verification
 ## Sample Docker Compose Stack
 
 The repository ships a production-shaped [`compose.yaml`](compose.yaml). Below is a
-self-contained equivalent for reference, with fictional placeholders. It publishes **no host
-ports**: the database, Redis, backend, worker, beat and scanner stay on an internal network;
-only the `frontend` joins an operator-managed external proxy network.
+condensed equivalent for reference, with fictional placeholders. Exactly **one** host port
+is published (the web/app entry point on `frontend`, loopback default); the database,
+backend, worker and importer stay unpublished on the internal network. Phase 5 GO
+(ADR 0046) uses PostgreSQL for the Procrastinate queue and `DatabaseCache`; Redis and
+Celery beat are removed.
 
 > Never commit real secrets, hostnames or personal data. Values in `${...}` come from an
 > untracked `.env` (mode `600`); production startup refuses placeholder secrets.
 
 ```yaml
-# compose.yaml (sample — mirrors the repository's production-shaped compose.yaml)
+# compose.yaml (condensed sample — see the repository file for the full hardening)
 x-app-hardening: &app-hardening
   read_only: true
   cap_drop: ["ALL"]
@@ -228,12 +233,13 @@ x-app-hardening: &app-hardening
 x-backend-env: &backend-env
   APP_ENV: production
   DJANGO_SETTINGS_MODULE: config.settings.production
-  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?set DJANGO_SECRET_KEY in .env}
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-}
+  DJANGO_SECRET_KEY_FILE: ${DJANGO_SECRET_KEY_FILE:-}
   DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-app.example.com,backend}
   PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://app.example.com}
   DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-app}
-  REDIS_URL: redis://redis:6379/0
   MEDIA_ROOT: /data/media
+  DATA_DIR: /data
   SCAN_BACKEND: ${SCAN_BACKEND:-none}
   CLAMAV_HOST: ${CLAMAV_HOST:-}
   CLAMAV_PORT: ${CLAMAV_PORT:-3310}
@@ -264,80 +270,78 @@ services:
       retries: 5
       start_period: 15s
 
-  redis:
-    image: redis:7.4.2-alpine
-    user: "999:1000"
-    read_only: true
-    tmpfs: ["/tmp"]
-    cap_drop: ["ALL"]
-    security_opt: ["no-new-privileges:true"]
-    restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
-    volumes: ["redisdata:/data"]
-    networks: [private]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 5s
-
   backend:
     <<: *app-hardening
-    build: { context: ./backend }
+    image: ${BACKEND_IMAGE:-ghcr.io/renovation-manager/renovation-backend}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
     environment:
       <<: *backend-env
       APP_SERVICE_ROLE: backend
-    volumes: ["media:/data/media"]
+      RUN_BOOTSTRAP: "true"
+    volumes: ["media:/data"]
     networks: [private]
     depends_on:
       db: { condition: service_healthy }
-      redis: { condition: service_healthy }
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/live')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')"]
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 15s
+      start_period: 20s
 
   worker:
     <<: *app-hardening
-    build: { context: ./backend }
+    image: ${BACKEND_IMAGE:-ghcr.io/renovation-manager/renovation-backend}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
-    command: ["celery", "-A", "config", "worker", "-Q", "celery", "--loglevel=INFO"]
+    command: ["python", "manage.py", "worker", "--queue", "default", "--concurrency", "2", "--name", "worker"]
+    stop_grace_period: 60s
     environment:
       <<: *backend-env
       APP_SERVICE_ROLE: worker
-    volumes: ["media:/data/media"]
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
+    volumes: ["media:/data"]
     networks: [private]
     depends_on:
       db: { condition: service_healthy }
-      redis: { condition: service_healthy }
+      backend: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "manage.py", "worker_heartbeat", "--queue", "default", "--max-age", "900"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
 
-  beat:
+  importer:
     <<: *app-hardening
-    build: { context: ./backend }
+    image: ${BACKEND_IMAGE:-ghcr.io/renovation-manager/renovation-backend}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
-    command: ["celery", "-A", "config", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+    command: ["python", "manage.py", "worker", "--queue", "imports", "--concurrency", "1", "--name", "importer"]
+    stop_grace_period: 60s
     environment:
       <<: *backend-env
-      APP_SERVICE_ROLE: beat
-    networks: [private]
+      APP_SERVICE_ROLE: importer
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
+    profiles: ["imports"]
+    networks: [private, egress]
     depends_on:
       db: { condition: service_healthy }
-      redis: { condition: service_healthy }
+      backend: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "manage.py", "worker_heartbeat", "--queue", "imports", "--max-age", "900"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
 
   frontend:
     <<: *app-hardening
-    build: { context: ./frontend }
+    image: ${FRONTEND_IMAGE:-ghcr.io/renovation-manager/renovation-frontend}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
+    ports: ["${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:3000"]
     environment:
       BACKEND_INTERNAL_URL: http://backend:8000
       PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://app.example.com}
       UPLOAD_MAX_BYTES: ${UPLOAD_MAX_BYTES:-26214400}
-    # Only the frontend joins the operator proxy network; add routing/TLS with your
-    # reverse proxy (see deploy/examples/compose.traefik.example.yaml).
     networks: [private, proxy]
     depends_on:
       backend: { condition: service_healthy }
@@ -348,21 +352,6 @@ services:
       retries: 5
       start_period: 15s
 
-
-  importer:
-    <<: *app-hardening
-    build: { context: ./backend }
-    user: "10001:10001"
-    command: ["celery", "-A", "config", "worker", "-Q", "imports", "--loglevel=INFO"]
-    environment:
-      <<: *backend-env
-      APP_SERVICE_ROLE: importer
-    profiles: ["imports"]
-    networks: [private, egress]
-    depends_on:
-      db: { condition: service_healthy }
-      redis: { condition: service_healthy }
-
 networks:
   private:
     internal: true
@@ -372,7 +361,6 @@ networks:
 
 volumes:
   pgdata:
-  redisdata:
   media:
 ```
 
@@ -380,13 +368,13 @@ volumes:
 
 | Service | Profile | Role | Network / storage |
 |---|---|---|---|
-| `frontend` | default | Next.js 16 standalone server on port 3000; same-origin proxy for `/api/v1/*` | `private` + external `proxy` (only service reachable from the proxy) |
-| `backend` | default | Django 5.2 + gunicorn on port 8000; REST API at `/api/v1/` | `private`; `media` volume at `/data/media` |
-| `worker` | default | Celery worker pinned to `-Q celery` (media processing, exports, email, cleanup) | `private`; `media` volume |
-| `beat` | default | Celery beat scheduler for periodic cleanup/expiry tasks | `private` |
-| `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`) | `private`; `pgdata` volume |
-| `redis` | default | Redis 7.4.2 with append-only persistence (broker, cache, throttles) | `private`; `redisdata` volume |
-| `importer` | `imports` | Optional Celery worker for the URL import queue, off by default | `private` + non-internal `egress`; no media volume |
+| `frontend` | default | Next.js 16 standalone server on port 3000; same-origin proxy for `/api/v1/*`; the only published port (loopback default) | `private` + external `proxy` (only service reachable from the proxy) |
+| `backend` | default | Django 5.2 + gunicorn on port 8000; REST API at `/api/v1/` | `private`; media volume at `/data` |
+| `worker` | default | Procrastinate worker pinned to queue `default` (concurrency 2) + durable heartbeat | `private`; media volume at `/data` |
+| `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`); stores business data, Procrastinate queue tables and `renovation_cache` | `private`; `pgdata` volume |
+| `importer` | `imports` | Optional Procrastinate worker for the URL import queue, off by default; no media volume | `private` + non-internal `egress` |
+
+Redis and Celery beat are not part of the stack (Phase 5 GO, ADR 0046).
 
 ### Adapting the sample
 
@@ -409,7 +397,7 @@ volumes:
 
   ```sh
   cp deploy/examples/env.production.example .env && chmod 600 .env   # then edit placeholders
-  docker compose up -d db redis
+  docker compose up -d db
   docker compose run --rm --no-deps --entrypoint /bin/sh backend \
     -c "python manage.py init_media_marker"
   docker compose run --rm --no-deps --entrypoint /bin/sh backend \
@@ -496,16 +484,11 @@ flowchart LR
   B["Browser"] -->|HTTPS| RP["Operator reverse proxy / TLS"]
   RP --> F["frontend: Next.js 16 on :3000<br/>same-origin /api/v1/* Route Handler proxy"]
   F -->|"BACKEND_INTERNAL_URL (fixed internal URL)"| BE["backend: Django 5.2 + gunicorn on :8000"]
-  BE --> DB[("db: PostgreSQL 17")]
-  BE --> R[("redis: Redis 7.4")]
+  BE --> DB[("db: PostgreSQL 17<br/>business data + Procrastinate queue + DatabaseCache")]
   BE --> M["media volume /data/media"]
-  BE -->|enqueue tasks| R
-  W["worker: Celery -Q celery"] --> DB
-  W --> R
+  W["worker: Procrastinate queue default<br/>heartbeat + periodic schedules"] --> DB
   W --> M
-  BT["beat: Celery beat"] --> R
-  WI["importer: Celery -Q imports<br/>profile imports, egress network"] --> DB
-  WI --> R
+  WI["importer: Procrastinate queue imports<br/>profile imports, egress network"] --> DB
   W -. optional SCAN_BACKEND=clamav .-> EXT["external ClamAV daemon (optional; not bundled)"]
 ```
 
@@ -528,9 +511,12 @@ flowchart LR
   holds all writes in `transaction.atomic()` with audit calls in the same transaction,
   `selectors.py` holds reads (including `visible_to(member)`), and views only call services
   and selectors.
-- **Async:** Celery workers handle media scanning/purge, CSV generation (legacy PDF read-only), email, cleanup and
-  optional URL import; Celery beat schedules periodic tasks. Tasks take ids, reload and
-  re-check state, and are safe to re-run.
+- **Async:** Procrastinate 3.12 workers on PostgreSQL handle media scanning/purge, CSV
+  generation (legacy PDF read-only), email/invitations, cleanup, backups and optional URL
+  import; periodic schedules are Procrastinate `@app.periodic` registrations (Redis/Celery/
+  beat removed, Phase 5 GO ADR 0046). Tasks take ids (email/invitation tokens are re-derived
+  in the worker, never queued in plaintext), reload and re-check state, and are safe to
+  re-run. Cache/throttles use `AtomicDatabaseCache` on PostgreSQL (S42).
 - **Data integrity:** PostgreSQL triggers make the audit log append-only and freeze issued
   schedule revision snapshots; partial unique indexes and row locks protect approvals, order
   placement and receipts; `Idempotency-Key` protects order creation/placement and revision
@@ -555,9 +541,10 @@ for releases and `make prod-boot`); production placeholders are in
 | `DJANGO_SECRET_KEY` | `<50+ random characters>` | Required production secret; placeholders rejected at startup |
 | `DJANGO_ALLOWED_HOSTS` | `app.example.com,backend` | Explicit allowed hosts; empty or `*` fails startup |
 | `PUBLIC_APP_URL` | `https://app.example.com` | Public frontend origin; must be `https://` in production |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `app` / `<strong password>` / `app` | Database credentials for the `db` service; Compose builds `DATABASE_URL` |
-| `DATABASE_URL` | `postgres://app:change-me@db:5432/app` | Full database URL for non-Compose/local runs |
-| `REDIS_URL` | `redis://redis:6379/0` | Broker, cache and throttle backend |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `app` / `<strong password>` / `app` | Database credentials for the `db` service; Compose builds `DATABASE_URL`. PostgreSQL also holds the Procrastinate queue and `renovation_cache` table (no Redis) |
+| `DATABASE_URL` | `postgres://app:change-me@db:5432/app` | Full database URL for non-Compose/local runs (PostgreSQL only) |
+| `DB_STATEMENT_TIMEOUT_MS` / `EMAIL_TIMEOUT` | `60000` / `20` | Worker/importer-only PostgreSQL statement timeout (ms; 0 disables) and email send timeout (seconds) |
+| `WORKER_HEARTBEAT_INTERVAL_SECONDS` / `WORKER_HEARTBEAT_MAX_AGE_SECONDS` | `30` / `900` | Durable worker heartbeat update interval and healthcheck freshness limit (Phase 5) |
 | `MEDIA_ROOT` | `/data/media` | Private media directory (mounted volume) |
 | `MEDIA_MIN_FREE_MB` | `1024` | Minimum free media space checked at startup and by `storage_check` |
 | `UPLOAD_MAX_BYTES` / `UPLOAD_MAX_PIXELS` | `26214400` / `50000000` | Per-file size and image pixel limits |
@@ -581,7 +568,7 @@ for releases and `make prod-boot`); production placeholders are in
 | `APP_BIND` / `APP_PORT` | `127.0.0.1` / `8080` | Single approved web/app port (loopback default; added in Phase 3A) |
 | `ALLOW_DIRECT_EXPOSURE` | `false` | Explicit opt-in for non-loopback `APP_BIND` (`core.E013`); forces trust-nothing mode |
 | `TRUSTED_PROXY_CIDRS` | empty | Immediate proxy peer CIDRs trusted for forwarded headers; empty = trust none; never wildcard |
-| `APP_SERVICE_ROLE` | set per service | Set by Compose for each service (`backend`, `worker`, `beat`, `importer`); do not override |
+| `APP_SERVICE_ROLE` | set per service | Set by Compose for each service (`backend`, `worker`, `importer`); do not override |
 | `BACKUP_DIR` | `./backups` (host scripts) | Output directory for backup bundles. Host scripts default to `./backups`; in-container/backup settings default to `<DATA_DIR>/backups` (`/data/backups` in Compose). |
 
 Production processes run `manage.py check --tag production` before starting and refuse to run
@@ -661,7 +648,9 @@ default. Contact the maintainer before redistributing or reusing the code.
 The consolidated release is `v1.0.0-rc2`. `compose.yaml` is the image-only release
 file (build contexts are in `compose.build.yaml`), with exactly one published
 web port on `frontend` at `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}`. `db`,
-`redis`, `backend`, `worker`, `beat` and `importer` publish nothing.
+`backend`, `worker` and `importer` publish nothing. Phase 5 GO (ADR 0046) removed
+Redis and Celery beat; the queue/cache are PostgreSQL-only (`worker` consumes
+`default`, optional `importer` consumes `imports`).
 
 ### One-time host directory prep (local disk only — no SMB/NFS)
 
@@ -732,5 +721,8 @@ excludes the key. `IMPORTER_SECRET_KEY` (or
 `IMPORTER_SECRET_KEY_FILE`) is a separate optional key for the profile-gated
 `importer` service.
 
-`RUN_BOOTSTRAP=true` applies only to `backend`/`app`; workers, beat and importer
+`RUN_BOOTSTRAP=true` applies only to `backend`/`app`; `worker` and `importer`
 never bootstrap, wait on backend health, and still run their production checks.
+Rotating `DJANGO_SECRET_KEY` invalidates existing sessions and pending
+password-reset/invitation links (derived from `SECRET_KEY` + row nonce); re-issue
+them after rotation.

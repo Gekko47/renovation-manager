@@ -47,13 +47,13 @@ def _prod_settings(tmp_path: Path, **overrides: Any) -> dict[str, Any]:
         "ALLOWED_HOSTS": ["app.invalid"],
         "PUBLIC_APP_URL": "https://app.invalid",
         "DATABASE_URL": "postgres://app:pw@db:5432/app",
-        "REDIS_URL": "redis://redis:6379/0",
         "CSRF_TRUSTED_ORIGINS": ["https://app.invalid"],
         "SESSION_COOKIE_SECURE": True,
         "CSRF_COOKIE_SECURE": True,
         "MEDIA_ROOT": str(tmp_path),
         "SCAN_BACKEND": "clamav",
         "CLAMAV_HOST": "scanner.example.invalid",
+        "TASK_ALWAYS_EAGER": False,
     }
     values.update(overrides)
     return values
@@ -86,7 +86,6 @@ def _prod_env(
         "PUBLIC_APP_URL",
         "CSRF_TRUSTED_ORIGINS",
         "DATABASE_URL",
-        "REDIS_URL",
         "MEDIA_ROOT",
         "SCAN_BACKEND",
         "CLAMAV_HOST",
@@ -96,6 +95,7 @@ def _prod_env(
         "CSRF_COOKIE_SECURE",
         "ENABLE_HSTS",
         "FEATURE_URL_IMPORT",
+        "TASK_ALWAYS_EAGER",
     )
     for key in managed:
         env.pop(key, None)
@@ -112,7 +112,6 @@ def _prod_env(
             "DJANGO_ALLOWED_HOSTS": "app.invalid,backend",
             "PUBLIC_APP_URL": "https://app.invalid",
             "DATABASE_URL": "postgres://app:pw@db:5432/app",
-            "REDIS_URL": "redis://redis:6379/0",
             "MEDIA_ROOT": str(tmp_path),
             "SCAN_BACKEND": "clamav",
             "CLAMAV_HOST": "scanner.example.invalid",
@@ -187,6 +186,17 @@ def test_s23_healthy_production_config_passes(tmp_path: Path) -> None:
     with override_settings(**_prod_settings(tmp_path)):
         errors = production_checks()
     assert errors == []
+
+
+def test_s23_task_always_eager_rejected_in_production(tmp_path: Path) -> None:
+    assert "core.E014" in _ids(tmp_path, TASK_ALWAYS_EAGER=True)
+    assert "core.E014" not in _ids(tmp_path)
+    env = _prod_env(tmp_path, TASK_ALWAYS_EAGER="true")
+    result, marker = _run_entrypoint(tmp_path, env)
+    output = result.stdout + result.stderr
+    assert result.returncode != 0
+    assert not marker.exists()
+    assert "core.E014" in output
     with override_settings(**_prod_settings(tmp_path)):
         tagged = [e for e in run_checks(tags=["production"]) if e.is_serious()]
     assert tagged == []
@@ -264,9 +274,12 @@ def test_s23_database_url_missing_or_misconfigured_rejected(
     assert "core.E005" in _ids(tmp_path, DATABASE_URL=database_url)
 
 
-@pytest.mark.parametrize("redis_url", ["", "http://redis:6379/0", "redis://"])
-def test_s23_redis_url_missing_or_misconfigured_rejected(tmp_path: Path, redis_url: str) -> None:
-    assert "core.E006" in _ids(tmp_path, REDIS_URL=redis_url)
+def test_s23_redis_health_check_retired_without_redis_url(tmp_path: Path) -> None:
+    # Phase 5 GO (ADR 0046): Redis is removed; core.E006 is retired and no
+    # REDIS_URL is required or validated.
+    assert "core.E006" not in _ids(tmp_path)
+    assert "core.E006" not in _ids(tmp_path, REDIS_URL="")
+    assert "core.E006" not in _ids(tmp_path, REDIS_URL="http://redis:6379/0")
 
 
 @pytest.mark.parametrize(
@@ -406,7 +419,6 @@ def test_s23_production_checks_gated_to_production(tmp_path: Path) -> None:
         ALLOWED_HOSTS=["*"],
         PUBLIC_APP_URL="http://localhost:3000",
         DATABASE_URL="",
-        REDIS_URL="",
         CSRF_TRUSTED_ORIGINS=[],
         SESSION_COOKIE_SECURE=False,
         CSRF_COOKIE_SECURE=False,
@@ -442,19 +454,19 @@ def test_s23_health_ready_availability_probe_leaks_no_details(
     client = APIClient()
     with override_settings(APP_ENV="production", MEDIA_ROOT=str(tmp_path)):
         monkeypatch.setattr(core_views, "_db_ok", lambda: False)
-        monkeypatch.setattr(core_views, "_redis_ok", lambda: True)
+        monkeypatch.setattr(core_views, "_migrations_ok", lambda: True)
         response = client.get("/api/v1/health/ready/")
         assert response.status_code == 503
         assert response.json() == {"status": "unavailable"}
         assert set(response.json()) == {"status"}
 
         monkeypatch.setattr(core_views, "_db_ok", lambda: True)
-        monkeypatch.setattr(core_views, "_redis_ok", lambda: False)
+        monkeypatch.setattr(core_views, "_migrations_ok", lambda: False)
         response = client.get("/api/v1/health/ready/")
         assert response.status_code == 503
         assert response.json() == {"status": "unavailable"}
 
-        monkeypatch.setattr(core_views, "_redis_ok", lambda: True)
+        monkeypatch.setattr(core_views, "_migrations_ok", lambda: True)
         response = client.get("/api/v1/health/ready/")
         assert response.status_code == 503
         assert response.json() == {"status": "unavailable"}
@@ -499,8 +511,6 @@ def test_s23_entrypoint_healthy_production_startup_passes(tmp_path: Path) -> Non
         ({}, False, "core.E010"),
         ({"DATABASE_URL": ""}, True, "core.E005"),
         ({"DATABASE_URL": "sqlite:///tmp/rm-prod-test.sqlite3"}, True, "core.E005"),
-        ({"REDIS_URL": ""}, True, "core.E006"),
-        ({"REDIS_URL": "http://redis:6379/0"}, True, "core.E006"),
     ],
 )
 def test_s23_entrypoint_refuses_bad_production_startup(
@@ -548,7 +558,6 @@ def test_s23_entrypoint_leaves_dev_and_test_startup_unaffected(
         DJANGO_SECRET_KEY="short",
         PUBLIC_APP_URL="http://localhost:3000",
         DATABASE_URL="",
-        REDIS_URL="",
         SCAN_BACKEND="eicar_stub",
     )
     result, marker = _run_entrypoint(tmp_path, env)
@@ -573,7 +582,7 @@ def test_s23_dockerfile_uses_startup_entrypoint() -> None:
     assert "check --tag production --fail-level ERROR" in script
 
 
-@pytest.mark.parametrize("role", ["beat", "importer"])
+@pytest.mark.parametrize("role", ["importer"])
 def test_s23_media_exempt_roles_skip_only_media_checks(tmp_path: Path, role: str) -> None:
     missing_root = tmp_path / "no-media"
     values = _prod_settings(tmp_path, APP_SERVICE_ROLE=role, MEDIA_ROOT=str(missing_root))
@@ -588,7 +597,6 @@ def test_s23_media_exempt_roles_skip_only_media_checks(tmp_path: Path, role: str
         ALLOWED_HOSTS=["*"],
         PUBLIC_APP_URL="http://app.invalid",
         DATABASE_URL="",
-        REDIS_URL="",
         CSRF_TRUSTED_ORIGINS=[],
         SESSION_COOKIE_SECURE=False,
         CSRF_COOKIE_SECURE=False,
@@ -602,7 +610,6 @@ def test_s23_media_exempt_roles_skip_only_media_checks(tmp_path: Path, role: str
         "core.E003",
         "core.E004",
         "core.E005",
-        "core.E006",
         "core.E007",
         "core.E008",
         "core.E009",
@@ -611,7 +618,7 @@ def test_s23_media_exempt_roles_skip_only_media_checks(tmp_path: Path, role: str
     assert "core.E010" not in ids and "core.E012" not in ids
 
 
-@pytest.mark.parametrize("role", ["backend", "app", "worker", "", "unknown", "BEAT", None])
+@pytest.mark.parametrize("role", ["backend", "app", "worker", "", "unknown", "BACKEND", None])
 def test_s23_non_exempt_or_unknown_role_requires_media_marker(
     tmp_path: Path, role: str | None
 ) -> None:
@@ -630,7 +637,6 @@ def test_s23_non_exempt_or_unknown_role_requires_media_marker(
         ("backend", True),
         ("app", True),
         ("worker", True),
-        ("beat", False),
         ("importer", False),
     ],
 )
@@ -643,7 +649,7 @@ def test_s23_entrypoint_role_media_policy(tmp_path: Path, role: str, marker_requ
     assert (tmp_path / MEDIA_MARKER).exists() is marker_required
 
 
-@pytest.mark.parametrize("role", ["beat", "importer"])
+@pytest.mark.parametrize("role", ["importer"])
 def test_s23_media_exempt_roles_still_refuse_bad_startup(tmp_path: Path, role: str) -> None:
     env = _prod_env(
         tmp_path,
@@ -660,7 +666,7 @@ def test_s23_media_exempt_roles_still_refuse_bad_startup(tmp_path: Path, role: s
     assert "core.E011" in output
 
 
-@pytest.mark.parametrize("role", [None, "", "unknown", "BEAT", "imports"])
+@pytest.mark.parametrize("role", [None, "", "unknown", "Worker", "imports"])
 def test_s23_entrypoint_unset_or_invalid_role_cannot_bypass_media_check(
     tmp_path: Path, role: str | None
 ) -> None:
@@ -708,7 +714,6 @@ def test_s23_production_settings_fail_closed_without_production_app_env(
         DJANGO_ALLOWED_HOSTS="*",
         PUBLIC_APP_URL="http://app.invalid",
         DATABASE_URL="",
-        REDIS_URL="",
         SCAN_BACKEND="eicar_stub",
     )
     result, marker = _run_entrypoint(tmp_path, env)
@@ -720,7 +725,6 @@ def test_s23_production_settings_fail_closed_without_production_app_env(
         "core.E003",
         "core.E004",
         "core.E005",
-        "core.E006",
         "core.E010",
         "core.E011",
     ):
@@ -802,7 +806,7 @@ def test_s23_entrypoint_only_backend_or_app_runs_bootstrap(tmp_path: Path) -> No
     script = ENTRYPOINT.read_text()
     assert script.index("bootstrap_preflight") < script.index('manage.py" bootstrap')
     assert script.index('manage.py" bootstrap') < script.rindex("check --tag production")
-    for role in ("worker", "beat", "importer"):
+    for role in ("worker", "importer"):
         env = _prod_env(
             tmp_path,
             create_marker=role in ("worker",) or True,

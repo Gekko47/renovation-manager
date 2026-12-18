@@ -39,7 +39,13 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-compose up -d --build
+# Migrations must run before the full stack starts: the backend readiness probe
+# (/api/v1/health/ready) returns 503 while migrations are pending, and
+# worker/importer/frontend wait on backend: service_healthy.
+compose build
+compose up -d --wait db
+compose run --rm --no-deps backend python manage.py migrate --noinput
+compose up -d
 echo "e2e: waiting for frontend..."
 i=0
 until curl -fsS http://localhost:3000/healthz >/dev/null 2>&1; do

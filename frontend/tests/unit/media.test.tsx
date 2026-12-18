@@ -77,6 +77,12 @@ describe("PhotoGallery", () => {
           asset({ id: "a-ready", label: "Ready photo" }),
           asset({ id: "a-pending", label: "Pending photo", status: "pending_scan" }),
           asset({ id: "a-rejected", label: "Bad photo", status: "rejected", reject_reason: "malware" }),
+          asset({
+            id: "a-processing-failed",
+            label: "Failed photo",
+            status: "rejected",
+            reject_reason: "processing_failed",
+          }),
         ]}
       />,
       { wrapper },
@@ -84,6 +90,7 @@ describe("PhotoGallery", () => {
     expect(screen.getByText("Ready photo")).toBeTruthy();
     expect(screen.getByText(/Processing…/)).toBeTruthy();
     expect(screen.getByText(/malware detected/)).toBeTruthy();
+    expect(screen.getByText(/image processing failed after retries/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "Download" })).toBeTruthy();
   });
 

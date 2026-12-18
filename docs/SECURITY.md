@@ -1,6 +1,6 @@
 # Security
 
-> Status: v1.0.0-rc2 / Phase 15 (hardening and release readiness, 2026-12-16; ADRs 0028–0036) plus Consolidation Phase 1B (ADR 0042, 2026-12-18), Phase 2 (ADR 0043, 2026-12-18) and Phase 3A/3B (ADR 0044, 2026-12-18) and Phase 4A/4B (ADR 0045, 2026-12-18: S43–S45 backup/restore, secret-key handling and safety-gated retention) implement the full §11 threat controls and the S01–S36 plus S43–S45 register, with scanner/allowlist/SBOM evidence, gate cross-references and data-protection defaults recorded below. Phase history: Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render). Phase 1 (ADR 0007) implements S01 (adjusted public set), S06 (login/MFA/reset parts), S07, S08 (login/MFA/reset parts), S21 (login paths), S23 (settings portion: E007-E009). Phase 2 (ADR 0015) implements S01–S05, S06 (invitation accept), S09, S10, S18. Phase 4 (ADR 0017) implements S05 (media shared-only), S11–S14, S15 (media text), S20 (media headers/timeout), S21 (media filenames), S22 (compose render; the bundled ClamAV profile it added was removed in Phase 1B, ADR 0042), S23 (media marker + scanner) — see Phase 4 implementation notes below. Phase 14 (ADR 0027) implements S25 (SSRF-safe URL import), S26 (suggestions never auto-overwrite), S22 extension (worker-imports profile/egress/hardening) — see Phase 14 implementation notes below. Consolidation Phase 1B (ADR 0042) implements S28–S31 and amends S12/S23 (image-only uploads, sandboxed decode, explicit `none`/optional external `clamav`). Consolidation Phase 2 (ADR 0043) implements S27 (trusted-proxy CIDR model, trusted throttles/IP source, Node-hop NO-GO fallback, `core.E013`).
+> Status: v1.0.0-rc2 / Phase 15 (hardening and release readiness, 2026-12-16; ADRs 0028–0036) plus Consolidation Phase 1B (ADR 0042, 2026-12-18), Phase 2 (ADR 0043, 2026-12-18) and Phase 3A/3B (ADR 0044, 2026-12-18) and Phase 4A/4B (ADR 0045, 2026-12-18: S43–S45 backup/restore, secret-key handling and safety-gated retention), and Phase 5 GO (ADR 0046, 2026-12-18: Procrastinate queue, atomic DatabaseCache, plain-token email design, Redis/Celery/beat removal, S42) implement the full §11 threat controls and the S01–S36 plus S42–S45 register, with scanner/allowlist/SBOM evidence, gate cross-references and data-protection defaults recorded below. Phase history: Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render). Phase 1 (ADR 0007) implements S01 (adjusted public set), S06 (login/MFA/reset parts), S07, S08 (login/MFA/reset parts), S21 (login paths), S23 (settings portion: E007-E009). Phase 2 (ADR 0015) implements S01–S05, S06 (invitation accept), S09, S10, S18. Phase 4 (ADR 0017) implements S05 (media shared-only), S11–S14, S15 (media text), S20 (media headers/timeout), S21 (media filenames), S22 (compose render; the bundled ClamAV profile it added was removed in Phase 1B, ADR 0042), S23 (media marker + scanner) — see Phase 4 implementation notes below. Phase 14 (ADR 0027) implements S25 (SSRF-safe URL import), S26 (suggestions never auto-overwrite), S22 extension (worker-imports profile/egress/hardening) — see Phase 14 implementation notes below. Consolidation Phase 1B (ADR 0042) implements S28–S31 and amends S12/S23 (image-only uploads, sandboxed decode, explicit `none`/optional external `clamav`). Consolidation Phase 2 (ADR 0043) implements S27 (trusted-proxy CIDR model, trusted throttles/IP source, Node-hop NO-GO fallback, `core.E013`). Consolidation Phase 5 GO (ADR 0046) adds S42 and removes Redis/Celery/beat (`core.E006`, Redis readiness/CI services eliminated; PostgreSQL queue/cache only).
 
 ## Reporting a vulnerability
 
@@ -37,7 +37,7 @@ firewall/egress isolation, penetration testing and incident response are in
 
 ## 11.2 Security test register
 
-> **Canonical-source note (ADR 0041 decision 6; updated in consolidation Phase 2):** the canonical register table is `## 11.2 Security test register` in [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md); this section is the required byte-identical mirror and contains S01–S36 plus S43–S45 (Phase 2 added S27, ADR 0043; Phase 3A/3B added S32–S36 and amended S22/S23, ADR 0044; Phase 4 added S43–S45, ADR 0045). The historical `docs/IMPLEMENTATION_PLAN.md` §11.2 table is retained for traceability with a supersession marker. S12/S23 wording and named tests were amended in Phase 1B (ADR 0042); S22/S23 wording and named tests were amended in Phase 3A/3B (ADR 0044); S20 is amended only with its Phase 6B behaviour change.
+> **Canonical-source note (ADR 0041 decision 6; updated in consolidation Phase 5):** the canonical register table is `## 11.2 Security test register` in [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md); this section is the required byte-identical mirror and contains S01–S36 plus S42–S45 (Phase 2 added S27, ADR 0043; Phase 3A/3B added S32–S36 and amended S22/S23, ADR 0044; Phase 4 added S43–S45, ADR 0045; Phase 5 GO added S42, ADR 0046). The historical `docs/IMPLEMENTATION_PLAN.md` §11.2 table is retained for traceability with a supersession marker. S12/S23 wording and named tests were amended in Phase 1B (ADR 0042); S22/S23 wording and named tests were amended in Phase 3A/3B (ADR 0044); S20 is amended only with its Phase 6B behaviour change.
 
 Tests named for the register live across `backend/tests/`, `backend/apps/*/tests/` and `frontend/tests/` (unit and e2e); `scripts/check_register.py` (`make check-register`) discovers them and fails if any registered S-id lacks a named test. Only real test modules/collected Python test definitions (`test_sNN_…`, for example `test_s03_cross_project_reference_rejected`) and executable frontend `it`/`test` titles containing the `sNN` token satisfy an id; helper classes, non-test modules, `describe`-only titles, comments and string literals do not, and unreadable/unparseable test sources fail the gate. Self-tests live in `backend/tests/infra/test_check_register.py`.
 
@@ -79,15 +79,16 @@ Tests named for the register live across `backend/tests/`, `backend/apps/*/tests
 | S34 | Single-port posture defaults to loopback; `ALLOW_INSECURE_HTTP` is explicit and noisy; `TRUSTED_ORIGINS` requires schemes; `ALLOWED_HOSTS` never wildcard in production | 3 |
 | S35 | Release images are signed by digest with SBOM/provenance, scanned/allowlisted before push, third-party images digest-pinned, and CI uses Make wrappers/pinned tools | 3 |
 | S36 | Base-image hygiene: verified Debian 13 or narrowly justified bookworm allowlist; no `apt-get upgrade` removal without measured Trivy result; OCI labels | 3 |
+| S42 | Adopted shared cache (`DatabaseCache`) preserves throttle semantics/concurrency/trusted IP on real PostgreSQL; test DB cache table handling verified (conditional on Phase 5 GO; fallback keeps Redis pinned tests) | 5 (GO only; skipped/not registered on NO-GO) |
 | S43 | Pre-migration backup is automatic and verified; in-container restore into a fresh stack passes row counts/media checksums/triggers in CI | 4 |
 | S44 | Backup bundles contain secret-key entry only when present with mode 0600/manifest checksum, restore only with explicit opt-in, backups 0700 and offsite encryption documented, no secret leaks | 4 |
 | S45 | Automatic retention deletes only verified whole bundle sets under the backup root **after a same-run scheduled backup and `backup_verify` of the new bundle succeed; refuses on backup/verify failure or no-new-bundle**; never newest verified/pre-migration/invalid/manifest-missing/extra-path/symlink/outside-path bundles; dry-run/status/opt-out and tests | 4B |
 
-Register summary: S01–S36 plus S43–S45 are all mapped to named tests by `scripts/check_register.py` (Phase 1B added S28–S31; Phase 2 added S27; Phase 3A/3B added S32–S36 and amended S22/S23 — ADR 0044; Phase 4A/4B added S43–S45 — ADR 0045; S37/S38 and S39–S42 remain unallocated/reserved). Run `make check-register` for the current observed count; discovery rules and fail-closed scan behaviour are pinned by `backend/tests/infra/test_check_register.py`. Phase 9 implementation note (ADR 0022 A8): `core.IdempotencyKey` stores only
+Register summary: S01–S36 plus S42–S45 are all mapped to named tests by `scripts/check_register.py` (Phase 1B added S28–S31; Phase 2 added S27; Phase 3A/3B added S32–S36 and amended S22/S23 — ADR 0044; Phase 4A/4B added S43–S45 — ADR 0045; Phase 5 GO added S42 — ADR 0046; S37/S38 and S39–S41 remain unallocated/reserved). Run `make check-register` for the current observed count; discovery rules and fail-closed scan behaviour are pinned by `backend/tests/infra/test_check_register.py`. Phase 9 implementation note (ADR 0022 A8): `core.IdempotencyKey` stores only
 2xx responses in the same transaction as the write (`request_hash` = SHA-256 of canonical JSON
 body); replay is verbatim (including order placement); same key with a different body → 409
 `idempotency_conflict`; missing/oversized (>100 chars) key → 400; keys are
-per-user/per-method/per-path and purged after 48h by the `purge_idempotency_keys` beat task,
+per-user/per-method/per-path and purged after 48h by the `purge_idempotency_keys` periodic task,
 covered by `test_s17_*` in `apps/purchasing/tests/test_purchasing.py`. Phase 9 S05 note
 (review fix 2026-12-15): `GET …/purchase-orders/approved-items/` redacts `PRICE_FIELDS`
 (incl. `unpriced`) for external members lacking `prices.view` via `PurchasingRedactingMixin`
@@ -373,7 +374,7 @@ Limitations and follow-ups recorded honestly:
   verification (2026-12-16) passed the pinned image healthcheck and an EICAR scan.
   Operators who deploy an external daemon must verify it before relying on it (see
   `docs/BLOCKERS.md` and `docs/HANDOVER.md`).
-- **PostgreSQL-only (ADR 0041 decision 4):** local tests use `make test-db-up` and `make ci` runs on real PostgreSQL 17.4; the ADR 0005 SQLite fallback is closed for consolidation. CI `test-backend`/`integration` run against PostgreSQL 17.4 and Redis.
+- **PostgreSQL-only (ADR 0041 decision 4):** local tests use `make test-db-up` and `make ci` runs on real PostgreSQL 17.4; the ADR 0005 SQLite fallback is closed for consolidation. CI `test-backend`/`integration` run against PostgreSQL 17.4 only (Redis removed on Phase 5 GO, ADR 0046).
 - **No FX conversion:** foreign-currency prices are shown, excluded from totals
   and counted in `foreign_currency_prices`. URL import (`FEATURE_URL_IMPORT`) is
   off by default and remains an operator enablement decision after network
@@ -403,7 +404,7 @@ Limitations and follow-ups recorded honestly:
 ## Phase 14 implementation notes (ADR 0027)
 
 - S25 — `apps/imports/safe_http.py` uses stdlib `http.client` with keyword-only test seams (default path uses the real verifying context); validation runs inside the socket-creation hook (`_PinnedConnection.connect`), resolving once, validating ALL answers (full IANA special-purpose deny prefixes + `is_global`/`is_reserved`; mapped/NAT64/6to4/Teredo/CGNAT/benchmarking/documentation/metadata/ORCHIDv2/DETs/AS112/AMT/SRv6), and connecting only to the validated sockaddr (no check-then-connect/rebinding window). TLS verifies against the original IDNA hostname while the socket uses the validated IP; any injected `ssl_context` must require cert + hostname verification and TLS ≥ 1.2. Redirects ≤3 each fully revalidated (including redirects to hostnames resolving private), https→http downgrade rejected, meta-refresh never followed.
-- S25 deadline and response limits (expert-review fixes 2026-12-16): ONE monotonic deadline covers DNS resolution (resolver runs in a daemon thread, waited on only for the remaining deadline and abandoned on expiry because blocking `getaddrinfo` is not cancellable; errors → `dns_failure`, expiry → `timeout`), connect (remaining timeout + post-check), TLS handshake (default path uses `do_handshake_on_connect=False` + non-blocking `do_handshake()` with `select()` bounded by remaining; test seam gets a deadline-aware `_DeadlineSocket` proxy and before/after checks), send, headers and body via `_DeadlineSocket`. 2 MiB streaming cap (declared Content-Length is only an upper bound; malformed ignored); `text/html`/`application/xhtml+xml` only; no cookies/auth/proxy; ALL `Content-Encoding` header occurrences are checked with `get_all()` and any non-empty non-`identity` value (e.g. duplicate `identity` + `gzip`) is refused as `unsupported_encoding` without decompression. Table-driven `test_s25_*` tests (`apps/imports/tests/test_s25_safe_http.py`, **141 passed**) cover hostile URL/IP forms incl. newly added IANA rows (`2001:20::1`, `2001:30::1`, `2001:1::1`, `2001:3::1`, `2001:4:112::1`, `5f00::1`, `2620:4f:8000::1`, `192.31.196.1`, `192.52.193.1`, `192.175.48.1`), mixed/rebinding resolvers, redirects + hostname-resolving-private redirect, TLS hostname mismatch, default verifying-context path + IDNA `server_hostname`, slow/blocked DNS deadlines, slow TLS handshake in the injected seam and the production default path (non-blocking handshake loop through `select` bounded by the deadline, aborting as `timeout` and closing both wrapped and raw sockets), slow headers/body/chunked drip, lying Content-Length, oversized headers, duplicate Content-Encoding, content-type allowlist and gzip bomb — with no real DNS/network (socketpair + injected seams).
+- S25 deadline and response limits (expert-review fixes 2026-12-16; Phase 5 review 2026-12-18): ONE monotonic deadline covers DNS resolution (resolver runs in a bounded daemon-thread pool with a process-wide semaphore `MAX_CONCURRENT_DNS_LOOKUPS=4`, waited on only for the remaining deadline and abandoned on expiry because blocking `getaddrinfo` is not cancellable; slots are held until returned and new lookups fail fast when saturated; errors → `dns_failure`, expiry → `timeout`), connect (remaining timeout + post-check), TLS handshake (default path uses `do_handshake_on_connect=False` + non-blocking `do_handshake()` with `select()` bounded by remaining; test seam gets a deadline-aware `_DeadlineSocket` proxy and before/after checks), send, headers and body via `_DeadlineSocket`. 2 MiB streaming cap (declared Content-Length is only an upper bound; malformed ignored); `text/html`/`application/xhtml+xml` only; no cookies/auth/proxy; ALL `Content-Encoding` header occurrences are checked with `get_all()` and any non-empty non-`identity` value (e.g. duplicate `identity` + `gzip`) is refused as `unsupported_encoding` without decompression. Table-driven `test_s25_*` tests (`apps/imports/tests/test_s25_safe_http.py`, **142 passed**) cover hostile URL/IP forms incl. newly added IANA rows (`2001:20::1`, `2001:30::1`, `2001:1::1`, `2001:3::1`, `2001:4:112::1`, `5f00::1`, `2620:4f:8000::1`, `192.31.196.1`, `192.52.193.1`, `192.175.48.1`), mixed/rebinding resolvers, redirects + hostname-resolving-private redirect, TLS hostname mismatch, default verifying-context path + IDNA `server_hostname`, slow/blocked DNS deadlines, repeated-timeout resolver-thread bounding, slow TLS handshake in the injected seam and the production default path (non-blocking handshake loop through `select` bounded by the deadline, aborting as `timeout` and closing both wrapped and raw sockets), slow headers/body/chunked drip, lying Content-Length, oversized headers, duplicate Content-Encoding, content-type allowlist and gzip bomb — with no real DNS/network (socketpair + injected seams).
 - URL syntax blocked before DNS: non-http(s), userinfo, scheme-default ports only (80/443), whitespace/control/CRLF/backslash, trailing dot/empty labels/underscores/zone ids, `localhost`/`*.localhost`, single-label internal names, all-numeric/hex/octal/shorthand IP forms; canonical IP literals validated directly. Special-purpose deny lists mirror the IANA IPv4/IPv6 registries (incl. the full `2001::/23` block) and are asserted alongside `is_global`/`is_reserved`.
 - S26 — `ImportJob.result` is suggestion-only; extraction (`apps/imports/extraction.py`) strips tags, caps lengths aligned with ProductOption API/frontend limits (name/manufacturer/sku 200, gtin/barcode 64, description 500), tolerates malformed JSON-LD, keeps prices as untrusted strings (JSON numbers parsed with `parse_float=str`/`parse_int=str`), never fetches sub-resources and only allows http(s) OG image URLs. `test_s26_*` tests (`backend/tests/security/test_s26_url_import.py`, **54 passed**; `apps/imports/tests/test_extraction.py`, **11 passed**) pin: no ProductOption/Offer/OfferPrice/Decision created or changed, external result redaction, actor matrix (builder/viewer 403, anonymous 401, non-member/revoked/expired 404), cross-project detail rejection (job of another project fetched under a wrong project URL → generic 404 with no leak; own project → 200; non-member of the job's project denied under both URLs), feature-off fail-closed ordering (repeated 404 never 429; archived project 404 before 409; feature-on archived still 409), POST throttle 20/hour with GET detail unthrottled, extraction boundary lengths, worker membership/flag rechecks before and after fetch, sanitised error taxonomy, and `import.requested` audit ids-only (no URL/query).
 - S22 extension — `compose.yaml` adds `worker-imports` (profile `imports`, queue `imports`, private + egress networks, no media volume, no ports, hardened non-root) and pins the default worker to `-Q celery`; `x-backend-env` now carries `FEATURE_URL_IMPORT` (`${FEATURE_URL_IMPORT:-false}`), `URL_IMPORT_MAX_BYTES` (`2097152`) and `URL_IMPORT_TIMEOUT_SECONDS` (`10`) inherited by backend/worker/worker-imports/beat; `deploy/examples/env.production.example` + `.env.example` document them and `compose.dev.yaml` has a matching `worker-imports` override with no media volume. `tests/infra/test_compose_render.py` (**3 passed**) asserts env interpolation defaults, profile/queue/network invariants, no ports/media volume, hardening and the dev override. `CELERY_TASK_ROUTES` routes `apps.imports.tasks.*` to `imports`; task limits soft 30 s / hard 40 s.
@@ -654,5 +655,67 @@ Limitations and follow-ups recorded honestly:
   default selectors) because no owner-approved hard-delete exception ADR exists. Named
   tests: `test_s45_*` (`backend/tests/security/test_s45_backup_retention.py`), D-32
   `apps/imports/tests/test_retention.py`, plus maintenance/audit-export/finalize tests.
-  Observed register mapping: `make check-register` -> **39/39 ids mapped** (S01–S36,
-  S43–S45); S37/S38 and S39–S42 remain unallocated/reserved.
+  Observed register mapping at Phase 4: `make check-register` -> **39/39 ids mapped**
+  (S01–S36, S43–S45); Phase 5 GO later added S42 (see the Phase 5 notes below).
+
+## Consolidation Phase 5 security notes (ADR 0046, S42)
+
+- **S42 DatabaseCache/throttle semantics/concurrency/trusted IP:** Django 5.2's stock
+  `DatabaseCache` does not override `BaseCache.incr` (non-atomic get+set; the P5 spike
+  observed 25/200 lost updates). `apps/core/cache.py::AtomicDatabaseCache` implements
+  PostgreSQL row-locked `add`/`incr` (expiry preserved) plus `ttl()` and preserves
+  Django's max-entry/expired-row culling (`MAX_ENTRIES`/`CULL_FREQUENCY`/`_cull`);
+  named tests prove exact 200/200 concurrent increments, one concurrent `add` winner,
+  DRF throttle exact limit under concurrency (5 of 20), preserved
+  anon/user/uploads/exports/imports rates, trusted-IP buckets/spoof immunity through the
+  trusted-proxy middleware, a real scoped view (`ImportJobViewSet` with
+  `TrustedScopedRateThrottle`), remaining-TTL `Retry-After`, concurrent account
+  counter increments, bounded cache volume after many unique adds/increments, and
+  exact configured limits for login email/IP, reset request, MFA verify and invitation
+  accept under real PostgreSQL concurrency (Phase 5 review, ADR 0047). Account
+  throttles use an atomic reserve/consume operation and fail closed (deny) on cache
+  backend errors instead of treating the count as 0/no-op. `apps/core/cache_router.py`
+  routes the cache table through the `cache` DB alias (own connection,
+  `TEST: {"MIRROR": "default"}`) so throttle writes survive a rolled-back business
+  transaction (including invalid invitation accepts). Migration
+  `core/0003_cache_table.py` creates `renovation_cache` (columns/index match Django's
+  cachetable) on fresh/upgrade/test DBs; `createcachetable` remains an idempotent
+  repair/no-op. The Django P5 spike also documented the table bootstrap (see ADR 0046).
+- **Plain-token email/invitation handling (D-30/R-08):** password-reset and invitation
+  rows store a random non-secret `token_nonce` + SHA-256 `token_hash`; the plain token is
+  derived in memory as `HMAC-SHA256(SECRET_KEY, "<purpose>:<row id>:<nonce>")`
+  (`apps/core/tokens.py`). A shared helper re-derives the token from the row id + nonce
+  + current `SECRET_KEY` and verifies the stored hash with `hmac.compare_digest`; it
+  rejects blank/legacy nonces, tampered nonces/hashes and rotated `SECRET_KEY` at the
+  worker send AND at reset-confirm/invitation-preview/invitation-accept consumption
+  (fail closed; ADR 0047). Queue payloads carry only the row id; workers reload/verify
+  the hash and never log the token. No plaintext token is stored at rest or in the
+  PostgreSQL queue. `SECRET_KEY` rotation invalidates pending links (documented in
+  OPERATIONS/HANDOVER).
+- **Queue isolation/heartbeat/health:** Procrastinate 3.12 on PostgreSQL; queues `default`
+  (`worker`) and `imports` (`importer` only); importer role clears the periodic registry
+  so it cannot schedule `default` work. Durable `core.WorkerHeartbeat` rows back
+  `manage.py worker_heartbeat --queue ... --max-age 900` healthchecks; the heartbeat is
+  refreshed only while a `LoopLiveness` timestamp updated by the real Procrastinate
+  worker loop and job middleware is fresh, so a deadlocked/hung loop stops refreshing
+  and the check turns stale/non-zero (process-death integration test; ADR 0047).
+  `/api/v1/health/ready` checks DB + pending migrations + production media marker and
+  does not include worker liveness (explicit ADR 0047 deviation: Compose worker/importer
+  healthchecks are the worker-liveness gate; web readiness stays independent of worker
+  availability). Successful jobs are deleted on completion; failed/aborted/cancelled
+  jobs are retained for inspection for `TASK_FAILED_JOB_RETENTION_HOURS` (default 168 h)
+  and then removed by the periodic `purge_old_jobs` task (bounded retention; ADR 0047).
+  `retry-stalled-jobs` recovers stalled `doing` jobs; worker-only
+  `DB_STATEMENT_TIMEOUT_MS` bounds database work without affecting web.
+- **Production hardening (Phase 5 review):** `core.E014` rejects `TASK_ALWAYS_EAGER=true`
+  in production so tasks never run inline in the web process. URL-import DNS lookups are
+  bounded by a process-wide resolver semaphore (`MAX_CONCURRENT_DNS_LOOKUPS=4`);
+  abandoned libc `getaddrinfo` threads are capped and new lookups fail fast when
+  saturated (residual risk documented in `safe_http.py`; no task-queue hard time limit
+  is assumed).
+- **Redis/Celery/beat removal:** `redis`/`beat` services, `celery`/`redis` dependencies,
+  `config/celery.py`, `CELERY_*`/`REDIS_URL`/`REDIS_HEALTH_REQUIRED`, `core.E006`,
+  Redis cache branch/readiness and CI Redis service entries are removed; no new
+  published port/network is added. The importer isolation, hardening and single-port
+  posture (S22/S23/S27) remain in force with `importer` as the only S23 media-exempt
+  role. Observed local `make check-register`: 40/40 ids mapped (S01–S36 + S42–S45).

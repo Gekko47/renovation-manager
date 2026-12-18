@@ -574,8 +574,7 @@ class Command(BaseCommand):
         # Seeding is self-contained: no broker/worker or email side effects.
         with (
             override_settings(
-                CELERY_TASK_ALWAYS_EAGER=True,
-                CELERY_TASK_EAGER_PROPAGATES=True,
+                TASK_ALWAYS_EAGER=True,
                 EMAIL_CONFIGURED=False,
             ),
             transaction.atomic(),

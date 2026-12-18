@@ -265,7 +265,7 @@ def upload_asset(
 
     # Enqueue after commit so the worker never sees a missing row. In eager
     # mode (tests) run inline on the same connection, where the row is visible.
-    if getattr(settings, "CELERY_TASK_ALWAYS_EAGER", False):
+    if getattr(settings, "TASK_ALWAYS_EAGER", False):
         _enqueue_process(asset.id)
         asset.refresh_from_db()
     else:

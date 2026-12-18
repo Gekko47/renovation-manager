@@ -180,8 +180,8 @@ Operator enablement (see [`HANDOVER.md`](HANDOVER.md) §8 and [`OPERATIONS.md`](
 (optionally `URL_IMPORT_MAX_BYTES` default `2097152` and
 `URL_IMPORT_TIMEOUT_SECONDS` default `10`) in `.env`, review egress isolation,
 then start the profile-gated worker:
-`docker compose --profile imports up -d worker-imports`. Dev:
-`docker compose -f compose.yaml -f compose.dev.yaml --profile imports up worker-imports`
+`docker compose --profile imports up -d importer`. Dev:
+`docker compose -f compose.yaml -f compose.dev.yaml --profile imports up importer`
 (source-mount override, no media volume). Keep the flag `false` by default.
 
 | Method | Path | Notes |
@@ -205,12 +205,15 @@ PATCH. `error_code` is one of: `invalid_url`, `blocked_address`, `dns_failure`,
 `too_many_redirects`, `redirect_downgrade`, `invalid_response`,
 `feature_disabled`, `forbidden`.
 
-The worker (`worker-imports`, Compose profile `imports`, egress + private
-networks, no media volume) consumes only queue `imports`; task time limits are
-soft 30 s / hard 40 s; fetch limits are `URL_IMPORT_TIMEOUT_SECONDS` (10 s
-total) and `URL_IMPORT_MAX_BYTES` (2 MiB). If the flag is disabled before or
-during processing, or membership/capability/project state changes, the job
-fails with `feature_disabled`/`forbidden` and stores no result.
+The worker (`importer`, Compose profile `imports`, egress + private networks, no
+media volume, Procrastinate queue `imports`) consumes only queue `imports`;
+`process_import_job` retries up to 2 times for transient network failures
+(`dns_failure`/`connect_failure`/`timeout`) and treats validation/SSRF errors as
+terminal. Fetch limits are `URL_IMPORT_TIMEOUT_SECONDS` (10 s total monotonic
+deadline) and `URL_IMPORT_MAX_BYTES` (2 MiB), with worker-only PostgreSQL
+`statement_timeout`. If the flag is disabled before or during processing, or
+membership/capability/project state changes, the job fails with
+`feature_disabled`/`forbidden` and stores no result.
 
 UI contract note (2026-12-16): `/api/v1/auth/me/` currently returns
 `features: {}` and does not expose `FEATURE_URL_IMPORT`. The frontend gates
@@ -237,4 +240,10 @@ the existing option create/PATCH.
   were added.
 - Canonical health paths remain `GET /api/v1/health/live` and
   `GET /api/v1/health/ready` (the frontend proxies them; backend healthcheck uses
-  readiness).
+  readiness). Phase 5 GO (ADR 0046): readiness checks DB, pending migrations and
+  the production media marker (no Redis); `/api/v1/health/live` remains process
+  liveness; worker/importer containers expose durable heartbeat healthchecks.
+- Media `RejectReason` adds `processing_failed` (`media/0003`), returned when
+  `process_asset` exhausts its 3 scanner-unavailable retries; OpenAPI and
+  frontend types/`rejectText` include it. Existing `scan_unavailable` remains for
+  legacy rows.

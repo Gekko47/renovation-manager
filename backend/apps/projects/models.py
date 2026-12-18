@@ -153,6 +153,9 @@ class Invitation(ProjectOwnedModel):
     can_view_orders = models.BooleanField(default=False)
     membership_expires_at = models.DateTimeField(null=True, blank=True)
     token_hash = models.CharField(max_length=64, unique=True, db_index=True)
+    # ADR 0046: non-secret nonce used to re-derive the link token in the worker;
+    # blank for legacy rows (re-invite to issue a usable link).
+    token_nonce = models.CharField(max_length=64, blank=True, default="")
     expires_at = models.DateTimeField()
     accepted_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)

@@ -1,9 +1,12 @@
-# Production release file (Phase 3A, ADR 0041 decisions 3/7, ADR 0044).
-# Image-only: build contexts live in compose.build.yaml (dev/test/e2e/CI).
-# Services: db, redis, backend, worker, importer (imports profile), beat,
-# frontend. Exactly ONE published port on the web entry point (frontend at
-# Phase 3): ${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}. db, redis, backend,
-# worker, beat and importer publish nothing. No bundled ClamAV (ADR 0042).
+# Production release file (Phase 3A/5, ADR 0041 decisions 3/7, ADR 0044,
+# ADR 0046). Image-only: build contexts live in compose.build.yaml
+# (dev/test/e2e/CI).
+# Services: db, backend, worker, importer (imports profile), frontend.
+# Phase 5 GO removed redis and beat: the task queue is PostgreSQL-backed
+# Procrastinate (worker consumes `default`, importer consumes `imports`).
+# Exactly ONE published port on the web entry point (frontend at Phase 3):
+# ${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}. db, backend, worker and importer
+# publish nothing. No bundled ClamAV (ADR 0042).
 #
 # Storage is local disk only (no SMB/NFS). Compose uses long-syntax bind mounts
 # with create_host_path: false; the operator runs the documented one-time prep:
@@ -44,7 +47,6 @@ x-backend-env: &backend-env
   # Empty = trust no peer for forwarded headers (trust-nothing default).
   TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-}
   DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-app}
-  REDIS_URL: redis://redis:6379/0
   MEDIA_ROOT: /data/media
   DATA_DIR: /data
   BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
@@ -66,8 +68,9 @@ x-backend-env: &backend-env
   BACKUP_EXTRA_PATH: ${BACKUP_EXTRA_PATH:-}
   IMPORT_JOB_RETENTION_DAYS: ${IMPORT_JOB_RETENTION_DAYS:-90}
   # RUN_BOOTSTRAP defaults false here; backend overrides to ${RUN_BOOTSTRAP:-true}.
-  # Workers, beat and importer never bootstrap; they wait on backend health and
-  # still run their own production checks.
+  # Workers and importer never bootstrap; they wait on backend health and still
+  # run their own production checks. Phase 5 (ADR 0046): PostgreSQL-backed
+  # Procrastinate queue; Redis/beat removed.
   RUN_BOOTSTRAP: "false"
   SCAN_BACKEND: ${SCAN_BACKEND:-none}
   CLAMAV_HOST: ${CLAMAV_HOST:-}
@@ -115,31 +118,6 @@ services:
       retries: 5
       start_period: 15s
 
-  redis:
-    image: redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952
-    # Official image, not our Dockerfile: the image /data volume and entrypoint
-    # use the redis account 999:1000 (entrypoint only chowns/gosu's when root).
-    # Running directly as that user keeps cap_drop ALL with no cap_add; /data
-    # is a named volume seeded from the image with redis ownership.
-    user: "999:1000"
-    read_only: true
-    tmpfs: ["/tmp"]
-    cap_drop: ["ALL"]
-    security_opt: ["no-new-privileges:true"]
-    pids_limit: 256
-    mem_limit: 256m
-    cpus: "0.5"
-    restart: unless-stopped
-    command: ["redis-server", "--appendonly", "yes"]
-    volumes: ["redisdata:/data"]
-    networks: [private]
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 5s
-
   backend:
     <<: *app-hardening
     image: ${BACKEND_IMAGE:-ghcr.io/renovation-manager/renovation-backend}:${APP_VERSION:-v1.0.0-rc2}
@@ -159,7 +137,6 @@ services:
     networks: [private]
     depends_on:
       db: { condition: service_healthy }
-      redis: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')"]
       interval: 15s
@@ -171,11 +148,14 @@ services:
     <<: *app-hardening
     image: ${BACKEND_IMAGE:-ghcr.io/renovation-manager/renovation-backend}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
-    # Pinned to the default queue so it never consumes `imports` tasks.
-    command: ["celery", "-A", "config", "worker", "-Q", "celery", "--loglevel=INFO"]
+    # Phase 5 (ADR 0046): Procrastinate worker pinned to the default queue so
+    # it never consumes `imports` tasks; concurrency 2, graceful stop 60s.
+    command: ["python", "manage.py", "worker", "--queue", "default", "--concurrency", "2", "--name", "worker"]
+    stop_grace_period: 60s
     environment:
       <<: *backend-env
       APP_SERVICE_ROLE: worker
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
     volumes:
       - type: bind
         source: ${DATA_LOCATION:-./data}
@@ -184,13 +164,9 @@ services:
     networks: [private]
     depends_on:
       db: { condition: service_healthy }
-      redis: { condition: service_healthy }
       backend: { condition: service_healthy }
     healthcheck:
-      # Celery has no HTTP health endpoint: ping this container's default node
-      # (celery@<hostname>) through the broker. Start period/retries cover
-      # worker registration so startup does not report a false failure.
-      test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$$(hostname) --timeout 5"]
+      test: ["CMD", "python", "manage.py", "worker_heartbeat", "--queue", "default", "--max-age", "900"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -204,54 +180,23 @@ services:
     # egress network, least privilege (no /data or media mount, no published
     # ports). S23 role exempts only the media marker; every other production
     # check still runs. Profile-off rendering never requires IMPORTER_SECRET_KEY.
-    command: ["celery", "-A", "config", "worker", "-Q", "imports", "--loglevel=INFO"]
+    command: ["python", "manage.py", "worker", "--queue", "imports", "--concurrency", "1", "--name", "importer"]
+    stop_grace_period: 60s
     environment:
       <<: *backend-env
       APP_SERVICE_ROLE: importer
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
     profiles: ["imports"]
     networks: [private, egress]
     depends_on:
       db: { condition: service_healthy }
-      redis: { condition: service_healthy }
       backend: { condition: service_healthy }
     healthcheck:
-      # Same Celery ping for the imports-queue worker in its own container.
-      test: ["CMD-SHELL", "celery -A config inspect ping -d celery@$$(hostname) --timeout 5"]
+      test: ["CMD", "python", "manage.py", "worker_heartbeat", "--queue", "imports", "--max-age", "900"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 20s
-
-  beat:
-    <<: *app-hardening
-    image: ${BACKEND_IMAGE:-ghcr.io/renovation-manager/renovation-backend}:${APP_VERSION:-v1.0.0-rc2}
-    user: "10001:10001"
-    # Schedule on tmpfs: rootfs is read-only and /app is not writable by uid 10001.
-    # S23 role: beat has no media volume, so only the media marker check is
-    # exempt; all other production checks stay enforced.
-    command: ["celery", "-A", "config", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
-    environment:
-      <<: *backend-env
-      APP_SERVICE_ROLE: beat
-    volumes:
-      - type: bind
-        source: ${DATA_LOCATION:-./data}
-        target: /data
-        read_only: true
-        bind: { create_host_path: false }
-    networks: [private]
-    depends_on:
-      db: { condition: service_healthy }
-      redis: { condition: service_healthy }
-      backend: { condition: service_healthy }
-    healthcheck:
-      # Beat has no remote ping protocol (ADR 0033): verify its persistent
-      # schedule file exists on tmpfs; container restart policy covers hangs.
-      test: ["CMD-SHELL", "test -f /tmp/celerybeat-schedule"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
 
   frontend:
     <<: *app-hardening
@@ -293,6 +238,3 @@ networks:
     ipam:
       config:
         - subnet: ${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}
-
-volumes:
-  redisdata:

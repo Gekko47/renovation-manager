@@ -1,8 +1,9 @@
-"""Health endpoints (ADR 0003, ADR 0029): readiness checks DB, Redis when
-configured, and the media storage marker in production."""
+"""Health endpoints (ADR 0003, ADR 0029, ADR 0046): readiness checks the DB,
+pending migrations and the production media storage marker (no Redis)."""
 
 from django.conf import settings
 from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -21,16 +22,11 @@ def _db_ok() -> bool:
         return False
 
 
-def _redis_ok() -> bool:
-    if not getattr(settings, "REDIS_HEALTH_REQUIRED", False):
-        return True
+def _migrations_ok() -> bool:
     try:
-        import redis
-
-        client = redis.Redis.from_url(
-            settings.REDIS_URL, socket_connect_timeout=2, socket_timeout=2
-        )
-        return bool(client.ping())
+        executor = MigrationExecutor(connection)
+        plan = executor.migration_plan(executor.loader.graph.leaf_nodes())
+        return not plan
     except Exception:
         return False
 
@@ -63,7 +59,7 @@ def _media_marker_ok() -> bool:
 
 
 def _ready_response() -> Response:
-    ok = _db_ok() and _redis_ok() and _media_marker_ok()
+    ok = _db_ok() and _migrations_ok() and _media_marker_ok()
     return Response(
         {"status": "ok" if ok else "unavailable"},
         status=status.HTTP_200_OK if ok else status.HTTP_503_SERVICE_UNAVAILABLE,

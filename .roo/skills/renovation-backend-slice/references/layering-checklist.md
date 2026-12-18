@@ -19,7 +19,7 @@
 
 - `models.py` data + constraints only · `services.py` all writes · `selectors.py` reads/`visible_to`
 - `serializers.py`, `views.py`, `urls.py`, `permissions.py` (capability declarations),
-  `tasks.py` (Celery), `workflow.py` (state tables), `tests/`
+  `tasks.py` (Procrastinate), `workflow.py` (state tables), `tests/`
 
 ## Pre-merge checks for a new app/resource
 

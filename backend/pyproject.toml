@@ -8,9 +8,10 @@ dependencies = [
   "djangorestframework>=3.18,<3.19",
   "drf-spectacular>=0.28,<0.29",
   "django-filter>=25.1",
-  "psycopg[binary]>=3.2",
-  "celery>=5.5,<5.6",
-  "redis>=6.2,<7",
+  "psycopg[binary,pool]>=3.2",
+  "procrastinate[django]>=3.12,<3.13",
+  # Directly imported by config.settings.base for BACKUP_SCHEDULE validation.
+  "croniter>=8.0,<9",
   "dj-database-url>=2.3",
   "gunicorn>=23.0",
   "argon2-cffi>=25.1",
@@ -58,7 +59,7 @@ module = "config.settings.*"
 ignore_errors = true
 
 [[tool.mypy.overrides]]
-module = ["celery", "celery.*", "apps.core.spectacular", "apps.core.tasks", "apps.accounts.tasks", "apps.media.tasks", "apps.exports.tasks", "apps.imports.tasks", "django_otp", "django_otp.*"]
+module = ["apps.core.spectacular", "apps.core.tasks", "apps.accounts.tasks", "apps.media.tasks", "apps.exports.tasks", "apps.imports.tasks", "apps.projects.tasks", "django_otp", "django_otp.*"]
 ignore_missing_imports = true
 disable_error_code = ["import-untyped", "untyped-decorator", "no-untyped-call"]
 

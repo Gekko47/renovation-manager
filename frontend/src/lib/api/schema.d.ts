@@ -3200,9 +3200,10 @@ export interface components {
          *     * `scan_unavailable` - Scan unavailable
          *     * `invalid_image` - Invalid image
          *     * `stale_pending` - Stale pending
+         *     * `processing_failed` - Processing failed
          * @enum {string}
          */
-        RejectReasonEnum: "malware" | "scan_unavailable" | "invalid_image" | "stale_pending";
+        RejectReasonEnum: "malware" | "scan_unavailable" | "invalid_image" | "stale_pending" | "processing_failed";
         Requirement: {
             /** Format: uuid */
             readonly id: string;

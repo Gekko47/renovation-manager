@@ -1,5 +1,4 @@
 import pytest
-from django.test import override_settings
 from rest_framework.test import APIClient
 
 
@@ -18,9 +17,21 @@ def test_health_ready_ok() -> None:
 
 
 @pytest.mark.django_db
-def test_health_ready_503_when_redis_required_and_down() -> None:
-    with override_settings(REDIS_HEALTH_REQUIRED=True, REDIS_URL="redis://127.0.0.1:6399/0"):
-        resp = APIClient().get("/api/v1/health/ready")
+def test_health_ready_503_when_migrations_pending(monkeypatch: pytest.MonkeyPatch) -> None:
+    from apps.core import views as core_views
+
+    monkeypatch.setattr(core_views, "_migrations_ok", lambda: False)
+    resp = APIClient().get("/api/v1/health/ready")
+    assert resp.status_code == 503
+    assert resp.json() == {"status": "unavailable"}
+
+
+@pytest.mark.django_db
+def test_health_ready_503_when_db_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    from apps.core import views as core_views
+
+    monkeypatch.setattr(core_views, "_db_ok", lambda: False)
+    resp = APIClient().get("/api/v1/health/ready")
     assert resp.status_code == 503
     assert resp.json() == {"status": "unavailable"}
 

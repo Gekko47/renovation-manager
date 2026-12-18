@@ -57,6 +57,6 @@ Plan: §4.3 state machines, §4.4 business rules, §4.5 audit events. Condensed 
 
 - Idempotency (`core/idempotency.py`, Phase 9): required on PO create/place and revision issue;
   same key+body replays, different body → 409 `idempotency_conflict`, missing → 400 (S17).
-  Keys purged after 48h by beat task.
+  Keys purged after 48h by the periodic `purge_idempotency_keys` task.
 - All multi-record changes in `transaction.atomic()` services with audit events (§4.5);
   ordinary edits last-write-wins, invariant operations lock rows.

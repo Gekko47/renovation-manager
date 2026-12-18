@@ -345,11 +345,12 @@ def test_s35_render_compose_bakes_version_and_rejects_legacy(
 
 def test_s35_third_party_images_digest_pinned_and_oci_metadata_steps_conditional() -> None:
     compose = (ROOT / "compose.yaml").read_text()
-    for image in (
-        "postgres:17.4-alpine@sha256:7062a2109c4b51f3c792c7ea01e83ed12ef9a980886e3b3d380a7d2e5f6ce3f5",
-        "redis:7.4.2-alpine@sha256:02419de7eddf55aa5bcf49efb74e88fa8d931b4d77c07eff8a6b2144472b6952",
-    ):
-        assert image in compose
+    # Phase 5 GO (ADR 0046): Redis is removed; only PostgreSQL remains pinned.
+    assert (
+        "postgres:17.4-alpine@sha256:"
+        "7062a2109c4b51f3c792c7ea01e83ed12ef9a980886e3b3d380a7d2e5f6ce3f5" in compose
+    )
+    assert "redis:" not in compose
     dev = (ROOT / "compose.dev.yaml").read_text()
     assert "axllent/mailpit:v1.27.1@sha256:" in dev
     backend_dockerfile = (ROOT / "backend" / "Dockerfile").read_text()

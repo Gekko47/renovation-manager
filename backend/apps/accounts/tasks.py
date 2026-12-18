@@ -1,35 +1,45 @@
-"""Accounts Celery tasks (ADR 0007): send_email + purge.
+"""Accounts tasks (Phase 5, ADR 0046): send_email + purge.
 
-send_email takes the reset-token id (reload + recheck expiry/used,
-idempotent). The plain token is passed alongside the id because only its
-SHA-256 hash is stored; the task re-hashes and verifies it matches the
-reloaded row before sending, and never logs it.
+send_email takes only the reset-token id. The plain token is re-derived in
+memory from the stored nonce and SECRET_KEY, verified against the stored
+SHA-256 hash in constant time, and never appears in the queue payload or logs.
 """
 
-import hashlib
 import logging
+from typing import Any
 
-from celery import shared_task
 from django.conf import settings
 from django.core.mail import send_mail
 from django.utils import timezone
+from procrastinate import RetryStrategy
+
+from apps.core.tasking import task
+from apps.core.tokens import RESET_TOKEN_PURPOSE, verify_email_token
 
 logger = logging.getLogger(__name__)
+_MAX_EMAIL_RETRIES = 5
 
 
-@shared_task(name="apps.accounts.tasks.send_email")
-def send_email(token_id: str, plain_token: str) -> bool:
+@task(
+    name="apps.accounts.tasks.send_email",
+    queue="default",
+    pass_context=True,
+    retry=RetryStrategy(max_attempts=_MAX_EMAIL_RETRIES, exponential_wait=2),
+)
+def send_email(context: Any, token_id: str) -> bool:
     from apps.accounts.models import PasswordResetToken
 
     try:
         token = PasswordResetToken.objects.select_related("user").get(id=token_id)
-    except PasswordResetToken.DoesNotExist:
+    except (PasswordResetToken.DoesNotExist, ValueError, TypeError):
         return False
     now = timezone.now()
     if token.used_at is not None or token.expires_at <= now:
         return False
-    expected = hashlib.sha256(plain_token.encode()).hexdigest()
-    if expected != token.token_hash:
+    plain_token = verify_email_token(
+        RESET_TOKEN_PURPOSE, token.id, token.token_nonce, token.token_hash
+    )
+    if plain_token is None:
         return False
     user = token.user
     if not user.is_active or user.anonymised_at is not None:
@@ -46,14 +56,24 @@ def send_email(token_id: str, plain_token: str) -> bool:
     try:
         send_mail(subject, body, from_email, [user.email], fail_silently=False)
     except Exception:
-        # Redacted: never log recipient/token/body.
+        # Redacted: never log recipient/token/body. Re-raise for retry until
+        # the final attempt, then return False.
         logger.warning("send_email failed for reset token")
-        return False
+        attempts = int(getattr(getattr(context, "job", None), "attempts", 0) or 0)
+        if attempts >= _MAX_EMAIL_RETRIES:
+            return False
+        raise
     return True
 
 
-@shared_task(name="apps.accounts.tasks.purge_security_events")
-def purge_security_events() -> dict[str, int]:
+@task(
+    name="apps.accounts.tasks.purge_security_events",
+    queue="default",
+    retry=RetryStrategy(max_attempts=3, exponential_wait=2),
+    periodic_cron="30 3 * * *",
+    periodic_id="purge-security-events",
+)
+def purge_security_events(timestamp: int | None = None) -> dict[str, int]:
     from apps.accounts.services import purge_expired
 
     return purge_expired()

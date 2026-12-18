@@ -312,7 +312,7 @@ def test_media_upload_validation_and_non_eager_enqueue(tmp_path: Path) -> None:
             media_services.upload_asset(
                 owner, project, uploaded(make_png_bytes()), {"link_type": "requirement"}
             )
-        with override_settings(CELERY_TASK_ALWAYS_EAGER=False):
+        with override_settings(TASK_ALWAYS_EAGER=False):
             asset = media_services.upload_asset(owner, project, uploaded(make_png_bytes()), {})
     assert asset.status == "pending_scan"
 
@@ -535,7 +535,7 @@ def test_project_invitation_and_accept_error_paths() -> None:
     owner, project = _owner_project()
     other_project = make_project(owner, "Other")
     with override_settings(EMAIL_CONFIGURED=False):
-        assert project_services._maybe_send_invitation_email("missing", "plain") is None
+        assert project_services._maybe_send_invitation_email("missing") is None
         invitation, _plain = project_services.create_invitation(
             owner, project, {"email": "invitee@example.com", "role": "editor"}
         )
@@ -619,7 +619,7 @@ def test_verify_mfa_throttle_clears_pending_marker(monkeypatch: pytest.MonkeyPat
     def _throttled(*_args: object, **_kwargs: object) -> None:
         raise Throttled(wait=60)
 
-    monkeypatch.setattr(accounts_services, "check_throttle", _throttled)
+    monkeypatch.setattr(accounts_services, "reserve_throttle", _throttled)
     with pytest.raises(Throttled):
         accounts_services.verify_mfa(SimpleNamespace(session=session), "000000")
     assert pending_key not in session

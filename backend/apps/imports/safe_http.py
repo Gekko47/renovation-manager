@@ -37,6 +37,15 @@ DEFAULT_TIMEOUT_SECONDS = 10.0
 MAX_REDIRECTS = 3
 MAX_URL_LENGTH = 2048
 _CHUNK_SIZE = 65536
+# Phase 5 review: libc getaddrinfo cannot be cancelled. A bounded number of
+# abandoned daemon resolver threads per process prevents repeated timeouts
+# from accumulating unbounded threads; when saturated, new lookups fail fast.
+MAX_CONCURRENT_DNS_LOOKUPS = 4
+_RESOLVER_SLOTS = threading.BoundedSemaphore(MAX_CONCURRENT_DNS_LOOKUPS)
+
+# Transient network failures eligible for the bounded import retry policy
+# (Phase 5, ADR 0046). Validation/SSRF and policy errors are never retried.
+TRANSIENT_ERROR_CODES = frozenset({"dns_failure", "connect_failure", "timeout"})
 
 # Closed error taxonomy stored on ImportJob.error_code.
 ERROR_CODES = frozenset(
@@ -334,19 +343,27 @@ def _resolve_with_deadline(
     deadline: float,
     clock: Callable[[], float],
 ) -> list[tuple[Any, ...]]:
-    """Run the resolver in a daemon thread bounded by the monotonic deadline.
+    """Run the resolver in a bounded daemon-thread pool.
 
     ``socket.getaddrinfo`` has no timeout parameter and cannot be cancelled.
-    The lookup therefore runs in a daemon thread and the caller waits at most
-    the remaining deadline; on timeout the lookup is abandoned (its eventual
-    result is discarded) and reported as ``timeout``. At most one abandoned
-    daemon lookup per timed-out request can linger until libc's resolver
-    returns, and the Celery task hard limit bounds each worker process.
+    Each lookup acquires one of a small fixed number of process-wide slots and
+    runs in a daemon thread; the caller waits at most the remaining deadline.
+    On timeout the lookup is abandoned (result discarded) and holds its slot
+    until libc returns, so at most ``MAX_CONCURRENT_DNS_LOOKUPS`` abandoned
+    threads can exist per process. When all slots are busy, new lookups fail
+    fast with ``timeout`` instead of spawning unbounded threads.
+
+    Residual risk: an abandoned libc resolver call can still live until the
+    operating system resolver gives up (bounded by this slot cap; worker
+    process restart/limits remain the operator control). No task-queue hard
+    time limit is assumed.
     """
     try:
         remaining = _remaining_or_raise(deadline, clock)
     except TimeoutError:
         raise _fail("timeout") from None
+    if not _RESOLVER_SLOTS.acquire(blocking=False):
+        raise _fail("timeout")
     box: dict[str, Any] = {}
 
     def run() -> None:
@@ -354,9 +371,15 @@ def _resolve_with_deadline(
             box["infos"] = resolver(host, port)
         except Exception as exc:  # re-raised/mapped in the caller thread
             box["error"] = exc
+        finally:
+            _RESOLVER_SLOTS.release()
 
     thread = threading.Thread(target=run, name="imports-dns-lookup", daemon=True)
-    thread.start()
+    try:
+        thread.start()
+    except BaseException:
+        _RESOLVER_SLOTS.release()
+        raise
     thread.join(timeout=remaining)
     if thread.is_alive():
         raise _fail("timeout")

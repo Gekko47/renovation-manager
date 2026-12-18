@@ -6,7 +6,7 @@ Views only call these services/selectors (AGENTS.md).
 import hashlib
 import hmac
 import json
-import secrets
+import logging
 import time
 import uuid
 from datetime import timedelta
@@ -32,6 +32,15 @@ from apps.accounts.models import (
     User,
     normalize_email,
 )
+from apps.core.tasking import enqueue_after_commit
+from apps.core.tokens import (
+    RESET_TOKEN_PURPOSE,
+    derive_email_token,
+    new_token_nonce,
+    verify_email_token,
+)
+
+logger = logging.getLogger(__name__)
 
 GENERIC_LOGIN_ERROR = "Invalid email or password"
 MFA_PENDING_KEY = "mfa_pending"
@@ -96,20 +105,12 @@ def record_event(
 
 
 # ---------------------------------------------------------------------------
-# Cache fixed-window throttling
+# Cache fixed-window throttling (atomic reserve/consume; fail closed)
 # ---------------------------------------------------------------------------
 
 
 def _throttle_key(scope: str, identifier: str) -> str:
     return f"acct:thr:{scope}:{hmac_hash(scope + ':' + identifier)}"
-
-
-def _cache_count(key: str) -> int:
-    try:
-        val = cache.get(key)
-    except Exception:
-        return 0
-    return int(val) if val is not None else 0
 
 
 def _cache_retry_after(key: str, window: int) -> int:
@@ -124,50 +125,60 @@ def _cache_retry_after(key: str, window: int) -> int:
     return window
 
 
-def check_throttle(scope: str, identifier: str, limit: int, window: int) -> None:
-    key = _throttle_key(scope, identifier)
-    if _cache_count(key) >= limit:
-        raise Throttled(wait=_cache_retry_after(key, window))
+def _atomic_increment(key: str, window: int) -> int:
+    """Increment a fixed-window counter atomically; never swallow errors.
+
+    ``cache.add`` guarantees at most one initializer; the backend's atomic
+    ``incr`` (``AtomicDatabaseCache.incr`` uses SELECT ... FOR UPDATE) then
+    serializes every increment. A key that expired between add and incr is
+    re-initialized and retried once. Backend failures propagate so callers
+    can fail closed instead of treating the counter as 0.
+    """
+    for attempt in range(2):
+        try:
+            if cache.add(key, 0, timeout=window):
+                return int(cache.incr(key))
+            return int(cache.incr(key))
+        except ValueError:
+            if attempt == 1:
+                raise
+    raise RuntimeError("unreachable")
 
 
 def increment_throttle(scope: str, identifier: str, window: int) -> int:
+    return _atomic_increment(_throttle_key(scope, identifier), window)
+
+
+def reserve_throttle(scope: str, identifier: str, limit: int, window: int) -> int:
+    """Atomically consume one slot and reject when over ``limit``.
+
+    The increment and comparison happen in one operation (no check-then-act
+    race). Cache-backend failures deny the request (fail closed) rather than
+    allowing it as if the count were 0.
+    """
     key = _throttle_key(scope, identifier)
     try:
-        added = cache.add(key, 0, timeout=window)
+        count = _atomic_increment(key, window)
     except Exception:
-        added = False
-    if added:
-        try:
-            cache.incr(key)
-        except Exception:
-            pass
-        return 1
-    try:
-        return int(cache.incr(key))
-    except Exception:
-        # Key expired between add and incr, or backend without incr.
-        try:
-            cache.set(key, 1, timeout=window)
-        except Exception:
-            pass
-        return 1
+        logger.warning("security throttle backend unavailable for scope %s", scope)
+        raise Throttled(wait=window) from None
+    if count > limit:
+        raise Throttled(wait=_cache_retry_after(key, window))
+    return count
 
 
 def clear_throttle(scope: str, identifier: str) -> None:
+    # Best-effort clear on successful authentication; failure leaves a
+    # conservative (possibly throttled) counter rather than failing open.
     try:
         cache.delete(_throttle_key(scope, identifier))
     except Exception:
-        pass
+        logger.warning("security throttle clear failed")
 
 
-def _check_login_throttles(email_norm: str, ip: str) -> None:
-    check_throttle("login_ip", ip, 30, 15 * 60)
-    check_throttle("login_email", email_norm, 10, 15 * 60)
-
-
-def _record_login_failure(email_norm: str, ip: str) -> None:
-    increment_throttle("login_ip", ip, 15 * 60)
-    increment_throttle("login_email", email_norm, 15 * 60)
+def _reserve_login_throttles(email_norm: str, ip: str) -> None:
+    reserve_throttle("login_email", email_norm, 10, 15 * 60)
+    reserve_throttle("login_ip", ip, 30, 15 * 60)
 
 
 def _clear_login_throttles(email_norm: str, ip: str) -> None:
@@ -223,7 +234,7 @@ def _complete_login(request: Any, user: User, device: Any = None) -> None:
 def attempt_login(request: Any, email: str, password: str) -> dict[str, Any]:
     email_norm = normalize_email(email or "")
     ip = get_client_ip(request)
-    _check_login_throttles(email_norm, ip)
+    _reserve_login_throttles(email_norm, ip)
 
     user = authenticate(request, username=email_norm, password=password)
     # Lookup for event attribution (authenticate returns None for inactive too).
@@ -235,7 +246,6 @@ def attempt_login(request: Any, email: str, password: str) -> dict[str, Any]:
             known_user = None
 
     if user is None or not user.is_active or user.anonymised_at is not None:
-        _record_login_failure(email_norm, ip)
         record_event(
             known_user,
             SecurityEventType.LOGIN_FAILURE,
@@ -288,9 +298,10 @@ def _pending_user(request: Any) -> tuple[User, dict[str, Any]]:
 def verify_mfa(request: Any, code: str) -> User:
     user, _pending = _pending_user(request)
     scope_id = str(user.id)
-    # Check before verify; exhaustion expires the pending marker.
+    # Atomically reserve one attempt before verify; exhaustion expires the
+    # pending marker (fail closed if the throttle backend is unavailable).
     try:
-        check_throttle("mfa_verify", scope_id, 5, 5 * 60)
+        count = reserve_throttle("mfa_verify", scope_id, 5, 5 * 60)
     except Throttled:
         request.session.pop(MFA_PENDING_KEY, None)
         raise
@@ -320,7 +331,6 @@ def verify_mfa(request: Any, code: str) -> User:
                     verified_device = static_device
 
     if not ok:
-        count = increment_throttle("mfa_verify", scope_id, 5 * 60)
         record_event(
             user,
             SecurityEventType.LOGIN_FAILURE,
@@ -576,11 +586,10 @@ def email_configured() -> bool:
 def request_password_reset(request: Any, email: str) -> None:
     email_norm = normalize_email(email or "")
     ip = get_client_ip(request)
-    # Always-identical responses; throttles counted for every request.
-    check_throttle("reset_req_email", email_norm, 5, 3600)
-    check_throttle("reset_req_ip", ip, 20, 3600)
-    increment_throttle("reset_req_email", email_norm, 3600)
-    increment_throttle("reset_req_ip", ip, 3600)
+    # Always-identical responses; every request atomically consumes a slot
+    # for both buckets (fail closed if the throttle backend is unavailable).
+    reserve_throttle("reset_req_email", email_norm, 5, 3600)
+    reserve_throttle("reset_req_ip", ip, 20, 3600)
 
     if not email_configured():
         return
@@ -591,24 +600,42 @@ def request_password_reset(request: Any, email: str) -> None:
     if not user.is_active or user.anonymised_at is not None:
         return
 
-    plain = secrets.token_urlsafe(32)
+    token_id = uuid.uuid4()
+    nonce = new_token_nonce()
+    plain = derive_email_token(RESET_TOKEN_PURPOSE, token_id, nonce)
     with transaction.atomic():
         now = timezone.now()
         PasswordResetToken.objects.filter(user=user, used_at__isnull=True).update(used_at=now)
         token = PasswordResetToken.objects.create(
+            id=token_id,
             user=user,
+            token_nonce=nonce,
             token_hash=token_hash(plain),
             expires_at=now + timedelta(seconds=RESET_TOKEN_SECONDS),
         )
-    # Dispatch id-only-ish task: reloads + rechecks before sending (see tasks.py).
+    # Id-only task after commit: the worker re-derives the token from the row
+    # nonce + SECRET_KEY and verifies the stored hash (ADR 0046).
     from apps.accounts.tasks import send_email
 
-    send_email.delay(str(token.id), plain)
+    enqueue_after_commit(send_email, str(token.id))
+
+
+def _reset_token_verified(token: PasswordResetToken) -> bool:
+    """Fail closed for legacy blank nonces, tampered rows and rotated keys."""
+    return (
+        verify_email_token(
+            RESET_TOKEN_PURPOSE,
+            token.id,
+            token.token_nonce,
+            token.token_hash,
+        )
+        is not None
+    )
 
 
 def confirm_password_reset(request: Any, plain_token: str, new_password: str) -> None:
     ip = get_client_ip(request)
-    check_throttle("reset_confirm_ip", ip, 10, 15 * 60)
+    reserve_throttle("reset_confirm_ip", ip, 10, 15 * 60)
     hashed = token_hash(plain_token or "")
     now = timezone.now()
     token = (
@@ -616,32 +643,33 @@ def confirm_password_reset(request: Any, plain_token: str, new_password: str) ->
         .filter(token_hash=hashed, used_at__isnull=True, expires_at__gt=now)
         .first()
     )
-    if token is None:
-        increment_throttle("reset_confirm_ip", ip, 15 * 60)
+    if token is None or not _reset_token_verified(token):
         raise ValidationError({"token": ["Invalid or expired token."]})
     user = token.user
     if not user.is_active or user.anonymised_at is not None:
-        increment_throttle("reset_confirm_ip", ip, 15 * 60)
         raise ValidationError({"token": ["Invalid or expired token."]})
     try:
         _validate_new_password(new_password, user)
     except ValidationError:
-        increment_throttle("reset_confirm_ip", ip, 15 * 60)
         raise
 
     with transaction.atomic():
-        consumed = PasswordResetToken.objects.filter(
-            pk=token.pk, used_at__isnull=True, expires_at__gt=timezone.now()
-        ).update(used_at=timezone.now())
-        if not consumed:
-            increment_throttle("reset_confirm_ip", ip, 15 * 60)
+        locked_token = (
+            PasswordResetToken.objects.select_for_update()
+            .filter(pk=token.pk, used_at__isnull=True, expires_at__gt=timezone.now())
+            .first()
+        )
+        if locked_token is None or not _reset_token_verified(locked_token):
             raise ValidationError({"token": ["Invalid or expired token."]})
+        lock_now = timezone.now()
+        locked_token.used_at = lock_now
+        locked_token.save(update_fields=["used_at", "updated_at"])
         locked = User.objects.select_for_update().get(pk=user.pk)
         locked.set_password(new_password)
         locked.session_epoch = int(locked.session_epoch) + 1
         locked.save(update_fields=["password", "session_epoch", "updated_at"])
         PasswordResetToken.objects.filter(user=locked, used_at__isnull=True).update(
-            used_at=timezone.now()
+            used_at=lock_now
         )
         record_event(
             locked,

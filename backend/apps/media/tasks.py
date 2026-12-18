@@ -1,16 +1,19 @@
-"""Media Celery tasks (plan 8): ids only, reload + re-check, re-runnable."""
+"""Media tasks (Phase 5, ADR 0046): ids only, reload + re-check, re-runnable."""
 
 from typing import Any
 
-from celery import shared_task
 from django.core.management import call_command
+from procrastinate import RetryStrategy
 
+from apps.core.tasking import task
 from apps.media import services
 from apps.media.models import MediaAsset
 from apps.media.scan import ScannerUnavailable
 
+_SCAN_MAX_RETRIES = 3
 
-def _mark_scan_unavailable(asset_id: str) -> None:
+
+def _mark_processing_failed(asset_id: str) -> None:
     try:
         asset = MediaAsset.objects.get(id=asset_id)
     except (MediaAsset.DoesNotExist, ValueError, TypeError):
@@ -21,67 +24,93 @@ def _mark_scan_unavailable(asset_id: str) -> None:
         backend = configured_backend()
         services._mark_rejected(
             asset,
-            "scan_unavailable",
+            "processing_failed",
             backend if backend in SCAN_BACKENDS else None,
         )
 
 
-@shared_task(bind=True, soft_time_limit=120, time_limit=180, max_retries=10)
-def process_asset(self: Any, asset_id: str) -> None:
+@task(
+    name="apps.media.tasks.process_asset",
+    queue="default",
+    pass_context=True,
+    retry=RetryStrategy(max_attempts=_SCAN_MAX_RETRIES, wait=30, linear_wait=30),
+)
+def process_asset(context: Any, asset_id: str) -> None:
     try:
         services.process_asset(asset_id)
     except ScannerUnavailable:
-        from django.conf import settings
-
-        if getattr(settings, "CELERY_TASK_ALWAYS_EAGER", False):
-            # Eager mode: Celery retry would propagate as an exception, so
-            # execute the retry budget inline (countdown is ignored eagerly).
-            for _ in range(10):
-                try:
-                    services.process_asset(asset_id)
-                    return
-                except ScannerUnavailable:
-                    continue
-            _mark_scan_unavailable(asset_id)
+        attempts = int(getattr(getattr(context, "job", None), "attempts", 0) or 0)
+        if attempts >= _SCAN_MAX_RETRIES:
+            _mark_processing_failed(asset_id)
             return
-        retries = int(getattr(self.request, "retries", 0) or 0)
-        if retries >= 10:
-            _mark_scan_unavailable(asset_id)
-            return
-        countdown = min(360, 30 * (2**retries))
-        raise self.retry(
-            exc=ScannerUnavailable("scanner unavailable"), countdown=countdown
-        ) from None
+        raise
 
 
-@shared_task(soft_time_limit=300, time_limit=360)
-def purge_deleted_assets() -> int:
+@task(
+    name="apps.media.tasks.purge_deleted_assets",
+    queue="default",
+    retry=RetryStrategy(max_attempts=3, exponential_wait=2),
+    periodic_cron="40 3 * * *",
+    periodic_id="purge-deleted-assets",
+)
+def purge_deleted_assets(timestamp: int | None = None) -> int:
     return services.purge_deleted_assets()
 
 
-@shared_task(soft_time_limit=120, time_limit=180)
-def reject_stale_pending_assets() -> int:
+@task(
+    name="apps.media.tasks.reject_stale_pending_assets",
+    queue="default",
+    retry=RetryStrategy(max_attempts=3, exponential_wait=2),
+    periodic_cron="5 * * * *",
+    periodic_id="reject-stale-pending-assets",
+)
+def reject_stale_pending_assets(timestamp: int | None = None) -> int:
     return services.reject_stale_pending_assets()
 
 
-@shared_task(soft_time_limit=180, time_limit=240)
-def finalize_pending_assets() -> dict[str, int]:
+@task(
+    name="apps.media.tasks.finalize_pending_assets",
+    queue="default",
+    retry=RetryStrategy(max_attempts=3, exponential_wait=2),
+    periodic_cron="*/30 * * * *",
+    periodic_id="finalize-pending-assets",
+    queueing_lock="finalize-pending-assets",
+)
+def finalize_pending_assets(timestamp: int | None = None) -> dict[str, int]:
     return services.finalize_pending_assets()
 
 
-@shared_task(soft_time_limit=600, time_limit=660)
-def verify_media_report() -> str:
+@task(
+    name="apps.media.tasks.verify_media_report",
+    queue="default",
+    retry=RetryStrategy(max_attempts=3, exponential_wait=2),
+    periodic_cron="0 4 * * *",
+    periodic_id="verify-media-daily",
+)
+def verify_media_report(timestamp: int | None = None) -> str:
     call_command("verify_media", verbosity=0)
     return "ok"
 
 
-@shared_task(soft_time_limit=300, time_limit=360)
-def media_audit_report() -> str:
+@task(
+    name="apps.media.tasks.media_audit_report",
+    queue="default",
+    retry=RetryStrategy(max_attempts=3, exponential_wait=2),
+    periodic_cron="15 4 * * *",
+    periodic_id="media-audit-daily",
+)
+def media_audit_report(timestamp: int | None = None) -> str:
     call_command("media_audit", verbosity=0)
     return "ok"
 
 
-@shared_task(soft_time_limit=120, time_limit=180)
-def storage_check_report() -> str:
+@task(
+    name="apps.media.tasks.storage_check_report",
+    queue="default",
+    retry=RetryStrategy(max_attempts=3, exponential_wait=2),
+    periodic_cron="30 * * * *",
+    periodic_id="storage-check-hourly",
+)
+def storage_check_report(timestamp: int | None = None) -> str:
     call_command("storage_check", verbosity=0)
     return "ok"

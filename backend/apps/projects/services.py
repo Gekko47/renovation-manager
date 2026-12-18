@@ -1,10 +1,9 @@
 """Projects services: all writes/business rules (plan 3.3, 4.2, 5)."""
 
 import hashlib
-import secrets
 from datetime import timedelta
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.apps import apps
 from django.contrib.auth.password_validation import validate_password
@@ -21,6 +20,12 @@ from rest_framework.exceptions import (
 from apps.accounts.models import User, normalize_email
 from apps.audit import events as audit_events
 from apps.audit import services as audit_services
+from apps.core.tokens import (
+    INVITATION_TOKEN_PURPOSE,
+    derive_email_token,
+    new_token_nonce,
+    verify_email_token,
+)
 from apps.projects import hooks
 from apps.projects.models import (
     INTERNAL_ROLES,
@@ -394,8 +399,11 @@ def create_invitation(
         revoked_at__isnull=True,
         expires_at__gt=now,
     ).update(revoked_at=now)
-    plain = secrets.token_urlsafe(32)
+    invitation_id = uuid4()
+    nonce = new_token_nonce()
+    plain = derive_email_token(INVITATION_TOKEN_PURPOSE, invitation_id, nonce)
     invitation = Invitation.objects.create(
+        id=invitation_id,
         project=project,
         email=email,
         role=role,
@@ -404,6 +412,7 @@ def create_invitation(
         can_view_budget=cleaned["can_view_budget"],
         can_view_orders=cleaned["can_view_orders"],
         membership_expires_at=data.get("membership_expires_at"),
+        token_nonce=nonce,
         token_hash=hash_token(plain),
         expires_at=now + timedelta(days=7),
         invited_by=actor,
@@ -417,12 +426,11 @@ def create_invitation(
         {"role": role},
         request_id,
     )
-    invitation_id = str(invitation.id)
-    transaction.on_commit(lambda: _maybe_send_invitation_email(invitation_id, plain))
+    transaction.on_commit(lambda: _maybe_send_invitation_email(str(invitation.id)))
     return invitation, plain
 
 
-def _maybe_send_invitation_email(invitation_id: str, plain: str) -> None:
+def _maybe_send_invitation_email(invitation_id: str) -> None:
     import logging
 
     from django.conf import settings
@@ -432,7 +440,7 @@ def _maybe_send_invitation_email(invitation_id: str, plain: str) -> None:
     try:
         from apps.projects.tasks import send_invitation_email
 
-        send_invitation_email.delay(invitation_id, plain)
+        send_invitation_email.delay(invitation_id)
     except Exception:
         logging.getLogger(__name__).warning("invitation email dispatch failed")
         return
@@ -461,11 +469,27 @@ def revoke_invitation(
     return target
 
 
+def _invitation_token_verified(invitation: Invitation) -> bool:
+    """Fail closed for legacy blank nonces, tampered rows and rotated keys."""
+    return (
+        verify_email_token(
+            INVITATION_TOKEN_PURPOSE,
+            invitation.id,
+            invitation.token_nonce,
+            invitation.token_hash,
+        )
+        is not None
+    )
+
+
 def get_invitation_by_token(plain: str) -> Invitation:
     try:
-        return Invitation.objects.select_related("project").get(token_hash=hash_token(plain))
+        invitation = Invitation.objects.select_related("project").get(token_hash=hash_token(plain))
     except Invitation.DoesNotExist:
         raise ValidationError({"token": ["Invitation link is invalid or expired."]}) from None
+    if not _invitation_token_verified(invitation):
+        raise ValidationError({"token": ["Invitation link is invalid or expired."]})
+    return invitation
 
 
 def mask_email(email: str) -> str:
@@ -483,22 +507,24 @@ def accept_invitation(
     request_id: str = "",
 ) -> Membership:
     from apps.accounts.services import (
-        check_throttle,
         clear_throttle,
         get_client_ip,
-        increment_throttle,
+        reserve_throttle,
     )
 
     ip = get_client_ip(request)
-    check_throttle("invite_accept_ip", ip, 10, 15 * 60)
+    reserve_throttle("invite_accept_ip", ip, 10, 15 * 60)
     invitation = (
         Invitation.objects.select_for_update()
         .select_related("project")
         .filter(token_hash=hash_token(plain))
         .first()
     )
-    if invitation is None or not invitation.is_pending_at():
-        increment_throttle("invite_accept_ip", ip, 15 * 60)
+    if (
+        invitation is None
+        or not _invitation_token_verified(invitation)
+        or not invitation.is_pending_at()
+    ):
         raise ValidationError({"token": ["Invitation link is invalid or expired."]})
     project = _lock_project_for_owners(invitation.project_id)
     if project.is_archived:

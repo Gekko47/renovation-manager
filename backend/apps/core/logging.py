@@ -7,9 +7,10 @@ from typing import Any
 
 SENSITIVE_KEYS = ("password", "token", "secret", "authorization", "cookie", "csrf", "session")
 REDACTED = "***"
-# Celery trace records attach the raw task call as string extras (observed
-# keys: "args"/"kwargs" — the former collides with the standard LogRecord
-# attribute). They have no sensitive key names, so scrub them wholesale.
+# Task queue trace records can attach the raw task call as string extras
+# (legacy keys: "args"/"kwargs" — the former collides with the standard
+# LogRecord attribute). They have no sensitive key names, so scrub them
+# wholesale.
 TASK_CALL_KEYS = ("args", "kwargs", "task_args", "task_kwargs")
 _STANDARD_KEYS = {
     "name",
@@ -63,7 +64,7 @@ def redact_text(text: str) -> str:
 class RedactionFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         # Normal LogRecord.args is tuple/dict/None (consumed by getMessage()).
-        # A *string* args value can only be a Celery trace extra carrying the
+        # A *string* args value can only be a task-trace extra carrying the
         # raw task call — scrub it and neutralise it so getMessage() cannot
         # interpolate secrets into the message. Tuple/dict args keep the
         # existing per-key/text redaction below.

@@ -44,7 +44,8 @@ layer in the same change and run `make layers`. Full table: [references/layering
 
 - Money: `Decimal` only, decimals as strings in the API (see domain-transactions skill).
 - Archive, never hard-delete business records; append-only histories are never edited.
-- Celery tasks take ids only, reload + re-check state/permissions, are re-runnable, time-limited.
+- Task queue tasks (Procrastinate on PostgreSQL since Phase 5, ADR 0046) take ids only,
+  reload + re-check state/permissions, are re-runnable, and use bounded retries.
 - Register cross-layer hooks only via the designed registries: `projects/hooks.py`
   (project-created), `media/targets.py` (asset targets, from `AppConfig.ready()`),
   requirement archive guards (`register_archive_guard`, Phase 3+).

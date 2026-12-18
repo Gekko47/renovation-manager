@@ -1,7 +1,7 @@
 """Production startup checks (plan §12.3, S23; ADR 0029, ADR 0044).
 
 Registered under the ``production`` system-check tag and executed before any
-production backend/app, worker, beat or importer process starts through
+production backend/app, worker or importer process starts through
 ``backend/entrypoint.sh`` (``manage.py check --tag production --fail-level ERROR``).
 """
 
@@ -34,12 +34,10 @@ _PLACEHOLDER_MARKERS = (
 )
 MEDIA_MARKER = ".renovation-media-ok"
 DATABASE_SCHEMES = {"postgres", "postgresql", "pgsql"}
-REDIS_SCHEMES = {"redis", "rediss"}
-# Roles that never mount the media volume (ADR 0033, ADR 0044). `importer`
-# replaces the old `worker-imports` name; `app` is recognised as a media-using
-# role. Anything else, including an unset or unknown role, must provide a
-# writable media marker (fail closed).
-MEDIA_EXEMPT_ROLES = {"beat", "importer"}
+# Roles that never mount the media volume (ADR 0033, ADR 0044, ADR 0046).
+# Only `importer` is exempt. Anything else, including an unset or unknown
+# role, must provide a writable media marker.
+MEDIA_EXEMPT_ROLES = {"importer"}
 
 
 def _is_placeholder_secret(secret: str) -> bool:
@@ -99,10 +97,8 @@ def production_checks(app_configs: object = None, **kwargs: object) -> list[Erro
     database_url = str(getattr(settings, "DATABASE_URL", "") or "")
     if not database_url or not _valid_url(database_url, DATABASE_SCHEMES):
         errors.append(Error("DATABASE_URL missing or invalid in production.", id="core.E005"))
-    redis_url = str(getattr(settings, "REDIS_URL", "") or "")
-    if not redis_url or not _valid_url(redis_url, REDIS_SCHEMES):
-        errors.append(Error("REDIS_URL missing or invalid in production.", id="core.E006"))
-    # Phase 1 additions (ADR 0007 #14); E001-E006 ids unchanged.
+    # Phase 5 (ADR 0046): Redis was removed; core.E006 is retired and never
+    # returned. Phase 1 additions (ADR 0007 #14) keep E007-E009.
     # ADR 0044 (3B.7): TRUSTED_ORIGINS entries require a scheme; origins must be
     # non-empty, wildcard-free and https:// unless ALLOW_INSECURE_HTTP=true.
     origins = list(getattr(settings, "CSRF_TRUSTED_ORIGINS", []) or [])
@@ -134,9 +130,19 @@ def production_checks(app_configs: object = None, **kwargs: object) -> list[Erro
         errors.append(Error("SESSION_COOKIE_SECURE must be True in production.", id="core.E008"))
     if not getattr(settings, "CSRF_COOKIE_SECURE", False) and not allow_insecure:
         errors.append(Error("CSRF_COOKIE_SECURE must be True in production.", id="core.E009"))
+    # Phase 5 review: tasks must never run inline in the web process in
+    # production; worker processes consume the queue.
+    if getattr(settings, "TASK_ALWAYS_EAGER", False) is True:
+        errors.append(
+            Error(
+                "TASK_ALWAYS_EAGER must be false in production; tasks must run "
+                "in the worker process, not inline in the web process.",
+                id="core.E014",
+            )
+        )
     # Phase 4 media items (S23, ADR 0017 C4) + startup writability (ADR 0029).
-    # Only media-using roles mount the media volume; beat and importer
-    # are explicitly exempt (and still run every other production check).
+    # Only media-using roles mount the media volume; importer is explicitly
+    # exempt (and still runs every other production check).
     role = str(getattr(settings, "APP_SERVICE_ROLE", "") or "").strip()
     if role not in MEDIA_EXEMPT_ROLES:
         media_root_value = str(getattr(settings, "MEDIA_ROOT", "") or "")

@@ -256,3 +256,87 @@ def test_s21_password_reset_secrets_not_in_logs_or_errors(
     assert bogus not in r_inv.content.decode()
     assert bogus not in caplog.text
     assert NEW_PASSWORD not in r_inv.content.decode()
+
+
+@pytest.mark.django_db
+def test_reset_legacy_blank_nonce_rejected_at_consumption(user: User) -> None:
+    client = csrf_client()
+    post(client, "/api/v1/auth/password/reset/request/", {"email": "carol@example.com"})
+    plain = extract_token(mail.outbox[-1].body)
+    token = PasswordResetToken.objects.get(user=user)
+    PasswordResetToken.objects.filter(pk=token.pk).update(token_nonce="")
+    resp = post(
+        client,
+        "/api/v1/auth/password/reset/confirm/",
+        {"token": plain, "new_password": NEW_PASSWORD},
+    )
+    assert resp.status_code == 400
+    user.refresh_from_db()
+    assert user.check_password(PASSWORD)
+    from apps.accounts.tasks import send_email
+
+    assert send_email.delay(str(token.id)) is False
+
+
+@pytest.mark.django_db
+def test_reset_rotated_secret_key_invalidates_pending_link(user: User) -> None:
+    client = csrf_client()
+    post(client, "/api/v1/auth/password/reset/request/", {"email": "carol@example.com"})
+    plain = extract_token(mail.outbox[-1].body)
+    token = PasswordResetToken.objects.get(user=user)
+    from apps.accounts.tasks import send_email
+
+    assert send_email.delay(str(token.id)) is True
+    mail.outbox.clear()
+    rotated = "rotated-secret-key-" + "k" * 50
+    with override_settings(SECRET_KEY=rotated):
+        resp = post(
+            client,
+            "/api/v1/auth/password/reset/confirm/",
+            {"token": plain, "new_password": NEW_PASSWORD},
+        )
+        assert resp.status_code == 400
+        assert send_email.delay(str(token.id)) is False
+        assert len(mail.outbox) == 0
+    # The original key still matches the row; the link was not consumed.
+    ok = post(
+        client,
+        "/api/v1/auth/password/reset/confirm/",
+        {"token": plain, "new_password": NEW_PASSWORD},
+    )
+    assert ok.status_code == 204
+
+
+@pytest.mark.django_db
+def test_reset_tampered_nonce_or_hash_rejected(user: User) -> None:
+    import hashlib
+
+    client = csrf_client()
+    post(client, "/api/v1/auth/password/reset/request/", {"email": "carol@example.com"})
+    plain = extract_token(mail.outbox[-1].body)
+    token = PasswordResetToken.objects.get(user=user)
+    original_nonce = token.token_nonce
+    from apps.accounts.tasks import send_email
+
+    PasswordResetToken.objects.filter(pk=token.pk).update(token_nonce="tampered-nonce")
+    resp = post(
+        client,
+        "/api/v1/auth/password/reset/confirm/",
+        {"token": plain, "new_password": NEW_PASSWORD},
+    )
+    assert resp.status_code == 400
+    assert send_email.delay(str(token.id)) is False
+
+    PasswordResetToken.objects.filter(pk=token.pk).update(
+        token_nonce=original_nonce,
+        token_hash=hashlib.sha256(b"different-token").hexdigest(),
+    )
+    resp2 = post(
+        client,
+        "/api/v1/auth/password/reset/confirm/",
+        {"token": plain, "new_password": NEW_PASSWORD},
+    )
+    assert resp2.status_code == 400
+    assert send_email.delay(str(token.id)) is False
+    user.refresh_from_db()
+    assert user.check_password(PASSWORD)

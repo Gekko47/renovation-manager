@@ -34,10 +34,8 @@ DEBUG = False
 # optional real ClamAV integration job.
 SCAN_BACKEND = os.environ.get("SCAN_BACKEND", "").strip() or "eicar_stub"
 # PostgreSQL-only consolidated target (ADR 0041 decision 4); local tests use
-# `make test-db-up`. Redis health not required in tests unless REDIS_URL set.
-REDIS_HEALTH_REQUIRED = bool(os.environ.get("REDIS_URL"))
-CELERY_TASK_ALWAYS_EAGER = True
-CELERY_TASK_EAGER_PROPAGATES = True
+# `make test-db-up`. Phase 5 (ADR 0046): tasks run inline in tests.
+TASK_ALWAYS_EAGER = True
 # Test-only fast hasher (production base settings keep Argon2/PBKDF2);
 # the permission matrix creates many users per case.
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]

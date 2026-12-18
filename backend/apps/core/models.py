@@ -1,7 +1,4 @@
-"""Phase 0 core bases only (ADR 0002).
-
-ProjectOwnedModel / ArchivableModel deferred to Phase 2 (projects layer).
-"""
+"""Phase 0 core bases; Phase 5 worker heartbeat (ADR 0002, ADR 0046)."""
 
 import uuid
 
@@ -49,3 +46,17 @@ class IdempotencyKey(UUIDModel):
 
     def __str__(self) -> str:
         return f"idempotency:{self.method}:{self.path}:{self.key}"
+
+
+class WorkerHeartbeat(models.Model):
+    """Durable per-queue worker liveness row (ADR 0046, Phase 5B)."""
+
+    queue = models.CharField(max_length=64, primary_key=True)
+    last_seen_at = models.DateTimeField()
+    worker_name = models.CharField(max_length=128, blank=True, default="")
+
+    class Meta:
+        app_label = "core"
+
+    def __str__(self) -> str:
+        return f"worker-heartbeat:{self.queue}@{self.last_seen_at:%Y-%m-%dT%H:%M:%SZ}"
