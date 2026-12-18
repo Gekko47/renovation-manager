@@ -20,7 +20,7 @@
 #   MEDIA_DIR        optional host media directory to manifest/archive
 #   MEDIA_ROOT       fallback if MEDIA_DIR is unset
 #   APP_ENV, DJANGO_SETTINGS_MODULE, ...  required by manage.py in local mode;
-#                    compose mode uses the backend service environment instead
+#                    compose mode uses the app service environment instead
 #
 # DB_MODE=compose runs pg_dump/psql/pg_restore inside COMPOSE_DB_SERVICE and
 # manage.py commands through COMPOSE_BACKEND_SERVICE via docker compose run
@@ -70,19 +70,19 @@ Manage.py environment:
   local (default)      PYTHON_BIN with Django (default backend/.venv/bin/python
                        when present, else python3), DJANGO_SETTINGS_MODULE,
                        APP_ENV and other settings required by manage.py
-  compose              Docker Compose services; the backend service environment
+  compose              Docker Compose services; the app service environment
                        supplies DJANGO_SETTINGS_MODULE/APP_ENV/DATABASE_URL.
                        Set COMPOSE_CMD (e.g. "docker compose -f compose.yaml")
                        and optionally COMPOSE_BACKEND_SERVICE (default app).
                        Host Python 3 (stdlib) is still needed for manifest/checksum
-                       helpers, but no host backend virtualenv is required.
+                       helpers, but no host Django virtualenv is required.
 
 Optional environment:
   DB_MODE=local|compose (default local), COMPOSE_CMD, COMPOSE_DB_SERVICE,
   COMPOSE_BACKEND_SERVICE, PG_DUMP_CMD, MANAGE_CMD (host override; takes
   precedence over both modes), PYTHON_BIN, MEDIA_DIR (or MEDIA_ROOT).
   In compose mode MEDIA_DIR is mounted read-only for verify_media; when unset
-  the backend service's own MEDIA_ROOT (/data/media volume) is used.
+  the app service's own MEDIA_ROOT (/data/media volume) is used.
 
 Notes:
   - Existing files and backups are never deleted, pruned or overwritten.

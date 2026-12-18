@@ -36,8 +36,8 @@ Steps:
   2. make setup (copies .env.dev.example to .env, frozen uv sync + npm ci)
   3. start the dev stack detached (compose.yaml + compose.dev.yaml), wait
      for http://localhost:3000/healthz
-  4. apply migrations and run manage.py seed_demo through the backend
-     service (development/test only; fictional data)
+  4. apply migrations and run manage.py seed_demo through the app service
+     (combined web + worker runner; development/test only; fictional data)
   5. tear down the dev stack so localhost:3000 is free
   6. make e2e-deps (Playwright Chromium + OS dependencies)
   7. make e2e (scripts/e2e.sh starts its own test/e2e stack and Playwright)

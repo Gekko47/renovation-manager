@@ -1,6 +1,6 @@
 # Testing
 
-> Current status: v1.0.0-rc2 release-candidate work plus Consolidation Phases 0–6 (ADRs 0041–0049, 2026-12-18; Phase 6 GO added S37/S38, retargeted S20 and removed the frontend proxy/Node runtime). The plan §13 strategy is implemented and
+> Current status: v1.0.0-rc2 release-candidate work plus Consolidation Phases 0–7 (ADRs 0041–0050, 2026-12-18; Phase 6 GO added S37/S38, retargeted S20 and removed the frontend proxy/Node runtime; Phase 7 GO/GO added the combined app runner and importer isolation, S39/S40). The plan §13 strategy is implemented and
 > coverage gates from ADR 0028 are enforced. The final Phase 15 test pyramid, commands,
 > observed metrics, integration caveats, query-count convention, axe/keyboard coverage and
 > fresh-clone instructions are below; later sections preserve the historical per-phase test
@@ -35,9 +35,9 @@ Standards:
 | Layer | Tooling | What it covers |
 |---|---|---|
 | Backend unit/API | pytest + DRF test client (Django 5.2 + DRF 3.18.3) | models, constraints, services, money/tax (`core/money.py`), table-driven workflows, auth, permissions, validation, error envelope, pagination, idempotency, audit metadata, `csv_safe`, operator commands |
-| Backend security | pytest (`backend/tests/security/`, app `tests/`) | S01–S38 plus S42–S45 named tests (42/42 mapped by `scripts/check_register.py`), permission matrix (every project route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired), visibility guard introspection, S05 full sweep, S20 single-origin request hardening, S23 startup/check tests, S24 backup/restore tests, S25 hostile address table, S27 trusted-proxy unit + real-socket IPv4/IPv6 spoof/bucket tests, S37 CSP nonce placeholder/substitution, S38 gunicorn/request limits, S42 DatabaseCache/throttle concurrency tests |
+| Backend security | pytest (`backend/tests/security/`, app `tests/`) | S01–S40 plus S42–S45 named tests (44/44 mapped by `scripts/check_register.py`), permission matrix (every project route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired), visibility guard introspection, S05 full sweep, S20 single-origin request hardening, S23 startup/check tests, S24 backup/restore tests, S25 hostile address table, S27 trusted-proxy unit + real-socket IPv4/IPv6 spoof/bucket tests, S37 CSP nonce placeholder/substitution, S38 gunicorn/request limits, S39 fail-together runner, S40 importer isolation/secret, S42 DatabaseCache/throttle concurrency tests |
 | Backend integration | pytest `-m integration` + PostgreSQL-only S16 tests + `tests/queue` | real PostgreSQL row locks/triggers, Procrastinate queue/isolation/retry/stalled-recovery/heartbeat/token payloads, DatabaseCache atomic increments/throttle limits, optional external ClamAV EICAR/INSTANCE test when a scanner is reachable (separate optional `clamav-integration` CI job; skips honestly locally) |
-| Infra | pytest (`backend/tests/infra/test_compose_render.py`) | Compose YAML and rendered JSON hardening invariants (S22), profiles, single published `app` port, root multi-stage `Dockerfile` with absent runtime Node, no Redis/beat, heartbeat healthchecks, URL-import defaults |
+| Infra | pytest (`backend/tests/infra/test_compose_render.py`, `test_check_register.py`, `test_s35*`, `test_s36*`) | Compose YAML and rendered JSON hardening invariants (S22), profiles, single published `app` port, root multi-stage `Dockerfile` with absent runtime Node, combined runner/init/stop grace, no Redis/beat/worker service, app+worker heartbeat healthchecks, importer isolation defaults, register checker self-tests |
 | Frontend unit/component | Vitest + Testing Library + `@vitest/coverage-v8` | forms/components, zod schemas, `lib/money.ts` strings, capability gating/no-fetch, confirm dialogs, imports/capture/media/schedules/purchasing/budgets/decisions/visits/suppliers/projects |
 | End to end | Playwright + `@axe-core/playwright` | full Compose test/e2e stack journeys (auth, projects/invitations, rooms/requirements, media, products, decisions, budgets, purchasing, schedules, builder portal, capture, URL import) plus route-enumerated axe sweep at desktop and 360 px |
 
@@ -193,7 +193,7 @@ guard test is `backend/tests/infra/test_throttle_settings.py`.
 `scripts/e2e.sh` builds the single root image and starts `docker compose -f compose.yaml
 -f compose.build.yaml -f compose.test.yaml -f compose.e2e.yaml up -d --build` (the
 single-origin Django `app` serving the exported static SPA on `127.0.0.1:3000`, with
-test-settings `app`/`worker`/`importer`, explicit `SCAN_BACKEND=eicar_stub`, no bundled
+test-settings `app`/`importer` (combined runner), explicit `SCAN_BACKEND=eicar_stub`, no bundled
 ClamAV service, URL import off by default), checks `command -v node` is absent in the
 running app container, waits for `http://localhost:3000/healthz`, migrates, seeds the e2e
 operator user and a Phase 6 SPA user via `create_user --password-env` (falling back to
@@ -552,3 +552,27 @@ Keyboard walkthrough results and automated checks:
   `node --check frontend/scripts/inject-nonce-placeholder.mjs` and `git diff --check` clean.
   Unobserved: GitHub CI/release jobs, `prod-boot` runtime, `release-scan`,
   `ci-backup-restore-container` (see `BLOCKERS.md`).
+
+## Consolidation Phase 7 testing notes (ADR 0050, 2026-12-18)
+
+- **S39/S40 added to register:** `backend/tests/security/test_phase7_s39_runner.py`
+  (default Gunicorn/worker commands, Dockerfile/Compose non-root/read-only/cap-drop/init/
+  single port, mocked fail-together/SIGKILL escalation/zero-exit handling/signal forwarding,
+  and real subprocess failure + SIGTERM integration tests) and
+  `test_phase7_s40_importer_isolation.py` (profile-off optional interpolation, queue/
+  networks/no-media/no-ports/hardening, settings derived only from `IMPORTER_SECRET_KEY`,
+  `core.E002` for missing/short/placeholder importer keys, `_FILE` 0600 precedence and
+  fail-closed errors, role periodic clearing). Canonical/SECURITY register rows and
+  `scripts/check_register.py` `EXPECTED_IDS` are S01–S40 + S42–S45 (S41 reserved).
+- **Updated suites:** Compose render tests expect `db`/`app`/`importer` (no `worker`),
+  combined app healthcheck, app `1g` + init/stop grace, importer isolation; S23 role/importer
+  secret tests; S24 compatibility alias test (`COMPOSE_BACKEND_SERVICE` default/app and
+  legacy `backend` → `app`); S38 runtime CMD/runner assertions; S34/S35/S36/S43–S45/queue
+  remain green.
+- **Targets:** `make test-phase7` runs the Phase 7 suites (runner, importer, S23/S24/S34/
+  S38/Compose/register/health) and excludes the opt-in live PostgreSQL S24 test only.
+- **Gates:** PostgreSQL `make ci`, `make test-phase7`, `make test-infra`,
+  `make compose-check`, `make check-register`, `make check-production`, `make layers`,
+  `make migrations-check`, `make schema-check`, `make e2e`, and `make prod-boot` (runtime
+  `docker inspect` + worker-child kill/restart assertions on a host with the documented
+  chown privileges; local sandbox limitation recorded in `docs/BLOCKERS.md`).

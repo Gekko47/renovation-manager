@@ -1,7 +1,8 @@
-"""S22 (Phase 3A/5) Compose posture: exactly one published web port, release
-compose is image-only, local-disk bind mounts with create_host_path: false,
-pinned trusted-proxy hop CIDRs, role rename worker-imports -> importer, and
-PostgreSQL-backed queue roles (no Redis/beat; ADR 0046).
+"""S22 (Phase 3A/5/6/7) Compose posture: exactly one published web port,
+release compose is image-only, local-disk bind mounts with create_host_path:
+false, pinned trusted-proxy hop CIDRs, and the GO/GO topology (`db`, combined
+`app` web+worker `runner`, optional `importer`; no Redis/Celery/beat/frontend;
+ADR 0046, ADR 0048, ADR 0050).
 
 Runs on raw YAML (custom loader accepting Compose `!reset`/`!override` tags,
 Compose >= 2.24 documented in docs/DEPLOYMENT.md) and, when Docker is
@@ -26,21 +27,18 @@ ROOT = Path(__file__).resolve().parents[3]
 EXPECTED_SERVICES = {
     "db",
     "app",
-    "worker",
     "importer",
 }
-APP_SERVICES = ("app", "worker", "importer")
+APP_SERVICES = ("app", "importer")
 EXPECTED_PROFILES = {"importer": ["imports"]}
 EXPECTED_DEPENDENCIES = {
     "db": set(),
     "app": {"db"},
-    "worker": {"db", "app"},
     "importer": {"db", "app"},
 }
 EXPECTED_NETWORKS = {
     "db": {"private"},
     "app": {"private"},
-    "worker": {"private"},
     "importer": {"private", "egress"},
 }
 EXPECTED_IMAGES = {
@@ -228,6 +226,11 @@ def _assert_full_s22_posture(services: dict[str, Any]) -> None:
         assert _memory_bytes(service.get("mem_limit")) > 0, name
         assert _cpus(service.get("cpus")) > 0, name
         assert service.get("restart") == "unless-stopped", name
+        if name != "db":
+            # Phase 7 (ADR 0050, S39): Docker init + non-root fail-together runner.
+            assert service.get("init") is True, name
+            # Compose renders 60s as "1m0s"; raw YAML keeps "60s".
+            assert service.get("stop_grace_period") in {"60s", "1m0s"}, name
 
         healthcheck = service.get("healthcheck")
         assert isinstance(healthcheck, dict), f"{name} needs a healthcheck"
@@ -242,12 +245,12 @@ def _assert_full_s22_posture(services: dict[str, Any]) -> None:
         assert isinstance(retries, int) and not isinstance(retries, bool) and retries > 0, name
         command = _unescape_dollars(" ".join(test))
         if name == "app":
+            # Combined web readiness + default queue worker heartbeat (ADR 0050).
             assert "api/v1/health/ready" in command
-        elif name == "db":
-            assert "pg_isready" in command
-        elif name == "worker":
             assert "worker_heartbeat" in command
             assert "--queue default" in command
+        elif name == "db":
+            assert "pg_isready" in command
         elif name == "importer":
             assert "worker_heartbeat" in command
             assert "--queue imports" in command
@@ -267,24 +270,20 @@ def _assert_full_s22_posture(services: dict[str, Any]) -> None:
 
     targets = {name: set(_volume_targets(service)) for name, service in services.items()}
     assert "/data" in targets["app"]
-    assert "/data" in targets["worker"]
     assert "/data" not in targets["importer"]
     assert "/var/lib/postgresql/data" in targets["db"]
 
-    worker_command = services["worker"].get("command")
-    assert isinstance(worker_command, list)
-    assert worker_command[0:3] == ["python", "manage.py", "worker"]
-    assert worker_command[worker_command.index("--queue") + 1] == "default"
-    assert "--name" in worker_command
+    # app uses the image default CMD (python runner.py: web + default worker).
+    assert services["app"].get("command") is None
     imports_command = services["importer"].get("command")
     assert isinstance(imports_command, list)
     assert imports_command[0:3] == ["python", "manage.py", "worker"]
     assert imports_command[imports_command.index("--queue") + 1] == "imports"
-    assert "celery" not in " ".join(worker_command + imports_command).lower()
+    assert "celery" not in " ".join(imports_command).lower()
 
     # S23 (ADR 0029): production processes use the image ENTRYPOINT rather than
     # a Compose entrypoint override.
-    for name in ("app", "worker", "importer"):
+    for name in APP_SERVICES:
         assert services[name].get("entrypoint") is None, name
 
 
@@ -308,19 +307,29 @@ def test_s22_compose_no_published_ports_and_hardened() -> None:
     assert importer.get("read_only") is True
     assert "no-new-privileges:true" in importer.get("security_opt", [])
     assert importer.get("user") == "10001:10001"
-    worker_command = services["worker"].get("command", [])
-    assert worker_command[:3] == ["python", "manage.py", "worker"]
-    assert worker_command[worker_command.index("--queue") + 1] == "default"
-    assert services["worker"].get("networks") == ["private"]
+    # Phase 7 GO/GO (ADR 0050): no separate worker service; app runs the
+    # fail-together web + default worker runner (image CMD).
+    assert "worker" not in services
+    assert "frontend" not in services
+    assert services["app"].get("command") is None
     # ADR 0042: no bundled ClamAV service/profile/volume is shipped.
     assert "clamav" not in services
     assert "scan" not in str(compose.get("profiles") or "")
     app_env = services["app"]["environment"]
     assert app_env.get("SCAN_BACKEND") == "${SCAN_BACKEND:-none}"
     assert app_env.get("CLAMAV_HOST") == "${CLAMAV_HOST:-}"
+    # S40: app never receives the importer secret; importer never receives the
+    # main app signing key from the shared anchor.
+    assert "IMPORTER_SECRET_KEY" not in app_env
+    assert "IMPORTER_SECRET_KEY_FILE" not in app_env
+    importer_env = services["importer"]["environment"]
+    assert importer_env.get("DJANGO_SECRET_KEY", "") == ""
+    assert importer_env.get("DJANGO_SECRET_KEY_FILE", "") == ""
+    assert importer_env.get("IMPORTER_SECRET_KEY") == "${IMPORTER_SECRET_KEY:-}"
+    assert importer_env.get("IMPORTER_SECRET_KEY_FILE") == "${IMPORTER_SECRET_KEY_FILE:-}"
     # S22 amendment (ADR 0041 decision 3, Phase 6B ADR 0048): exactly ONE
-    # published port on the app entry point, loopback default; db, worker and
-    # importer publish nothing.
+    # published port on the app entry point, loopback default; db and importer
+    # publish nothing.
     assert services["app"]["ports"] == ["${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000"]
     for name, svc in services.items():
         if name != "app":
@@ -329,12 +338,13 @@ def test_s22_compose_no_published_ports_and_hardened() -> None:
         assert svc.get("network_mode") != "host"
         blob = str(svc)
         assert "/var/run/docker.sock" not in blob
-    for name in ("app", "worker", "importer"):
+    for name in APP_SERVICES:
         svc = services[name]
         assert svc.get("cap_drop") == ["ALL"], name
         assert svc.get("read_only") is True, name
         assert "no-new-privileges:true" in svc.get("security_opt", []), name
         assert svc.get("user"), name
+        assert svc.get("init") is True, name
     _assert_full_s22_posture(services)
     source = (ROOT / "compose.yaml").read_text()
     assert "No bundled ClamAV" in source
@@ -344,12 +354,13 @@ def test_s22_compose_no_published_ports_and_hardened() -> None:
 def test_s22_compose_url_import_env_defaults_and_dev_override() -> None:
     compose = _load("compose.yaml")
     services = compose["services"]
-    for name in ("app", "worker", "importer"):
+    for name in APP_SERVICES:
         env = services[name]["environment"]
         assert env.get("FEATURE_URL_IMPORT") == "${FEATURE_URL_IMPORT:-false}", name
         assert env.get("URL_IMPORT_MAX_BYTES") == "${URL_IMPORT_MAX_BYTES:-2097152}", name
         assert env.get("URL_IMPORT_TIMEOUT_SECONDS") == "${URL_IMPORT_TIMEOUT_SECONDS:-10}", name
         assert env.get("APP_SERVICE_ROLE") == name, name
+        assert env.get("UPLOAD_DECODE_CONCURRENCY") == "${UPLOAD_DECODE_CONCURRENCY:-2}", name
     importer = services["importer"]
     assert importer.get("profiles") == ["imports"]
     assert importer.get("networks") == ["private", "egress"]
@@ -383,6 +394,7 @@ def test_s22_compose_url_import_env_defaults_and_dev_override() -> None:
     assert "/app/.venv" in dev_importer.get("volumes", [])
     assert "/data" not in str(dev_importer.get("volumes", []))
     assert "worker-imports" not in (ROOT / "compose.yaml").read_text()
+    assert "worker" not in services
     # Env examples document the minimal release + bootstrap variables with no
     # literal secrets.
     for example in (".env.example", "deploy/examples/env.production.example"):
@@ -441,9 +453,11 @@ def test_s27_env_examples_allow_compose_healthcheck_and_proxy_hosts() -> None:
     services = compose["services"]
     app_health = " ".join(str(part) for part in services["app"]["healthcheck"]["test"])
     assert "http://localhost:8000/api/v1/health/ready" in app_health
+    assert "worker_heartbeat" in app_health
     compose_source = (ROOT / "compose.yaml").read_text()
     assert "BACKEND_INTERNAL_URL" not in compose_source
     assert "frontend" not in services
+    assert "worker" not in services
 
     def _allowed_hosts(path: str) -> set[str]:
         for line in (ROOT / path).read_text().splitlines():
@@ -473,7 +487,7 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
     assert "frontend" not in base["services"]
     for name, image in EXPECTED_IMAGES.items():
         assert base["services"][name]["image"] == image, name
-    for name in ("app", "worker", "importer"):
+    for name in APP_SERVICES:
         assert ":${APP_VERSION:-v1.0.0-rc2}" in base["services"][name]["image"], name
     app_volume = base["services"]["app"]["volumes"][0]
     assert app_volume["type"] == "bind"
@@ -491,9 +505,10 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
     assert "/postgres/" in gitignore
     # compose.build.yaml holds the build contexts.
     build = _load("compose.build.yaml")
-    for name in ("app", "worker", "importer"):
+    for name in APP_SERVICES:
         assert build["services"][name]["build"] == {"context": ".", "dockerfile": "Dockerfile"}
     assert "frontend" not in build["services"]
+    assert "worker" not in build["services"]
 
     dev = _load("compose.dev.yaml")
     _assert_no_dangerous_container_settings(dev["services"])
@@ -513,10 +528,9 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
     assert set(test_override["services"]) == {
         "db",
         "app",
-        "worker",
         "importer",
     }
-    for name in ("app", "worker", "importer"):
+    for name in APP_SERVICES:
         env = test_override["services"][name]["environment"]
         assert env["APP_ENV"] == "test", f"{name} must not use production settings in test stack"
         assert env["DJANGO_SETTINGS_MODULE"] == "config.settings.test", name
@@ -553,8 +567,8 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
 
     media = _load("deploy/examples/compose.media-bind.example.yaml")
     _assert_no_dangerous_container_settings(media["services"])
-    assert set(media["services"]) == {"app", "worker"}
-    for name in ("app", "worker"):
+    assert set(media["services"]) == {"app"}
+    for name in ("app",):
         service = media["services"][name]
         assert "ports" not in service
         volumes = service["volumes"]
@@ -578,8 +592,15 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
         for name, service in (data.get("services") or {}).items():
             env = service.get("environment") or {}
             for key, value in env.items():
-                if key == "DJANGO_SECRET_KEY" or key.endswith("_PASSWORD"):
-                    assert isinstance(value, str) and "${" in value, (
+                if key in {
+                    "DJANGO_SECRET_KEY",
+                    "DJANGO_SECRET_KEY_FILE",
+                    "IMPORTER_SECRET_KEY",
+                    "IMPORTER_SECRET_KEY_FILE",
+                } or key.endswith("_PASSWORD"):
+                    # Empty string is the explicit S40 "key not supplied to this
+                    # service" override; any non-empty value must interpolate.
+                    assert isinstance(value, str) and (value == "" or "${" in value), (
                         f"{relative}:{name}:{key} must interpolate from env"
                     )
 
@@ -620,7 +641,7 @@ def test_s22_compose_config_when_docker_available() -> None:
         bind = volume.get("bind") or {}
         assert set(bind) <= {"create_host_path"}, (name, bind)
         assert bind.get("create_host_path", False) is False, name
-    for name in ("app", "worker", "importer"):
+    for name in APP_SERVICES:
         env = services[name]["environment"]
         assert env["APP_ENV"] == "production", name
         assert env["APP_SERVICE_ROLE"] == name, name
@@ -637,14 +658,22 @@ def test_s22_compose_config_when_docker_available() -> None:
         assert env["ALLOW_DIRECT_EXPOSURE"] == "false", name
         assert env["ALLOW_INSECURE_HTTP"] == "false", name
         assert env["FRONTEND_DIST_DIR"] == "/app/frontend-dist", name
+        assert env["UPLOAD_DECODE_CONCURRENCY"] == "2", name
         assert "BACKEND_INTERNAL_URL" not in env, name
     app_env = services["app"]["environment"]
     assert app_env["TRUSTED_PROXY_CIDRS"] == ""
     assert app_env["RUN_BOOTSTRAP"] == "true"
-    for name in ("worker", "importer"):
-        assert services[name]["environment"]["RUN_BOOTSTRAP"] == "false", name
+    assert "IMPORTER_SECRET_KEY" not in app_env
+    assert "IMPORTER_SECRET_KEY_FILE" not in app_env
+    importer_env = services["importer"]["environment"]
+    assert importer_env["RUN_BOOTSTRAP"] == "false"
+    assert importer_env.get("DJANGO_SECRET_KEY", "") == ""
+    assert importer_env.get("DJANGO_SECRET_KEY_FILE", "") == ""
+    assert importer_env.get("IMPORTER_SECRET_KEY", "") == ""
+    assert importer_env.get("IMPORTER_SECRET_KEY_FILE", "") == ""
     assert "clamav" not in services
     assert "frontend" not in services
+    assert "worker" not in services
     assert services["db"]["environment"]["POSTGRES_USER"] == "app"
     assert services["db"]["environment"]["POSTGRES_DB"] == "app"
 
@@ -679,13 +708,13 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
             assert ports[0].get("host_ip") == "127.0.0.1"
         else:
             assert not ports, f"{name} publishes ports in test stack"
-    for name in ("app", "worker", "importer"):
+    for name in APP_SERVICES:
         env = test_only["services"][name]["environment"]
         assert env["APP_ENV"] == "test", name
         assert env["DJANGO_SETTINGS_MODULE"] == "config.settings.test", name
         assert env["SCAN_BACKEND"] == "eicar_stub", name
     # Test override replaces host binds with named volumes.
-    for name in ("app", "worker"):
+    for name in ("app",):
         volume = test_only["services"][name]["volumes"][0]
         assert volume.get("type") == "volume", name
 
@@ -705,7 +734,7 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
     assert app_env["PUBLIC_APP_URL"] == "http://localhost:3000"
     assert app_env["TRUSTED_PROXY_CIDRS"] == ""
     assert "BACKEND_INTERNAL_URL" not in app_env
-    for name in ("app", "worker", "importer"):
+    for name in APP_SERVICES:
         env = e2e["services"][name]["environment"]
         assert env["APP_ENV"] == "test", name
         assert env["DJANGO_SETTINGS_MODULE"] == "config.settings.test", name
@@ -739,7 +768,7 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
     media = _render_compose("compose.yaml", "deploy/examples/compose.media-bind.example.yaml")
     _assert_no_dangerous_container_settings(media["services"])
     _assert_single_web_port(media["services"])
-    for name in ("app", "worker"):
+    for name in ("app",):
         volumes = media["services"][name].get("volumes") or []
         assert len(volumes) == 1, name
         volume = volumes[0]

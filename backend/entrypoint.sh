@@ -1,19 +1,19 @@
 #!/bin/sh
 # Production fail-closed startup gate (S23, ADR 0029) plus first-boot
-# bootstrap/secret ordering (ADR 0041 decision 8, ADR 0044).
+# bootstrap/secret ordering (ADR 0041 decision 8, ADR 0044, ADR 0050).
 #
 # Production semantics apply when APP_ENV=production OR production settings are
 # selected, so an unset/other APP_ENV cannot bypass the gate. Development, test
 # and e2e keep their existing startup path.
 #
-# First-boot sequence for backend/app when RUN_BOOTSTRAP=true (workers, beat
-# and importer never bootstrap; they wait on the backend healthcheck/db and
-# still run their own production checks):
+# First-boot sequence for backend/app when RUN_BOOTSTRAP=true (the combined
+# web+worker app runner starts both children only after this single sequence;
+# the optional importer never bootstraps and still runs its own checks):
 #   1. preflight resolves/generates the secret key and creates /data layout +
 #      media marker BEFORE any settings/production check is evaluated;
 #   2. manage.py bootstrap (dirs, lock, migrations, bootstrap admin);
 #   3. manage.py check --tag production --fail-level ERROR;
-#   4. exec the service command.
+#   4. exec the service command (app: python runner.py).
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)

@@ -142,9 +142,10 @@ Environment contract (from the script header):
     required for URL parsing, manifest and checksum helpers, but no host backend virtualenv
     or PostgreSQL client is required.
 - `COMPOSE_CMD` — compose command (default `docker compose`); `COMPOSE_DB_SERVICE` —
-  database service (default `db`); `COMPOSE_BACKEND_SERVICE` — backend service used for
-  manage.py in compose mode (default `backend`). Service names are validated against a
-  safe compose-service pattern and invalid values fail with an error.
+  database service (default `db`); `COMPOSE_BACKEND_SERVICE` — app service used for
+  manage.py in compose mode (default `app`; legacy `backend` is accepted and mapped to
+  `app`). Service names are validated against a safe compose-service pattern and invalid
+  values fail with an error.
 - `PG_DUMP_CMD`, `MANAGE_CMD`, `PYTHON_BIN` — command overrides. `MANAGE_CMD`, when set,
   always takes precedence over both modes and runs on the host (it needs a host Python
   with Django and the manage.py environment). `PYTHON_BIN` defaults to
@@ -152,10 +153,10 @@ Environment contract (from the script header):
   explicitly sets it to `backend/.venv/bin/python`.
 - `MEDIA_DIR` (optional) or `MEDIA_ROOT` fallback — host media directory to manifest and
   optionally archive. `BACKUP_DIR` must not be inside the media directory. In compose mode
-  `MEDIA_DIR` is mounted read-only for `verify_media`; when unset the backend service's own
+  `MEDIA_DIR` is mounted read-only for `verify_media`; when unset the app service's own
   `MEDIA_ROOT` (`/data/media` volume) is used.
 - `APP_ENV`, `DJANGO_SETTINGS_MODULE`, etc. are required by `manage.py` in local mode;
-  compose mode uses the backend service environment instead.
+  compose mode uses the app service environment instead.
 
 Make entry point:
 
@@ -183,20 +184,23 @@ scripts/backup.sh
 ```
 
 Compose example (run from the deployment directory with `.env` present; database commands
-execute inside the `db` service and `manage.py` runs through the `backend` service with its
-own environment, so no host PostgreSQL client or backend virtualenv is required; host
-Python 3 stdlib is still needed for manifest/checksum helpers):
+execute inside the `db` service and `manage.py` runs through the `app` service with its own
+environment, so no host PostgreSQL client or backend virtualenv is required; host Python 3
+stdlib is still needed for manifest/checksum helpers):
 
 ```sh
 DB_MODE=compose \
 COMPOSE_CMD='docker compose -f compose.yaml' \
 COMPOSE_DB_SERVICE=db \
-COMPOSE_BACKEND_SERVICE=backend \
+COMPOSE_BACKEND_SERVICE=app \
 DATABASE_URL='postgres://app:<placeholder-password>@db:5432/app' \
 MEDIA_DIR='<host-media-dir-or-bind-mount>' \
 BACKUP_DIR='<backup-dir>' \
 scripts/backup.sh
 ```
+
+The legacy service alias `COMPOSE_BACKEND_SERVICE=backend` is still accepted and mapped
+to `app`.
 
 The script prints a reminder that media byte archives, offsite copies, retention and
 periodic restore tests are operator responsibilities. It never deletes old backups.
@@ -241,7 +245,8 @@ Environment contract:
 - `DATABASE_URL` or `PGHOST`/`PGPORT`/`PGUSER`/`PGPASSWORD`/`PGDATABASE` for the source
   connection/catalog lookup; target database name is always taken from `--target-db`.
 - `DB_MODE=local|compose`, `COMPOSE_CMD`, `COMPOSE_DB_SERVICE`, `COMPOSE_BACKEND_SERVICE`
-  (default `backend`; validated), `PSQL_CMD`, `PG_RESTORE_CMD`, `MANAGE_CMD` (host override;
+  (default `app`; legacy `backend` accepted and mapped to `app`; validated), `PSQL_CMD`,
+  `PG_RESTORE_CMD`, `MANAGE_CMD` (host override;
   takes precedence over both modes), `PYTHON_BIN` (defaults to
   `backend/.venv/bin/python` when executable, else `python3`).
 - `RESTORE_CONFIRM_FORCE=YES` — environment alternative to `--confirm-force` for `--force`.
@@ -310,15 +315,15 @@ Safety:
 
 Environment: `SCRATCH_DB` (optional; otherwise generated), `BACKUP_DIR` (default
 `./backups`), `DATABASE_URL` or `PG*` source connection, `DB_MODE`, `COMPOSE_CMD`,
-`COMPOSE_DB_SERVICE`, `COMPOSE_BACKEND_SERVICE` (default `backend`),
-`PSQL_CMD`, `PG_RESTORE_CMD`, `MANAGE_CMD` (host override; precedence), `PYTHON_BIN`
-(defaults to `backend/.venv/bin/python` when present, else `python3`),
-`RESTORE_TEST_SEED_IF_MISSING=1` (alternative to `--seed-if-missing`). In local mode set
-`APP_ENV`, `DJANGO_SETTINGS_MODULE` and other `manage.py` settings; in compose mode
-`manage.py` runs through `COMPOSE_BACKEND_SERVICE` using the backend service environment.
-Host Python 3 (stdlib) is still required for manifest/checksum helpers. Also set
-`MEDIA_ROOT` (or configure the backend service's own media volume) when `--seed-if-missing`
-invokes `backup.sh`.
+`COMPOSE_DB_SERVICE`, `COMPOSE_BACKEND_SERVICE` (default `app`; legacy `backend` accepted
+and mapped to `app`), `PSQL_CMD`, `PG_RESTORE_CMD`, `MANAGE_CMD` (host override;
+precedence), `PYTHON_BIN` (defaults to `backend/.venv/bin/python` when present, else
+`python3`), `RESTORE_TEST_SEED_IF_MISSING=1` (alternative to `--seed-if-missing`). In
+local mode set `APP_ENV`, `DJANGO_SETTINGS_MODULE` and other `manage.py` settings; in
+compose mode `manage.py` runs through `COMPOSE_BACKEND_SERVICE` using the app service
+environment. Host Python 3 (stdlib) is still required for manifest/checksum helpers. Also
+set `MEDIA_ROOT` (or configure the app service's own media volume) when
+`--seed-if-missing` invokes `backup.sh`.
 
 `--seed-if-missing` is for development/test environments only: when no backup dump exists
 it runs `manage.py seed_demo` (which itself refuses outside development/test), then

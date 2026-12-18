@@ -1,6 +1,6 @@
 # Architecture
 
-> Current status: v1.0.0-rc2 release-candidate work plus Consolidation Phases 2–6 (ADRs 0043–0049, 2026-12-18; Phase 5 GO replaced Celery/Redis/beat with Procrastinate + atomic DatabaseCache; Phase 6 GO moved the exported Next.js static frontend into the single Django `app` origin and removed the Node proxy/runtime). The runtime and layering rules from plan §§3.1–3.3 are implemented; the diagram and layer list below reflect Phases 0–14 plus the Phase 15 hardening state, trusted-proxy model, Phase 5 PostgreSQL-only runtime and Phase 6 single-origin static export. Full plan: [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md). Deployment architecture and hardening are documented in [`DEPLOYMENT.md`](DEPLOYMENT.md); network trust/exposure in [`NETWORKING.md`](NETWORKING.md); extension patterns are in [`EXTENDING.md`](EXTENDING.md).
+> Current status: v1.0.0-rc2 release-candidate work plus Consolidation Phases 2–7 (ADRs 0043–0050, 2026-12-18; Phase 5 GO replaced Celery/Redis/beat with Procrastinate + atomic DatabaseCache; Phase 6 GO moved the exported Next.js static frontend into the single Django `app` origin and removed the Node proxy/runtime; Phase 7 GO/GO merges the `default` worker into the non-root fail-together `app` runner and isolates the optional `importer` with a separate secret). The runtime and layering rules from plan §§3.1–3.3 are implemented; the diagram and layer list below reflect Phases 0–14 plus the Phase 15 hardening state, trusted-proxy model, Phase 5 PostgreSQL-only runtime, Phase 6 single-origin static export and Phase 7 combined runtime. Full plan: [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md). Deployment architecture and hardening are documented in [`DEPLOYMENT.md`](DEPLOYMENT.md); network trust/exposure in [`NETWORKING.md`](NETWORKING.md); extension patterns are in [`EXTENDING.md`](EXTENDING.md).
 
 ## 3.1 Runtime components
 
@@ -11,19 +11,20 @@ Browser ──HTTPS──> [operator's reverse proxy or direct edge]
                     app (Django + gunicorn :8000)
                     ├─ REST API /api/v1/*
                     ├─ exported Next.js static SPA (HTML/RSC/static via WhiteNoise)
-                    ├─ Procrastinate queue schema
-                    └─ DatabaseCache (renovation_cache)
+                    ├─ Procrastinate queue schema + DatabaseCache (renovation_cache)
+                    ├─ runner child: Procrastinate `default` worker (concurrency 2)
+                    └─ runner fail-together: if web or worker exits, sibling stops and container restarts
                           │
                           ├──> db (PostgreSQL)
                           │
-                    worker (Procrastinate worker, queue `default`) ──> external clamd (optional; no bundled service)
-                    importer (Procrastinate worker, queue `imports`; optional profile `imports`)
+                    importer (Procrastinate worker, queue `imports`; optional profile `imports`; separate secret)
                                     ──> non-internal `egress` network
+                    app's default worker ──> external clamd (optional; no bundled service)
 
-Private media volume: mounted into app and worker only.
+Private media volume: mounted into app only; app/importer run as non-root 10001:10001 with read-only rootfs.
 ```
 
-Only `app` owns the single published port (`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`) and may join an external proxy network (Traefik overlay). `worker` and `db` stay on the private (internal) Compose network. `importer` (Compose profile `imports`, queue `imports`, optional URL import per ADR 0027) is the sole service that also joins the non-internal `egress` network; it is off unless the profile is started, has no media volume and no published ports, and the default `worker` consumes only the `default` queue so it never consumes `imports` tasks. Redis and Celery beat are removed on Phase 5 GO (ADR 0046); periodic schedules are registered with Procrastinate and run through the worker. Phase 6 GO (ADR 0048/0049) removed the Node `frontend` service/image, the Next.js proxy/route handlers and all Node runtime from the app image; the static frontend is exported at image build time.
+Only `app` owns the single published port (`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`) and may join an external proxy network (Traefik overlay). `db` stays on the private (internal) Compose network. `app` runs `backend/runner.py` as a non-root fail-together supervisor for Gunicorn web + the Procrastinate `default` worker (`init: true`, `stop_grace_period: 60s`); it has no root supervisor. `importer` (Compose profile `imports`, queue `imports`, optional URL import per ADR 0027) is the sole other service, joins the non-internal `egress` network, has no media volume or published ports, requires its own `IMPORTER_SECRET_KEY[_FILE]`, and consumes only `imports` tasks (its role clears the periodic deferrer). Redis, Celery beat, the Node `frontend` and the separate `worker` services are removed on Phase 5/6/7 GO (ADR 0046/0048/0049/0050). Periodic schedules are registered with Procrastinate and run through the app runner's worker child.
 
 ## 3.2 Single-origin request flow
 
@@ -32,8 +33,8 @@ The browser talks only to the app origin. Django serves both the exported Next.j
 - **Static build pipeline (`frontend/`):** `next build` exports static HTML with `output: "export"` and `trailingSlash: true`; server `layout.tsx` files provide `generateStaticParams` placeholders `_` for every dynamic segment. `scripts/generate-routes.mjs` emits `routes.json` from the shared `frontend/src/lib/route-table.json` and validates exported templates; `scripts/inject-nonce-placeholder.mjs` tags every `<script>` and `<link rel="preload" as="script">` with `__CSP_NONCE__` and fails if a script cannot be tagged; `scripts/prepare-dist.mjs` separates `static/`, `templates/`, `rsc/` and `routes.json` into `frontend/.dist/` and fails if an HTML template lacks the placeholder.
 - **Serving rules:** `apps/core/spa.py` serves only known `routes.json` shapes, maps Next RSC payload requests (including real filenames containing `$d$id`/`$d$reqId`) through the route table to the placeholder directory, returns 404 for unknown paths, and never falls back to the SPA shell for `/api/`, `/healthz`, `/api/v1/health/*` or `/media/`. Non-GET/HEAD requests get a 405 envelope. WhiteNoise serves `/_next/static/*` with immutable caching; HTML is `Cache-Control: no-store`.
 - **CSP and headers:** every HTML response substitutes a fresh per-response nonce into the placeholder and sends `script-src 'self' 'nonce-…' 'strict-dynamic'` (no `unsafe-inline` in script-src), `Permissions-Policy: camera=(self)`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin` and HSTS when enabled. An exported script or script-preload link without the placeholder fails the build/tests (S37).
-- **Request hardening (S20/S38):** `PathSafetyMiddleware` rejects encoded traversal, backslash and double-slash paths (404); `RequestBodyLimitMiddleware` rejects Content-Length above `MAX_REQUEST_BODY_BYTES` with a 413 `payload_too_large` envelope before parsing; `DATA_UPLOAD_MAX_MEMORY_SIZE` matches the cap and `RequestDataTooBig` maps to the same envelope. Gunicorn (`backend/gunicorn.conf.py`) runs `gthread`, 2 workers × 4 threads, 120 s timeout, 30 s graceful timeout, 5 s keepalive, request line/field/size limits and `worker_tmp_dir=/dev/shm`; `GUNICORN_WORKERS`/`GUNICORN_THREADS` are validated overrides. Worker/importer retain the PostgreSQL `DB_STATEMENT_TIMEOUT_MS`; URL-import fetch deadlines stay in `safe_http.py`. Reverse-proxy body/timeout limits must be configured above these app values.
-- **Health:** `/api/v1/health/live` and `/healthz` report liveness (same JSON payload); `/api/v1/health/ready` checks DB, pending migrations and the production media marker; `/health/ready` is deliberately absent.
+- **Request hardening (S20/S38):** `PathSafetyMiddleware` rejects encoded traversal, backslash and double-slash paths (404); `RequestBodyLimitMiddleware` rejects Content-Length above `MAX_REQUEST_BODY_BYTES` with a 413 `payload_too_large` envelope before parsing; `DATA_UPLOAD_MAX_MEMORY_SIZE` matches the cap and `RequestDataTooBig` maps to the same envelope. Gunicorn (`backend/gunicorn.conf.py`) runs `gthread`, 2 workers × 4 threads, 120 s timeout, 30 s graceful timeout, 5 s keepalive, request line/field/size limits and `worker_tmp_dir=/dev/shm`; `GUNICORN_WORKERS`/`GUNICORN_THREADS` are validated overrides. The app runner and importer retain the PostgreSQL `DB_STATEMENT_TIMEOUT_MS`; URL-import fetch deadlines stay in `safe_http.py`. Reverse-proxy body/timeout limits must be configured above these app values.
+- **Health:** `/api/v1/health/live` and `/healthz` report liveness (same JSON payload); `/api/v1/health/ready` checks DB, pending migrations and the production media marker; `/health/ready` is deliberately absent. The app Compose healthcheck combines readiness with `worker_heartbeat --queue default --max-age 900`; the importer checks `--queue imports`.
 - **Trust:** `apps.core.trusted_proxy.TrustedProxyMiddleware` is first in `MIDDLEWARE`: it trusts forwarded headers only from peers in `TRUSTED_PROXY_CIDRS` (default empty = trust none), resolves `request.client_ip`, and deletes unused forwarded headers. `ALLOW_DIRECT_EXPOSURE=true` forces trust-nothing mode; `core.E013` rejects non-loopback `APP_BIND` without it. `CSRF_TRUSTED_ORIGINS` includes the `PUBLIC_APP_URL` origin; `SECURE_PROXY_SSL_HEADER` applies only behind a pinned trusted proxy; `ALLOWED_HOSTS` contains the public host and `app`.
 - **Throttles:** DRF default/scoped throttles (`apps/core/throttling.py`) and account IP throttles use `request.client_ip`; `NUM_PROXIES`/`TRUSTED_PROXY_COUNT` are gone. See [`NETWORKING.md`](NETWORKING.md).
 - **Dev/e2e:** `make up` builds `frontend/.dist` first and Django serves it on `http://localhost:3000`; Playwright e2e runs single-origin against the same served build on `http://localhost:3000`.
@@ -217,3 +218,33 @@ Rules:
 - **Tooling:** release/security/prod-boot/backup scripts operate on the single
   `APP_IMAGE`/`app` service (legacy `backend` backup alias maps to `app`).
   Generated `.dist`/`out` directories are excluded from lint/security scans.
+
+## Consolidation Phase 7 architecture notes (ADR 0050)
+
+- **Topology:** GO/GO row selected (`db`, combined `app`, optional profile-gated
+  `importer`; one app image). `worker` is no longer a Compose service.
+- **Runner (S39):** root `Dockerfile` copies `backend/runner.py` and its default `CMD` is
+  `python runner.py`. The runner is a non-root (uid/gid `10001:10001`) parent that starts
+  Gunicorn (`--config /app/gunicorn.conf.py config.wsgi:application`) and
+  `python manage.py worker --queue default --concurrency 2 --name worker`. Compose adds
+  Docker `init: true` and `stop_grace_period: 60s`; the runner waits up to 55 s internally
+  before SIGKILL. SIGTERM/SIGINT are forwarded and waited; a requested shutdown exits 0
+  only if both children stop within grace (1 on escalation), and any unexpected child
+  exit terminates the sibling, escalates to SIGKILL after grace and exits non-zero so
+  Compose restarts the app container. The entrypoint runs
+  preflight/bootstrap/migrations/production checks once before both children start.
+- **Importer (S40):** reuses the same image, runs only `worker --queue imports` (profile
+  `imports`, off by default), has no `/data` volume or ports, joins `private` + non-internal
+  `egress`, and derives its `SECRET_KEY` solely from `IMPORTER_SECRET_KEY[_FILE]` for the
+  importer role. `core.E002` rejects a missing/weak importer key; the main key is never
+  reused. Profile-off Compose rendering uses optional interpolation and needs no key.
+- **Resources:** `app` uses `mem_limit: 1g` (`db`/`importer` 512m), `cpus: 1.0`, and
+  `UPLOAD_DECODE_CONCURRENCY=2` cap; app healthcheck combines canonical readiness with the
+  default-queue durable heartbeat. Compatibility alias `COMPOSE_BACKEND_SERVICE=backend`
+  maps to `app` in backup/restore/prod-boot tooling.
+- **Register/tests:** S39/S40 rows added to the canonical register and `docs/SECURITY.md`
+  mirror; `EXPECTED_IDS` is S01–S40 + S42–S45 (S41 reserved); `test_s39_*` unit,
+  integration (real signals), Compose/Dockerfile static assertions and `test_s40_*`
+  profile-off/secret/isolation tests cover the phase; `scripts/prod_boot.sh` adds runtime
+  `docker inspect` hardening (non-root/read-only/cap-drop/init/single loopback port) and
+  kills the default worker child to verify fail-together restart.

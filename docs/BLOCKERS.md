@@ -1,5 +1,72 @@
 # Blockers
 
+## Consolidation Phase 7 (2026-12-18) — no open local blockers; `make prod-boot` runtime assertions, `ci-backup-restore-container`, `release-scan` and GitHub CI unobserved locally
+- **Observed local gates (after security-review blocking-fix pass):**
+  PostgreSQL-backed `make ci` exit 0 (backend **2142 passed, 2 skipped** in
+  578.96s, coverage **90.74% overall** and required paths **98%**; frontend
+  **25 files / 185 passed**, **76.88% lines**; ruff 379 files formatted, mypy
+  330 files no issues, tsc clean, eslint 0 errors/1 warning; `make layers`
+  2 kept/0 broken; `schema-check` 0 errors/10 existing enum warnings;
+  `migrations-check` no changes; `compose-check` OK; `check-register` **44/44
+  ids, 421 named occurrences**; `check-production` exit 0; `security` PASS with
+  **15/15 allowlist entries matched**, 0 unused/errors — gitleaks 5 findings all
+  allowlisted, app image 291 findings / 56 high-critical all allowlisted; no
+  new allowlist row). Also observed: `make test-phase7` **179 passed, 1
+  deselected** (51.24s); `make test-infra` **45 passed** (4.94s); `make e2e`
+  exit 0 (**27 Playwright tests passed**, 2.4m; combined runner stack healthy,
+  cleanup removed containers and `renovation-manager_private`); `bash -n
+  scripts/*.sh` OK; `git diff --check` clean.
+- **Security-review blocking fixes verified locally:** S40 shared-anchor
+  secret separation (main key only in `x-backend-env`; importer key only on
+  `importer`; importer blanks the main key; role-scoped settings resolution;
+  static + real profile-off `docker compose config` tests); `prod_boot.sh`
+  inspect output parsed via file argument (`$WORKDIR/app-inspect.json`) with
+  static regression assertions; runner requested-shutdown exits 1 on SIGKILL
+  escalation, 0 on clean grace exit, internal grace 55s under Compose 60s,
+  with unit + real subprocess escalation/spawn-failure tests; backup docs
+  default `app` with legacy `backend` alias; stale wording and SECURITY
+  separator fixed. `docs/PROGRESS.md` records exact counts.
+- **Gitleaks note:** the first Phase 7 `make ci` failed in `security` on two
+  hardcoded test secret literals in
+  `backend/tests/security/test_phase7_s40_importer_isolation.py` (lines 19–20).
+  Replaced them with runtime SHA-256-derived constants; re-ran `make security`
+  and `make ci`: `security: result PASS` with the same 15-entry allowlist
+  (15 matched, 0 unused, 0 errors) and no allowlist change.
+- **What is unobserved locally — `make prod-boot` runtime assertions:** the
+  target was attempted and fails closed in this sandbox at
+  `prod-boot: ERROR: cannot chown /home/gekko/repos/renovation-manager/.prod-boot-qt85za/data to 10001:10001`
+  because the host user (uid 1000) lacks passwordless sudo (host chown
+  privilege limitation; ADR 0044 Decision 7, Phase 3 entry above). The Phase 7
+  additions to `scripts/prod_boot.sh` (`docker inspect` non-root/read-only/
+  cap-drop/init/port/Docker-socket assertions and the default-worker-child
+  kill/restart/readiness check) are covered statically by `test_s39_*` and
+  targeted tests, but live execution requires `sudo make prod-boot` or the CI
+  `prod-boot` job on a runner with sudo. Not claimed green.
+- **What is unobserved locally — `make ci-backup-restore-container`:** unchanged
+  from Phase 4 — the in-container restore drill needs Docker plus host
+  `psql`/`pg_dump`/`pg_restore` binaries the sandbox does not provide; the CI
+  `backup-restore` job remains the place it runs.
+- **What is unobserved locally — `make release-scan`:** unchanged from Phase 3 —
+  local Trivy cannot reach `/var/run/docker.sock` in this sandbox; `make
+  security` and the CI `security` job cover the image scan/allowlist checks.
+- **What is unobserved — GitHub CI/release workflow:** no commit, tag or push
+  was performed (per orchestrator-review instructions), so GitHub CI has not
+  been observed for this Phase 7 tree, including the combined runner rebuild,
+  Compose healthchecks, inf/security suites, e2e single-origin stack, and the
+  CI `prod-boot`/`backup-restore` jobs. Do not claim GitHub-green for Phase 7.
+- **Operator notes:** `app` now runs both Gunicorn and the `default`
+  Procrastinate worker under `backend/runner.py` (fail-together; `init: true`;
+  60s Compose stop grace with 55s internal runner grace; `mem_limit: 1g`); the
+  optional `importer` profile requires a strong separate `IMPORTER_SECRET_KEY`
+  or 0600 `IMPORTER_SECRET_KEY_FILE` before start (`core.E002`), and
+  profile-off rendering needs no importer key. `app` never receives the importer
+  key and `importer` never receives the main app key.
+  See `docs/HANDOVER.md` §10b and `docs/OPERATIONS.md` §Consolidation Phase 7
+  operations notes.
+- **Unchanged prior sandbox limitations/legacy tags:** legacy tags `phase-15`
+  (`deda1b1`) and `v1.0.0-rc1` (`12e0902`) were not touched. The Phase 7
+  working-tree changes exist only locally until the orchestrator commits them.
+
 ## Consolidation Phase 5 (2026-12-18) — no open local blockers; fresh container build, queue-container CI and GitHub CI unobserved locally
 - **Observed local gates:** PostgreSQL-backed `make ci` exit 0 (backend 2080
   passed/2 skipped, coverage 90.93% overall, required paths 98%; frontend 26

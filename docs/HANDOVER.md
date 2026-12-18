@@ -70,7 +70,7 @@ Operator checklist:
   `deploy/examples/compose.media-bind.example.yaml` alongside the base file. The example
   has `create_host_path: false` and fails closed if the directory is absent.
 - [ ] Confirm host firewall/Docker forwarding exposes only the reverse proxy TLS port(s)
-  and never database, app, worker, importer or scanner ports. Complete the network
+  and never database, app, importer or scanner ports. Complete the network
   isolation checklist in [`DEPLOYMENT.md`](DEPLOYMENT.md) §8, including a test that
   containers cannot reach LAN/NAS administration interfaces and that only `app` is
   attached to the proxy network.
@@ -121,7 +121,7 @@ entrypoint override until the marker exists (see [`DEPLOYMENT.md`](DEPLOYMENT.md
 - [ ] Confirm `docker compose config` shows exactly one `ports:` entry, on `app`, and
   that it matches the approved port `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`
   (the loopback default, or an explicit `APP_BIND` only with
-  `ALLOW_DIRECT_EXPOSURE=true`; see `DEPLOYMENT.md`); `db`, `worker` and `importer`
+  `ALLOW_DIRECT_EXPOSURE=true`; see `DEPLOYMENT.md`); `db` and `importer`
   publish no ports. Confirm all healthchecks become healthy (`docker compose ps`) and
   `/api/v1/health/live`, `/api/v1/health/ready`, `/healthz` respond via internal
   exec/proxy checks.
@@ -134,7 +134,7 @@ entrypoint override until the marker exists (see [`DEPLOYMENT.md`](DEPLOYMENT.md
 
 Production defaults to explicit `SCAN_BACKEND=none` (ADR 0042): mandatory image-only detection, pixel/size limits and sandboxed decode/re-encode still run, and the production startup check logs one INFO line (`SCAN_BACKEND=none`; `backend/config/checks.py`). No bundled `clamav` service/profile/volume is shipped. Operators who need malware scanning may configure an external daemon:
 
-- [ ] Optionally deploy an external ClamAV/clamd reachable from the backend/worker private network.
+- [ ] Optionally deploy an external ClamAV/clamd reachable from the app/importer private network.
 - [ ] Set `SCAN_BACKEND=clamav` and an explicit non-default `CLAMAV_HOST` (and `CLAMAV_PORT` if not 3310). Startup `core.E011` rejects `clamav` with an empty/default host; `eicar_stub`/unknown values are rejected in production.
 - [ ] Upload/scan a clean test image and a test EICAR file; confirm the clean file reaches `ready` and the EICAR file is rejected with its bytes removed. Fail-closed scanning retries an unreachable scanner with backoff and rejects the asset as `scan_unavailable` once retries are exhausted (it is never served unscanned or silently downgraded to `none`); the hourly stale-pending task rejects assets stuck over 24 hours as `stale_pending`.
 - [ ] Observe the optional GitHub CI `clamav-integration` job (pinned `clamav/clamav:1.4.7`, `REQUIRE_CLAMAV=1`); it is not required for default production. Production deployment scanner verification remains an operator step; do not claim verification you did not perform.
@@ -193,7 +193,7 @@ Host prerequisites for the backup/restore scripts:
 - [ ] Forward container stdout JSON logs (structured with `request_id`; secret fields
   redacted) to your log collector with access controls/retention; wire alerts for
   `/api/v1/health/ready` 503 (database/migrations/media marker), `/healthz` failure,
-  unhealthy containers, worker/importer heartbeat failures
+  unhealthy containers, app/importer heartbeat failures
   (`manage.py worker_heartbeat --queue default|imports --max-age 900`), optional
   external-scanner failures, `storage_check` failure/free-space thresholds,
   `verify_media`/`media_audit` anomalies, backup/offsite failures, 429 spikes, repeated
@@ -211,7 +211,8 @@ network isolation and accepting the SSRF-safe client limits (ADR 0027):
 
 - [ ] Review the egress network and worker isolation: `importer` is profile `imports`,
   Procrastinate queue `imports`, joins `private` + non-internal `egress`, has no media
-  volume and no ports; the default `worker` consumes only the `default` queue.
+  volume and no ports; provide its separate `IMPORTER_SECRET_KEY`/0600 `_FILE` and the
+  app worker child consumes only the `default` queue.
 - [ ] Set `FEATURE_URL_IMPORT=true` and explicit `URL_IMPORT_MAX_BYTES` (default
   `2097152`) and `URL_IMPORT_TIMEOUT_SECONDS` (default `10`) if desired; review whether the
   egress network could reach private/LAN addresses (the client itself rejects loopback,
@@ -220,8 +221,8 @@ network isolation and accepting the SSRF-safe client limits (ADR 0027):
 - [ ] Start `importer` under the `imports` profile
   (`docker compose --profile imports up -d importer`) and verify jobs complete as suggestions only: no saved option/offer/price
   fields change without explicit user action (S26), and audit `import.requested` contains no
-  URL/query. To disable, set the flag `false`, stop/remove the worker and restart API
-  processes; API returns 404 and workers fail closed.
+  URL/query. To disable, set the flag `false`, stop/remove `importer` and restart
+  `app`; API returns 404 and workers fail closed.
 
 ## 9. Public exposure and security review (operator only)
 
@@ -265,8 +266,8 @@ network isolation and accepting the SSRF-safe client limits (ADR 0027):
 ## 10a. Phase 5 GO operator notes (Procrastinate + DatabaseCache, ADR 0046)
 
 - [ ] Verify the stack has no Redis/beat container and only the approved web/app port is
-  published. Worker/importer healthchecks must report fresh heartbeats:
-  `docker compose exec -T worker python manage.py worker_heartbeat --queue default --max-age 900`
+  published. The combined app and importer healthchecks must report fresh heartbeats:
+  `docker compose exec -T app python manage.py worker_heartbeat --queue default --max-age 900`
   and `--queue imports` when the imports profile is enabled.
 - [ ] After upgrading a pre-Phase-5 deployment, run `manage.py migrate` (applies the
   Procrastinate schema migrations plus `core/0002` worker heartbeat and `core/0003`
@@ -274,13 +275,39 @@ network isolation and accepting the SSRF-safe client limits (ADR 0027):
   `manage.py createcachetable` is an idempotent repair command. Pending password-reset and
   invitation rows created before Phase 5 lack a `token_nonce` and fail closed — re-issue
   them. Rotating `DJANGO_SECRET_KEY` invalidates pending email-link tokens.
-- [ ] Worker-only `DB_STATEMENT_TIMEOUT_MS` (Compose default `60000`) and
+- [ ] App-worker/importer `DB_STATEMENT_TIMEOUT_MS` (Compose default `60000`) and
   `EMAIL_TIMEOUT` (default `20`) bound task work; failed/aborted/cancelled jobs remain
   in `procrastinate_jobs` for inspection for `TASK_FAILED_JOB_RETENTION_HOURS`
   (default 168 h) and are then removed by the periodic `purge_old_jobs` task
   (ADR 0047); `retry-stalled-jobs` recovers stalled work.
 - [ ] Backups/restores cover the queue and cache tables together with the database; no
   separate Redis persistence/backup step is required.
+
+## 10b. Phase 7 GO/GO operator notes (combined app runner + importer secret, ADR 0050)
+
+- [ ] Confirm the running stack has services `db`, `app` and optional `importer` only
+  (no `worker`, `frontend`, `redis` or `beat`) and only `app` publishes the loopback-default
+  port `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`.
+- [ ] The `app` container runs as non-root `10001:10001`, read-only rootfs, `cap_drop: ALL`,
+  `init: true`, `stop_grace_period: 60s`, and `backend/runner.py` starts Gunicorn + the
+  Procrastinate `default` worker as children. Check container health
+  (`docker compose ps`) and `docker compose exec -T app python manage.py worker_heartbeat
+  --queue default --max-age 900`; app health requires both readiness and the fresh heartbeat.
+  If either child exits, the container restarts (fail-together); do not replace the runner
+  with a root supervisor.
+- [ ] Before starting the optional `imports` profile, provision a strong separate
+  `IMPORTER_SECRET_KEY` or 0600 `IMPORTER_SECRET_KEY_FILE`. Missing/weak values fail
+  production startup `core.E002`; the main `DJANGO_SECRET_KEY` is not reused. Rotate the
+  importer key separately and restart only `importer`; profile-off rendering/startup needs
+  no importer key.
+- [ ] After upgrades or memory-limit changes, run a photo/upload load check while sampling
+  `docker stats --no-stream app db`; app is capped at `1g` / `1.0` CPU with
+  `UPLOAD_DECODE_CONCURRENCY=2`. Record the observed measurement and any limit adjustment in
+  `docs/PROGRESS.md`.
+- [ ] Verify `make prod-boot` (on a host with the documented chown privileges) now includes
+  runtime `docker inspect` hardening assertions and kills the default worker child to confirm
+  fail-together container restart/readiness. `COMPOSE_BACKEND_SERVICE` defaults to `app` and
+  legacy `backend` maps to `app` for backup/restore scripts.
 
 ## 11. Acceptance and validation commands
 
@@ -296,7 +323,7 @@ make e2e                   # Compose test stack + Playwright + axe sweep (needs 
 make security-tools
 CI=1 make security         # requires built images for trivy image scans/SBOMs
 make test-s24              # S24 suite; live PostgreSQL restore test needs PG env
-make check-register        # S01–S31 named-test mapping (31/31; Phase 2 added S27)
+make check-register        # S01–S40 + S42–S45 named-test mapping (S41 reserved for Phase 8)
 make check-production      # production-tagged checks + check --deploy
 make migrations-check
 make schema-check
@@ -423,8 +450,8 @@ in `docs/PROGRESS.md`.
 
 ## Consolidation Phase 6 operator steps (single-origin app, `v1.0.0-rc2`)
 
-- Compose services are now `db`, `app`, `worker` and optional `importer`; the
-  Node `frontend` service/image and proxy are gone. Use `docker compose exec app
+- Compose services are now `db`, `app` and optional `importer`; the
+  Node `frontend` service/image, separate `worker` service and proxy are gone. Use `docker compose exec app
   ...` for `manage.py` commands and read generated bootstrap credentials with
   `docker compose exec app cat /data/secrets/bootstrap/admin-credentials.txt`.
   Host backup scripts default `COMPOSE_BACKEND_SERVICE=app` (legacy `backend`
@@ -446,3 +473,29 @@ in `docs/PROGRESS.md`.
   release; never widen or blanket the allowlist. Run `make prod-boot` (needs
   privilege to chown temp dirs) and the GitHub CI/release jobs before
   announcing a release.
+
+## Consolidation Phase 7 operator steps (combined app runner/importer secret, ADR 0050)
+
+- `compose.yaml` now runs services `db`, `app` (combined web + Procrastinate `default`
+  worker via `backend/runner.py`) and optional profile-gated `importer`; the separate
+  `worker` service is gone. Only `app` publishes the single approved port
+  (`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`).
+- The app container is non-root `10001:10001`, read-only rootfs, `cap_drop: ALL`,
+  `no-new-privileges`, `init: true`, `stop_grace_period: 60s` (runner internal grace
+  55 s), `mem_limit: 1g`, with `UPLOAD_DECODE_CONCURRENCY=2`. If the Gunicorn web or
+  default worker child exits, the
+  runner stops the sibling and the container exits non-zero for automatic restart. Check
+  `docker compose ps` and
+  `docker compose exec -T app python manage.py worker_heartbeat --queue default --max-age 900`.
+- Before starting the `imports` profile, provision a **separate** strong
+  `IMPORTER_SECRET_KEY` or a 0600 `IMPORTER_SECRET_KEY_FILE`. Missing/short/placeholder
+  keys fail production startup (`core.E002`); the main `DJANGO_SECRET_KEY` is not reused.
+  Profile-off rendering/startup does not require the key. Rotate it separately and restart
+  only `importer`.
+- Backup/restore/prod-boot/release tooling defaults `COMPOSE_BACKEND_SERVICE=app`; legacy
+  `backend` maps to `app`. `make prod-boot` now also verifies runtime `docker inspect`
+  hardening (non-root/read-only/cap-drop/init/single loopback port) and kills the worker
+  child to confirm fail-together restart/readiness (requires host chown privileges).
+- After an upgrade or resource-limit change, run a photo-batch/browsing load check and
+  sample `docker stats --no-stream app db`; record the observation and any limit/decode
+  concurrency adjustment in `docs/PROGRESS.md`. Do not expose `db` or `importer` ports.

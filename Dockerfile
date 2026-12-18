@@ -50,6 +50,7 @@ COPY backend/apps ./apps
 COPY backend/manage.py ./
 COPY backend/entrypoint.sh ./entrypoint.sh
 COPY backend/gunicorn.conf.py ./gunicorn.conf.py
+COPY backend/runner.py ./runner.py
 # Static frontend export: static/ (WhiteNoise), templates/ (nonce
 # substitution), rsc/ (client navigation payloads), routes.json manifest.
 COPY --from=frontend-build /frontend/.dist /app/frontend-dist
@@ -70,9 +71,12 @@ USER app
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/live')" || exit 1
-# S23 (ADR 0029) + ADR 0044/0048: production processes fail closed before
-# exec'ing the command; RUN_BOOTSTRAP=true on app runs preflight + bootstrap first.
+# S23 (ADR 0029) + ADR 0044/0048/0050: production processes fail closed before
+# exec'ing the command; RUN_BOOTSTRAP=true on app runs preflight + bootstrap
+# once before the combined web/worker runner starts both children.
 ENTRYPOINT ["/app/entrypoint.sh"]
-# Gunicorn config sets gthread workers/threads, timeouts, request limits and
-# /dev/shm worker tmpdir (S38); GUNICORN_WORKERS/THREADS stay explicit overrides.
-CMD ["gunicorn", "--config", "/app/gunicorn.conf.py", "config.wsgi:application"]
+# Phase 7 (ADR 0050, S39): fail-together non-root runner starts Gunicorn
+# (gunicorn.conf.py: gthread, timeouts, request limits, /dev/shm tmpdir) and the
+# Procrastinate `default` worker as children. The importer service overrides the
+# command with `manage.py worker --queue imports`.
+CMD ["python", "runner.py"]

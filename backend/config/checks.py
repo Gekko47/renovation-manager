@@ -1,7 +1,7 @@
 """Production startup checks (plan §12.3, S23; ADR 0029, ADR 0044).
 
 Registered under the ``production`` system-check tag and executed before any
-production backend/app, worker or importer process starts through
+production service process (app or importer) starts through
 ``backend/entrypoint.sh`` (``manage.py check --tag production --fail-level ERROR``).
 """
 
@@ -58,17 +58,24 @@ def production_checks(app_configs: object = None, **kwargs: object) -> list[Erro
     if getattr(settings, "APP_ENV", "") != "production":
         return []
     errors: list[Error] = []
+    role = str(getattr(settings, "APP_SERVICE_ROLE", "") or "").strip()
     if settings.DEBUG:
         errors.append(Error("DEBUG must be off in production.", id="core.E001"))
-    try:
-        secret = str(getattr(settings, "SECRET_KEY", "") or "")
-    except ImproperlyConfigured:
-        secret = ""
+    # Phase 7 (ADR 0050, S40): the importer uses a separate key; never accept
+    # the main DJANGO_SECRET_KEY as a substitute for a missing importer key.
+    if role == "importer":
+        secret_source = "IMPORTER_SECRET_KEY (env or IMPORTER_SECRET_KEY_FILE)"
+        secret = str(getattr(settings, "IMPORTER_SECRET_KEY", "") or "")
+    else:
+        secret_source = "DJANGO_SECRET_KEY (env or DJANGO_SECRET_KEY_FILE)"
+        try:
+            secret = str(getattr(settings, "SECRET_KEY", "") or "")
+        except ImproperlyConfigured:
+            secret = ""
     if len(secret.strip()) < 50 or _is_placeholder_secret(secret):
         errors.append(
             Error(
-                "DJANGO_SECRET_KEY (env or DJANGO_SECRET_KEY_FILE) missing/short/placeholder "
-                "in production.",
+                f"{secret_source} missing/short/placeholder in production.",
                 id="core.E002",
             )
         )
@@ -143,7 +150,6 @@ def production_checks(app_configs: object = None, **kwargs: object) -> list[Erro
     # Phase 4 media items (S23, ADR 0017 C4) + startup writability (ADR 0029).
     # Only media-using roles mount the media volume; importer is explicitly
     # exempt (and still runs every other production check).
-    role = str(getattr(settings, "APP_SERVICE_ROLE", "") or "").strip()
     if role not in MEDIA_EXEMPT_ROLES:
         media_root_value = str(getattr(settings, "MEDIA_ROOT", "") or "")
         if not media_root_value:

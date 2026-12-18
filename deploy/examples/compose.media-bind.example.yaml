@@ -1,15 +1,10 @@
-# EXAMPLE ONLY — operator maps media to a dedicated host directory (Phase 3A/6B).
-# The app and worker services share /data (local disk only; no SMB/NFS) and
-# run as UID/GID 10001:10001. No ports are published here; the base compose
-# keeps the single approved app port.
+# EXAMPLE ONLY — operator maps media to a dedicated host directory (Phase 3A/6B/7).
+# The combined app service (web + Procrastinate `default` worker, ADR 0050)
+# owns /data (local disk only; no SMB/NFS) and runs as UID/GID 10001:10001.
+# No ports are published here; the base compose keeps the single approved app
+# port.
 services:
   app:
-    volumes:
-      - type: bind
-        source: ${MEDIA_HOST_PATH:?set MEDIA_HOST_PATH}
-        target: /data
-        bind: { create_host_path: false }
-  worker:
     volumes:
       - type: bind
         source: ${MEDIA_HOST_PATH:?set MEDIA_HOST_PATH}

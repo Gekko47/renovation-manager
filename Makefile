@@ -1,4 +1,4 @@
-.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up coverage-backend coverage-backend-paths frontend-build e2e e2e-deps schema schema-check security security-tools build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-queue test-s24 test-phase4 test-phase5 test-phase6 backup restore-test install-pg-client-17 backup-bundle backup-verify backup-status backup-prune restore-bundle maintenance-mode apply-import-retention finalize-pending-assets export-audit ci-backup-restore-container ci preflight doctor prod-boot release-validate release-login release-build release-scan release-push release-sign release-verify release-compose release-upload release-dry-run
+.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up coverage-backend coverage-backend-paths frontend-build e2e e2e-deps schema schema-check security security-tools build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-queue test-s24 test-phase4 test-phase5 test-phase6 test-phase7 backup restore-test install-pg-client-17 backup-bundle backup-verify backup-status backup-prune restore-bundle maintenance-mode apply-import-retention finalize-pending-assets export-audit ci-backup-restore-container ci preflight doctor prod-boot release-validate release-login release-build release-scan release-push release-sign release-verify release-compose release-upload release-dry-run
 
 ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 # Tool resolution (ADR 0008): PATH first (CI provisions uv + Node 24 via setup
@@ -207,6 +207,11 @@ test-phase5:
 # server hardening S38, health aliases).
 test-phase6:
 	cd backend && $(TEST_ENV) $(UV) run pytest -q tests/security/test_phase6_spa.py tests/security/test_phase6_s38_server_hardening.py apps/core/tests/test_health_and_envelope.py
+
+# Phase 7 targeted suites (fail-together runner S39, importer isolation S40,
+# combined health/Compose posture and compatibility aliases).
+test-phase7:
+	cd backend && $(TEST_ENV) $(UV) run pytest -q tests/security/test_phase7_s39_runner.py tests/security/test_phase7_s40_importer_isolation.py tests/security/test_s23_production_startup.py tests/security/test_s34_local_mode_network.py tests/security/test_phase6_s38_server_hardening.py tests/security/test_s24_backup_restore.py tests/infra/test_compose_render.py tests/infra/test_check_register.py apps/core/tests/test_health_and_envelope.py -k 'not real_postgres'
 
 # S24 backup/restore suite; in CI with S24_REAL_POSTGRES_RESTORE=1 this runs
 # the live PostgreSQL backup -> scratch-restore -> verify_restore test too.

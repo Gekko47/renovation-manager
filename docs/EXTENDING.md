@@ -344,3 +344,19 @@ For migrations: `cd backend && uv run python manage.py makemigrations` then
   (Node build stage, Python runtime) and preserve the one published `app` port
   and `worker_tmp_dir=/dev/shm`; update `test_compose_render.py` and
   `test_phase6_s38_server_hardening.py`.
+
+## Consolidation Phase 7 extension points (ADR 0050)
+
+- The combined `app` runner (`backend/runner.py`) owns Gunicorn + the Procrastinate
+  `default` worker. New long-running app child processes must be added inside the
+  runner with the same fail-together/signal/grace contract and covered by `test_s39_*`;
+  do not add a root supervisor or a second default worker service.
+- New background work defaults to queue `default` (handled by the app worker child);
+  only isolated URL-import work may use queue `imports` in the optional `importer`
+  profile, which must keep its separate `IMPORTER_SECRET_KEY[_FILE]`, no media mount,
+  no ports and `private` + `egress` networks. Add `test_s40_*` coverage if you change
+  its Compose posture or secret resolution.
+- Keep `backend/runner.py`, `backend/gunicorn.conf.py` and `backend/entrypoint.sh` copied
+  in the root `Dockerfile`; update `backend/tests/security/test_phase7_s39_runner.py`,
+  `test_phase7_s40_importer_isolation.py`, `test_compose_render.py`, S23/S38/S24 tests
+  and `scripts/prod_boot.sh` runtime inspect/kill-child checks together.

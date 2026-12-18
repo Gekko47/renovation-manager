@@ -38,13 +38,17 @@ interpreted.
 ## Exposure policy
 
 The approved posture is **exactly one published web/app port**
-(`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`), defaulting to loopback. `db`,
-`worker` and `importer` stay unpublished. Never use `network_mode: host`,
+(`${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`), defaulting to loopback. `db`
+and `importer` stay unpublished. Never use `network_mode: host`,
 `privileged: true` or mount the Docker socket. Phase 5 GO (ADR 0046) removed the
 `redis` service and `beat`; the queue/cache are PostgreSQL-only inside the
 private network. Phase 6 GO (ADR 0048/0049) removed the Node `frontend`
 service/proxy; the `app` service serves the API and exported static SPA on the
-single origin.
+single origin. Phase 7 GO/GO (ADR 0050) merged the Procrastinate `default` worker
+into the non-root `app` runner (no separate `worker` service/port); the optional
+`importer` (profile `imports`, off by default) is the only other service and is
+the only one joining the non-internal `egress` network, with no media volume/ports
+and a separate `IMPORTER_SECRET_KEY[_FILE]`.
 
 Phase 2 did **not** publish a port in `compose.yaml`; Phase 3A added the single
 loopback-default port after this trusted-proxy model is in place. The env

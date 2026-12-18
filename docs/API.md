@@ -240,13 +240,14 @@ the existing option create/PATCH.
   consumes the generated bootstrap credentials file. No new project endpoints
   were added.
 - Canonical health paths remain `GET /api/v1/health/live` and
-  `GET /api/v1/health/ready` (Django serves them on the single origin; the app
-  healthcheck uses readiness). Phase 6 GO (ADR 0048/0049) adds `GET /healthz` as
-  a liveness JSON alias identical to `/api/v1/health/live` and deliberately does
-  not add `/health/ready`. Phase 5 GO (ADR 0046): readiness checks DB, pending
-  migrations and the production media marker (no Redis); `/api/v1/health/live`
-  remains process liveness; worker/importer containers expose durable heartbeat
-  healthchecks. No project/API resource shape changed in Phase 6.
+  `GET /api/v1/health/ready` (Django serves them on the single origin). Phase 6
+  GO (ADR 0048/0049) adds `GET /healthz` as a liveness JSON alias identical to
+  `/api/v1/health/live` and deliberately does not add `/health/ready`. Phase 5
+  GO (ADR 0046): readiness checks DB, pending migrations and the production media
+  marker (no Redis); `/api/v1/health/live` remains process liveness. Phase 7 GO
+  (ADR 0050): the combined `app` healthcheck checks readiness **and** the durable
+  `worker_heartbeat --queue default --max-age 900`, and `importer` checks queue
+  `imports`; no project/API resource shape changed in Phase 6/7.
 - Media `RejectReason` adds `processing_failed` (`media/0003`), returned when
   `process_asset` exhausts its 3 scanner-unavailable retries; OpenAPI and
   frontend types/`rejectText` include it. Existing `scan_unavailable` remains for

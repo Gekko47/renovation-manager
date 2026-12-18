@@ -18,13 +18,12 @@ Related: [`DEPLOYMENT.md`](DEPLOYMENT.md), [`BACKUP_AND_RECOVERY.md`](BACKUP_AND
 | `GET /api/v1/health/live` (also slash variant) | Django app :8000 | Process liveness |
 | `GET /api/v1/health/ready` (also slash variant) | Django app :8000 (same origin as the SPA/API) | `200 {"status":"ok"}` only when the PostgreSQL database, pending migrations and (for `APP_ENV=production`) the media marker are available; otherwise `503 {"status":"unavailable"}`. No Redis (Phase 5 GO); no configuration details returned |
 | Compose `healthcheck` on `db` | `pg_isready ...` | PostgreSQL accepting connections (also holds Procrastinate queue + `renovation_cache`) |
-| Compose `healthcheck` on `app` | Python urllib fetch of `/api/v1/health/ready` | Gunicorn process up and ready (API + static SPA on one origin) |
-| Compose `healthcheck` on `worker` | `manage.py worker_heartbeat --queue default --max-age 900` | Durable `core.WorkerHeartbeat` row for queue `default` is fresh |
+| Compose `healthcheck` on `app` | Python urllib fetch of `/api/v1/health/ready` **and** `manage.py worker_heartbeat --queue default --max-age 900` | Gunicorn process up and ready (API + static SPA) **and** durable `core.WorkerHeartbeat` row for the combined `default` queue worker is fresh |
 | Compose `healthcheck` on `importer` | `manage.py worker_heartbeat --queue imports --max-age 900` | Durable heartbeat for queue `imports` is fresh |
 
 Production startup is separate from readiness: `backend/entrypoint.sh` runs
-`manage.py check --tag production --fail-level ERROR` before executing app, worker
-and importer when `APP_ENV=production` **or**
+`manage.py check --tag production --fail-level ERROR` before executing the app
+runner or importer when `APP_ENV=production` **or**
 `DJANGO_SETTINGS_MODULE=config.settings.production`. A misconfigured process refuses to
 start rather than serving with a weak secret, rejected `SCAN_BACKEND` (`eicar_stub`/empty/unknown, or `clamav` without an explicit non-default `CLAMAV_HOST`), missing media marker or unsafe hosts. Default `SCAN_BACKEND=none` logs one startup line and still enforces image-only validation and sandbox decode. `APP_SERVICE_ROLE` is set per Compose service; only `importer` (no
 media volume) skips the media marker/writability checks (`E010`/`E012`), while every other
@@ -43,7 +42,7 @@ docker compose exec -T app python -c \
 
 ## 2. Logs
 
-- Application/app/worker/importer logs are structured JSON to stdout; Compose captures
+- Application/app/importer logs are structured JSON to stdout; Compose captures
   them as container logs. There are no log files inside containers (read-only root
   filesystems).
 - `LOG_LEVEL` controls the root level (default `INFO`). Logs include `request_id` for
@@ -61,10 +60,10 @@ Commands:
 ```sh
 # Development stack (compose.yaml + compose.dev.yaml):
 make logs
-docker compose logs -f --tail=200 app worker
+docker compose logs -f --tail=200 app
 
 # Production-style stack:
-docker compose logs -f --tail=200 app worker db
+docker compose logs -f --tail=200 app db
 docker compose --profile imports logs -f --tail=200 importer
 ```
 
@@ -72,8 +71,8 @@ docker compose --profile imports logs -f --tail=200 importer
 
 | Service | Queue / role | Notes |
 |---|---|---|
-| `worker` | `default` (`--concurrency 2`) | Default queue: media processing scans/purge/stale tasks, exports, email, invitations, expiry, maintenance and periodic schedule tasks (Procrastinate periodic deferrer). Updates `core.WorkerHeartbeat(queue="default")` every ~30 s while the Procrastinate worker loop/job liveness is fresh; a hung loop stops refreshing (Phase 5 review, ADR 0047). `manage.py worker_heartbeat --queue default --max-age 900` is its Compose healthcheck. Runs through the S23 entrypoint gate in production with `DB_STATEMENT_TIMEOUT_MS=60000`. |
-| `importer` | `imports` (`--concurrency 1`), Compose profile `imports` | Optional URL import worker only. Joins `private` + non-internal `egress`, has **no media volume**, no published ports and is off unless the `imports` profile is started. Only `apps.imports.tasks.process_import_job` uses queue `imports`; the importer role does not register/run the periodic deferrer, so it never schedules `default` tasks. Healthcheck uses queue `imports` heartbeat. |
+| `app` (combined runner child) | `default` (`--concurrency 2`) | Default queue: media processing scans/purge/stale tasks, exports, email, invitations, expiry, maintenance and periodic schedule tasks (Procrastinate periodic deferrer). Updates `core.WorkerHeartbeat(queue="default")` every ~30 s while the Procrastinate worker loop/job liveness is fresh; a hung loop stops refreshing (Phase 5 review, ADR 0047). The app healthcheck checks both readiness and `manage.py worker_heartbeat --queue default --max-age 900`. The runner starts `gunicorn` + this worker as children; if either exits, the sibling is terminated and the container exits non-zero for automatic restart. Runs through the S23 entrypoint gate in production with `DB_STATEMENT_TIMEOUT_MS=60000`. |
+| `importer` | `imports` (`--concurrency 1`), Compose profile `imports` | Optional URL import worker only. Separate `IMPORTER_SECRET_KEY[_FILE]` (required when the profile runs; E002 rejects missing/weak). Joins `private` + non-internal `egress`, has **no media volume**, no published ports and is off unless the `imports` profile is started. Only `apps.imports.tasks.process_import_job` uses queue `imports`; the importer role does not register/run the periodic deferrer, so it never schedules `default` tasks. Healthcheck uses queue `imports` heartbeat. |
 | external ClamAV (optional) | external daemon | Not bundled/profile-gated; configure `SCAN_BACKEND=clamav` with an explicit non-default `CLAMAV_HOST`. Default production `SCAN_BACKEND=none` is explicit and recorded. |
 
 There is no Redis broker and no Celery beat process (Phase 5 GO, ADR 0046). Queue
@@ -90,26 +89,26 @@ Worker `healthcheck` rows (`core.WorkerHeartbeat`) are refreshed only while the
 Procrastinate loop/job liveness timestamp is fresh; a hung loop stops refreshing and
 `manage.py worker_heartbeat --queue ... --max-age 900` exits non-zero. Backend
 `/api/v1/health/ready` intentionally does not include worker liveness (ADR 0047
-deviation: the Compose worker/importer healthchecks are the worker gate).
+deviation: the combined app and importer healthchecks are the worker gate).
 
 Restarting services safely:
 
 ```sh
-# Restart a single worker (containers keep their mounted media/DB):
-docker compose restart worker
+# Restart the combined app (web + default worker children; keeps media/DB):
+docker compose restart app
 
 # If URL import is enabled and its worker is running:
 docker compose --profile imports restart importer
 
 # Restart app-family processes after changing environment/secret values:
-docker compose up -d --force-recreate app worker
+docker compose up -d --force-recreate app
 ```
 
-Workers are safe to restart: tasks are idempotent/re-runnable and reload state by id
-(media processing, export generation and URL import worker check current state). Avoid
-starting `importer` without the operator enablement review in §12. If workers appear
-unhealthy, inspect `docker compose ps` (`unhealthy`/heartbeat failures), database health,
-and worker logs; ensure the `media` volume is mounted for `worker`; if assets are stuck in
+The app runner and importer are safe to restart: tasks are idempotent/re-runnable and reload
+state by id (media processing, export generation and URL import worker check current state).
+Avoid starting `importer` without the operator enablement review in §12. If the app or
+importer appears unhealthy, inspect `docker compose ps` (`unhealthy`/heartbeat failures),
+database health and container logs; ensure the `media` volume is mounted on `app`; if assets are stuck in
 scanning and `SCAN_BACKEND=clamav`, confirm the external scanner is reachable (default
 `SCAN_BACKEND=none` still runs validation/sandbox decode).
 
@@ -156,8 +155,8 @@ docker compose exec app python manage.py report_legacy_pdfs   # read-only legacy
    `clamav` service, profile, volume or `clamdcheck.sh` healthcheck; only check an external
    daemon you deployed yourself. With `SCAN_BACKEND=none`, mandatory image-only validation
    and sandboxed decode/re-encode still run before an asset becomes `ready`.
-2. Check `worker` health/logs (including `worker_heartbeat --queue default --max-age
-   900`), Docker status and PostgreSQL connectivity. The media worker consumes queue
+2. Check `app` health/logs (including `worker_heartbeat --queue default --max-age
+   900`), Docker status and PostgreSQL connectivity. The media worker child consumes queue
    `default`. With `SCAN_BACKEND=clamav`, an unreachable or failing daemon makes the
    `process_asset` task retry up to 3 times with 30 s linear backoff; when retries are
    exhausted the asset is rejected as `processing_failed` and its bytes are removed — it
@@ -165,7 +164,7 @@ docker compose exec app python manage.py report_legacy_pdfs   # read-only legacy
 3. Separately, the hourly periodic task `reject-stale-pending-assets` rejects any asset
    still `pending_scan` more than 24 hours after upload as `stale_pending` (removing
    quarantine bytes). That path indicates a stuck worker or queue, not a scanner outage;
-   check that `worker` is running and processing the `default` queue (and that the database
+   check that `app` (its worker child) is healthy and processing the `default` queue (and that the database
    is reachable). `manage.py worker_heartbeat --queue default --max-age 900` reports
    missing/stale heartbeats.
 4. Run `storage_check` (marker, writability, free space) and `media_audit` (missing/orphan
@@ -214,7 +213,7 @@ into the operator's own monitoring/alerting system:
 
 - **Health:** `/api/v1/health/ready` returning 503 or slow (DB/migrations/media marker),
   `/healthz` or `/api/v1/health/live` failing, Docker/Compose container health status
-  `unhealthy`, app/worker/importer healthcheck failures (including
+  `unhealthy`, app/importer healthcheck failures (including
   `manage.py worker_heartbeat --queue default|imports --max-age 900`), any health
   monitoring you configure for an optional external ClamAV daemon, and
   `docker compose ps` unexpected restarts.
@@ -267,7 +266,7 @@ tmpdir) and the reverse proxy must set body/timeout limits above those values.
 ## 8. Backups in daily operations (Phase 4A/4B, ADR 0045)
 
 Follow [`BACKUP_AND_RECOVERY.md`](BACKUP_AND_RECOVERY.md). The release stack runs
-in-container scheduled backups on the `worker` service:
+in-container scheduled backups in the `app` worker child:
 `apps.core.tasks.scheduled_backup` uses `BACKUP_SCHEDULE` (cron default `0 3 * * *`,
 empty disables), creates the flat-layout bundle under `/data/backups` (0700, files 0600,
 optional 0600 secret-key entry), verifies the new bundle in the same run, then calls the
@@ -422,14 +421,14 @@ retained per `SECURITY_EVENT_RETENTION_DAYS` (default 180 days).
 ### Restart workers/stack
 
 ```sh
-docker compose restart worker
+docker compose restart app
 docker compose up -d --force-recreate app
 # Start or restart the optional importer with its profile only:
 docker compose --profile imports up -d importer
 ```
 
 Check `docker compose ps`, `/api/v1/health/live`, `/api/v1/health/ready`, the worker
-heartbeat (`docker compose exec -T worker python manage.py worker_heartbeat --queue
+heartbeat (`docker compose exec -T app python manage.py worker_heartbeat --queue
 default --max-age 900`) and recent logs after any restart. A production container that
 exits immediately at startup is failing the S23 check; read its logs for the check ID
 (E001–E012) and fix configuration rather than bypassing the gate.
@@ -439,7 +438,7 @@ exits immediately at startup is failing the S23 check; read its logs for the che
 1. Generate a new `DJANGO_SECRET_KEY` of at least 50 random characters (not a placeholder
    or marker string) and update your secret store / `.env` (mode 600).
 2. Recreate all app-family processes so every one uses the same new value:
-   `docker compose up -d --force-recreate app worker` (and `importer` if running).
+   `docker compose up -d --force-recreate app` (and `importer` if running).
    The production startup gate validates the new secret on each process.
 3. Rotating `DJANGO_SECRET_KEY` invalidates existing Django authenticated sessions and
    pending email-link tokens (derived from `SECRET_KEY` + row nonce; Phase 5 ADR 0046).
@@ -512,7 +511,7 @@ To enable (operator decision after reviewing egress isolation):
    destinations, and jobs complete as suggestions only (no product fields change without an
    explicit user action; audit event `import.requested` is ids-only and never stores the URL).
 4. To disable: set `FEATURE_URL_IMPORT=false`, stop/remove the `importer` service and
-   restart API/app and worker; pending jobs fail closed (`feature_disabled`), API returns
+   restart `app`; pending jobs fail closed (`feature_disabled`), API returns
    404, and no fetches occur. See [`API.md`](API.md), ADR 0027 and [`HANDOVER.md`](HANDOVER.md).
 
 ## Consolidation Phase 3 operations notes
@@ -522,7 +521,8 @@ To enable (operator decision after reviewing egress isolation):
   migrations and the production media marker; no Redis). The published web origin
   serves `/api/v1/...` on the same origin; the app healthcheck probes
   `/api/v1/health/ready` and `/healthz` is the liveness alias.
-  Worker/importer healthchecks call `manage.py worker_heartbeat --queue ... --max-age 900`.
+  App/importer healthchecks call `manage.py worker_heartbeat --queue ... --max-age 900`
+  (the app gate also checks canonical readiness).
 - Bootstrap/secret ordering and `RUN_BOOTSTRAP` (app only), generated
   `/data/secrets/secret_key`, one-time bootstrap credentials
   (`/data/secrets/bootstrap/admin-credentials.txt`, 0700/0600, consumed on first
@@ -537,21 +537,53 @@ To enable (operator decision after reviewing egress isolation):
  maintenance verbs (`restore_bundle`, `maintenance_mode`, `backup_bundle`,
  `backup_verify`, `backup_status`, `backup_prune`); normal listener/worker
  startup still runs bootstrap (app only) and all production checks.
-- `worker` and `importer` depend on app health and never run bootstrap; they
-  still run their production checks with the generated key file (mounted `/data`)
-  or `IMPORTER_SECRET_KEY[_FILE]`. `beat` and `redis` no longer exist (Phase 5 GO).
+- `app` runs bootstrap once before both runner children; `importer` depends on app
+ health and never runs bootstrap, and still runs its production checks with its own
+ `IMPORTER_SECRET_KEY[_FILE]`. `beat`, `redis` and the separate `worker` service no
+ longer exist (Phase 5/7 GO, ADR 0046/0050).
 - Compose storage is local-disk only with `create_host_path: false`; `/data/`
   and `/postgres/` are gitignored. Verify with `make compose-check`,
   `make test-infra` and `make prod-boot`.
+
+## Consolidation Phase 7 operations notes (ADR 0050, S39/S40)
+- **Combined app runner:** `app` runs `backend/runner.py` (image CMD) as the non-root
+  container process with Compose `init: true` and `stop_grace_period: 60s` (internal
+  runner grace 55 s). It starts Gunicorn + one Procrastinate `default` worker child
+  (concurrency 2). A requested shutdown exits 0 only when both children stop in time and
+  exits 1 if SIGKILL escalation was needed. If either child exits unexpectedly, the
+  runner stops the sibling, escalates to SIGKILL after the grace period and exits
+  non-zero so Compose restarts the container. `docker compose restart app`
+  or `up -d --force-recreate app` restarts both children together; expect a brief outage
+  while the container restarts.
+- **Health:** `docker compose ps` app health is `healthy` only when
+  `/api/v1/health/ready` (DB, pending migrations, production media marker) and
+  `worker_heartbeat --queue default --max-age 900` both pass. `docker compose exec -T app
+  python manage.py worker_heartbeat --queue default --max-age 900` checks the heartbeat
+  directly. Importer health uses `--queue imports`.
+- **Importer secret:** set a strong separate `IMPORTER_SECRET_KEY` (or a 0600
+  `IMPORTER_SECRET_KEY_FILE`) before starting the `imports` profile. Missing/short/placeholder
+  values fail production startup with `core.E002`; the main app key is not reused. Rotate
+  the importer key separately and restart only the importer profile. Never commit or log
+  either key.
+- **Resource limits/measurement:** `app` has `mem_limit: 1g` / `cpus: 1.0` and
+  `UPLOAD_DECODE_CONCURRENCY=2`; `importer`/`db` are 512m. For a load check, run the
+  normal stack and a 50-photo upload batch while sampling
+  `docker stats --no-stream app db`; if peak app memory exceeds ~75% of 1g or decode
+  concurrency starves web requests, lower `UPLOAD_DECODE_CONCURRENCY` or raise the limit
+  deliberately and record the measurement in `docs/PROGRESS.md`. The Phase 5 spike measured
+  worker VmRSS ≈ 63.9 MiB; local sandbox measurement limitations are recorded in
+  `docs/BLOCKERS.md`.
+- **Backup/service aliases:** `COMPOSE_BACKEND_SERVICE` defaults to `app`; legacy
+  `backend` maps to `app` for `scripts/backup.sh`/`restore*.sh`/`prod_boot.sh`/release
+  tooling. Canonical operator commands use `app`; `worker` no longer exists.
 
 ## Consolidation Phase 6 operations notes (ADR 0048/0049)
 
 - **Single origin:** the `app` service serves the exported static frontend and
   `/api/v1/...` on `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`; the Node
   `frontend` service/proxy is gone. `docker compose exec app ...` replaces the
-  old `backend` service in operator commands (`worker` and `importer` are
-  unchanged; backup scripts default `COMPOSE_BACKEND_SERVICE=app` with a legacy
-  `backend` alias).
+  old `backend` service in operator commands (`importer` is unchanged; backup
+  scripts default `COMPOSE_BACKEND_SERVICE=app` with a legacy `backend` alias).
 - **Health:** `/api/v1/health/live`, `/api/v1/health/ready` and the `/healthz`
   liveness alias are Django JSON responses; `/health/ready` does not exist.
   HTML/API responses on the app port carry the CSP nonce and security headers;

@@ -429,6 +429,8 @@ Tests named for the register live across `backend/tests/`, `backend/apps/*/tests
 | S36 | Base-image hygiene: verified Debian 13 or narrowly justified bookworm allowlist; no `apt-get upgrade` removal without measured Trivy result; OCI labels | 3 |
 | S37 | Per-request CSP nonce preserved via build-time placeholder + Django substitution; no exported HTML script lacks a nonce/placeholder; inline non-nonce script blocked | 6 (GO only; skipped/not registered on NO-GO) |
 | S38 | Slow-client/request-limit protection: gthread workers/threads/timeouts/request limits, `/dev/shm` tmpdir, DB/external deadlines, body cap; tested against the published server | 6 (GO only; skipped/not registered on NO-GO) |
+| S39 | No root supervisor: fail-together runner for web/worker, `init: true`, stop grace, non-root/read-only/cap-drop runtime verified by `docker inspect` | 7 |
+| S40 | Importer isolation: separate secret key, no media mount, egress-only network, read-only/hardened, profile off by default, only consumes `imports` | 7 |
 | S42 | Adopted shared cache (`DatabaseCache`) preserves throttle semantics/concurrency/trusted IP on real PostgreSQL; test DB cache table handling verified (conditional on Phase 5 GO; fallback keeps Redis pinned tests) | 5 (GO only; skipped/not registered on NO-GO) |
 | S43 | Pre-migration backup is automatic and verified; in-container restore into a fresh stack passes row counts/media checksums/triggers in CI | 4 |
 | S44 | Backup bundles contain secret-key entry only when present with mode 0600/manifest checksum, restore only with explicit opt-in, backups 0700 and offsite encryption documented, no secret leaks | 4 |

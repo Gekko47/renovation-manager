@@ -42,9 +42,10 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-# Migrations must run before the full stack starts: the backend readiness probe
-# (/api/v1/health/ready) returns 503 while migrations are pending, and
-# worker/importer wait on app: service_healthy.
+# Migrations must run before the full stack starts: the app readiness probe
+# (/api/v1/health/ready) returns 503 while migrations are pending, and the
+# optional importer waits on app: service_healthy. `app` runs the combined
+# web + Procrastinate default worker runner (Phase 7, ADR 0050).
 compose build
 compose up -d --wait db
 compose run --rm --no-deps app python manage.py migrate --noinput
@@ -56,7 +57,7 @@ until curl -fsS http://localhost:3000/healthz >/dev/null 2>&1; do
   if [ "$i" -gt 60 ]; then echo "e2e: app did not become healthy" >&2; compose logs --tail=50 app; exit 1; fi
   sleep 5
 done
-compose exec -T app sh -c 'case "${DATABASE_URL:-}" in postgres://*|postgresql://*) exit 0 ;; *) echo "e2e: backend DATABASE_URL must be PostgreSQL (ADR 0041 decision 4)" >&2; exit 1 ;; esac'
+compose exec -T app sh -c 'case "${DATABASE_URL:-}" in postgres://*|postgresql://*) exit 0 ;; *) echo "e2e: app DATABASE_URL must be PostgreSQL (ADR 0041 decision 4)" >&2; exit 1 ;; esac'
 compose exec -T app python manage.py migrate --noinput
 if compose exec -T app sh -c 'command -v node >/dev/null 2>&1'; then echo "e2e: runtime image must not contain node" >&2; exit 1; fi
 if ! compose exec -T -e E2E_PASSWORD="$E2E_PASSWORD" app python manage.py create_user "$E2E_EMAIL" "E2E User" --password-env E2E_PASSWORD; then

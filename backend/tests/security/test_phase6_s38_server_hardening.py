@@ -77,13 +77,15 @@ def test_s38_body_cap_and_streaming_upload_settings() -> None:
 
 def test_s38_compose_worker_statement_timeout_and_shm_tmpfs() -> None:
     compose = yaml.safe_load((ROOT / "compose.yaml").read_text(encoding="utf-8"))
-    worker_env = compose["services"]["worker"]["environment"]
-    assert worker_env["DB_STATEMENT_TIMEOUT_MS"] == "${DB_STATEMENT_TIMEOUT_MS:-60000}"
-    importer_env = compose["services"]["importer"]["environment"]
-    assert importer_env["DB_STATEMENT_TIMEOUT_MS"] == "${DB_STATEMENT_TIMEOUT_MS:-60000}"
+    # Phase 7 (ADR 0050): the combined app runner and the importer both carry
+    # the bounded DB statement timeout; there is no separate worker service.
+    assert "worker" not in compose["services"]
     app_env = compose["services"]["app"]["environment"]
+    assert app_env["DB_STATEMENT_TIMEOUT_MS"] == "${DB_STATEMENT_TIMEOUT_MS:-60000}"
     assert app_env["GUNICORN_WORKERS"] == "${GUNICORN_WORKERS:-2}"
     assert app_env["GUNICORN_THREADS"] == "${GUNICORN_THREADS:-4}"
+    importer_env = compose["services"]["importer"]["environment"]
+    assert importer_env["DB_STATEMENT_TIMEOUT_MS"] == "${DB_STATEMENT_TIMEOUT_MS:-60000}"
     for name, service in compose["services"].items():
         if name == "db":
             continue
@@ -96,8 +98,12 @@ def test_s38_compose_worker_statement_timeout_and_shm_tmpfs() -> None:
 def test_s38_gunicorn_config_is_copied_into_runtime_image() -> None:
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert "COPY backend/gunicorn.conf.py" in dockerfile
-    assert "--config" in dockerfile
-    assert "/app/gunicorn.conf.py" in dockerfile
+    assert "COPY backend/runner.py ./runner.py" in dockerfile
+    assert 'CMD ["python", "runner.py"]' in dockerfile
+    runner = (ROOT / "backend" / "runner.py").read_text(encoding="utf-8")
+    assert "--config" in runner
+    assert "/app/gunicorn.conf.py" in dockerfile or "gunicorn.conf.py" in runner
+    assert "config.wsgi:application" in runner
 
 
 @pytest.mark.django_db
@@ -137,7 +143,8 @@ def test_s38_runtime_image_has_no_node_binary_static_assertions() -> None:
 
 def test_s38_gunicorn_runtime_and_wsgi_entrypoint_available() -> None:
     # Deterministic runtime/static check (no venv-path skip): gunicorn is a
-    # declared runtime dependency and the image CMD serves the Django WSGI app.
+    # declared runtime dependency and the Phase 7 app runner starts Gunicorn
+    # with gunicorn.conf.py + config.wsgi:application.
     import gunicorn
     from gunicorn.app.wsgiapp import WSGIApplication
 
@@ -147,10 +154,13 @@ def test_s38_gunicorn_runtime_and_wsgi_entrypoint_available() -> None:
     assert WSGIApplication is not None
     assert callable(wsgi.application)
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
-    assert (
-        'CMD ["gunicorn", "--config", "/app/gunicorn.conf.py", "config.wsgi:application"]'
-        in dockerfile
-    )
+    assert "COPY backend/runner.py ./runner.py" in dockerfile
+    assert 'CMD ["python", "runner.py"]' in dockerfile
+    runner_source = (ROOT / "backend" / "runner.py").read_text(encoding="utf-8")
+    assert "gunicorn" in runner_source
+    assert "--config" in runner_source
+    assert "config.wsgi:application" in runner_source
+    assert "gunicorn.conf.py" in runner_source
 
 
 @pytest.mark.django_db

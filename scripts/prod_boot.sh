@@ -24,6 +24,7 @@ ENV_FILE="$WORKDIR/prod-boot.env"
 COOKIE_JAR="$WORKDIR/cookies.txt"
 THROTTLE_JAR="$WORKDIR/throttle-cookies.txt"
 PASSWORD_FILE="$WORKDIR/login.json"
+APP_INSPECT="$WORKDIR/app-inspect.json"
 NEW_PASSWORD="ProdBoot-New-Password-98765"
 
 PROJECT_SUFFIX="$(basename -- "$WORKDIR")"
@@ -137,6 +138,94 @@ wait_for_url "$ORIGIN/api/v1/health/live"
 curl -fsS "$ORIGIN/api/v1/health/ready" | grep -q '"status":"ok"'
 curl -fsS "$ORIGIN/healthz" | grep -q '"status":"ok"'
 log "health live/ready and /healthz OK on published origin"
+
+# --- Phase 7 runtime hardening + fail-together restart (ADR 0050, S39) ------
+wait_for_app_healthy() {
+  local cid="$1" deadline=$((SECONDS + 180)) status
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    status="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}unknown{{end}}' "$cid" 2>/dev/null || echo missing)"
+    if [ "$status" = "healthy" ]; then return 0; fi
+    sleep 2
+  done
+  echo "prod-boot: ERROR: app container did not become healthy (status=$status)" >&2
+  compose logs --tail=80 app >&2 || true
+  return 1
+}
+APP_CID="$(compose ps -q app)"
+[ -n "$APP_CID" ] || { echo "prod-boot: ERROR: app container id not found" >&2; exit 1; }
+wait_for_app_healthy "$APP_CID"
+docker inspect "$APP_CID" > "$APP_INSPECT"
+python3 - "$APP_INSPECT" "$PORT" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    data = json.load(handle)
+port = sys.argv[2]
+assert data["Config"]["User"] == "10001:10001", data["Config"]["User"]
+host = data["HostConfig"]
+assert host.get("ReadonlyRootfs") is True, host.get("ReadonlyRootfs")
+assert "ALL" in (host.get("CapDrop") or []), host.get("CapDrop")
+assert host.get("Privileged") is not True, host.get("Privileged")
+assert host.get("NetworkMode") != "host", host.get("NetworkMode")
+assert host.get("Init") is True, host.get("Init")
+assert "no-new-privileges:true" in (host.get("SecurityOpt") or []), host.get("SecurityOpt")
+bindings = host.get("PortBindings") or {}
+assert set(bindings) == {"8000/tcp"}, bindings
+assert len(bindings["8000/tcp"]) == 1, bindings["8000/tcp"]
+binding = bindings["8000/tcp"][0]
+assert binding.get("HostIp") == "127.0.0.1", binding
+assert str(binding.get("HostPort")) == port, binding
+for mount in data.get("Mounts") or []:
+    blob = f"{mount.get('Source', '')} {mount.get('Destination', '')}"
+    assert "docker.sock" not in blob, blob
+print("prod-boot: app runtime hardening inspect OK (non-root, read-only, cap-drop ALL, init, single loopback port)")
+PY
+
+BEFORE_RESTARTS="$(docker inspect -f '{{.RestartCount}}' "$APP_CID")"
+compose exec -T app python - <<'PY'
+import os
+import signal
+import sys
+
+killed = []
+for entry in os.listdir("/proc"):
+    if not entry.isdigit():
+        continue
+    try:
+        raw = open(f"/proc/{entry}/cmdline", "rb").read()
+    except OSError:
+        continue
+    args = [part.decode("utf-8", "ignore") for part in raw.split(b"\0") if part]
+    for index, arg in enumerate(args):
+        if arg.endswith("manage.py") and index + 1 < len(args) and args[index + 1] == "worker":
+            os.kill(int(entry), signal.SIGKILL)
+            killed.append(entry)
+            break
+if not killed:
+    print("prod-boot: no default worker child process found", file=sys.stderr)
+    sys.exit(1)
+print("prod-boot: killed default worker child pid(s): " + ",".join(killed))
+PY
+RESTART_DEADLINE=$((SECONDS + 180))
+RESTARTED=0
+while [ "$SECONDS" -lt "$RESTART_DEADLINE" ]; do
+  NOW_RESTARTS="$(docker inspect -f '{{.RestartCount}}' "$APP_CID" 2>/dev/null || echo 0)"
+  if [ "$NOW_RESTARTS" -gt "$BEFORE_RESTARTS" ] && \
+     curl -fsS "$ORIGIN/api/v1/health/live" >/dev/null 2>&1 && \
+     curl -fsS "$ORIGIN/api/v1/health/ready" >/dev/null 2>&1; then
+    RESTARTED=1
+    break
+  fi
+  sleep 3
+done
+[ "$RESTARTED" = "1" ] || {
+  echo "prod-boot: ERROR: app did not fail-together/restart after worker child kill" >&2
+  compose logs --tail=80 app >&2 || true
+  exit 1
+}
+wait_for_app_healthy "$APP_CID"
+log "worker-child kill exited/restarted the app container; ready again"
 
 CREDENTIALS="$DATA_LOCATION/secrets/bootstrap/admin-credentials.txt"
 if [ ! -f "$CREDENTIALS" ]; then
@@ -314,7 +403,10 @@ if status != 429 or json.loads(payload)["error"]["code"] != "throttled":
 PY
 log "direct untrusted peer strips spoofed X-Forwarded-*; 127.0.0.1 bucket throttles 429 after 30"
 
-# (3) Traefik overlay configures the single trusted proxy hop onto app\n# (the trusted-proxy right-to-left CIDR walk is verified by S27 real-socket tests).\n\n# (4) Traefik overlay chain configuration (plan 3B.9/6B.4): overlay clears the
+# (3) Traefik overlay configures the single trusted proxy hop onto app
+# (the trusted-proxy right-to-left CIDR walk is verified by S27 real-socket tests).
+
+# (4) Traefik overlay chain configuration (plan 3B.9/6B.4): overlay clears the
 # direct published port and pins the proxy -> app trusted hop.
 log "asserting Traefik overlay proxy chain configuration"
 TRAEFIK_CONFIG="$WORKDIR/traefik-config.json"

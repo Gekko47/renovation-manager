@@ -152,11 +152,12 @@ The development override (`compose.yaml` + `compose.build.yaml` + `compose.dev.y
 publishes loopback-only ports: `app` (Django serving the exported static frontend and API
 on one origin) `3000`, PostgreSQL `5433`, Mailpit SMTP `1025` and UI `8025`. `make up`
 runs `make frontend-build` first and mounts `frontend/.dist` read-only at
-`/app/frontend-dist`; there is no Node dev server or proxy. It runs the `app` service,
-PostgreSQL database (Procrastinate queue + `renovation_cache` table), Procrastinate
-`worker` and the optional `importer`, plus Mailpit, with source bind mounts and the
-`eicar_stub` scanner. Redis and Celery beat are removed (Phase 5 GO, ADR 0046); the Node
-frontend service/image is removed (Phase 6 GO, ADR 0048/0049).
+`/app/frontend-dist`; there is no Node dev server or proxy. It runs the combined `app`
+service (fail-together runner: Gunicorn web + Procrastinate `default` worker), PostgreSQL
+database (Procrastinate queue + `renovation_cache` table) and the optional `importer`,
+plus Mailpit, with source bind mounts and the `eicar_stub` scanner. Redis, Celery beat and
+the separate Node `frontend`/`worker` services/images are removed (Phase 5/6/7 GO,
+ADR 0046/0048/0049/0050).
 
 In a second terminal, load the fictional demo data (refuses production; uses `example.invalid`
 addresses and obviously fictional records):
@@ -175,7 +176,7 @@ Local backend tests require PostgreSQL (the consolidated target is PostgreSQL-on
 make test-db-up              # starts/reuses pinned postgres:17.4-alpine on 127.0.0.1:55432
 ```
 
-The documented test URL is `postgres://postgres:postgres@127.0.0.1:55432/renovation_test` (override with `TEST_DB_PORT`/`TEST_DB_NAME`/`TEST_DB_USER`/`TEST_DB_PASSWORD`/`TEST_DATABASE_URL` or export your own `DATABASE_URL`). `make test-backend`, `make test-infra`, `make test-s24`, `make test-integration`, `make test-queue`, `make test-phase5`, `make test-phase6` and `make ci` default to that URL. `backend/config/settings/test.py` fails closed with the exact `make test-db-up` command/message when no PostgreSQL `DATABASE_URL` is configured; SQLite is not supported.
+The documented test URL is `postgres://postgres:postgres@127.0.0.1:55432/renovation_test` (override with `TEST_DB_PORT`/`TEST_DB_NAME`/`TEST_DB_USER`/`TEST_DB_PASSWORD`/`TEST_DATABASE_URL` or export your own `DATABASE_URL`). `make test-backend`, `make test-infra`, `make test-s24`, `make test-integration`, `make test-queue`, `make test-phase5`, `make test-phase6`, `make test-phase7` and `make ci` default to that URL. `backend/config/settings/test.py` fails closed with the exact `make test-db-up` command/message when no PostgreSQL `DATABASE_URL` is configured; SQLite is not supported.
 
 ```sh
 make down                     # free localhost:3000 before the e2e stack
@@ -198,6 +199,7 @@ make test-integration         # PostgreSQL lock/trigger + optional real-ClamAV i
 make test-queue               # Procrastinate queue/isolation/retry/heartbeat + S42 DatabaseCache/throttle concurrency tests
 make test-phase5              # targeted Phase 5 suites (queue, S42, S23/S26/S27/S45, tokens, health, Compose)
 make test-phase6              # Phase 6 SPA/CSP/S20/S37/S38 and single-origin app tests
+make test-phase7              # Phase 7 runner S39/S40/S23/S24/S34/S38/Compose/register tests
 make schema                   # regenerate backend/openapi.yaml + frontend API types
 make schema-check             # fail if generated API artifacts drift
 make migrations-check         # makemigrations --check --dry-run
@@ -216,11 +218,13 @@ make restore-test             # scratch-database restore verification
 
 The repository ships a production-shaped [`compose.yaml`](compose.yaml). Below is a
 condensed equivalent for reference, with fictional placeholders. Exactly **one** host port
-is published (the web/app entry point on `app`, loopback default); the database, worker and
-importer stay unpublished on the internal network. Phase 5 GO (ADR 0046) uses PostgreSQL
-for the Procrastinate queue and `DatabaseCache`; Phase 6 GO (ADR 0048/0049) removed the
-Node `frontend` service/image and the proxy, so `app` serves both the API and the exported
-static SPA on one origin.
+is published (the web/app entry point on `app`, loopback default); the database and
+optional importer stay unpublished on the internal network. Phase 5 GO (ADR 0046) uses
+PostgreSQL for the Procrastinate queue and `DatabaseCache`; Phase 6 GO (ADR 0048/0049)
+removed the Node `frontend` service/image and the proxy; Phase 7 GO/GO (ADR 0050) combines
+the Gunicorn web and Procrastinate `default` worker in one non-root fail-together `app`
+runner (`init: true`, `stop_grace_period: 60s`), with the optional importer as the only
+separate worker service.
 
 > Never commit real secrets, hostnames or personal data. Values in `${...}` come from an
 > untracked `.env` (mode `600`); production startup refuses placeholder secrets.
@@ -231,7 +235,8 @@ x-app-hardening: &app-hardening
   read_only: true
   cap_drop: ["ALL"]
   security_opt: ["no-new-privileges:true"]
-  tmpfs: ["/tmp"]
+  init: true
+  tmpfs: ["/tmp", "/dev/shm"]
   pids_limit: 256
   mem_limit: 512m
   cpus: "1.0"
@@ -282,43 +287,26 @@ services:
     <<: *app-hardening
     image: ${APP_IMAGE:-ghcr.io/renovation-manager/renovation-app}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
+    mem_limit: 1g
+    stop_grace_period: 60s
     ports: ["${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000"]
     environment:
       <<: *app-env
       APP_SERVICE_ROLE: app
       RUN_BOOTSTRAP: "true"
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
+      UPLOAD_DECODE_CONCURRENCY: ${UPLOAD_DECODE_CONCURRENCY:-2}
     volumes: ["media:/data"]
     networks: [private]
     depends_on:
       db: { condition: service_healthy }
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')"]
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')\" && python manage.py worker_heartbeat --queue default --max-age 900"]
       interval: 15s
       timeout: 5s
       retries: 5
       start_period: 20s
-
-  worker:
-    <<: *app-hardening
-    image: ${APP_IMAGE:-ghcr.io/renovation-manager/renovation-app}:${APP_VERSION:-v1.0.0-rc2}
-    user: "10001:10001"
-    command: ["python", "manage.py", "worker", "--queue", "default", "--concurrency", "2", "--name", "worker"]
-    stop_grace_period: 60s
-    environment:
-      <<: *app-env
-      APP_SERVICE_ROLE: worker
-      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
-    volumes: ["media:/data"]
-    networks: [private]
-    depends_on:
-      db: { condition: service_healthy }
-      app: { condition: service_healthy }
-    healthcheck:
-      test: ["CMD", "python", "manage.py", "worker_heartbeat", "--queue", "default", "--max-age", "900"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 20s
+    # image CMD: python runner.py -> Gunicorn web + Procrastinate default worker
 
   importer:
     <<: *app-hardening
@@ -329,6 +317,11 @@ services:
     environment:
       <<: *app-env
       APP_SERVICE_ROLE: importer
+      # S40: importer never receives the main app key; it uses only its own.
+      DJANGO_SECRET_KEY: ""
+      DJANGO_SECRET_KEY_FILE: ""
+      IMPORTER_SECRET_KEY: ${IMPORTER_SECRET_KEY:-}
+      IMPORTER_SECRET_KEY_FILE: ${IMPORTER_SECRET_KEY_FILE:-}
       DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
     profiles: ["imports"]
     networks: [private, egress]
@@ -356,12 +349,11 @@ volumes:
 
 | Service | Profile | Role | Network / storage |
 |---|---|---|---|
-| `app` | default | Django 5.2 + gunicorn on port 8000 serving the REST API at `/api/v1/` and the exported Next.js static frontend on one origin; the only published port (loopback default) | `private` (only service eligible for the operator proxy network via the Traefik example); media volume at `/data` |
-| `worker` | default | Procrastinate worker pinned to queue `default` (concurrency 2) + durable heartbeat | `private`; media volume at `/data` |
+| `app` | default | Fail-together non-root runner: Django 5.2 + gunicorn on port 8000 serving the REST API at `/api/v1/` and the exported Next.js static frontend on one origin, plus the Procrastinate `default` worker (concurrency 2) + durable heartbeat; the only published port (loopback default) | `private` (only service eligible for the operator proxy network via the Traefik example); media volume at `/data` |
 | `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`); stores business data, Procrastinate queue tables and `renovation_cache` | `private`; `pgdata` volume |
-| `importer` | `imports` | Optional Procrastinate worker for the URL import queue, off by default; no media volume | `private` + non-internal `egress` |
+| `importer` | `imports` | Optional Procrastinate worker for the URL import queue, off by default; separate `IMPORTER_SECRET_KEY`; no media volume | `private` + non-internal `egress` |
 
-Redis, Celery beat and the Node `frontend` service are not part of the stack (Phase 5/6 GO, ADR 0046/0048/0049).
+Redis, Celery beat and the separate Node `frontend`/`worker` services are not part of the stack (Phase 5/6/7 GO, ADR 0046/0048/0049/0050). The app healthcheck verifies both canonical readiness and the `default` queue worker heartbeat.
 
 ### Adapting the sample
 
@@ -472,13 +464,11 @@ copy into the option form field by field. Nothing is saved automatically.
 ```mermaid
 flowchart LR
   B["Browser"] -->|HTTPS| RP["Operator reverse proxy / TLS or direct loopback edge"]
-  RP --> APP["app: Django 5.2 + gunicorn on :8000<br/>API /api/v1/* + exported Next.js static SPA via WhiteNoise"]
+  RP --> APP["app: fail-together runner (non-root)<br/>Django + gunicorn on :8000 + Procrastinate default worker<br/>API /api/v1/* + static SPA via WhiteNoise"]
   APP --> DB[("db: PostgreSQL 17<br/>business data + Procrastinate queue + DatabaseCache")]
   APP --> M["media volume /data/media"]
-  W["worker: Procrastinate queue default<br/>heartbeat + periodic schedules"] --> DB
-  W --> M
-  WI["importer: Procrastinate queue imports<br/>profile imports, egress network"] --> DB
-  W -. optional SCAN_BACKEND=clamav .-> EXT["external ClamAV daemon (optional; not bundled)"]
+  APP -. optional SCAN_BACKEND=clamav .-> EXT["external ClamAV daemon (optional; not bundled)"]
+  WI["importer: Procrastinate queue imports (profile imports)<br/>egress network; separate secret; no media"] --> DB
 ```
 
 - **Frontend:** Next.js 16 (App Router) statically exported (`output: "export"`,
@@ -534,7 +524,8 @@ for releases and `make prod-boot`); production placeholders are in
 | `PUBLIC_APP_URL` | `https://app.example.com` | Public app/static-frontend origin; must be `https://` in production |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `app` / `<strong password>` / `app` | Database credentials for the `db` service; Compose builds `DATABASE_URL`. PostgreSQL also holds the Procrastinate queue and `renovation_cache` table (no Redis) |
 | `DATABASE_URL` | `postgres://app:change-me@db:5432/app` | Full database URL for non-Compose/local runs (PostgreSQL only) |
-| `DB_STATEMENT_TIMEOUT_MS` / `EMAIL_TIMEOUT` | `60000` / `20` | Worker/importer-only PostgreSQL statement timeout (ms; 0 disables) and email send timeout (seconds) |
+| `IMPORTER_SECRET_KEY` / `IMPORTER_SECRET_KEY_FILE` | empty by default | Separate importer secret (env or 0600 `_FILE`); required with a strong non-placeholder value when the optional `imports` profile runs; never reused as the main key (S40) |
+| `DB_STATEMENT_TIMEOUT_MS` / `EMAIL_TIMEOUT` | `60000` / `20` | App worker/importer PostgreSQL statement timeout (ms; 0 disables) and email send timeout (seconds) |
 | `WORKER_HEARTBEAT_INTERVAL_SECONDS` / `WORKER_HEARTBEAT_MAX_AGE_SECONDS` | `30` / `900` | Durable worker heartbeat update interval and healthcheck freshness limit (Phase 5) |
 | `MEDIA_ROOT` | `/data/media` | Private media directory (mounted volume) |
 | `MEDIA_MIN_FREE_MB` | `1024` | Minimum free media space checked at startup and by `storage_check` |
@@ -559,7 +550,7 @@ for releases and `make prod-boot`); production placeholders are in
 | `APP_BIND` / `APP_PORT` | `127.0.0.1` / `8080` | Single approved web/app port (loopback default; added in Phase 3A) |
 | `ALLOW_DIRECT_EXPOSURE` | `false` | Explicit opt-in for non-loopback `APP_BIND` (`core.E013`); forces trust-nothing mode |
 | `TRUSTED_PROXY_CIDRS` | empty | Immediate proxy peer CIDRs trusted for forwarded headers; empty = trust none; never wildcard |
-| `APP_SERVICE_ROLE` | set per service | Set by Compose for each service (`app`, `worker`, `importer`); do not override |
+| `APP_SERVICE_ROLE` | set per service | Set by Compose for each service (`app`, `importer`); do not override |
 | `APP_TRUSTED_PROXY_CIDRS` / `TRAEFIK_TRUSTED_PROXY_CIDRS` | empty / `172.29.0.0/24` (placeholder) | Direct-edge trust-nothing default vs pinned Traefik proxy hop CIDR; never wildcard |
 | `BACKUP_DIR` | `./backups` (host scripts) | Output directory for backup bundles. Host scripts default to `./backups`; in-container/backup settings default to `<DATA_DIR>/backups` (`/data/backups` in Compose). |
 
@@ -639,12 +630,16 @@ default. Contact the maintainer before redistributing or reusing the code.
 
 The consolidated release is `v1.0.0-rc2`. `compose.yaml` is the image-only release
 file (build contexts are in `compose.build.yaml`), with exactly one published
-web port on `app` at `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`. `db`,
-`worker` and `importer` publish nothing. Phase 5 GO (ADR 0046) removed Redis and
-Celery beat (the queue/cache are PostgreSQL-only: `worker` consumes `default`,
-optional `importer` consumes `imports`); Phase 6 GO (ADR 0048/0049) removed the
+web port on `app` at `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`. `db` and
+`importer` publish nothing. Phase 5 GO (ADR 0046) removed Redis and Celery beat
+(the queue/cache are PostgreSQL-only); Phase 6 GO (ADR 0048/0049) removed the
 Node `frontend` service/image and proxy so `app` serves the exported SPA and API
-on one origin from the single Node-free runtime image.
+on one origin from the single Node-free runtime image. Phase 7 GO/GO (ADR 0050)
+merged the `default` Procrastinate worker into the `app` fail-together runner
+(Gunicorn web + worker children, `init: true`, 60 s stop grace with a 55 s
+runner internal grace); the optional `importer` remains the only separate worker
+service and uses its own `IMPORTER_SECRET_KEY[_FILE]` (never the main key; `app`
+never receives the importer key).
 
 ### One-time host directory prep (local disk only — no SMB/NFS)
 
@@ -712,11 +707,14 @@ signing; Phase 4 in-container backup bundles include the generated
 decision 2 / ADR 0045), while an operator-supplied environment/secret-store key
 must be backed up separately. Host `scripts/backup.sh` stays non-destructive and
 excludes the key. `IMPORTER_SECRET_KEY` (or
-`IMPORTER_SECRET_KEY_FILE`) is a separate optional key for the profile-gated
-`importer` service.
+`IMPORTER_SECRET_KEY_FILE`) is a separate key required when the profile-gated
+`importer` service runs; production check `core.E002` rejects a missing, short
+or placeholder importer key and the main `DJANGO_SECRET_KEY` is never used as a
+fallback.
 
-`RUN_BOOTSTRAP=true` applies only to `app`; `worker` and `importer`
-never bootstrap, wait on app health, and still run their production checks.
+`RUN_BOOTSTRAP=true` applies only to `app` (once before the combined runner
+starts both children); `importer` never bootstraps, waits on app health, and
+still runs its production checks.
 Rotating `DJANGO_SECRET_KEY` invalidates existing sessions and pending
 password-reset/invitation links (derived from `SECRET_KEY` + row nonce); re-issue
 them after rotation.

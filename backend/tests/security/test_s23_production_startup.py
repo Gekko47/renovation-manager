@@ -82,6 +82,9 @@ def _prod_env(
         "TRUSTED_PROXY_CIDRS",
         "DJANGO_SETTINGS_MODULE",
         "DJANGO_SECRET_KEY",
+        "DJANGO_SECRET_KEY_FILE",
+        "IMPORTER_SECRET_KEY",
+        "IMPORTER_SECRET_KEY_FILE",
         "DJANGO_ALLOWED_HOSTS",
         "PUBLIC_APP_URL",
         "CSRF_TRUSTED_ORIGINS",
@@ -109,6 +112,9 @@ def _prod_env(
             "TRUSTED_PROXY_CIDRS": "",
             "DJANGO_SETTINGS_MODULE": "config.settings.production",
             "DJANGO_SECRET_KEY": VALID_SECRET,
+            # Phase 7 S40: importer has its own separate key; valid by default
+            # so role tests can exercise bad DJANGO/importer key overrides.
+            "IMPORTER_SECRET_KEY": VALID_SECRET,
             "DJANGO_ALLOWED_HOSTS": "app.invalid,backend",
             "PUBLIC_APP_URL": "https://app.invalid",
             "DATABASE_URL": "postgres://app:pw@db:5432/app",
@@ -568,13 +574,18 @@ def test_s23_entrypoint_leaves_dev_and_test_startup_unaffected(
 
 
 def test_s23_dockerfile_uses_startup_entrypoint() -> None:
-    # Phase 6B (ADR 0048): single root Dockerfile.
+    # Phase 6B/7 (ADR 0048/0050): single root Dockerfile; the combined app
+    # runner starts web + worker children through the entrypoint gate.
     dockerfile = (BACKEND_DIR.parent / "Dockerfile").read_text()
     assert "COPY backend/entrypoint.sh ./entrypoint.sh" in dockerfile
     assert 'ENTRYPOINT ["/app/entrypoint.sh"]' in dockerfile
+    assert "COPY backend/runner.py ./runner.py" in dockerfile
+    assert 'CMD ["python", "runner.py"]' in dockerfile
     assert "ghcr.io/astral-sh/uv:0.13.15" in dockerfile
     assert "gunicorn.conf.py" in dockerfile
-    assert "--config" in dockerfile
+    runner = (BACKEND_DIR / "runner.py").read_text()
+    assert "--config" in runner
+    assert "config.wsgi:application" in runner
     gunicorn = (BACKEND_DIR / "gunicorn.conf.py").read_text()
     assert "GUNICORN_WORKERS" in gunicorn
     assert os.access(ENTRYPOINT, os.X_OK)
@@ -588,13 +599,19 @@ def test_s23_dockerfile_uses_startup_entrypoint() -> None:
 @pytest.mark.parametrize("role", ["importer"])
 def test_s23_media_exempt_roles_skip_only_media_checks(tmp_path: Path, role: str) -> None:
     missing_root = tmp_path / "no-media"
-    values = _prod_settings(tmp_path, APP_SERVICE_ROLE=role, MEDIA_ROOT=str(missing_root))
+    values = _prod_settings(
+        tmp_path,
+        APP_SERVICE_ROLE=role,
+        MEDIA_ROOT=str(missing_root),
+        IMPORTER_SECRET_KEY=VALID_SECRET,
+    )
     with override_settings(**values):
         assert production_checks() == []
     bad_values = _prod_settings(
         tmp_path,
         APP_SERVICE_ROLE=role,
         MEDIA_ROOT=str(missing_root),
+        IMPORTER_SECRET_KEY="short",
         DEBUG=True,
         SECRET_KEY="short",
         ALLOWED_HOSTS=["*"],
@@ -659,6 +676,7 @@ def test_s23_media_exempt_roles_still_refuse_bad_startup(tmp_path: Path, role: s
         create_marker=False,
         APP_SERVICE_ROLE=role,
         DJANGO_SECRET_KEY="short-secret-ABC123",
+        IMPORTER_SECRET_KEY="short-secret-ABC123",
         SCAN_BACKEND="eicar_stub",
     )
     result, marker = _run_entrypoint(tmp_path, env)

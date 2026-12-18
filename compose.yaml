@@ -1,13 +1,14 @@
-# Production release file (Phase 3A/5/6, ADR 0041 decisions 3/7, ADR 0044,
-# ADR 0046, ADR 0048). Image-only: build contexts live in compose.build.yaml
-# (dev/test/e2e/CI).
-# Phase 6 GO (ADR 0048): one multi-stage app image serves Django + the exported
-# static frontend on the single origin. Services: db, app, worker, importer
-# (imports profile). The separate Node frontend service/image is removed.
-# The queue is PostgreSQL-backed Procrastinate (worker consumes `default`,
-# importer consumes `imports`).
+# Production release file (Phase 3A/5/6/7, ADR 0041 decisions 3/7, ADR 0044,
+# ADR 0046, ADR 0048, ADR 0050). Image-only: build contexts live in
+# compose.build.yaml (dev/test/e2e/CI).
+# Phase 5 GO (ADR 0046) + Phase 6 GO (ADR 0048) + Phase 7 GO/GO topology
+# (ADR 0050): one multi-stage app image serves Django + the exported static
+# frontend on the single origin. `app` runs the fail-together runner: Gunicorn
+# web + Procrastinate `default` worker as children. Services: db, app, importer
+# (imports profile). The separate Node frontend, worker, Redis and Celery beat
+# services/images are removed.
 # Exactly ONE published port on the web/app entry point (`app`):
-# ${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000. db, worker and importer publish
+# ${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000. db and importer publish
 # nothing. No bundled ClamAV (ADR 0042).
 #
 # Storage is local disk only (no SMB/NFS). Compose uses long-syntax bind mounts
@@ -20,6 +21,9 @@ x-app-hardening: &app-hardening
   read_only: true
   cap_drop: ["ALL"]
   security_opt: ["no-new-privileges:true"]
+  # Docker's minimal init reaps zombies/forwards signals; the runner itself is
+  # non-root and never a privileged supervisor (S39, ADR 0050).
+  init: true
   # /dev/shm is gunicorn's worker_tmp_dir (S38); /tmp stays available.
   tmpfs: ["/tmp", "/dev/shm"]
   pids_limit: 256
@@ -33,10 +37,10 @@ x-backend-env: &backend-env
   DJANGO_SETTINGS_MODULE: config.settings.production
   # ADR 0044: env wins; else validated DJANGO_SECRET_KEY_FILE; else the
   # entrypoint preflight generates /data/secrets/secret_key (0600).
+  # S40 (ADR 0050): the shared anchor carries the main app key only; the
+  # importer key is defined on the importer service and `app` never receives it.
   DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-}
   DJANGO_SECRET_KEY_FILE: ${DJANGO_SECRET_KEY_FILE:-}
-  IMPORTER_SECRET_KEY: ${IMPORTER_SECRET_KEY:-}
-  IMPORTER_SECRET_KEY_FILE: ${IMPORTER_SECRET_KEY_FILE:-}
   DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-app}
   PUBLIC_APP_URL: ${PUBLIC_APP_URL:?set PUBLIC_APP_URL}
   CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-}
@@ -74,13 +78,16 @@ x-backend-env: &backend-env
   BACKUP_EXTRA_PATH: ${BACKUP_EXTRA_PATH:-}
   IMPORT_JOB_RETENTION_DAYS: ${IMPORT_JOB_RETENTION_DAYS:-90}
   # RUN_BOOTSTRAP defaults false here; app overrides to ${RUN_BOOTSTRAP:-true}.
-  # Workers and importer never bootstrap; they wait on app health and still
-  # run their own production checks. Phase 5 (ADR 0046): PostgreSQL-backed
-  # Procrastinate queue; Redis/beat removed.
+  # Only app/backend bootstrap; the importer never bootstraps and still runs
+  # its own production checks. Phase 5/7 (ADR 0046/0050): PostgreSQL-backed
+  # Procrastinate queue/cache; Redis/Celery/beat removed.
   RUN_BOOTSTRAP: "false"
   SCAN_BACKEND: ${SCAN_BACKEND:-none}
   CLAMAV_HOST: ${CLAMAV_HOST:-}
   CLAMAV_PORT: ${CLAMAV_PORT:-3310}
+  # Cap sandboxed decode concurrency so a photo batch cannot starve web/worker
+  # in the combined app container (ADR 0050).
+  UPLOAD_DECODE_CONCURRENCY: ${UPLOAD_DECODE_CONCURRENCY:-2}
   # Phase 14 (ADR 0027): URL import is off by default; limits stay explicit.
   FEATURE_URL_IMPORT: ${FEATURE_URL_IMPORT:-false}
   URL_IMPORT_MAX_BYTES: ${URL_IMPORT_MAX_BYTES:-2097152}
@@ -127,6 +134,11 @@ services:
     <<: *app-hardening
     image: ${APP_IMAGE:-ghcr.io/renovation-manager/renovation-app}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
+    # Combined web + Procrastinate `default` worker runner (ADR 0050, S39).
+    # 1g covers gunicorn + the measured worker RSS + sandboxed decode headroom;
+    # decode concurrency is capped at 2 via UPLOAD_DECODE_CONCURRENCY.
+    mem_limit: 1g
+    stop_grace_period: 60s
     # The ONLY published port (S22, ADR 0041 decision 3): loopback default.
     # Browser -> Django single origin (API + static frontend + CSP nonce).
     ports: ["${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000"]
@@ -138,6 +150,8 @@ services:
       # defaults mirror backend/gunicorn.conf.py (2 workers x 4 threads).
       GUNICORN_WORKERS: ${GUNICORN_WORKERS:-2}
       GUNICORN_THREADS: ${GUNICORN_THREADS:-4}
+      # Worker child statement timeout (Phase 5/7); importer sets it too.
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
       # Direct edge trust-nothing default: no proxy hop is trusted unless the
       # Traefik overlay pins TRAEFIK_TRUSTED_PROXY_CIDRS.
       TRUSTED_PROXY_CIDRS: ${APP_TRUSTED_PROXY_CIDRS:-}
@@ -150,53 +164,36 @@ services:
     depends_on:
       db: { condition: service_healthy }
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')"]
+      # Combined gate: canonical web readiness (DB + migrations + media marker)
+      # AND the durable `default` queue worker heartbeat (ADR 0050).
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')\" && python manage.py worker_heartbeat --queue default --max-age 900"]
       interval: 15s
       timeout: 5s
       retries: 5
-      start_period: 20s
-
-  worker:
-    <<: *app-hardening
-    image: ${APP_IMAGE:-ghcr.io/renovation-manager/renovation-app}:${APP_VERSION:-v1.0.0-rc2}
-    user: "10001:10001"
-    # Phase 5 (ADR 0046): Procrastinate worker pinned to the default queue so
-    # it never consumes `imports` tasks; concurrency 2, graceful stop 60s.
-    command: ["python", "manage.py", "worker", "--queue", "default", "--concurrency", "2", "--name", "worker"]
-    stop_grace_period: 60s
-    environment:
-      <<: *backend-env
-      APP_SERVICE_ROLE: worker
-      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
-    volumes:
-      - type: bind
-        source: ${DATA_LOCATION:-./data}
-        target: /data
-        bind: { create_host_path: false }
-    networks: [private]
-    depends_on:
-      db: { condition: service_healthy }
-      app: { condition: service_healthy }
-    healthcheck:
-      test: ["CMD", "python", "manage.py", "worker_heartbeat", "--queue", "default", "--max-age", "900"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
       start_period: 20s
 
   importer:
     <<: *app-hardening
     image: ${APP_IMAGE:-ghcr.io/renovation-manager/renovation-app}:${APP_VERSION:-v1.0.0-rc2}
     user: "10001:10001"
-    # Phase 14 (ADR 0027) + Phase 3A rename: optional URL import; own queue,
-    # egress network, least privilege (no /data or media mount, no published
-    # ports). S23 role exempts only the media marker; every other production
-    # check still runs. Profile-off rendering never requires IMPORTER_SECRET_KEY.
+    # Phase 14 (ADR 0027) + Phase 3A rename + Phase 7 (ADR 0050, S40):
+    # optional URL import; own imports queue, egress network, least privilege
+    # (no /data or media mount, no published ports). S23 role exempts only the
+    # media marker; every other production check still runs. The importer uses
+    # its own IMPORTER_SECRET_KEY[_FILE] (never the main key); Compose uses
+    # optional interpolation so profile-off rendering never requires it. The
+    # shared anchor never carries the importer key and `app` never sees it.
     command: ["python", "manage.py", "worker", "--queue", "imports", "--concurrency", "1", "--name", "importer"]
     stop_grace_period: 60s
     environment:
       <<: *backend-env
       APP_SERVICE_ROLE: importer
+      # S40: override the anchor's main key with empty values so the importer
+      # receives only its separate signing key.
+      DJANGO_SECRET_KEY: ""
+      DJANGO_SECRET_KEY_FILE: ""
+      IMPORTER_SECRET_KEY: ${IMPORTER_SECRET_KEY:-}
+      IMPORTER_SECRET_KEY_FILE: ${IMPORTER_SECRET_KEY_FILE:-}
       DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
     profiles: ["imports"]
     networks: [private, egress]

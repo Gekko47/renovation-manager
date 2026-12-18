@@ -1391,6 +1391,29 @@ def test_s24_compose_mode_runs_manage_through_backend_and_restores(
     assert SECRET_PASSWORD not in (tmp_path / "stub.log").read_text(encoding="utf-8")
 
 
+def test_s24_compose_backend_service_compatibility_alias() -> None:
+    # Phase 7 (ADR 0050): canonical service is `app`; default and legacy
+    # `backend` alias both resolve to `app`.
+    base_env = os.environ.copy()
+    base_env["PYTHON_BIN"] = sys.executable
+    for provided, expected in ((None, "app"), ("backend", "app"), ("app", "app")):
+        env = dict(base_env)
+        env.pop("COMPOSE_BACKEND_SERVICE", None)
+        if provided is not None:
+            env["COMPOSE_BACKEND_SERVICE"] = provided
+        result = subprocess.run(
+            ["bash", "-c", f'. "{COMMON_SCRIPT}"; printf "%s" "$COMPOSE_BACKEND_SERVICE"'],
+            cwd=str(ROOT),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout == expected, (provided, result.stdout)
+
+
 def test_s24_compose_backend_service_rejects_unsafe_name(tmp_path: Path) -> None:
     env = os.environ.copy()
     env.update(

@@ -18,16 +18,29 @@ APP_ENV = env_str("APP_ENV", "development")
 # recognised media-using role (never exempt).
 APP_SERVICE_ROLE = env_str("APP_SERVICE_ROLE", "backend")
 DEBUG = env_bool("DEBUG", False)
-# ADR 0044: secret key resolves from DJANGO_SECRET_KEY, else a validated
-# DJANGO_SECRET_KEY_FILE (missing/empty/unreadable/insecure fails closed), else
-# the entrypoint preflight generates /data/secrets/secret_key (0600). The
-# development placeholder stays only for non-production startup; E002 rejects
-# weak/missing/placeholder keys in production.
-_resolved_secret_key = resolve_secret("DJANGO_SECRET_KEY", "DJANGO_SECRET_KEY_FILE")
-IMPORTER_SECRET_KEY = resolve_secret("IMPORTER_SECRET_KEY", "IMPORTER_SECRET_KEY_FILE") or ""
-if _resolved_secret_key is None and APP_SERVICE_ROLE == "importer" and IMPORTER_SECRET_KEY:
-    _resolved_secret_key = IMPORTER_SECRET_KEY
-SECRET_KEY = _resolved_secret_key or "dev-only-change-me-placeholder-not-for-production-0000000000"
+# ADR 0044 + Phase 7 (ADR 0050, S40): secret key resolves from
+# DJANGO_SECRET_KEY, else a validated DJANGO_SECRET_KEY_FILE
+# (missing/empty/unreadable/insecure fails closed), else the entrypoint
+# preflight generates /data/secrets/secret_key (0600). The importer role has
+# its own separate key (IMPORTER_SECRET_KEY env or validated
+# IMPORTER_SECRET_KEY_FILE) and never falls back to the main app key; E002
+# rejects weak/missing/placeholder keys in production. Development/test keep a
+# fixed development placeholder only for non-production startup.
+# S40: resolve only the key source for the active role, so a bad importer
+# `_FILE` can never break the app role (and a bad main `_FILE` can never break
+# the importer role).
+_is_importer_role = APP_SERVICE_ROLE.strip() == "importer"
+if _is_importer_role:
+    IMPORTER_SECRET_KEY = resolve_secret("IMPORTER_SECRET_KEY", "IMPORTER_SECRET_KEY_FILE") or ""
+    SECRET_KEY = (
+        IMPORTER_SECRET_KEY or "dev-only-change-me-placeholder-not-for-production-0000000000"
+    )
+else:
+    IMPORTER_SECRET_KEY = ""
+    _resolved_secret_key = resolve_secret("DJANGO_SECRET_KEY", "DJANGO_SECRET_KEY_FILE")
+    SECRET_KEY = (
+        _resolved_secret_key or "dev-only-change-me-placeholder-not-for-production-0000000000"
+    )
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,backend")
 PUBLIC_APP_URL = env_str("PUBLIC_APP_URL", "http://localhost:3000")
 # ADR 0044 (3B.7): ALLOW_INSECURE_HTTP is explicit and noisy; TRUSTED_ORIGINS
