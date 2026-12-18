@@ -486,7 +486,7 @@ in `docs/PROGRESS.md`.
   a project detail or compare page) and an unknown route returning 404 after
   upgrades.
 - Rebuild the single root `Dockerfile` image on upgrade; the runtime must have
-  no `node` binary. Review the 15-entry allowlist and expiry dates before
+  no `node` binary. Review the 16-entry allowlist and expiry dates before
   release; never widen or blanket the allowlist. Run `make prod-boot` (needs
   privilege to chown temp dirs) and the GitHub CI/release jobs before
   announcing a release.

@@ -2105,3 +2105,85 @@ These supersede the earlier Phase 5 gate results above for this tree:
 - **Unobserved:** pushed GitHub CI for this change, `make e2e` (frontend and
   e2e runtime unchanged; e2e keeps explicit migrate), production deployment,
   tag/push. Legacy tags untouched; `v1.0.0-rc2` not tagged in this change.
+
+## GitHub Actions CI run #32 security fix (ADR 0054, 2026-12-18, committed locally)
+
+- **Observed run:** GitHub Actions CI run **#32** (ID `50408567043`), workflow
+  `CI`, push to branch `consolidation`, head SHA
+  `b7cfc1618f9c18ce313caed09a23803f11e96c2d9352b1c3769e72976bcbc0aa`
+  (`b7cfc16`) — **failure**. All jobs succeeded (`compose-check`,
+  `schema-check`, `test-backend`, `test-frontend`, `lint-typecheck-layers`,
+  `backup-restore`, `e2e`) except `security` (step `Run make security`).
+  `security-verify` was **skipped** (`needs: [security]`) and remains
+  unobserved green.
+- **Exact `security` failure lines (real job log):** `security: result FAIL`;
+  gitleaks 8.30.1 5 findings / 5 high-critical; semgrep 1.189.0 1 finding / 0
+  high-critical; pip-audit 2.10.1 0; npm-audit 11.21.3 0; trivy-fs 0.77.0 0;
+  SBOMs 0; `trivy-image-app` 0.77.0 **295 findings / 56 high-critical**;
+  `1 unallowlisted high/critical finding(s): trivy CVE-2026-137717 (high)`
+  for `libgssapi-krb5-2`/`libk5crypto3`/`libkrb5-3`/`libkrb5support0`
+  `1.21.3-5+deb13u2` (`fixed: no fix listed`);
+  `allowlist entries=15 matched=14 unused=1 errors=0`.
+- **Root cause (not a regression from `012f02e`/`b7cfc16`):** run **#31**
+  (`ebf0d54`, green) saw the same packages and Trivy 0.77.0 with 54
+  high/critical and `entries=15 matched=15 unused=0`, when
+  `CVE-2026-137717` was medium and `CVE-2026-146838` (glibc) was high. The
+  fresh Trivy DB in run #32 reclassified `CVE-2026-137717` medium→high and
+  `CVE-2026-146838` high→medium. ADR 0052 had removed the `CVE-2026-137717`
+  row, so run #32 failed on the unallowlisted high finding. Verified in
+  `scripts/security_report.py`: unused allowlist rows are warnings only
+  (`unused_entries`; not in `errors`/`violations`; `result` passes when there
+  are no errors/violations) and `scripts/security_verify.sh` does not fail on
+  them either.
+- **Fix (ADR 0054):** added narrow `trivy | CVE-2026-137717 | high` row in
+  `docs/security-allowlist.md` (Debian 13 krb5 packages pulled by
+  `postgresql-client-17`; no fixed Debian 13 package; Kerberos/GSSAPI not
+  configured/exposed; non-root read-only rootfs with `cap_drop: ALL`/
+  `no-new-privileges`; rebuild when Debian publishes a fix; `Added:
+  2026-12-18`, `Expires: 2027-01-15`) and retained the narrow
+  `CVE-2026-146838` row with a note that the pair was reclassified between
+  DB updates (unused rows are warnings). Allowlist is **16 entries (15 trivy +
+  1 gitleaks)**; under either DB classification one row matches and the other
+  is an unused warning, while all other unallowlisted high/critical findings,
+  malformed/expired/duplicate rows, scanner errors and CI skips still fail the
+  gate. Added deterministic test
+  `test_security_report_unused_allowlist_entry_is_warning_not_failure`
+  (`backend/tests/infra/test_security_report.py`). No gate, scanner, image or
+  workflow weakening; both exceptions require security/owner sign-off and
+  review/removal by 2027-01-15.
+- **Observed locally 2026-12-18 (PostgreSQL via `make test-db-up`, working
+  tree before local commit):** local Trivy DB was `UpdatedAt
+  2026-12-18T13:11:18Z`; forced a fresh `trivy image --download-db-only`
+  after moving `$XDG_CACHE_HOME/trivy/db/metadata.json` aside → `UpdatedAt
+  2026-12-18T19:11:35Z` (`NextUpdate 2026-12-19T19:11:35Z`, `DownloadedAt
+  2026-12-18T23:32:41Z`).
+  - Reproduced run #32 before the fix: `CI=1 make security` → exit 2, `result
+    FAIL`, `trivy-image-app` 295 findings / 56 high-critical, unallowlisted
+    `trivy CVE-2026-137717 (high)` (four krb5 packages `1.21.3-5+deb13u2
+    fixed: no fix listed`), `entries=15 matched=14 unused=1 errors=0`.
+  - Targeted tests:
+    `tests/infra/test_security_report.py tests/infra/test_s36_base_image_hygiene.py`
+    → **8 passed** in 2.45s.
+  - After fix: `CI=1 make security` → exit 0, `result PASS`, 295 findings / 56
+    high-critical, `allowlist entries=16 matched=15 unused=1 errors=0`;
+    `summary.json` `unused=["trivy:CVE-2026-146838"]`, findings
+    `CVE-2026-137717 high count=4 allowlisted=True`, `CVE-2026-146838 medium
+    count=2 allowlisted=False`, no errors/violations.
+  - `make test-db-up` ready; `make ci` → **exit 0**: ruff check/format clean,
+    eslint 0 errors (1 pre-existing `SupplierBranch` warning), mypy 330 files
+    no issues, tsc exit 0, layers `2 kept, 0 broken`, backend **2173 passed,
+    2 skipped** in 315.57s, coverage **90.78% overall** / **98% required
+    paths**, frontend **25 files / 185 passed** / **76.88% lines**, schema
+    generation summary, compose-check `docker compose config OK`,
+    check-register `OK - 45/45 ids mapped, 427 named test occurrence(s)`,
+    check-production no issues, migrations-check `No changes detected`,
+    security PASS `entries=16 matched=15 unused=1 errors=0`; `git diff
+    --check` clean.
+- **Unobserved:** GitHub Actions run #32 remains failed. This fix is committed
+  locally (not pushed); a new pushed CI run is required to observe `security`
+  green and `security-verify` (skipped on run #32) green. The post-fix `make
+  security` was observed only with the refreshed 19:11 DB; the opposite
+  classification's pass rests on the verified unused-row logic, the new
+  deterministic test and run #31's observed 15/15 result. No push, tag or
+  history rewrite; legacy tags `phase-15` (`deda1b1`) and `v1.0.0-rc1`
+  (`12e0902`) untouched; `v1.0.0-rc2` not tagged.

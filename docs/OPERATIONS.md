@@ -599,8 +599,9 @@ To enable (operator decision after reviewing egress isolation):
 - **Rebuilds:** frontend changes require rebuilding the single app image (or
   `make frontend-build` before `make up` in dev) so `frontend/.dist` is refreshed;
   there is no Node runtime in the app image. Security scans skip generated
-  `.dist`/`out` directories and the app-image allowlist has 15 reviewed entries
-  (including the no-fix krb5 advisory pulled by `postgresql-client-17`, expiry
+  `.dist`/`out` directories and the app-image allowlist has 16 reviewed entries
+  (including the no-fix krb5 advisory pulled by `postgresql-client-17` and the
+  glibc advisory reclassified between Trivy DB updates, ADR 0054, expiry
   2027-01-15).
 
 ## Consolidation Phase 8 operations notes (ADR 0051, S41, release candidate `v1.0.0-rc2`)

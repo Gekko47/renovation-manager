@@ -121,3 +121,43 @@ def test_security_report_allowlist_severity_rank(
     else:
         assert summary["violations"] == []
         assert summary["errors"] == []
+
+
+def test_security_report_unused_allowlist_entry_is_warning_not_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = _load_report_module()
+    meta, allowlist, report_dir = _write_scenario(
+        tmp_path,
+        finding_severity="HIGH",
+        allowlist_severity="high",
+    )
+    with allowlist.open("a", encoding="utf-8") as handle:
+        handle.write(
+            "| trivy | CVE-2099-0002 | high | "
+            "Synthetic unused fixture row verifying stale rows are warnings only. | "
+            "2020-01-01 | - |\n"
+        )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            str(SCRIPT),
+            "--report-dir",
+            str(report_dir),
+            "--allowlist",
+            str(allowlist),
+            "--meta",
+            str(meta),
+        ],
+    )
+    rc = module.main()
+    summary: dict[str, Any] = json.loads((report_dir / "summary.json").read_text(encoding="utf-8"))
+    assert rc == 0
+    assert summary["result"] == "pass"
+    assert summary["violations"] == []
+    assert summary["errors"] == []
+    assert summary["allowlist"]["entries"] == 2
+    assert summary["allowlist"]["matched"] == ["trivy:CVE-2099-0001"]
+    assert summary["allowlist"]["unused"] == ["trivy:CVE-2099-0002"]
+    assert summary["allowlist"]["errors"] == []

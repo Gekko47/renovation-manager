@@ -464,10 +464,11 @@ verify the runtime environment before exposing the service:
   release-candidate state and the tag is created only after review/observed gates. Real
   `DB_MODE=compose` backup/restore integration and optional external ClamAV verification
   remain operator actions/unobserved.
-- Residual Debian 13 base-image advisories with no fixed trixie package (15 entries,
-  including the krb5 packages pulled by `postgresql-client-17`) are narrowly allowlisted
-  until 2027-01-15. Review [`security-allowlist.md`](security-allowlist.md) before
-  deployment and rebuild images after Debian publishes fixes.
+- Residual Debian 13 base-image advisories with no fixed trixie package (16 entries,
+  including the krb5 packages pulled by `postgresql-client-17` and the glibc advisory
+  reclassified between Trivy DB updates, ADR 0054) are narrowly allowlisted until
+  2027-01-15. Review [`security-allowlist.md`](security-allowlist.md) before deployment
+  and rebuild images after Debian publishes fixes.
 - No cloud provisioning, DNS management, certificate issuance, secret generation, backup
   storage, offsite replication or monitoring service is automated by this repository.
   Follow [`HANDOVER.md`](HANDOVER.md) and [`OPERATIONS.md`](OPERATIONS.md).
@@ -574,7 +575,7 @@ verify the runtime environment before exposing the service:
   binary.
 - **Release upgrade:** rebuild the single `app` image, run the normal bootstrap/migration
   path, verify `/api/v1/health/ready`, `/healthz` and a sign-in/static-page check through
-  the proxy, and review `docs/security-allowlist.md` (15 entries, expiry 2027-01-15).
+  the proxy, and review `docs/security-allowlist.md` (16 entries, expiry 2027-01-15).
 
 ## Consolidation Phase 7: combined app runner and importer isolation (ADR 0050)
 

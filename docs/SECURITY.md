@@ -777,13 +777,17 @@ Limitations and follow-ups recorded honestly:
 - **Single image/allowlist:** the single root image copies only the built static `.dist`
   into the Python runtime and fails the build if `node`/`npm` is present; `frontend` and
   `backend` Dockerfiles are removed. Security scans skip generated `frontend/.dist`/`out`.
-  One no-fix high advisory, `CVE-2026-146838` (Debian 13 glibc
-  `libc6`/`libc-bin 2.41-12+deb13u6`, Trivy lists no fixed Debian 13 package), is
-  narrowly allowlisted with expiry 2027-01-15 because the runtime is non-root on a
-  read-only rootfs with `cap_drop: ALL`/`no-new-privileges` and rebuilds once Debian
-  publishes a fix. This replaces the stale `CVE-2026-137717` krb5 row, which a fresh
-  Trivy DB reclassified to medium and therefore no longer gates (ADR 0052); the allowlist
-  remains 15 entries (14 trivy + 1 gitleaks).
+  Two no-fix high advisories in the Debian 13 base runtime image are narrowly allowlisted
+  with expiry 2027-01-15: `CVE-2026-137717` (krb5 packages
+  `libgssapi-krb5-2`/`libk5crypto3`/`libkrb5-3`/`libkrb5support0` `1.21.3-5+deb13u2`,
+  pulled in by `postgresql-client-17`; Kerberos/GSSAPI is not configured or exposed) and
+  `CVE-2026-146838` (glibc `libc6`/`libc-bin` `2.41-12+deb13u6`); Trivy lists no fixed
+  Debian 13 package for either. Trivy reclassified this pair between DB updates
+  (ADR 0052/0054): both rows are retained because unused allowlist rows are warnings, so
+  either classification matches its row without weakening the gate. The runtime is
+  non-root on a read-only rootfs with `cap_drop: ALL`/`no-new-privileges` and rebuilds once
+  Debian publishes a fix; the allowlist is 16 entries (15 trivy + 1 gitleaks). Both
+  exceptions require security/owner sign-off and review/removal by 2027-01-15.
 - **Observed local results (after the security-review blocking-fix pass, 2026-12-18):**
   `make test-phase6` 34 passed; `make test-infra` 45 passed; `make check-register` 42/42
   ids (404 named occurrences); `make ci` exit 0 (backend 2125 passed / 2 skipped, 90.74%
