@@ -2039,3 +2039,69 @@ These supersede the earlier Phase 5 gate results above for this tree:
 - [x] No commit, tag or push performed; legacy tags `phase-15` (`deda1b1`) and
   `v1.0.0-rc1` (`12e0902`) untouched; no `v1.0.0-rc2` tag created. Working tree left for
   orchestrator review.
+
+## Dev Compose auto-migrate and health-probe hardening (ADR 0053, 2026-12-18)
+
+- **Root cause confirmed locally:** `make up` never migrated a fresh dev DB;
+  `backend/entrypoint.sh` kept bootstrap/preflight/migrate/check inside its
+  production branch and development fell through to `exec "$@"`;
+  `backend/runner.py` started Gunicorn + Procrastinate immediately, the worker
+  crashed on missing `procrastinate_prune_stalled_workers_v1`, runner
+  terminated Gunicorn and Compose restart-looped `app`; short Gunicorn windows
+  hit missing `django_session` in `SessionTimeoutMiddleware` and missing
+  `renovation_cache` in default DRF auth/throttling for health probes. E2E and
+  fresh-clone scripts masked the gap by running explicit `manage.py migrate`
+  after boot; earlier `make up`/fresh-clone observations predate the
+  consolidated runner/queue/cache and are not fresh post-consolidation `make up`
+  evidence.
+- **Implemented:** dev-only guarded pre-exec path in `backend/entrypoint.sh`
+  (development env/settings, truthy `RUN_BOOTSTRAP`, role `app`/`backend`,
+  exactly the normal `python runner.py` launch) runs
+  `python -m apps.core.bootstrap_preflight` then
+  `python "$SCRIPT_DIR/manage.py" migrate --noinput` before `exec`; failures
+  abort before runner/Gunicorn/worker via `set -e`; explicit `manage.py`/
+  operator commands, non-runner commands, `importer`, and test/e2e settings
+  are unchanged; no production branch changes, no dev bootstrap admin/
+  credentials/backups/chown. `compose.dev.yaml` pins `RUN_BOOTSTRAP=true` on
+  app; render tests assert app true / importer false.
+- **Health probes:** added exact `is_public_health_path()` in
+  `apps/core/middleware.py`; `SessionTimeoutMiddleware` and
+  `PasswordChangeRequiredMiddleware` skip lazy user/session on exact health
+  paths; all DRF health views use `authentication_classes([])` and
+  `throttle_classes([])` with `AllowAny`/public schema; `/healthz` 200,
+  `/api/v1/health/live` 200, `/api/v1/health/ready` returns documented
+  `503 {"status":"unavailable"}` when DB or migrations are unavailable, without
+  touching session/cache tables. Default auth/throttling, permissions and
+  public endpoint set unchanged. S27
+  real-socket throttle tests now target public default-throttled
+  `/api/v1/auth/csrf/` (204) because health probes are intentionally
+  unthrottled.
+- **Tests/docs:** added `backend/tests/infra/test_entrypoint_dev_startup.py`
+  and `backend/tests/security/test_health_probe_resilience.py`; extended
+  `backend/tests/infra/test_compose_render.py` dev assertions; updated
+  `test_s27_trusted_proxy.py`; added ADR 0053 and updated README, TESTING,
+  PROGRESS and CHANGELOG. No `test_sNN_*` names added, so S01–S45 register
+  rows/counts unchanged.
+- **Observed locally 2026-12-18 (PostgreSQL via `make test-db-up`, working tree
+  before commit):** targeted suite **156 passed** in 56.38s; `make test-infra`
+  **61 passed**; `make check-register` **45/45, 427 occurrences**;
+  `make compose-check`, `make check-production`, `make migrations-check`,
+  `make schema-check`, `make layers` (2 kept/0 broken), `bash -n
+  backend/entrypoint.sh` and `git diff --check` clean. Isolated dev Compose
+  project `rm-devfix-verify-2202` (unique project, `--env-file
+  .env.dev.example`, fresh named volumes, no user stack/volumes touched):
+  `app` auto-ran preflight + all migrations before runner, **healthy**,
+  **RestartCount=0**; `/` SPA HTML 200 (`<title>Renovation Manager</title>`),
+  `/healthz` 200, `/api/v1/health/live` 200, `/api/v1/health/ready` 200; DB
+  `django_session`, `renovation_cache`, `procrastinate_jobs` present;
+  unmigrated one-off Gunicorn `/healthz` 200, `/live` 200, `/ready` 503 with
+  stale `sessionid`; one-off runner with nonexistent DB exited 1 in migration
+  with no `runner: started`. Project containers/volumes/network and temp files
+  removed; `renovation-test-db` untouched. `make ci` **exit 0**: backend
+  **2172 passed, 2 skipped** in 412.13s, coverage **90.78% overall / 98%
+  required paths**; frontend **25 files, 185 passed**; lint/mypy (330 files)/
+  tsc/layers/schema/compose/check-register/check-production/migrations clean;
+  security PASS `entries=15 matched=15 unused=0 errors=0`.
+- **Unobserved:** pushed GitHub CI for this change, `make e2e` (frontend and
+  e2e runtime unchanged; e2e keeps explicit migrate), production deployment,
+  tag/push. Legacy tags untouched; `v1.0.0-rc2` not tagged in this change.

@@ -22,6 +22,9 @@ services:
       APP_ENV: development
       DJANGO_SETTINGS_MODULE: config.settings.development
       DEBUG: "true"
+      # ADR 0053: the normal dev runner launch runs preflight + migrate once
+      # before starting Gunicorn/worker; explicit manage.py commands skip it.
+      RUN_BOOTSTRAP: "true"
       DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-app}
       SCAN_BACKEND: eicar_stub
       EMAIL_HOST: mailpit

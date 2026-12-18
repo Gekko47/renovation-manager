@@ -3,8 +3,9 @@
 # bootstrap/secret ordering (ADR 0041 decision 8, ADR 0044, ADR 0050).
 #
 # Production semantics apply when APP_ENV=production OR production settings are
-# selected, so an unset/other APP_ENV cannot bypass the gate. Development, test
-# and e2e keep their existing startup path.
+# selected, so an unset/other APP_ENV cannot bypass the gate. Development,
+# test and e2e keep their existing startup path, except that the normal dev
+# runner launch auto-runs the stdlib preflight and migrations (ADR 0053).
 #
 # First-boot sequence for backend/app when RUN_BOOTSTRAP=true (the combined
 # web+worker app runner starts both children only after this single sequence;
@@ -26,6 +27,34 @@ PRODUCTION=0
 if [ "${APP_ENV:-}" = "production" ] || [ "$SETTINGS_MODULE" = "config.settings.production" ]; then
     PRODUCTION=1
 fi
+
+# Development-only default-runner auto-migrate (ADR 0053). Test/e2e and
+# operator commands keep their existing startup path.
+DEVELOPMENT=0
+if [ "$PRODUCTION" != "1" ]; then
+    if [ "${APP_ENV:-}" = "development" ] || [ "$SETTINGS_MODULE" = "config.settings.development" ]; then
+        DEVELOPMENT=1
+    fi
+fi
+
+is_runner_command() {
+    [ "$#" -eq 2 ] || return 1
+    case "$1" in
+        python|python3|python3.*|*/python|*/python3|*/python3.*)
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+    case "$2" in
+        runner.py|./runner.py|*/runner.py)
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
 
 resolve_generated_key_file() {
     if [ -z "${DJANGO_SECRET_KEY:-}" ] && [ -z "${DJANGO_SECRET_KEY_FILE:-}" ] \
@@ -107,6 +136,34 @@ if [ "$PRODUCTION" = "1" ]; then
     if [ "$IS_OPERATOR" != "1" ]; then
         python "$SCRIPT_DIR/manage.py" check --tag production --fail-level ERROR
     fi
+fi
+
+# Development default-runner pre-exec path (ADR 0053): run the shared stdlib
+# preflight (data layout + media marker; secret-key file only if neither key env
+# nor file is supplied) and apply migrations before the fail-together runner
+# starts web/worker. Explicit manage.py/operator commands and non-runner
+# commands are never hijacked; test and importer roles are unchanged. No
+# production bootstrap/admin/backup actions run in development. set -e makes
+# any failure abort before exec.
+if [ "$PRODUCTION" != "1" ] && [ "$DEVELOPMENT" = "1" ] && is_runner_command "$@"; then
+    case "$RUN_BOOTSTRAP_VALUE" in
+        1|true|TRUE|yes|on)
+            case "$ROLE" in
+                backend|app)
+                    echo "entrypoint: development startup; running bootstrap preflight and migrations" >&2
+                    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" \
+                        python -m apps.core.bootstrap_preflight
+                    python "$SCRIPT_DIR/manage.py" migrate --noinput
+                    ;;
+                *)
+                    echo "entrypoint: RUN_BOOTSTRAP ignored for role '$ROLE' (only backend/app run bootstrap)" >&2
+                    ;;
+            esac
+            ;;
+        *)
+            :
+            ;;
+    esac
 fi
 
 exec "$@"

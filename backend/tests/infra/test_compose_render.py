@@ -389,8 +389,14 @@ def test_s22_compose_url_import_env_defaults_and_dev_override() -> None:
     # Dev override exists for importer, follows dev conventions (source mount,
     # eicar stub, writable rootfs) and still never mounts /data.
     dev = _load("compose.dev.yaml")
+    dev_app_env = dev["services"]["app"]["environment"]
+    assert dev_app_env["APP_ENV"] == "development"
+    assert dev_app_env["DJANGO_SETTINGS_MODULE"] == "config.settings.development"
+    # ADR 0053: the normal dev runner launch auto-runs preflight + migrate.
+    assert dev_app_env["RUN_BOOTSTRAP"] == "true"
     dev_importer = dev["services"]["importer"]
     dev_env = dev_importer["environment"]
+    assert "RUN_BOOTSTRAP" not in dev_env
     assert dev_env["APP_ENV"] == "development"
     assert dev_env["DJANGO_SETTINGS_MODULE"] == "config.settings.development"
     assert dev_env["SCAN_BACKEND"] == "eicar_stub"
@@ -708,6 +714,13 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
     assert len(dev_ports["app"]) == 1
     assert str(dev_ports["app"][0]["published"]) == "3000"
     assert int(dev_ports["app"][0]["target"]) == 8000
+    dev_app_env = dev["services"]["app"]["environment"]
+    assert dev_app_env["APP_ENV"] == "development"
+    assert dev_app_env["DJANGO_SETTINGS_MODULE"] == "config.settings.development"
+    # ADR 0053: dev always runs the preflight + migrate startup path on app.
+    assert dev_app_env["RUN_BOOTSTRAP"] == "true"
+    # The importer role stays excluded from dev bootstrap/auto-migrate.
+    assert dev["services"]["importer"]["environment"]["RUN_BOOTSTRAP"] == "false"
 
     test_only = _render_compose("compose.yaml", "compose.test.yaml")
     _assert_no_dangerous_container_settings(test_only["services"])

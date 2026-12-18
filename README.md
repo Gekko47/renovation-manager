@@ -159,6 +159,17 @@ plus Mailpit, with source bind mounts and the `eicar_stub` scanner. Redis, Celer
 the separate Node `frontend`/`worker` services/images are removed (Phase 5/6/7 GO,
 ADR 0046/0048/0049/0050).
 
+The dev `app` startup (development settings, role `app`/`backend`, `RUN_BOOTSTRAP=true`)
+runs the shared preflight (creating the `/data` layout and media marker) and
+`manage.py migrate --noinput` before the combined runner starts Gunicorn and the
+Procrastinate `default` worker, so a fresh dev database needs no manual migrate. A
+preflight or migration failure exits non-zero before the runner/Gunicorn/worker start.
+Explicit `manage.py`/operator commands, the `importer` role and test/e2e settings are not
+auto-migrated. Wait for `make logs` to show startup/migration progress and check readiness
+(`/api/v1/health/ready`); the public health probes `/healthz` and `/api/v1/health/live`
+remain 200 liveness checks, while `/api/v1/health/ready` returns
+`503 {"status":"unavailable"}` until the database and migrations are ready (ADR 0053).
+
 In a second terminal, load the fictional demo data (refuses production; uses `example.invalid`
 addresses and obviously fictional records):
 

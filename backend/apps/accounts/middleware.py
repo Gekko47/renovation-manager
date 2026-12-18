@@ -24,7 +24,7 @@ from collections.abc import Callable
 from django.conf import settings
 from django.http import HttpRequest, HttpResponse, JsonResponse
 
-from apps.core.middleware import resolve_request_id
+from apps.core.middleware import is_public_health_path, resolve_request_id
 
 # Exact (method, path) pairs allowed while a password change is required.
 _ALLOWED_PASSWORD_CHANGE_REQUESTS: frozenset[tuple[str, str]] = frozenset(
@@ -66,6 +66,10 @@ class SessionTimeoutMiddleware:
         self.get_response = get_response
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
+        # Public health probes must stay answerable while the session table or
+        # cache is unavailable; never evaluate the lazy user/session (ADR 0053).
+        if is_public_health_path(request.path):
+            return self.get_response(request)
         user = getattr(request, "user", None)
         if user is not None and getattr(user, "is_authenticated", False):
             now = int(time.time())
@@ -132,6 +136,8 @@ class PasswordChangeRequiredMiddleware:
         self.get_response = get_response
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
+        if is_public_health_path(request.path):
+            return self.get_response(request)
         user = getattr(request, "user", None)
         if (
             user is not None

@@ -336,8 +336,10 @@ target, ADR 0041 decision 4), and port 3000 free. The script:
    non-empty, inside/containing the source, or unsafe;
 2. runs `make setup` and confirms `.env` was created from `.env.dev.example`;
 3. starts the dev stack detached (`compose.yaml` + `compose.dev.yaml`) under an isolated
-   Compose project name, waits for `http://localhost:3000/healthz`, and runs `migrate` plus
-   `manage.py seed_demo` through the backend service (development/test only; fictional data);
+   Compose project name; the dev `app` startup now auto-runs preflight + migrations before
+   the runner (ADR 0053), while the script still waits for `http://localhost:3000/healthz`
+   and runs an idempotent `migrate` plus `manage.py seed_demo` through the app service
+   (development/test only; fictional data);
 4. tears the dev stack down (teardown failures are never masked), runs `make e2e-deps`
    (non-root Chromium plus OS dependencies when elevation is available, ADR 0038), then
    `make e2e` in a second isolated project so the e2e stack starts from a clean database;
@@ -619,3 +621,49 @@ Keyboard walkthrough results and automated checks:
   `make security`, `make e2e`, and `make release-validate`/`make release-dry-run` where
   feasible. Observed local results and unobserved host/CI items are recorded in
   `docs/PROGRESS.md` and `docs/BLOCKERS.md`.
+
+## Dev Compose startup and health-probe regression coverage (ADR 0053, 2026-12-18)
+
+The consolidated dev stack (`compose.yaml` + `compose.build.yaml` +
+`compose.dev.yaml`, `make up`) previously started the combined runner against
+an unmigrated fresh database because the bootstrap/migrate path was
+production-only; `scripts/e2e.sh` and `scripts/fresh_clone_test.sh` masked this
+by running explicit migrations after boot. ADR 0053 adds a guarded
+development-only preflight + `manage.py migrate --noinput` before the runner
+starts on normal `app`/`backend` launches; explicit `manage.py`/operator
+commands, the `importer` role and test/e2e settings skip it, and failures abort
+before Gunicorn/worker start. Public health probes (`/healthz`,
+`/api/v1/health/live`, `/api/v1/health/ready` and slash variants) bypass
+lazy-session/user and default DRF authentication/cache-throttling evaluation;
+`/ready` returns the documented `503 {"status":"unavailable"}` envelope when
+DB/migrations/media (production) are unavailable, while `/healthz` and `/live`
+remain 200.
+
+- `backend/tests/infra/test_entrypoint_dev_startup.py`: preflight→migrate order
+  before the runner, operator/manage.py/non-runner/importer/test/
+  `RUN_BOOTSTRAP=false` skips, failure abort before runner exec, production
+  path unchanged and the static script guard.
+- `backend/tests/security/test_health_probe_resilience.py`: exact health-path
+  helper, empty DRF auth/throttle on all four health views, missing
+  `django_session`/cache/`django_migrations` behavior with stale session cookie
+  and no session/cache calls (`/healthz` 200, `/live` 200, `/ready` 503), and
+  DB connection failure 503. No `test_sNN_*` names were added; the canonical
+  S01–S45 register is unchanged.
+- `backend/tests/infra/test_compose_render.py`: dev raw and rendered
+  `APP_ENV`/settings/`RUN_BOOTSTRAP=true` assertions for `app`, with importer
+  remaining `false`.
+- `backend/tests/security/test_s27_trusted_proxy.py`: real-socket throttle
+  bucket tests now hit the public default-throttled `/api/v1/auth/csrf/`
+  endpoint (204) because health probes are intentionally unthrottled; trusted
+  proxy client-IP, spoof resistance, 429 and bucket isolation assertions are
+  unchanged.
+- Observed locally 2026-12-18 (PostgreSQL via `make test-db-up`): targeted
+  suite **156 passed**; `make test-infra` **61 passed**; `make check-register`
+  **45/45, 427 occurrences**; `make compose-check`, `make check-production`,
+  `make migrations-check`, `make schema-check` and `make layers` exit 0; the
+  isolated fresh dev project `rm-devfix-verify-2202` auto-migrated and became
+  healthy with `RestartCount=0`, with `/`, `/healthz`, `/api/v1/health/live`,
+  `/api/v1/health/ready` all 200; unmigrated one-off `/ready` returned 503;
+  migration failure exited 1 before runner; `make ci` exit 0 (backend **2172
+  passed, 2 skipped**, 90.78% overall/98% required paths; frontend **25 files,
+  185 passed**; security PASS 15/15).

@@ -305,7 +305,9 @@ def _http_get(port: int, host: str, headers: dict[str, str], *, ipv6: bool = Fal
     try:
         connection.request(
             "GET",
-            "/api/v1/health/live/",
+            # Public, default-throttled endpoint; health probes are deliberately
+            # unthrottled (ADR 0053) and cannot exercise anonymous buckets.
+            "/api/v1/auth/csrf/",
             headers={"Host": host_header, **headers},
         )
         response = connection.getresponse()
@@ -345,7 +347,7 @@ def test_s27_real_socket_trusted_peer_two_clients_get_distinct_buckets(
             ),
             _live_wsgi_server("127.0.0.1") as port,
         ):
-            assert _http_get(port, "127.0.0.1", {"X-Forwarded-For": "203.0.113.10"}) == 200
+            assert _http_get(port, "127.0.0.1", {"X-Forwarded-For": "203.0.113.10"}) == 204
             # Spoofed leftmost entry must not create a separate bucket.
             assert (
                 _http_get(
@@ -353,11 +355,11 @@ def test_s27_real_socket_trusted_peer_two_clients_get_distinct_buckets(
                     "127.0.0.1",
                     {"X-Forwarded-For": "198.51.100.99, 203.0.113.10"},
                 )
-                == 200
+                == 204
             )
             assert _http_get(port, "127.0.0.1", {"X-Forwarded-For": "203.0.113.10"}) == 429
             # A second real client behind the same trusted peer gets its own bucket.
-            assert _http_get(port, "127.0.0.1", {"X-Forwarded-For": "203.0.113.11"}) == 200
+            assert _http_get(port, "127.0.0.1", {"X-Forwarded-For": "203.0.113.11"}) == 204
     finally:
         cache.clear()
 
@@ -376,8 +378,8 @@ def test_s27_real_socket_untrusted_and_empty_cidrs_prevent_spoof_buckets(
             ),
             _live_wsgi_server("127.0.0.1") as port,
         ):
-            assert _http_get(port, "127.0.0.1", {"X-Forwarded-For": "203.0.113.10"}) == 200
-            assert _http_get(port, "127.0.0.1", {"X-Forwarded-For": "203.0.113.11"}) == 200
+            assert _http_get(port, "127.0.0.1", {"X-Forwarded-For": "203.0.113.10"}) == 204
+            assert _http_get(port, "127.0.0.1", {"X-Forwarded-For": "203.0.113.11"}) == 204
             # Changing the spoofed XFF cannot escape the single real-peer bucket.
             assert _http_get(port, "127.0.0.1", {"X-Forwarded-For": "203.0.113.12"}) == 429
             assert _http_get(port, "127.0.0.1", {"X-Forwarded-Proto": "https"}) == 429
@@ -399,11 +401,11 @@ def test_s27_real_socket_malformed_xff_falls_back_to_real_peer(
             ),
             _live_wsgi_server("127.0.0.1") as port,
         ):
-            assert _http_get(port, "127.0.0.1", {"X-Forwarded-For": "not-an-ip"}) == 200
-            assert _http_get(port, "127.0.0.1", {"X-Forwarded-For": "203.0.113.9,"}) == 200
+            assert _http_get(port, "127.0.0.1", {"X-Forwarded-For": "not-an-ip"}) == 204
+            assert _http_get(port, "127.0.0.1", {"X-Forwarded-For": "203.0.113.9,"}) == 204
             assert _http_get(port, "127.0.0.1", {"X-Forwarded-For": "still-bad"}) == 429
             # A valid client address is a distinct bucket from the malformed fallback.
-            assert _http_get(port, "127.0.0.1", {"X-Forwarded-For": "203.0.113.9"}) == 200
+            assert _http_get(port, "127.0.0.1", {"X-Forwarded-For": "203.0.113.9"}) == 204
     finally:
         cache.clear()
 
@@ -427,7 +429,7 @@ def test_s27_real_socket_ipv6_trusted_and_untrusted_paths(
                         {"X-Forwarded-For": "2001:db8::10"},
                         ipv6=True,
                     )
-                    == 200
+                    == 204
                 )
                 assert (
                     _http_get(
@@ -436,7 +438,7 @@ def test_s27_real_socket_ipv6_trusted_and_untrusted_paths(
                         {"X-Forwarded-For": "2001:db8::10"},
                         ipv6=True,
                     )
-                    == 200
+                    == 204
                 )
                 assert (
                     _http_get(
@@ -454,7 +456,7 @@ def test_s27_real_socket_ipv6_trusted_and_untrusted_paths(
                         {"X-Forwarded-For": "2001:db8::11"},
                         ipv6=True,
                     )
-                    == 200
+                    == 204
                 )
             cache.clear()
             with override_settings(
@@ -469,7 +471,7 @@ def test_s27_real_socket_ipv6_trusted_and_untrusted_paths(
                         {"X-Forwarded-For": "2001:db8::10"},
                         ipv6=True,
                     )
-                    == 200
+                    == 204
                 )
                 assert (
                     _http_get(
@@ -478,7 +480,7 @@ def test_s27_real_socket_ipv6_trusted_and_untrusted_paths(
                         {"X-Forwarded-For": "2001:db8::11"},
                         ipv6=True,
                     )
-                    == 200
+                    == 204
                 )
                 assert (
                     _http_get(

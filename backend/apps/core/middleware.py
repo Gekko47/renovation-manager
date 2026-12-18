@@ -19,6 +19,11 @@ _HEALTH_PATHS = frozenset(
 _UNSAFE_RAW_PATH = re.compile(r"(?i)%(?:2e|2f|5c)")
 
 
+def is_public_health_path(path: str) -> bool:
+    """Exact public health-probe paths (both slash forms plus /healthz)."""
+    return path in _HEALTH_PATHS
+
+
 def _maintenance_flag() -> Path:
     raw = str(getattr(settings, "MAINTENANCE_FLAG_PATH", "") or "")
     if raw:

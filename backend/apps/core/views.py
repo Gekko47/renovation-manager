@@ -9,7 +9,12 @@ from django.db.migrations.executor import MigrationExecutor
 from django.http import HttpRequest, JsonResponse
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import (
+    api_view,
+    authentication_classes,
+    permission_classes,
+    throttle_classes,
+)
 from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -44,8 +49,13 @@ def healthz_live(request: HttpRequest) -> JsonResponse:
     return JsonResponse({"status": "ok"}, status=200)
 
 
+# Health probes are public liveness/readiness checks and must not touch session
+# authentication or cache-backed throttling; with an unmigrated DB those tables
+# may be missing and the probe must still answer (ADR 0053).
 @extend_schema(responses={200: HealthSerializer}, auth=[])
 @api_view(["GET"])
+@authentication_classes([])
+@throttle_classes([])
 @permission_classes([AllowAny])
 def health_live(request: Request) -> Response:
     return _live_response()
@@ -53,6 +63,8 @@ def health_live(request: Request) -> Response:
 
 @extend_schema(exclude=True, responses={200: HealthSerializer}, auth=[])
 @api_view(["GET"])
+@authentication_classes([])
+@throttle_classes([])
 @permission_classes([AllowAny])
 def health_live_slash(request: Request) -> Response:
     return _live_response()
@@ -77,6 +89,8 @@ def _ready_response() -> Response:
 
 @extend_schema(responses={200: HealthSerializer, 503: HealthSerializer}, auth=[])
 @api_view(["GET"])
+@authentication_classes([])
+@throttle_classes([])
 @permission_classes([AllowAny])
 def health_ready(request: Request) -> Response:
     return _ready_response()
@@ -84,6 +98,8 @@ def health_ready(request: Request) -> Response:
 
 @extend_schema(exclude=True, responses={200: HealthSerializer, 503: HealthSerializer}, auth=[])
 @api_view(["GET"])
+@authentication_classes([])
+@throttle_classes([])
 @permission_classes([AllowAny])
 def health_ready_slash(request: Request) -> Response:
     return _ready_response()
