@@ -129,7 +129,7 @@ def test_purge_skips_snapshot_referenced_asset() -> None:
 
 
 @pytest.mark.django_db
-def test_missing_or_corrupt_thumb_never_fails_revision() -> None:
+def test_missing_or_corrupt_thumb_never_fails_csv_revision() -> None:
     owner, project, client, req = _setup_with_req()
     asset = _make_asset(project, owner, thumb=b"not-a-real-jpeg")
     AssetLink.objects.create(
@@ -137,15 +137,16 @@ def test_missing_or_corrupt_thumb_never_fails_revision() -> None:
     )
     revision = _issue(client, project)
     assert revision.status == "ready"
-    assert revision.pdf_asset is not None
+    assert revision.csv_asset is not None
+    assert revision.pdf_asset is None
 
 
 @pytest.mark.django_db
 def test_schedule_export_assets_invisible_on_media_routes() -> None:
     owner, project, client, req = _setup_with_req()
     revision = _issue(client, project)
-    assert revision.pdf_asset is not None
-    asset_id = revision.pdf_asset.id
+    assert revision.csv_asset is not None
+    asset_id = revision.csv_asset.id
     assert client.get(f"/api/v1/projects/{project.id}/assets/{asset_id}/").status_code == 404
     assert (
         client.get(f"/api/v1/projects/{project.id}/assets/{asset_id}/content/").status_code == 404
@@ -167,7 +168,8 @@ def test_on_commit_enqueue_generates_eagerly(django_capture_on_commit_callbacks:
         )
     assert resp.status_code == 201, resp.content
     revision = ScheduleRevision.objects.get(id=resp.json()["id"])
-    # on_commit fired; eager task ran generation synchronously.
+    # on_commit fired; eager task ran generation synchronously (CSV only).
     assert revision.status == "ready"
-    assert revision.pdf_asset is not None
+    assert revision.pdf_asset is None
     assert revision.csv_asset is not None
+    assert revision.csv_asset.content_type == "text/csv"

@@ -1,6 +1,6 @@
 # Security
 
-> Status: v1.0.0-rc1 / Phase 15 (hardening and release readiness, 2026-12-16; ADRs 0028–0036) implements the full §11 threat controls and the S01–S26 register, with scanner/allowlist/SBOM evidence, gate cross-references and data-protection defaults recorded below. Phase history: Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render). Phase 1 (ADR 0007) implements S01 (adjusted public set), S06 (login/MFA/reset parts), S07, S08 (login/MFA/reset parts), S21 (login paths), S23 (settings portion: E007-E009). Phase 2 (ADR 0015) implements S01–S05, S06 (invitation accept), S09, S10, S18. Phase 4 (ADR 0017) implements S05 (media shared-only), S11–S14, S15 (media text), S20 (media headers/timeout), S21 (media filenames), S22 (clamav profile), S23 (media marker + scanner) — see Phase 4 implementation notes below. Phase 14 (ADR 0027) implements S25 (SSRF-safe URL import), S26 (suggestions never auto-overwrite), S22 extension (worker-imports profile/egress/hardening) — see Phase 14 implementation notes below.
+> Status: v1.0.0-rc1 / Phase 15 (hardening and release readiness, 2026-12-16; ADRs 0028–0036) plus Consolidation Phase 1B (ADR 0042, 2026-12-18) implements the full §11 threat controls and the S01–S26 + S28–S31 register (S27 reserved for Phase 2), with scanner/allowlist/SBOM evidence, gate cross-references and data-protection defaults recorded below. Phase history: Phase 0 implements S20 (proxy), S21 basic (log redaction), S22 (compose render). Phase 1 (ADR 0007) implements S01 (adjusted public set), S06 (login/MFA/reset parts), S07, S08 (login/MFA/reset parts), S21 (login paths), S23 (settings portion: E007-E009). Phase 2 (ADR 0015) implements S01–S05, S06 (invitation accept), S09, S10, S18. Phase 4 (ADR 0017) implements S05 (media shared-only), S11–S14, S15 (media text), S20 (media headers/timeout), S21 (media filenames), S22 (compose render; the bundled ClamAV profile it added was removed in Phase 1B, ADR 0042), S23 (media marker + scanner) — see Phase 4 implementation notes below. Phase 14 (ADR 0027) implements S25 (SSRF-safe URL import), S26 (suggestions never auto-overwrite), S22 extension (worker-imports profile/egress/hardening) — see Phase 14 implementation notes below. Consolidation Phase 1B (ADR 0042) implements S28–S31 and amends S12/S23 (image-only uploads, sandboxed decode, explicit `none`/optional external `clamav`).
 
 ## Reporting a vulnerability
 
@@ -25,7 +25,7 @@ firewall/egress isolation, penetration testing and incident response are in
 | External member sees internal data | Redaction sets, guard test, `visible_to`, per-member flags |
 | CSRF | Django CSRF, explicit enforcement on unauthenticated POSTs, `SameSite=Lax` |
 | XSS | React escaping, no raw HTML, CSP, safe link handling |
-| Malicious upload | Signature check, size and pixel limits, re-encode, scan, quarantine, random keys, `nosniff`, sandbox CSP |
+| Malicious upload | Image-only magic-byte allowlist (JPEG/PNG/WebP), declared/detected MIME check, animated/JPEG-trailing/truncated rejection, size/pixel limits, sandboxed decode/re-encode with memory/CPU/wall limits and EXIF/GPS stripping, optional fail-closed ClamAV or explicit recorded `none`, quarantine, random keys, `nosniff`, sandbox CSP, CORP |
 | Path traversal and file guessing | Random server-side keys, authorisation on every download |
 | SSRF (Phase 14) | Public-IP-only, connect-time validation, redirect revalidation, size and time caps, feature off by default |
 | Spreadsheet formula injection | `csv_safe` |
@@ -37,9 +37,9 @@ firewall/egress isolation, penetration testing and incident response are in
 
 ## 11.2 Security test register
 
-> **Canonical-source note (ADR 0041 decision 6; consolidation Phase 0):** the canonical register table is `## 11.2 Security test register` in [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md); this section is the required byte-identical mirror and currently contains S01–S26 only (the Phase 0 baseline). The historical `docs/IMPLEMENTATION_PLAN.md` §11.2 table is retained for traceability with a supersession marker. S12/S20/S22/S23 wording and named tests are intentionally unchanged in Phase 0 and are amended only with their behaviour-change phases (1B/3A/3B/6B).
+> **Canonical-source note (ADR 0041 decision 6; updated in consolidation Phase 1B):** the canonical register table is `## 11.2 Security test register` in [`CONSOLIDATION_IMPLEMENTATION_PLAN.md`](CONSOLIDATION_IMPLEMENTATION_PLAN.md); this section is the required byte-identical mirror and currently contains S01–S26 + S28–S31 (S27 is reserved for Phase 2). The historical `docs/IMPLEMENTATION_PLAN.md` §11.2 table is retained for traceability with a supersession marker. S12/S23 wording and named tests were amended in Phase 1B (ADR 0042); S20/S22 wording and named tests are amended only with their behaviour-change phases (3A/3B/6B).
 
-Tests named for the register live across `backend/tests/`, `backend/apps/*/tests/` and `frontend/tests/` (unit and e2e); `scripts/check_register.py` (`make check-register`) discovers them and fails if any S01–S26 id lacks a named test. Only real test modules/collected Python test definitions (`test_sNN_…`, for example `test_s03_cross_project_reference_rejected`) and executable frontend `it`/`test` titles containing the `sNN` token satisfy an id; helper classes, non-test modules, `describe`-only titles, comments and string literals do not, and unreadable/unparseable test sources fail the gate. Self-tests live in `backend/tests/infra/test_check_register.py`.
+Tests named for the register live across `backend/tests/`, `backend/apps/*/tests/` and `frontend/tests/` (unit and e2e); `scripts/check_register.py` (`make check-register`) discovers them and fails if any S01–S26 + S28–S31 id lacks a named test. Only real test modules/collected Python test definitions (`test_sNN_…`, for example `test_s03_cross_project_reference_rejected`) and executable frontend `it`/`test` titles containing the `sNN` token satisfy an id; helper classes, non-test modules, `describe`-only titles, comments and string literals do not, and unreadable/unparseable test sources fail the gate. Self-tests live in `backend/tests/infra/test_check_register.py`.
 
 | Id | Requirement | Phase |
 |---|---|---|
@@ -54,7 +54,7 @@ Tests named for the register live across `backend/tests/`, `backend/apps/*/tests
 | S09 | Invitation tokens are single-use, expire, are hashed at rest, and fail after revoke | 2 |
 | S10 | Membership revoke or expiry denies the very next request | 2, 12 |
 | S11 | Oversized, malformed, wrongly typed (including SVG, HEIC) and extension-spoofed uploads are rejected | 4 |
-| S12 | The EICAR test file is rejected and its bytes removed; scanner outage fails closed | 4 |
+| S12 | The EICAR test file is rejected and its bytes removed; scanner `none` is an explicit, recorded production mode (mandatory image validation/re-encode still applies); `clamav`/`eicar_stub` fail closed when selected and production rejects stub/unknown values | 4, 1B |
 | S13 | Uploaded images lose EXIF and GPS; decompression-bomb images are rejected | 4 |
 | S14 | Guessing asset ids, paths or traversal strings never returns file bytes without authorisation | 4 |
 | S15 | Injection and XSS payloads in every text field are stored and returned inert (JSON-escaped; rendered as text) | 3+ |
@@ -65,15 +65,16 @@ Tests named for the register live across `backend/tests/`, `backend/apps/*/tests
 | S20 | Frontend proxy forwards only `/api/v1/…`, strips disallowed headers, rejects traversal and oversize bodies | 1 |
 | S21 | Logs and error responses contain no passwords, tokens, cookies, `Authorization` values or secrets (log-capture test) | 1 |
 | S22 | `compose.yaml` renders with no published ports, no `privileged`, no `network_mode: host`, no Docker socket, application services run as non-root with `cap_drop: [ALL]`, `no-new-privileges` and read-only root filesystems | 0, 15 |
-| S23 | Production backend processes (`backend`, `worker`, `beat`, `worker-imports`) refuse to start with the stub scanner, debug on, a weak/missing secret key, `*` in allowed hosts or other bad production settings; the media marker/writability check applies to media-using roles (`backend`, `worker`) only, `beat`/`worker-imports` are exempt from that check only, and production settings force the gate even when `APP_ENV` is unset | 1, 4, 15 |
+| S23 | Production backend processes (`backend`, `worker`, `beat`, `worker-imports`) refuse to start with the stub scanner, debug on, a weak/missing secret key, `*` in allowed hosts or other bad production settings; `SCAN_BACKEND` accepts explicit `none` or `clamav` with an explicit non-default `CLAMAV_HOST` and rejects `eicar_stub`/empty/unknown; the media marker/writability check applies to media-using roles (`backend`, `worker`) only, `beat`/`worker-imports` are exempt from that check only, and production settings force the gate even when `APP_ENV` is unset | 1, 4, 15, 1B |
 | S24 | Restoring a backup into an empty database passes `verify_restore` (row counts, media checksums) | 15 |
 | S25 | (Phase 14) URL import blocks loopback, private, link-local, multicast, reserved and metadata addresses (IPv4 and IPv6, including IPv4-mapped IPv6 and decimal, octal and hex IP forms), non-http(s) schemes and unusual ports; revalidates every redirect; resists DNS rebinding | 14 |
 | S26 | Imported data is only a suggestion and never overwrites saved fields without an explicit user action | 14 |
+| S28 | Uploads accept image-only magic-byte-verified JPEG/PNG/WebP; PDF/SVG/HEIC/HTML/archives, extension spoofing, declared/detected mismatch and animated/multi-frame images are rejected | 1 |
+| S29 | Decode/re-encode runs in the sandboxed child with memory/CPU/wall limits; output strips EXIF/GPS and preserves pixel/size limits | 1 |
+| S30 | Media and export responses set server-side content type, nosniff, sandbox CSP, CORP, `Content-Disposition`, private no-cache and safe 304 headers; never serve HTML/SVG | 1 |
+| S31 | Optional ClamAV deployment fails closed on unavailable/failing scanner and EICAR, ships no bundled daemon, and cannot silently fall back to `none` | 1 |
 
-Register summary: S01–S26 are all mapped to named tests by `scripts/check_register.py`
-(observed `26/26 ids mapped, 236 named test occurrence(s)` on 2026-12-16 across backend and
-frontend trees; discovery rules and fail-closed scan behaviour are pinned by
-`backend/tests/infra/test_check_register.py`). Phase 9 implementation note (ADR 0022 A8): `core.IdempotencyKey` stores only
+Register summary: S01–S26 + S28–S31 are all mapped to named tests by `scripts/check_register.py` — observed `30/30 ids mapped, 251 named test occurrence(s)` (S27 lands with Phase 2; Phase 1B added S28–S31). Run `make check-register` for the current observed count; discovery rules and fail-closed scan behaviour are pinned by `backend/tests/infra/test_check_register.py`. Phase 9 implementation note (ADR 0022 A8): `core.IdempotencyKey` stores only
 2xx responses in the same transaction as the write (`request_hash` = SHA-256 of canonical JSON
 body); replay is verbatim (including order placement); same key with a different body → 409
 `idempotency_conflict`; missing/oversized (>100 chars) key → 400; keys are
@@ -200,19 +201,23 @@ Recorded locally for the release-candidate tree (not GitHub CI — see the limit
   run) with **94.34 % overall coverage** and **99 %** on the required
   `services.py`/`selectors.py`/permission paths; frontend **187 passed** with **76.9 %
   lines** coverage; lint, typecheck, layers, schema-check, compose-check,
-  `check-register` (`26/26`, **236** named test occurrences), `check-production` and
-  `migrations-check` all passed.
+  the then-current Phase 15 register check (S01–S26), `check-production` and
+  `migrations-check` all passed. (Phase 1B supersedes the register with S01–S26 + S28–S31,
+  currently 30/30 ids and 251 named occurrences; see §11.2.)
 - `CI=1 make security` exited 0 against the rebuilt images (`14/14` allowlist entries
   matched, 0 unused, 0 errors) with severity-rank enforcement and its deterministic tests;
   SBOMs are written under `security-reports/sbom/` and are gitignored, not committed.
 - Local real PostgreSQL S24 backup/restore verification was observed (backup → scratch
   restore → `verify_restore`); the GitHub CI `backup-restore` job succeeded in observed
   runs #21 (head `deda1b1`), #24 and #25 (head `2d88a58`, all 9 jobs success).
-- The pinned `clamav/clamav:1.4.7` image was verified live locally: the official
-  `clamdcheck.sh` healthcheck passed and an EICAR scan through the backend returned the
-  expected infected verdict. The CI `integration` job pins the same image, uses the same
-  healthcheck and sets `REQUIRE_CLAMAV=1` (fail-not-skip), and succeeded in observed
-  runs #21 (head `deda1b1`), #24 and #25 (head `2d88a58`, all 9 jobs success).
+- Historical Phase 15 (2026-12-16): the pinned `clamav/clamav:1.4.7` image was verified
+  live locally (the official `clamdcheck.sh` healthcheck passed and an EICAR scan through
+  the backend returned the expected infected verdict), and the then-bundled CI
+  `integration` job that pinned the same image and set `REQUIRE_CLAMAV=1` succeeded in
+  observed runs #21 (head `deda1b1`), #24 and #25 (head `2d88a58`, all 9 jobs success).
+  Under ADR 0042 Compose no longer ships ClamAV; the default `integration` job now uses
+  `SCAN_BACKEND=eicar_stub`, and the optional `clamav-integration` job pins the image,
+  uses `clamdcheck.sh` and sets `REQUIRE_CLAMAV=1`.
 - The route-enumerated axe sweep (`frontend/tests/e2e/a-axe-sweep.spec.ts`, 2 tests
   covering public pages and all enumerated authenticated project routes at desktop and
   360 px) passed in the Compose e2e stack; full `make e2e` was also observed locally exit 0
@@ -232,9 +237,9 @@ Recorded locally for the release-candidate tree (not GitHub CI — see the limit
   fixed test-only in ADR 0039; **run #25 (`50029838239`, head `2d88a58`, completed
   `2026-12-17T10:22:26Z`) observed SUCCESS with all 9 jobs success**, and scheduled run
   #24 (`50020232244`, head `9e52df7`) also succeeded all 9 jobs. Real
-  `DB_MODE=compose` backup/restore integration and production ClamAV deployment verification
-  remain pending/unobserved. See [`PROGRESS.md`](PROGRESS.md), [`TESTING.md`](TESTING.md)
-  and [`BLOCKERS.md`](BLOCKERS.md).
+  `DB_MODE=compose` backup/restore integration and verification of an optional external
+  ClamAV deployment (if one is enabled) remain pending/operator work. See
+  [`PROGRESS.md`](PROGRESS.md), [`TESTING.md`](TESTING.md) and [`BLOCKERS.md`](BLOCKERS.md).
 
 ### Related Phase 15 gate status
 
@@ -244,12 +249,13 @@ Recorded locally for the release-candidate tree (not GitHub CI — see the limit
   Observed percentages and suite counts are recorded in `docs/TESTING.md` and
   `docs/PROGRESS.md`. CI uploads `backend-coverage` and `frontend-coverage`
   artifacts.
-- **Register S01–S26, including S20/S23/S24 (ADR 0031):**
+- **Register S01–S26 + S28–S31, including S20/S23/S24/S28–S31 (ADRs 0031, 0041, 0042):**
   `make check-register` runs `scripts/check_register.py` in `make ci` and the
   CI lint job; it parses the canonical §11.2 register (above and in
-  `docs/IMPLEMENTATION_PLAN.md`), scans backend app/test packages and
-  `frontend/tests/`, and fails if any of the 26 ids lacks a named test
-  (`S25`/`S26` are required — Phase 14 is complete). Matching is restricted to
+  `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md`), scans backend app/test packages and
+  `frontend/tests/`, and fails if any of the 30 ids lacks a named test
+  (`S25`/`S26` are required — Phase 14 is complete; S27 is reserved for Phase 2).
+  Matching is restricted to
   real test modules/collected Python test definitions and executable frontend
   `it`/`test` titles (not describes/comments/strings/helpers), unreadable or
   unparseable sources fail the gate, and self-tests live in
@@ -257,7 +263,7 @@ Recorded locally for the release-candidate tree (not GitHub CI — see the limit
   in `frontend/tests/unit/proxy.test.ts`; S23 named tests live in
   `backend/tests/security/test_s23_production_startup.py`; S24 named tests live
   in `backend/tests/security/test_s24_backup_restore.py`. Current observed
-  output: `26/26 ids mapped, 236 named test occurrence(s)`.
+  output: `30/30 ids mapped, 251 named test occurrence(s)`.
 - **S23 production startup (ADR 0029):** `backend/entrypoint.sh` runs
   `manage.py check --tag production --fail-level ERROR` (including the
   capability-map check) before `exec` when `APP_ENV=production` **or**
@@ -289,15 +295,17 @@ Recorded locally for the release-candidate tree (not GitHub CI — see the limit
   `S24_REAL_POSTGRES_RESTORE=1`, uploading the backup bundle artifact; it
   succeeded in observed GitHub CI runs #21 (head `deda1b1`), #24 and #25
   (head `2d88a58`, all 9 jobs success).
-- **S22 Compose (ADR 0033):** `make compose-check` and `make test-infra` run
-  the S22 render/hardening tests for `compose.yaml` (no published ports, no
-  privileged/host network/Docker socket, non-root/read-only/cap_drop/
-  no-new-privileges/healthchecks/limits, explicit `APP_SERVICE_ROLE` per
-  backend service, ClamAV `clamav/clamav:1.4.7` posture with
-  `cap_add: [CHOWN, FOWNER, SETUID, SETGID]`, `CLAMAV_NO_FRESHCLAMD=true`,
-  tmpfs `/tmp`/`/run`/`/var/log/clamav` and official `clamdcheck.sh`
-  healthcheck); CI runs both in `compose-check` and builds the images with
-  `make build-images`.
+- **S22 Compose (ADR 0033; ClamAV removal ADR 0042):** `make compose-check` and
+  `make test-infra` run the S22 render/hardening tests for `compose.yaml` (no
+  published ports, no privileged/host network/Docker socket, non-root/read-only/
+  cap_drop/no-new-privileges/healthchecks/limits, explicit `APP_SERVICE_ROLE` per
+  backend service). Compose ships no ClamAV service/profile/volume and therefore no
+  ClamAV `cap_add`, `CLAMAV_NO_FRESHCLAMD`, `/var/log/clamav` tmpfs or
+  `clamdcheck.sh`; operators may point `SCAN_BACKEND=clamav` at an optional external
+  daemon with an explicit non-default `CLAMAV_HOST`. CI runs both in `compose-check`
+  and builds the images with `make build-images`; the default `integration` job runs
+  `SCAN_BACKEND=eicar_stub` while the separate optional `clamav-integration` job pins
+  `clamav/clamav:1.4.7`, uses `clamdcheck.sh` and sets `REQUIRE_CLAMAV=1`.
 
 ## Data protection defaults and limitations (plan §11/§14.2)
 
@@ -340,21 +348,21 @@ Limitations and follow-ups recorded honestly:
   findings and the allowlist rows were removed. The regenerated OpenAPI schema
   adds `default: true` on the read-only `is_exclusive` field
   (`backend/openapi.yaml`, `frontend/src/lib/api/schema.d.ts`).
-- **Real ClamAV status (updated 2026-12-16 after final-review fixes):** the
-  pinned `clamav/clamav:1.4.7` image (the `1.4.2` tag is absent on Docker Hub)
-  was verified live locally: its official `clamdcheck.sh` healthcheck passed and
-  an EICAR scan through the backend returned the expected infected verdict.
-  Compose and the CI `integration` job use `clamdcheck.sh`; the integration job
-  pins the same 1.4.7 image and sets `REQUIRE_CLAMAV=1`, so
-  `test_s12_clamav_integration_eicar` fails (not skips) when the real scanner is
-  required/CI and unavailable. Unit/e2e default stacks still use `eicar_stub`.
-  The GitHub CI `integration` job succeeded in observed runs #21 (head `deda1b1`),
-  #24 and #25 (head `2d88a58`, all 9 jobs success), and the operator must still
-  verify the scanner in production before relying on it (see `docs/BLOCKERS.md`
-  and `docs/HANDOVER.md`).
-- **Local SQLite fallback (ADR 0005):** local `make ci` may run on SQLite and
-  skips PostgreSQL row-lock tests honestly; CI runs `test-backend` and
-  `test-integration` against real PostgreSQL 17.4 and Redis.
+- **Optional external ClamAV status (updated 2026-12-18, ADR 0042):** Compose ships no
+  ClamAV service/profile/volume and no `clamdcheck.sh`; the `clamav/clamav:1.4.7` image
+  (the `1.4.2` tag is absent on Docker Hub) remains the pinned optional daemon image.
+  Production defaults to explicit `SCAN_BACKEND=none` (mandatory image validation and
+  sandbox decode still apply); `clamav` is optional, requires an explicit non-default
+  `CLAMAV_HOST`, and fails closed on an unavailable/failing scanner or EICAR without
+  falling back to `none`. Unit/e2e default stacks explicitly use `eicar_stub`. The
+  default CI `integration` job uses `SCAN_BACKEND=eicar_stub` and has no ClamAV service;
+  the separate optional `clamav-integration` job pins `clamav/clamav:1.4.7` with
+  `clamdcheck.sh` and sets `REQUIRE_CLAMAV=1` so `test_s12_clamav_integration_eicar`
+  fails (not skips) when the real scanner is required. Historical Phase 15 local
+  verification (2026-12-16) passed the pinned image healthcheck and an EICAR scan.
+  Operators who deploy an external daemon must verify it before relying on it (see
+  `docs/BLOCKERS.md` and `docs/HANDOVER.md`).
+- **PostgreSQL-only (ADR 0041 decision 4):** local tests use `make test-db-up` and `make ci` runs on real PostgreSQL 17.4; the ADR 0005 SQLite fallback is closed for consolidation. CI `test-backend`/`integration` run against PostgreSQL 17.4 and Redis.
 - **No FX conversion:** foreign-currency prices are shown, excluded from totals
   and counted in `foreign_currency_prices`. URL import (`FEATURE_URL_IMPORT`) is
   off by default and remains an operator enablement decision after network
@@ -397,7 +405,7 @@ Limitations and follow-ups recorded honestly:
   - S18 — `test_s18_immutable_columns_rejected_mutable_allowed`: vendor-branched trigger rejects updates to snapshot/sha256/number/include_prices/issued_at/shared_with_external/project/issued_by on PostgreSQL and SQLite; worker columns remain mutable.
   - S19 — `test_s19_formula_cells_neutralised_numeric_untouched` + `test_s19_csv_writer_only_in_exports_helper`: every string cell passes `csv_safe()`; Decimal/int cells stay numeric; `csv.writer` appears only in `apps/exports/csv_writer.py`.
   - S05 — `test_s05_external_download_matrix`: external members see only shared revisions (priced ones only with `prices.view`), hidden -> 404, `notes` stripped, snapshot never serialised; `include_prices` classified in `PRICE_FIELDS`.
-  - Downloads are authorised per request on the exports endpoints only; `schedule_export` assets are invisible on all media routes (`media.visible_to` excludes the kind) and the upload rejection of that kind is unchanged. Exports throttle (30/hour) covers issue/downloads/reports (429 tested). ReportLab escapes all user text; generation failures store only a sanitised code.
+  - Downloads are authorised per request on the exports endpoints only; `schedule_export` assets are invisible on all media routes (`media.visible_to` excludes the kind) and the upload rejection of that kind is unchanged. Exports throttle (30/hour) covers issue/downloads/reports (429 tested). Historical Phase 11 note (superseded by consolidation Phase 1A/ADR 0042): the former ReportLab PDF generator escaped all user text and stored only a sanitised code on generation failure; ReportLab/pypdf and PDF generation were removed and revisions now generate CSV only.
 
 ## Phase 7 implementation notes (ADR 0020)
 
@@ -488,3 +496,11 @@ Limitations and follow-ups recorded honestly:
 - Membership expiry (S10): expired memberships are denied on the next request (active-membership check reads the DB every request); the daily `note_expired_memberships` task writes `membership.expired_noted` once per expired membership (`expired_noted_at` dedupe, system actor, ids/enums only in audit metadata).
 - Member-list redaction: external members never receive `user`/`user_email`/`display_name` in `MembershipSerializer` output (ADR 0025); the serializer fails closed when member context is absent or from another project, and the invitation-accept path passes the new membership explicitly; invitations remain `members.manage`-only.
 - Last-owner invariant: finite owner expiry, demotion and revocation require another non-expiring owner (409), so staggered expiries cannot orphan a project. `change_member`, `revoke_member` and `accept_invitation` lock the project row (and target membership where applicable) before the guard so concurrent owner changes serialize (S16 two-thread tests, PostgreSQL CI; skipped on SQLite).
+
+## Consolidation Phase 1 implementation notes (ADR 0042)
+
+- **Image-only uploads (1A/1B, S28):** magic-byte allowlist JPEG/PNG/WebP only; PDF/SVG/HEIC/HTML/archives rejected (415), extension/declared-type mismatch rejected (400), missing/generic `application/octet-stream` relies on magic bytes, animated/multi-frame WebP and JPEG trailing data (after EOI) rejected, truncated/corrupt headers rejected at upload. `ALLOWED_UPLOAD_TYPES` defaults to the narrow `image/jpeg,image/png,image/webp` list.
+- **Sandboxed decode (S29):** `apps/media/sandbox.py` spawns `sandbox_decode.py` with a minimal environment (no Django settings/secrets), memory/CPU rlimits, pixel cap and a wall timeout; the child rejects multi-frame/animated and pixel-limit violations, re-encodes without EXIF/GPS and writes original/display/thumb outputs. Timeouts/non-zero exits/malformed output map to `invalid_image`. A semaphore caps decode concurrency (`UPLOAD_DECODE_CONCURRENCY`, default 2).
+- **Scanner seam (S31, amends S12):** `SCAN_BACKEND` accepts explicit `none` (base production default; one startup log line; mandatory validation/sandbox decode still apply and asset records `scan_backend=none`), optional external `clamav` (fails closed on outage/EICAR, never silent falls back, requires explicit non-default `CLAMAV_HOST` in production) and `eicar_stub` (dev/test/e2e only; rejected by production E011). The effective backend is stored on `MediaAsset.scan_backend` (read-only, blank for legacy) and upload audit metadata. No bundled ClamAV service/profile/volume; CI has a separated optional `clamav-integration` job.
+- **Serving headers (S30):** media content responses and export CSV/report/legacy PDF downloads set stored content type, `X-Content-Type-Options: nosniff`, CSP sandbox, `Cross-Origin-Resource-Policy: same-origin`, server-generated `Content-Disposition` (inline images, attachment CSV/legacy PDF), `Cache-Control: private, no-cache` and safe 304 headers; `text/html` and `image/svg+xml` are never served.
+- **Legacy PDF expand/contract (1A):** `ScheduleRevision.pdf_asset` remains nullable and unexposed; new revisions generate CSV only; legacy PDF route is a read-only attachment download when the asset exists; `report_legacy_pdfs` lists legacy references without deleting; purge keeps protecting `pdf_asset` references. ReportLab/pypdf removed from dependencies.

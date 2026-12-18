@@ -29,14 +29,12 @@ EXPECTED_SERVICES = {
     "worker-imports",
     "beat",
     "frontend",
-    "clamav",
 }
 APP_SERVICES = ("frontend", "backend", "worker", "beat", "worker-imports")
-EXPECTED_PROFILES = {"worker-imports": ["imports"], "clamav": ["scan"]}
+EXPECTED_PROFILES = {"worker-imports": ["imports"]}
 EXPECTED_DEPENDENCIES = {
     "db": set(),
     "redis": set(),
-    "clamav": set(),
     "backend": {"db", "redis"},
     "worker": {"db", "redis"},
     "worker-imports": {"db", "redis"},
@@ -50,7 +48,6 @@ EXPECTED_NETWORKS = {
     "worker": {"private"},
     "beat": {"private"},
     "frontend": {"private"},
-    "clamav": {"private"},
     "worker-imports": {"private", "egress"},
 }
 # Deterministic, fictional placeholders for `docker compose config`. Written to
@@ -218,8 +215,6 @@ def _assert_full_s22_posture(services: dict) -> None:
             assert "pg_isready" in command
         elif name == "redis":
             assert "redis-cli" in command
-        elif name == "clamav":
-            assert "clamdcheck.sh" in command
         elif name in ("worker", "worker-imports"):
             assert "celery -A config inspect ping" in command
             assert "celery@$(hostname)" in command
@@ -238,12 +233,9 @@ def _assert_full_s22_posture(services: dict) -> None:
 
     for name in APP_SERVICES:
         assert _is_non_root_user(services[name].get("user")), name
-    # Official images: postgres/redis support non-root entrypoints; clamav
-    # keeps its image-managed user (documented ADR 0033 deviation) and must
-    # not be given an unverified uid override.
+    # Official images: postgres/redis support non-root entrypoints.
     for name in ("db", "redis"):
         assert _is_non_root_user(services[name].get("user")), name
-    assert services["clamav"].get("user") in (None, "")
 
     targets = {name: set(_volume_targets(service)) for name, service in services.items()}
     assert "/data/media" in targets["backend"]
@@ -251,7 +243,6 @@ def _assert_full_s22_posture(services: dict) -> None:
     assert "/data/media" not in targets["worker-imports"]
     assert "/var/lib/postgresql/data" in targets["db"]
     assert "/data" in targets["redis"]
-    assert "/var/lib/clamav" in targets["clamav"]
 
     worker_command = services["worker"].get("command")
     assert isinstance(worker_command, list)
@@ -298,21 +289,12 @@ def test_s22_compose_no_published_ports_and_hardened() -> None:
     # Default worker is pinned to the default queue (never consumes imports).
     assert services["worker"].get("command", [])[-3:] == ["-Q", "celery", "--loglevel=INFO"]
     assert services["worker"].get("networks") == ["private"]
-    # Phase 4 (S22/S23): clamav is profile-gated, private, hardened, no ports.
-    # Official image verified locally: 1.4.2 tag absent, 1.4.7 pinned;
-    # init needs CHOWN/FOWNER (+ SETUID/SETGID for clamd user) and the
-    # official clamdcheck.sh healthcheck; /var/log/clamav is tmpfs.
-    clamav = services["clamav"]
-    assert clamav.get("image") == "clamav/clamav:1.4.7"
-    assert clamav.get("profiles") == ["scan"]
-    assert "ports" not in clamav
-    assert clamav.get("cap_drop") == ["ALL"]
-    assert clamav.get("cap_add") == ["CHOWN", "FOWNER", "SETUID", "SETGID"]
-    assert "no-new-privileges:true" in clamav.get("security_opt", [])
-    assert clamav.get("networks") == ["private"]
-    assert "clamdcheck.sh" in " ".join(clamav.get("healthcheck", {}).get("test", []))
-    assert "/var/log/clamav" in clamav.get("tmpfs", [])
-    assert clamav.get("environment", {}).get("CLAMAV_NO_FRESHCLAMD") == "true"
+    # ADR 0042: no bundled ClamAV service/profile/volume is shipped.
+    assert "clamav" not in services
+    assert "scan" not in str(compose.get("profiles") or "")
+    backend_env = services["backend"]["environment"]
+    assert backend_env.get("SCAN_BACKEND") == "${SCAN_BACKEND:-none}"
+    assert backend_env.get("CLAMAV_HOST") == "${CLAMAV_HOST:-}"
     for name, svc in services.items():
         assert "ports" not in svc, f"{name} publishes ports"
         assert svc.get("privileged") is not True
@@ -329,7 +311,7 @@ def test_s22_compose_no_published_ports_and_hardened() -> None:
     # resource limits, depends_on conditions and official-image posture.
     _assert_full_s22_posture(services)
     source = (ROOT / "compose.yaml").read_text()
-    assert "Official-image deviation (ADR 0033)" in source
+    assert "No bundled ClamAV service" in source
 
 
 def test_s22_compose_url_import_env_defaults_and_dev_override() -> None:
@@ -511,16 +493,13 @@ def test_s22_compose_config_when_docker_available() -> None:
         assert env["DJANGO_SETTINGS_MODULE"] == "config.settings.production", name
         assert env["DJANGO_ALLOWED_HOSTS"] == "backend", name
         assert env["MEDIA_ROOT"] == "/data/media", name
-        assert env["SCAN_BACKEND"] == "clamav", name
+        assert env["SCAN_BACKEND"] == "none", name
+        assert env["CLAMAV_HOST"] == "", name
         assert env["FEATURE_URL_IMPORT"] == "false", name
         assert env["URL_IMPORT_MAX_BYTES"] == "2097152", name
         assert env["URL_IMPORT_TIMEOUT_SECONDS"] == "10", name
         assert env["BACKEND_INTERNAL_URL"] == "http://backend:8000", name
-    clamav = services["clamav"]
-    assert clamav["image"] == "clamav/clamav:1.4.7"
-    assert "clamdcheck.sh" in " ".join(clamav["healthcheck"]["test"])
-    assert set(clamav.get("cap_add") or []) == {"CHOWN", "FOWNER", "SETUID", "SETGID"}
-    assert "/var/log/clamav" in (clamav.get("tmpfs") or [])
+    assert "clamav" not in services
     frontend_env = services["frontend"]["environment"]
     assert frontend_env["PUBLIC_APP_URL"] == "https://example.invalid"
     assert frontend_env["UPLOAD_MAX_BYTES"] == "26214400"
@@ -618,18 +597,23 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
         bind = volume.get("bind") or {}
         assert set(bind) <= {"create_host_path"}, (name, bind)
         assert bind.get("create_host_path", False) is False, name
-    for name in ("db", "redis", "frontend", "beat", "worker-imports", "clamav"):
+    for name in ("db", "redis", "frontend", "beat", "worker-imports"):
         for volume in media["services"][name].get("volumes") or []:
             assert volume.get("type") != "bind", f"{name} unexpectedly has bind mount"
 
 
 def test_s22_ci_integration_clamav_pin_and_required_gate() -> None:
     ci = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
-    integration = ci["jobs"]["integration"]
-    clamav = integration["services"]["clamav"]
+    # Optional ClamAV is a clearly separated CI job (ADR 0042), not the
+    # default integration job.
+    assert "clamav" not in (ci["jobs"]["integration"].get("services") or {})
+    assert ci["jobs"]["integration"]["env"]["SCAN_BACKEND"] == "eicar_stub"
+    clamav_job = ci["jobs"]["clamav-integration"]
+    clamav = clamav_job["services"]["clamav"]
     assert clamav["image"] == "clamav/clamav:1.4.7"
     assert clamav["env"]["CLAMAV_NO_FRESHCLAMD"] == "true"
     assert "clamdcheck.sh" in clamav["options"]
     assert "clamdscan --ping" not in clamav["options"]
-    assert integration["env"]["REQUIRE_CLAMAV"] == "1"
-    assert integration["env"]["SCAN_BACKEND"] == "clamav"
+    assert clamav_job["env"]["REQUIRE_CLAMAV"] == "1"
+    assert clamav_job["env"]["SCAN_BACKEND"] == "clamav"
+    assert clamav_job["env"]["CLAMAV_HOST"] == "127.0.0.1"

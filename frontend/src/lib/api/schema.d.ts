@@ -2121,6 +2121,7 @@ export interface components {
             label?: string;
             caption?: string;
             readonly content_type: string;
+            readonly scan_backend: components["schemas"]["ScanBackendEnum"];
             readonly size_bytes: number;
             readonly width: number | null;
             readonly height: number | null;
@@ -2679,6 +2680,7 @@ export interface components {
             label?: string;
             caption?: string;
             readonly content_type?: string;
+            readonly scan_backend?: components["schemas"]["ScanBackendEnum"];
             readonly size_bytes?: number;
             readonly width?: number | null;
             readonly height?: number | null;
@@ -3285,6 +3287,13 @@ export interface components {
          * @enum {string}
          */
         RoomTypeEnum: "bedroom" | "bathroom" | "kitchen" | "living_room" | "dining_room" | "hallway" | "utility" | "office" | "garage" | "loft" | "basement" | "external" | "whole_house" | "other";
+        /**
+         * @description * `none` - None
+         *     * `clamav` - ClamAV
+         *     * `eicar_stub` - EICAR stub
+         * @enum {string}
+         */
+        ScanBackendEnum: "none" | "clamav" | "eicar_stub";
         ScheduleRevision: {
             /** Format: uuid */
             readonly id: string;
@@ -3303,8 +3312,6 @@ export interface components {
             readonly issued_by_name: string;
             /** Format: date-time */
             readonly issued_at: string;
-            /** Format: uuid */
-            readonly pdf_asset: string | null;
             /** Format: uuid */
             readonly csv_asset: string | null;
             /** Format: date-time */

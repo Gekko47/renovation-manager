@@ -90,7 +90,12 @@ function makeDraft(overrides: Partial<DraftRow> = {}): DraftRow {
 
 function setupApi(
   capabilities: string[],
-  opts: { role?: string; createError?: unknown; completeErrorOnce?: unknown } = {},
+  opts: {
+    role?: string;
+    createError?: unknown;
+    completeErrorOnce?: unknown;
+    suppliersDelay?: Promise<void>;
+  } = {},
 ) {
   drafts = [];
   let completeAttempts = 0;
@@ -143,7 +148,7 @@ function setupApi(
       );
     }
     if (route === "/api/v1/projects/{project_id}/suppliers/") {
-      return Promise.resolve(
+      return Promise.resolve(opts.suppliersDelay).then(() =>
         ok({
           count: 1,
           next: null,
@@ -323,6 +328,35 @@ describe("Phase 13 capture flow", () => {
   beforeEach(() => {
     setupApi(["project.view", "catalog.write", "media.upload", "internal.view"]);
     uploadMock.mockResolvedValue({ id: "asset-1" });
+  });
+
+  it("applies requirement and supplier query-param prefills once async options load", async () => {
+    let releaseSuppliers: () => void = () => {};
+    const suppliersDelay = new Promise<void>((resolve) => {
+      releaseSuppliers = resolve;
+    });
+    setupApi(["project.view", "catalog.write", "media.upload", "internal.view"], {
+      suppliersDelay,
+    });
+    render(
+      <CaptureFlow
+        projectId="project-1"
+        initialRequirementId="req-2"
+        initialSupplierId="sup-1"
+      />,
+      { wrapper },
+    );
+    await screen.findByText("Capture an alternative");
+    expect(screen.queryByRole("option", { name: "Acme Supplies" })).toBeNull();
+    releaseSuppliers();
+    await waitFor(() => {
+      expect(
+        (screen.getByLabelText("Supplier (optional)") as HTMLSelectElement).value,
+      ).toBe("sup-1");
+    });
+    expect(
+      (screen.getByLabelText("Requirement (optional)") as HTMLSelectElement).value,
+    ).toBe("req-2");
   });
 
   it("saves a draft with photo linked to the draft, then resume PATCHes and completes", async () => {

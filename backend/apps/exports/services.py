@@ -14,7 +14,6 @@ from apps.audit import services as audit_services
 from apps.exports import selectors
 from apps.exports.csv_writer import schedule_csv_bytes
 from apps.exports.models import ScheduleRevision
-from apps.exports.pdf import schedule_pdf_bytes
 from apps.exports.workflow import RevisionStatus
 from apps.media.models import MediaAsset
 from apps.media.storage import delete_quietly, ensure_parent_dir, get_media_storage
@@ -154,52 +153,13 @@ def issue(
     return revision
 
 
-def _thumb_resolver(project_id: Any, photo_ids: list[str] | None = None) -> Any:
-    storage = get_media_storage()
-    cache: dict[str, bytes | None] = {}
-    assets: list[MediaAsset] = []
-    if photo_ids:
-        try:
-            assets = list(
-                MediaAsset.objects.filter(
-                    project_id=project_id, id__in=photo_ids, thumb_key__gt=""
-                ).only("id", "thumb_key")
-            )
-        except (ValueError, TypeError):
-            assets = []
-    if photo_ids:
-        for asset in assets:
-            try:
-                with storage.open(asset.thumb_key, "rb") as handle:
-                    cache[str(asset.id)] = handle.read()
-            except OSError:
-                cache[str(asset.id)] = None
-
-    def resolve(asset_id: str) -> bytes | None:
-        if asset_id in cache:
-            return cache[asset_id]
-        try:
-            asset = MediaAsset.objects.filter(id=asset_id, project_id=project_id).first()
-        except (ValueError, TypeError):
-            return None
-        if asset is None or not asset.thumb_key:
-            return None
-        try:
-            with storage.open(asset.thumb_key, "rb") as handle:
-                data: bytes = handle.read()
-                return data
-        except OSError:
-            return None
-
-    return resolve
-
-
 def _store_asset(
     project: Any, revision: ScheduleRevision, fmt: str, data: bytes, content_type: str
 ) -> MediaAsset:
     storage = get_media_storage()
     asset_uuid = uuid.uuid4()
-    ext = "pdf" if fmt == "pdf" else "csv"
+    # Phase 1A (ADR 0042): schedule exports are CSV only; never PDF.
+    ext = "csv"
     key = f"assets/{str(asset_uuid)[:2]}/{asset_uuid}/original.{ext}"
     ensure_parent_dir(storage, key)
     from django.core.files.base import ContentFile
@@ -263,30 +223,16 @@ def generate_revision_files(revision_id: str) -> None:
     if revision.status != RevisionStatus.GENERATING:
         return
     snapshot = revision.snapshot or {}
-    rows = snapshot.get("rows")
-    photo_ids: list[str] = []
-    if isinstance(rows, list):
-        photo_ids = sorted(
-            {
-                str(row.get("reference_photo_id"))
-                for row in rows
-                if isinstance(row, dict) and row.get("reference_photo_id")
-            }
-        )
     stored: list[MediaAsset] = []
     try:
         csv_data = schedule_csv_bytes(snapshot)
-        pdf_data = schedule_pdf_bytes(snapshot, _thumb_resolver(revision.project_id, photo_ids))
         csv_asset = _store_asset(revision.project, revision, "csv", csv_data, "text/csv")
         stored.append(csv_asset)
-        pdf_asset = _store_asset(revision.project, revision, "pdf", pdf_data, "application/pdf")
-        stored.append(pdf_asset)
         with transaction.atomic():
             updated = ScheduleRevision.objects.filter(
                 id=revision.id, status=RevisionStatus.GENERATING
             ).update(
                 csv_asset=csv_asset,
-                pdf_asset=pdf_asset,
                 status=RevisionStatus.READY,
                 generation_error="",
                 updated_at=timezone.now(),

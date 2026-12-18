@@ -29,6 +29,10 @@ if _base_settings.DATABASES["default"]["ENGINE"] != "django.db.backends.postgres
 MEDIA_ROOT = os.environ.get("MEDIA_ROOT") or tempfile.mkdtemp(prefix="renovation-test-media-")
 
 DEBUG = False
+# Explicit dev/test stub default (ADR 0042): base production default is `none`,
+# so existing stub tests stay explicit. SCAN_BACKEND env still wins for the
+# optional real ClamAV integration job.
+SCAN_BACKEND = os.environ.get("SCAN_BACKEND", "").strip() or "eicar_stub"
 # PostgreSQL-only consolidated target (ADR 0041 decision 4); local tests use
 # `make test-db-up`. Redis health not required in tests unless REDIS_URL set.
 REDIS_HEALTH_REQUIRED = bool(os.environ.get("REDIS_URL"))

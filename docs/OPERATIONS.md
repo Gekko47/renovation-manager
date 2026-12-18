@@ -23,14 +23,12 @@ Related: [`DEPLOYMENT.md`](DEPLOYMENT.md), [`BACKUP_AND_RECOVERY.md`](BACKUP_AND
 | Compose `healthcheck` on `frontend` | Node fetch of `/healthz` | Next.js standalone server up |
 | Compose `healthcheck` on `worker`, `worker-imports` | `celery -A config inspect ping -d celery@$(hostname) --timeout 5` | Celery worker answers through broker |
 | Compose `healthcheck` on `beat` | `test -f /tmp/celerybeat-schedule` | Beat created its schedule file on tmpfs; restart policy covers hangs |
-| Compose `healthcheck` on `clamav` (`scan` profile) | `clamdcheck.sh` (official image healthcheck, verified against pinned `clamav/clamav:1.4.7`) | Scanner daemon responding |
 
 Production startup is separate from readiness: `backend/entrypoint.sh` runs
 `manage.py check --tag production --fail-level ERROR` before executing backend, worker,
 beat and worker-imports when `APP_ENV=production` **or**
 `DJANGO_SETTINGS_MODULE=config.settings.production`. A misconfigured process refuses to
-start rather than serving with a weak secret, stub scanner, missing media marker or unsafe
-hosts. `APP_SERVICE_ROLE` is set per Compose service; only `beat` and `worker-imports` (no
+start rather than serving with a weak secret, rejected `SCAN_BACKEND` (`eicar_stub`/empty/unknown, or `clamav` without an explicit non-default `CLAMAV_HOST`), missing media marker or unsafe hosts. Default `SCAN_BACKEND=none` logs one startup line and still enforces image-only validation and sandbox decode. `APP_SERVICE_ROLE` is set per Compose service; only `beat` and `worker-imports` (no
 media volume) skip the media marker/writability checks (`E010`/`E012`), while every other
 production check is enforced for all roles (unknown/unset/case-variant roles fail closed).
 `GET /api/v1/health/ready` is an availability probe and does not replace startup validation.
@@ -39,7 +37,7 @@ Useful checks:
 
 ```sh
 docker compose ps
-docker compose --profile scan ps
+docker compose ps
 docker compose exec -T backend python -c \
   "import urllib.request; print(urllib.request.urlopen('http://localhost:8000/api/v1/health/ready').read().decode())"
 docker compose exec -T frontend node -e \
@@ -68,7 +66,7 @@ make logs
 docker compose logs -f --tail=200 backend worker beat frontend
 
 # Production-style stack:
-docker compose --profile scan logs -f --tail=200 backend worker beat frontend db redis clamav
+docker compose logs -f --tail=200 backend worker beat frontend db redis
 docker compose --profile imports logs -f --tail=200 worker-imports
 ```
 
@@ -79,7 +77,7 @@ docker compose --profile imports logs -f --tail=200 worker-imports
 | `worker` | `-Q celery` | Default queues: media processing scans/purge/stale tasks, exports, email, expiry task, cleanup tasks. Runs through the S23 entrypoint gate in production. |
 | `beat` | Scheduler only | Runs scheduled cleanup/health/expiry tasks; schedule file at `/tmp/celerybeat-schedule` on tmpfs (read-only rootfs). Daily/hourly entries in `backend/config/settings/base.py`: `core-health` every 300 s; `purge-idempotency-keys`, `purge-security-events`, `purge-deleted-assets`, `note-expired-memberships` daily; `reject-stale-pending-assets` hourly. |
 | `worker-imports` | `-Q imports`, Compose profile `imports` | Optional URL import worker only. Joins `private` + non-internal `egress`, has **no media volume**, no published ports and is off unless the `imports` profile is started. `CELERY_TASK_ROUTES` sends `apps.imports.tasks.*` to queue `imports`. |
-| `clamav` | Compose profile `scan` | Not a Celery service; required scanner daemon for `SCAN_BACKEND=clamav` in production. |
+| external ClamAV (optional) | external daemon | Not bundled/profile-gated; configure `SCAN_BACKEND=clamav` with an explicit non-default `CLAMAV_HOST`. Default production `SCAN_BACKEND=none` is explicit and recorded. |
 
 Restarting services safely:
 
@@ -92,15 +90,14 @@ docker compose restart beat
 docker compose --profile imports restart worker-imports
 
 # Restart backend processes after changing environment/secret values:
-docker compose --profile scan up -d --force-recreate backend worker beat
+docker compose up -d --force-recreate backend worker beat
 ```
 
 Workers are safe to restart: tasks are idempotent/re-runnable and reload state by id
 (media processing, export generation and URL import worker check current state). Avoid
 starting `worker-imports` without the operator enablement review in §12. If workers appear
 unhealthy, inspect `docker compose ps`, broker/db health, and worker logs; ensure the
-`media` volume is mounted for `worker` and that the scanner is healthy if assets are stuck
-in scanning.
+`media` volume is mounted for `worker`; if assets are stuck in scanning and `SCAN_BACKEND=clamav`, confirm the external scanner is reachable (default `SCAN_BACKEND=none` still runs validation/sandbox decode).
 
 ## 4. Media and storage operations
 
@@ -112,6 +109,7 @@ docker compose exec backend python manage.py storage_check
 docker compose exec backend python manage.py media_audit
 docker compose exec backend python manage.py verify_media
 docker compose exec backend python manage.py verify_media --write-manifest /tmp/media-manifest.json
+docker compose exec backend python manage.py report_legacy_pdfs   # read-only legacy PDF listing
 ```
 
 - **`storage_check`** verifies the media marker `.renovation-media-ok` exists, `MEDIA_ROOT`
@@ -136,25 +134,32 @@ docker compose exec backend python manage.py verify_media --write-manifest /tmp/
 
 ### Stuck upload / scan investigation
 
-1. Confirm the scanner is running and healthy (`docker compose --profile scan ps`, logs for
-   `clamav`, `clamdcheck.sh` inside the service or its Compose healthcheck). Production
-   requires `SCAN_BACKEND=clamav`; the `eicar_stub` is for development/test/e2e only and is
-   rejected at production startup.
+1. Confirm the configured `SCAN_BACKEND` (ADR 0042): `none` is the accepted production
+   default and needs no scanner; `clamav` is optional and points at an operator-managed
+   external daemon via an explicit non-default `CLAMAV_HOST`/`CLAMAV_PORT`; `eicar_stub`
+   is development/test/e2e only and is rejected at production startup. Compose ships no
+   `clamav` service, profile, volume or `clamdcheck.sh` healthcheck; only check an external
+   daemon you deployed yourself. With `SCAN_BACKEND=none`, mandatory image-only validation
+   and sandboxed decode/re-encode still run before an asset becomes `ready`.
 2. Check `worker` health/logs and database/Redis reachability. The media worker consumes
-   queue `celery`; assets remain `pending_scan` if the scanner is unreachable and are later
-   rejected as `scan_unavailable`/`stale_pending` by the hourly stale-pending task rather
-   than served unscanned.
-3. Run `storage_check` (marker, writability, free space) and `media_audit` (missing/orphan
+   queue `celery`. With `SCAN_BACKEND=clamav`, an unreachable or failing daemon makes the
+   `process_asset` task retry with backoff up to 10 times (about an hour); when retries are
+   exhausted the asset is rejected as `scan_unavailable` and its bytes are removed — it is
+   never served unscanned and scanning never silently falls back to `none`.
+3. Separately, the hourly beat task `reject-stale-pending-assets` rejects any asset still
+   `pending_scan` more than 24 hours after upload as `stale_pending` (removing quarantine
+   bytes). That path indicates a stuck worker/beat or queue, not a scanner outage; check
+   that `worker` and `beat` are running and consuming their schedules.
+4. Run `storage_check` (marker, writability, free space) and `media_audit` (missing/orphan
    files). Check project upload quota (`PROJECT_UPLOAD_QUOTA_BYTES`, default 5 GiB) and
    per-file limits (`UPLOAD_MAX_BYTES` 25 MiB, `UPLOAD_MAX_PIXELS`, `ASSET_PURGE_DELAY_DAYS`).
-4. After fixing scanner/worker/storage, retry the upload from the UI and confirm the asset
-   reaches `ready`; use `verify_media` if database/media consistency is in doubt. The
-   pinned `clamav/clamav:1.4.7` image was verified locally in the Phase 15 final-review
-   fix pass (`clamdcheck.sh` healthcheck passed and an EICAR scan returned the infected
-   verdict); the GitHub CI `integration` job (with `REQUIRE_CLAMAV=1`) succeeded in
-   observed runs #21 (head `deda1b1`), #24 and #25 (head `2d88a58`, all 9 jobs success),
-   so still verify clean/EICAR verdicts in your production deployment before relying on
-   production scanning (see [`BLOCKERS.md`](BLOCKERS.md)).
+5. After fixing the scanner/worker/storage, retry the upload from the UI and confirm the
+   asset reaches `ready`; use `verify_media` if database/media consistency is in doubt.
+   Operators who deploy the optional external daemon must verify clean/EICAR verdicts in
+   their own deployment before relying on scanning (see [`HANDOVER.md`](HANDOVER.md) and
+   [`BLOCKERS.md`](BLOCKERS.md)). CI keeps a separate optional `clamav-integration` job
+   (pinned `clamav/clamav:1.4.7`, `clamdcheck.sh`, `REQUIRE_CLAMAV=1`); the default
+   `integration` job runs with `SCAN_BACKEND=eicar_stub`.
 
 ## 5. Audit, history and read-only guarantees
 
@@ -190,8 +195,9 @@ There is no built-in telemetry or third-party monitoring call. Wire the followin
 into the operator's own monitoring/alerting system:
 
 - **Health:** `/api/v1/health/ready` returning 503 or slow, frontend `/healthz` failing,
-  Docker/Compose container health status `unhealthy`, backend/worker/beat/imports/ClamAV
-  healthcheck failures, and `docker compose ps` unexpected restarts.
+  Docker/Compose container health status `unhealthy`, backend/worker/beat/imports
+  healthcheck failures, any health monitoring you configure for an optional external
+  ClamAV daemon, and `docker compose ps` unexpected restarts.
 - **Storage:** `storage_check` non-zero exit, free space approaching `MEDIA_MIN_FREE_MB`,
   `verify_media` mismatches, growing counts from `media_audit` (missing/orphan), media
   volume errors, upload failures.
@@ -313,9 +319,9 @@ retained per `SECURITY_EVENT_RETENTION_DAYS` (default 180 days).
 
 ```sh
 docker compose restart worker beat
-docker compose --profile scan up -d --force-recreate backend
+docker compose up -d --force-recreate backend
 # Start or restart optional exports/imports services with their profiles only:
-docker compose --profile imports --profile scan up -d
+docker compose --profile imports up -d
 ```
 
 Check `docker compose ps`, `/api/v1/health/live`, `/api/v1/health/ready` and recent logs
@@ -328,7 +334,7 @@ bypassing the gate.
 1. Generate a new `DJANGO_SECRET_KEY` of at least 50 random characters (not a placeholder
    or marker string) and update your secret store / `.env` (mode 600).
 2. Recreate all backend-family processes so every one uses the same new value:
-   `docker compose --profile scan up -d --force-recreate backend worker beat` (and
+   `docker compose up -d --force-recreate backend worker beat` (and
    `worker-imports` if running). The production startup gate validates the new secret on
    each process.
 3. Rotating `DJANGO_SECRET_KEY` invalidates existing Django authenticated sessions (and
@@ -394,8 +400,6 @@ To enable (operator decision after reviewing egress isolation):
 
    ```sh
    docker compose --profile imports up -d worker-imports
-   # With production scanner profile:
-   docker compose --profile scan --profile imports up -d
    ```
 
 3. Verify the worker consumes queue `imports`, network egress is isolated from private/LAN

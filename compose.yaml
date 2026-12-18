@@ -1,6 +1,8 @@
 # Production-shaped base: NO host ports, hardened, private network (plan 12.1, S22).
-# Services: db, redis, backend, worker, beat, frontend + clamav (scan profile,
-# Phase 4) + worker-imports (imports profile, Phase 14, egress network).
+# Services: db, redis, backend, worker, beat, frontend + worker-imports
+# (imports profile, Phase 14, egress network). No bundled ClamAV service
+# (ADR 0041 decision 1 / ADR 0042): SCAN_BACKEND defaults to explicit `none`;
+# an operator may point `clamav` at an external daemon via CLAMAV_HOST.
 x-app-hardening: &app-hardening
   read_only: true
   cap_drop: ["ALL"]
@@ -20,7 +22,9 @@ x-backend-env: &backend-env
   DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-app}
   REDIS_URL: redis://redis:6379/0
   MEDIA_ROOT: /data/media
-  SCAN_BACKEND: ${SCAN_BACKEND:-clamav}
+  SCAN_BACKEND: ${SCAN_BACKEND:-none}
+  CLAMAV_HOST: ${CLAMAV_HOST:-}
+  CLAMAV_PORT: ${CLAMAV_PORT:-3310}
   BACKEND_INTERNAL_URL: http://backend:8000
   # Phase 14 (ADR 0027): URL import is off by default; limits stay explicit.
   FEATURE_URL_IMPORT: ${FEATURE_URL_IMPORT:-false}
@@ -191,33 +195,6 @@ services:
       retries: 5
       start_period: 15s
 
-  clamav:
-    <<: *app-hardening
-    image: clamav/clamav:1.4.7
-    profiles: ["scan"]
-    # Official-image deviation (ADR 0033): no `user:` override. The image owns
-    # its freshclam/clamd startup and /var/lib/clamav ownership. The image init
-    # needs CHOWN/FOWNER (volume/run ownership) and SETUID/SETGID (clamd user)
-    # even with cap_drop ALL; those four are the proven minimum. tmpfs
-    # /var/log/clamav keeps the read-only rootfs usable. The database is baked
-    # into the image and the private network is internal, so freshclam daemon
-    # updates are disabled; the image's official clamdcheck.sh healthcheck is
-    # used (verified against this image).
-    read_only: true
-    cap_add: ["CHOWN", "FOWNER", "SETUID", "SETGID"]
-    tmpfs: ["/tmp", "/run", "/var/log/clamav"]
-    environment:
-      CLAMAV_NO_FRESHCLAMD: "true"
-    mem_limit: 2g
-    volumes: ["clamavdb:/var/lib/clamav"]
-    networks: [private]
-    healthcheck:
-      test: ["CMD-SHELL", "clamdcheck.sh"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 120s
-
 networks:
   private:
     internal: true
@@ -229,4 +206,3 @@ volumes:
   pgdata:
   redisdata:
   media:
-  clamavdb:

@@ -35,6 +35,12 @@ class RejectReason(models.TextChoices):
     STALE_PENDING = "stale_pending", "Stale pending"
 
 
+class ScanBackend(models.TextChoices):
+    NONE = "none", "None"
+    CLAMAV = "clamav", "ClamAV"
+    EICAR_STUB = "eicar_stub", "EICAR stub"
+
+
 class AssetTargetType(models.TextChoices):
     ROOM = "room", "Room"
     REQUIREMENT = "requirement", "Requirement"
@@ -55,6 +61,11 @@ class MediaAsset(ProjectOwnedModel):
     # Metadata only: never used in paths, never exposed in the API (ADR 0017).
     original_filename = models.CharField(max_length=255, blank=True, default="")
     content_type = models.CharField(max_length=64, blank=True, default="")
+    # Effective scanner backend recorded for this asset; blank for legacy rows
+    # (ADR 0042 Phase 1B).
+    scan_backend = models.CharField(
+        max_length=16, choices=ScanBackend.choices, blank=True, default=""
+    )
     size_bytes = models.PositiveBigIntegerField(default=0)
     sha256 = models.CharField(max_length=64, blank=True, default="", db_index=True)
     width = models.PositiveIntegerField(null=True, blank=True)

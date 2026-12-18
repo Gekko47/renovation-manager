@@ -23,7 +23,8 @@ class ScheduleRevisionRedactingMixin:
 
 class ScheduleRevisionSerializer(ScheduleRevisionRedactingMixin, serializers.ModelSerializer[Any]):
     issued_by_name = serializers.CharField(source="issued_by.display_name", read_only=True)
-    pdf_asset = ProjectScopedPrimaryKeyRelatedField(read_only=True, allow_null=True)
+    # Phase 1A (ADR 0042): legacy pdf_asset column stays for one release but is
+    # no longer exposed; schedule exports are CSV only.
     csv_asset = ProjectScopedPrimaryKeyRelatedField(read_only=True, allow_null=True)
 
     class Meta:
@@ -42,7 +43,6 @@ class ScheduleRevisionSerializer(ScheduleRevisionRedactingMixin, serializers.Mod
             "issued_by",
             "issued_by_name",
             "issued_at",
-            "pdf_asset",
             "csv_asset",
             "created_at",
             "updated_at",

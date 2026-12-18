@@ -6,7 +6,6 @@ export {
   listRevisions,
   reportUrl,
   revisionCsvUrl,
-  revisionPdfUrl,
   type Paginated,
   type RevisionListParams,
   type ScheduleRevision,

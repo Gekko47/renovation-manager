@@ -446,7 +446,6 @@ describe("budgets, schedules, decisions, suppliers, visits, comments, products a
       schedulesApi.issueRevision("p1", {} as never, "rev-key"),
       (init) => expect(init.headers).toEqual({ "Idempotency-Key": "rev-key" }),
     );
-    expect(schedulesApi.revisionPdfUrl("p1", "rev1")).toBe("/api/v1/projects/p1/schedule-revisions/rev1/pdf/");
     expect(schedulesApi.revisionCsvUrl("p1", "rev1")).toBe("/api/v1/projects/p1/schedule-revisions/rev1/csv/");
     expect(schedulesApi.reportUrl("p1", "budget-summary")).toBe("/api/v1/projects/p1/reports/budget-summary.csv");
     expect(schedulesApi.reportUrl("p1", "comparison", "r1")).toBe(

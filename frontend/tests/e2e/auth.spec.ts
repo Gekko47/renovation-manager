@@ -52,6 +52,7 @@ test("auth journey: sign in, enable MFA, sign out, sign in with MFA, sign out ev
 }) => {
   await signIn(page);
   await expect(page).toHaveURL(/\/projects/);
+  await page.goto("/account");
   await expect(page.getByText(EMAIL)).toBeVisible();
 
   const axeAccount = await new AxeBuilder({ page }).analyze();
@@ -79,7 +80,8 @@ test("auth journey: sign in, enable MFA, sign out, sign in with MFA, sign out ev
   await page.getByRole("button", { name: "Verify" }).click();
   await expect(page).toHaveURL(/\/projects/);
 
-  // Sign out everywhere.
+  // Sign out everywhere (account page).
+  await page.goto("/account");
   await page.getByRole("button", { name: "Sign out everywhere" }).click();
   await expect(page).toHaveURL(/\/login/);
 });

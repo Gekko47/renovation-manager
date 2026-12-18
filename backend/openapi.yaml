@@ -5916,6 +5916,10 @@ components:
         content_type:
           type: string
           readOnly: true
+        scan_backend:
+          allOf:
+          - $ref: '#/components/schemas/ScanBackendEnum'
+          readOnly: true
         size_bytes:
           type: integer
           readOnly: true
@@ -5977,6 +5981,7 @@ components:
       - project
       - purge_after
       - reject_reason
+      - scan_backend
       - size_bytes
       - status
       - updated_at
@@ -6963,6 +6968,10 @@ components:
           type: string
         content_type:
           type: string
+          readOnly: true
+        scan_backend:
+          allOf:
+          - $ref: '#/components/schemas/ScanBackendEnum'
           readOnly: true
         size_bytes:
           type: integer
@@ -8414,6 +8423,16 @@ components:
         * `external` - External
         * `whole_house` - Whole house
         * `other` - Other
+    ScanBackendEnum:
+      enum:
+      - none
+      - clamav
+      - eicar_stub
+      type: string
+      description: |-
+        * `none` - None
+        * `clamav` - ClamAV
+        * `eicar_stub` - EICAR stub
     ScheduleRevision:
       type: object
       properties:
@@ -8460,11 +8479,6 @@ components:
           type: string
           format: date-time
           readOnly: true
-        pdf_asset:
-          type: string
-          format: uuid
-          readOnly: true
-          nullable: true
         csv_asset:
           type: string
           format: uuid
@@ -8489,7 +8503,6 @@ components:
       - issued_by_name
       - notes
       - number
-      - pdf_asset
       - project
       - scope_filter
       - shared_with_external

@@ -213,7 +213,9 @@ test("phase 9 journey: create -> place -> schedule -> partial receive -> full re
   await deniedPage.getByLabel("Email").fill(deniedEmail);
   await deniedPage.getByLabel("Password").fill("builder-password-12345");
   await deniedPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(deniedPage).toHaveURL(new RegExp(`/projects/${projectId}/?$`));
+  await expect(deniedPage).toHaveURL(
+    new RegExp(`/projects/${projectId}/rooms/?$`),
+  );
   await deniedPage.goto(`/projects/${projectId}/orders`);
   await expect(deniedPage.getByText(/do not have permission/i)).toBeVisible();
   await expect(

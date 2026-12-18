@@ -59,7 +59,9 @@ test("phase 7 journey: log visit from supplier page, link requirement+option, ac
   await expect(supplierLink).toBeVisible();
   const supplierHref = await supplierLink.getAttribute("href");
   const supplierId = supplierHref
-    ? new URL(supplierHref, "http://localhost").pathname.split("/").at(-1) ?? ""
+    ? new URL(supplierHref, "http://localhost").pathname.match(
+        /\/suppliers\/([0-9a-f-]{36})/,
+      )?.[1] ?? ""
     : "";
 
   // Requirement + option (needed for linking).
@@ -70,10 +72,11 @@ test("phase 7 journey: log visit from supplier page, link requirement+option, ac
   await page.getByRole("button", { name: "Create item" }).click();
   await expect(page.getByRole("link", { name: reqName })).toBeVisible();
   await page.getByRole("link", { name: reqName }).click();
-  const requirementId = page.url().split("/").at(-1) ?? "";
   await expect(
     page.getByRole("heading", { name: "Alternatives" }),
   ).toBeVisible();
+  const requirementId =
+    page.url().match(/\/requirements\/([0-9a-f-]{36})/)?.[1] ?? "";
   await page.getByLabel("Alternative name").fill(optionName);
   await page.getByRole("button", { name: "Create alternative" }).click();
   await expect(page.getByRole("link", { name: optionName })).toBeVisible();
@@ -106,14 +109,16 @@ test("phase 7 journey: log visit from supplier page, link requirement+option, ac
 
   // Detail: linked names + notes visible.
   await expect(page.getByText(visitNote)).toBeVisible();
-  await expect(page.getByRole("link", { name: reqName })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: reqName, exact: true }),
+  ).toBeVisible();
   await expect(page.getByRole("link", { name: optionName })).toBeVisible();
   const captureLink = page.getByRole("link", {
     name: `Capture for ${reqName}`,
   });
   await expect(captureLink).toHaveAttribute(
     "href",
-    `/projects/${projectId}/capture?requirement=${requirementId}&supplier=${supplierId}`,
+    `/projects/${projectId}/capture/?requirement=${requirementId}&supplier=${supplierId}`,
   );
   await captureLink.click();
   await expect(

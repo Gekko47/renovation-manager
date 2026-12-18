@@ -289,13 +289,15 @@ def test_media_read_prefix_handles_stream_without_seek() -> None:
 def test_media_image_flatten_and_save_cover_cmyk_palette_and_other_formats() -> None:
     from PIL import Image
 
+    from apps.media import sandbox_decode
+
     rgb = Image.new("RGB", (2, 2), "red")
-    assert media_services._flatten_for_jpeg(rgb) is rgb
+    assert sandbox_decode._flatten_for_jpeg(rgb) is rgb
     cmyk = Image.new("CMYK", (2, 2))
-    assert media_services._flatten_for_jpeg(cmyk).mode == "RGB"
+    assert sandbox_decode._flatten_for_jpeg(cmyk).mode == "RGB"
     palette = Image.new("P", (2, 2))
-    assert media_services._flatten_for_jpeg(palette).mode == "RGB"
-    assert media_services._save_image(Image.new("RGB", (2, 2)), "BMP")
+    assert sandbox_decode._flatten_for_jpeg(palette).mode == "RGB"
+    assert sandbox_decode._save_image(Image.new("RGB", (2, 2)), "BMP")
 
 
 def test_media_revision_reference_check_handles_registry_edges(

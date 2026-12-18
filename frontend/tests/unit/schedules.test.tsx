@@ -49,7 +49,6 @@ const revision = {
   issued_by: "user-1",
   issued_by_name: "Owner",
   issued_at: "2026-01-02T00:00:00Z",
-  pdf_asset: "asset-pdf",
   csv_asset: "asset-csv",
   created_at: "2026-01-02T00:00:00Z",
   updated_at: "2026-01-02T00:00:00Z",
@@ -103,14 +102,14 @@ describe("issueRevisionSchema", () => {
 });
 
 describe("SchedulesPage", () => {
-  it("renders revisions, downloads and report links for internal members", async () => {
+  it("renders revisions, CSV downloads and report links for internal members", async () => {
     mockApi(["schedules.view", "schedules.issue", "reports.export"]);
     render(<SchedulesPage projectId="project-1" />, { wrapper });
     expect(await screen.findByText(/Revision 1: First issue/)).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Download PDF" })).toBeNull();
     expect(
-      screen.getByRole("link", { name: "Download PDF" }).getAttribute("href"),
-    ).toContain("/schedule-revisions/rev-1/pdf/");
-    expect(screen.getByRole("link", { name: "Download CSV" })).toBeTruthy();
+      screen.getByRole("link", { name: "Download CSV" }).getAttribute("href"),
+    ).toContain("/schedule-revisions/rev-1/csv/");
     expect(
       screen.getByRole("link", { name: "Budget summary CSV" }),
     ).toBeTruthy();

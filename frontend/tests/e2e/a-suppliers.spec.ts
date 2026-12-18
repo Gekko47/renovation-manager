@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { clickProjectTool } from "./project-tools";
+import { clickProjectTool, openProjectTools } from "./project-tools";
 import { expect, test, type Page } from "@playwright/test";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
@@ -47,8 +47,13 @@ test("phase 5 journey: create supplier + branch, edit, archive/restore, axe desk
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(projectId).toHaveLength(36);
 
-  // Shell nav exposes Suppliers to internal members.
-  await expect(page.getByRole("link", { name: "Suppliers" })).toBeVisible();
+  // Project tools nav exposes Suppliers to internal members.
+  await openProjectTools(page);
+  await expect(
+    page
+      .getByRole("navigation", { name: "Project" })
+      .getByRole("link", { name: "Suppliers", exact: true }),
+  ).toBeVisible();
   await clickProjectTool(page, "Suppliers");
   await expect(page.getByRole("heading", { name: "Suppliers" })).toBeVisible();
   await expectNoAxeViolations(page);

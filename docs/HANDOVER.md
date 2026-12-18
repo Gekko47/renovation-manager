@@ -82,7 +82,7 @@ Operator checklist:
 - [ ] Copy `deploy/examples/env.production.example` to the deployment `.env` and fill
   placeholders: `APP_ENV=production`, `DJANGO_SETTINGS_MODULE=config.settings.production`,
   `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `PUBLIC_APP_URL`, `POSTGRES_USER`,
-  `POSTGRES_PASSWORD`, `POSTGRES_DB`, `SCAN_BACKEND=clamav`, `FEATURE_URL_IMPORT=false`,
+  `POSTGRES_PASSWORD`, `POSTGRES_DB`, `SCAN_BACKEND=none` (or `clamav` with an explicit non-default `CLAMAV_HOST`), `FEATURE_URL_IMPORT=false`,
   optional limits and email settings. Do not use the example placeholder secret — it is
   rejected by startup checks.
 - [ ] Configure optional SMTP (`EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`,
@@ -99,50 +99,32 @@ Run from the deployment directory with `.env` and the chosen Compose files prese
 the production entrypoint gate requires the media marker, initial bootstrap commands use an
 entrypoint override until the marker exists (see [`DEPLOYMENT.md`](DEPLOYMENT.md) §4):
 
-- [ ] Start bootstrap dependencies (and scanner if desired):
-  `docker compose --profile scan up -d db redis clamav`.
+- [ ] Start bootstrap dependencies (no bundled scanner service):
+  `docker compose up -d db redis`.
 - [ ] Create the media marker with the override:
   `docker compose run --rm --no-deps --entrypoint /bin/sh backend -c "python manage.py init_media_marker"`.
 - [ ] Apply migrations with the override:
   `docker compose run --rm --no-deps --entrypoint /bin/sh backend -c "python manage.py migrate --noinput"`.
 - [ ] Create the first operator account (interactive no-echo prompt; no open registration):
   `docker compose run --rm -it --no-deps --entrypoint /bin/sh backend -c "python manage.py create_user admin@example.invalid 'Operator Name'"`.
-- [ ] Start the production stack including the required scanner profile:
-  `docker compose --profile scan up -d --build` (add `--profile imports` only after
-  reviewing optional URL import enablement in §8).
+- [ ] Start the production stack:
+  `docker compose up -d --build` (default `SCAN_BACKEND=none`; add `--profile imports` only after reviewing optional URL import enablement in §8).
 - [ ] Confirm no base service publishes ports (`docker compose config` shows no `ports:`),
-  all healthchecks become healthy (`docker compose --profile scan ps`), and `/api/v1/health/live`,
+  all healthchecks become healthy (`docker compose ps`), and `/api/v1/health/live`,
   `/api/v1/health/ready`, `/healthz` respond via internal exec/proxy checks.
 - [ ] **Never run `seed_demo` in production.** It is development/test only and refuses
   production; create real accounts with `create_user` and invite members from the app.
 - [ ] If the media volume/marker is ever replaced, recreate `.renovation-media-ok` with the
   bootstrap override before starting production services.
 
-## 5. Real ClamAV and integration verification (operator only)
+## 5. Optional ClamAV and integration verification (operator only)
 
-The pinned `clamav/clamav:1.4.7` image was exercised locally in the Phase 15 final-review
-fix pass: its official `clamdcheck.sh` healthcheck passed and an EICAR scan through the
-backend returned the expected infected verdict (see [`PROGRESS.md`](PROGRESS.md)). The
-GitHub CI `integration` job (which sets `REQUIRE_CLAMAV=1` so an unavailable scanner fails
-instead of skipping) succeeded in observed runs #21, #24 and #25 (head `2d88a58`, all 9
-jobs success); production scanner verification remains an operator step (see
-[`BLOCKERS.md`](BLOCKERS.md)). Fail-closed
-scanning ensures a misconfigured or unreachable scanner leaves assets
-`pending_scan`/rejected rather than served unscanned, but the operator must verify the
-real scanner in their deployment before relying on it:
+Production defaults to explicit `SCAN_BACKEND=none` (ADR 0042): mandatory image-only detection, pixel/size limits and sandboxed decode/re-encode still run, and the production startup check logs one INFO line (`SCAN_BACKEND=none`; `backend/config/checks.py`). No bundled `clamav` service/profile/volume is shipped. Operators who need malware scanning may configure an external daemon:
 
-- [ ] Bring up the `scan` profile (`docker compose --profile scan up -d clamav`), confirm
-  its `clamdcheck.sh` healthcheck and logs show a ready daemon with an updated database.
-- [ ] Through the running backend, upload/scan a clean test image and a test EICAR file;
-  confirm the clean file reaches `ready` and the EICAR file is rejected with its bytes
-  removed (fail-closed). Do not use real personal photos for the EICAR test.
-- [ ] Set `SCAN_BACKEND=clamav` in production (required by startup checks) and confirm
-  assets process normally. If you cannot verify the scanner, do not claim real-ClamAV
-  verification; record the blocker.
-- [x] Observe the GitHub CI `integration` job (real PostgreSQL/Redis/ClamAV service) for the
-  green fix commit: run #25 (`50029838239`, head `2d88a58`) succeeded with all 9 jobs
-  (the `integration` job also succeeded in run #21 head `deda1b1` and scheduled run #24).
-  Production deployment ClamAV verification remains an operator step.
+- [ ] Optionally deploy an external ClamAV/clamd reachable from the backend/worker private network.
+- [ ] Set `SCAN_BACKEND=clamav` and an explicit non-default `CLAMAV_HOST` (and `CLAMAV_PORT` if not 3310). Startup `core.E011` rejects `clamav` with an empty/default host; `eicar_stub`/unknown values are rejected in production.
+- [ ] Upload/scan a clean test image and a test EICAR file; confirm the clean file reaches `ready` and the EICAR file is rejected with its bytes removed. Fail-closed scanning retries an unreachable scanner with backoff and rejects the asset as `scan_unavailable` once retries are exhausted (it is never served unscanned or silently downgraded to `none`); the hourly stale-pending task rejects assets stuck over 24 hours as `stale_pending`.
+- [ ] Observe the optional GitHub CI `clamav-integration` job (pinned `clamav/clamav:1.4.7`, `REQUIRE_CLAMAV=1`); it is not required for default production. Production deployment scanner verification remains an operator step; do not claim verification you did not perform.
 
 ## 6. Backups, offsite copies and restore drills (operator only)
 
@@ -184,7 +166,7 @@ Host prerequisites for the backup/restore scripts:
 - [ ] Forward container stdout JSON logs (structured with `request_id`; secret fields
   redacted) to your log collector with access controls/retention; wire alerts for
   `/api/v1/health/ready` 503, `/healthz` failure, unhealthy containers, worker/beat/imports
-  and ClamAV healthcheck failures, `storage_check` failure/free-space thresholds,
+  optional external-scanner failures, `storage_check` failure/free-space thresholds,
   `verify_media`/`media_audit` anomalies, backup/offsite failures, 429 spikes, repeated
   login failures/security events, and TLS/ACME renewal failures.
 - [ ] Confirm no telemetry is enabled and no third-party service is called by the app;
@@ -207,8 +189,7 @@ network isolation and accepting the SSRF-safe client limits (ADR 0027):
   private, link-local, metadata, reserved and special-purpose destinations and revalidates
   redirects).
 - [ ] Start `worker-imports` under the `imports` profile
-  (`docker compose --profile imports up -d worker-imports`, plus `--profile scan` in
-  production) and verify jobs complete as suggestions only: no saved option/offer/price
+  (`docker compose --profile imports up -d worker-imports`) and verify jobs complete as suggestions only: no saved option/offer/price
   fields change without explicit user action (S26), and audit `import.requested` contains no
   URL/query. To disable, set the flag `false`, stop/remove the worker and restart API
   processes; API returns 404 and workers fail closed.
@@ -238,11 +219,11 @@ network isolation and accepting the SSRF-safe client limits (ADR 0027):
 - [ ] Before every upgrade: verify a current backup bundle, read `CHANGELOG.md` and any new
   migration/ADR notes, keep the previous release checkout/images, and confirm rollback steps
   in [`DEPLOYMENT.md`](DEPLOYMENT.md) §7.
-- [ ] Rebuild images with `docker compose --profile scan build --pull`; apply migrations
-  (`docker compose --profile scan run --rm --no-deps backend python manage.py migrate --noinput`
+- [ ] Rebuild images with `docker compose build --pull`; apply migrations
+  (`docker compose run --rm --no-deps backend python manage.py migrate --noinput`
   when the marker/env are healthy, or with the entrypoint override if needed); recreate
   services; verify healthchecks and a sign-in/page smoke test.
-- [ ] Never delete `pgdata`, `redisdata`, `media` or `clamavdb` volumes as a rollback step.
+- [ ] Never delete `pgdata`, `redisdata` or `media` volumes as a rollback step.
 - [ ] Periodically run `storage_check`, `media_audit`, `verify_media`, backup restore tests,
   dependency/security scanners (`make security-tools` + `CI=1 make security` in a review
   environment) and review allowlist expiry dates. Keep `SECURITY.md`/`PROGRESS.md`
@@ -264,7 +245,7 @@ make e2e                   # Compose test stack + Playwright + axe sweep (needs 
 make security-tools
 CI=1 make security         # requires built images for trivy image scans/SBOMs
 make test-s24              # S24 suite; live PostgreSQL restore test needs PG env
-make check-register        # S01–S26 named-test mapping (26/26)
+make check-register        # S01–S26 + S28–S31 named-test mapping (30/30; S27 reserved for Phase 2)
 make check-production      # production-tagged checks + check --deploy
 make migrations-check
 make schema-check
@@ -327,16 +308,13 @@ in `docs/PROGRESS.md`.
   Playwright tests in 2.2m; cleanup verified; log retained at
   `/home/gekko/fresh-clone-phase15-20261216/fresh_clone_test.log`). The operator may re-run
   the same command on the deployment/review host; no GitHub CI evidence exists for it.
-- **Real ClamAV:** the pinned `clamav/clamav:1.4.7` image was verified locally
-  (`clamdcheck.sh` healthcheck and EICAR scan passed) and the GitHub CI `integration` job
-  succeeded in observed runs #21, #24 and #25 (head `2d88a58`, all 9 jobs success); the
-  operator must still verify the live scanner in production before relying on it.
-  Local/e2e default stacks still use `eicar_stub`; CI/required mode sets
-  `REQUIRE_CLAMAV=1` so an unavailable scanner fails rather than skips.
-- **Local `make ci` counts:** the latest local observed run was backend 1880 passed /
-  8 skipped (94.34 % overall / 99 % required paths), frontend 187 passed / 76.9 % lines,
-  register 26/26 (236 occurrences); full `make e2e` passed 20/20 (2.2m) on 2026-12-17.
-  GitHub CI run #25 (`50029838239`, head `2d88a58`) is the observed green workflow run.
+- **Optional ClamAV (ADR 0042):** no bundled ClamAV service is shipped; production defaults to explicit `SCAN_BACKEND=none` with mandatory validation/sandbox decode. The optional external-daemon backend fails closed and is proven by the separate `clamav-integration` CI job; production scanner verification remains an operator step. Local/e2e default stacks explicitly use `eicar_stub`.
+- **Local `make ci` counts:** the latest local Phase 1 observation (2026-12-18) was
+  backend 1915 passed / 2 skipped (93.48 % overall / 99 % required paths), frontend 189
+  passed / 77.28 % lines, register 30/30 (251 occurrences, S01–S26 + S28–S31; S27
+  reserved for Phase 2); full `make e2e` passed 20/20 (2.3m). The earlier Phase 15 local
+  observation was backend 1880 passed / 8 skipped, frontend 187 passed, and GitHub CI
+  run #25 (`50029838239`, head `2d88a58`) is the observed green workflow run for that tree.
 - **Full gate items still pending:** real `DB_MODE=compose` backup/restore integration and
   production ClamAV verification remain pending; the legacy-tag/release decision is resolved
   by ADR 0041 decision 7 (legacy `phase-15` on `deda1b1` and `v1.0.0-rc1` on `12e0902`, both

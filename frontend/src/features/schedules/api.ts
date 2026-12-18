@@ -56,11 +56,8 @@ export async function issueRevision(
 }
 
 /** Download URLs are plain proxy paths (media pattern); the browser follows
- * the attachment disposition. Authorisation happens per request server-side. */
-export function revisionPdfUrl(projectId: string, revisionId: string): string {
-  return `/api/v1/projects/${projectId}/schedule-revisions/${revisionId}/pdf/`;
-}
-
+ * the attachment disposition. Authorisation happens per request server-side.
+ * Phase 1A (ADR 0042): schedule revisions generate CSV only. */
 export function revisionCsvUrl(projectId: string, revisionId: string): string {
   return `/api/v1/projects/${projectId}/schedule-revisions/${revisionId}/csv/`;
 }

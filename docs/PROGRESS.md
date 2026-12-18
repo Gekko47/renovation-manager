@@ -855,3 +855,49 @@ The docs/governance subtask implemented only Phase 0 documentation/governance ar
 - PostgreSQL-only / `make test-db-up` documentation updates in `README.md`, `docs/TESTING.md`, `docs/HANDOVER.md`, `docs/BACKUP_AND_RECOVERY.md`; tag-decision resolution noted in `docs/HANDOVER.md`/`docs/BLOCKERS.md`.
 - `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md` records Appendix A (SQLite evaluation) closed per ADR 0041 decision 4.
 - `CHANGELOG.md` [Unreleased] docs/governance entry added; no gate results claimed.
+
+## Consolidation Phase 1 (1A + 1B) — image-only, decoder sandbox, scanner seam (ADR 0042)
+
+Task list (from `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md` Phase 1A/1B):
+
+- [x] ADR 0042 decisions recorded (image-only option (a), legacy PDF access/expand-contract, MIME/animation/trailing policy, sandbox limits, scanner modes, serving headers).
+- [x] Phase 1A: remove PDF detection/acceptance/`process_asset` branch; CSV-only revision generation; keep legacy nullable `pdf_asset`; legacy read-only attachment download; `report_legacy_pdfs` command; remove `pdf.py`/fonts/ReportLab/pypdf and regenerate lockfile; frontend PDF copy/accept/link removal; truthful backend/frontend/e2e tests.
+- [x] Phase 1B: `MediaAsset.scan_backend` field + migration + read-only serializer/OpenAPI; declared-vs-detected MIME policy, multi-frame/trailing/truncated rejection; sandbox parent/child decode with LIMIT env and concurrency semaphore; `NoneScanner` default, explicit dev/test/e2e stub, E011 production modes + CLAMAV_HOST + startup log; media/exports serving headers and safe 304s; Compose ClamAV removal, CI optional `clamav-integration`, `make check-production` both modes, env examples.
+- [x] S28–S31 named tests + coordinated canonical/SECURITY register rows, `scripts/check_register.py` EXPECTED_IDS/docstrings, `test_check_register.py`; S12/S23 wording amendment; `test_s23_production_startup.py` E011/CLAMAV_HOST cases; `test_compose_render.py` updates.
+- [x] `make schema`, docs (SECURITY, API, DATA_MODEL, TESTING, README/DEPLOYMENT/HANDOVER/OPERATIONS/BLOCKERS, CHANGELOG, PROGRESS), gates (`make ci`, `make e2e`, `make test-infra`, `make check-register`, `make check-production`).
+
+## Consolidation Phase 1 verification (actual results, 2026-12-18)
+
+Status: implementation and local gates complete; changes are left uncommitted for orchestrator review on branch `consolidation` (base commit `2027921`). No commit, tag, push or GitHub CI observation was performed.
+
+Implemented:
+- **Phase 1A (image-only, PDF removal)**: `apps/media/detection.py` no longer accepts PDF magic/kind; `process_asset` has no PDF branch; `exports` generates CSV only and no longer exposes `pdf_asset` in serializers/OpenAPI (nullable legacy column retained one release, immutability trigger unchanged); legacy `schedule-revisions/{id}/pdf/` is a narrow read-only attachment-only download when the asset exists (visibility/headers/membership tested); added read-only `report_legacy_pdfs` command; deleted `apps/exports/pdf.py` and bundled fonts, removed ReportLab/pypdf and regenerated `backend/uv.lock`; frontend uploader/schedules copy, `accept`, exports and links remove PDF.
+- **Phase 1B (hardening/sandbox/scanner seam)**: image-only magic-byte allowlist with declared/generic/alias MIME policy; multi-frame/animated WebP, JPEG trailing data and truncated/corrupt rejection; parent/child sandbox decode (`apps/media/sandbox.py`, `sandbox_decode.py`, `python -I`, minimal env, temp-dir I/O, memory/CPU/wall limits, sanitized errors, concurrency semaphore, EXIF stripping); `MediaAsset.scan_backend` + `media/0002` migration + read-only serializer/OpenAPI; explicit `SCAN_BACKEND` (`none` production default with startup log, `eicar_stub` dev/test/e2e, optional external `clamav` with explicit non-default `CLAMAV_HOST` and fail-closed/no fallback, unknown rejected, never recorded as another backend); media/exports serving headers (stored content type, nosniff, CSP sandbox, CORP same-origin, server `Content-Disposition`, private no-cache, safe 304s; HTML/SVG never served); Compose bundled ClamAV service/profile/volume removed, optional `clamav-integration` CI job added; `make check-production` exercises both accepted scan modes; `.env.example`/production example updated.
+- **Register/security tests**: named `test_s28_*`–`test_s31_*` tests plus hostile upload/sandbox/scanner/header/Compose/CI tests in `backend/tests/media/test_phase1_upload_hardening.py`; S12/S23 wording amended identically in `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md` §11.2 and `docs/SECURITY.md`; new S28–S31 rows mirrored; `scripts/check_register.py` `EXPECTED_IDS` = S01–S26 + S28–S31 (S27 reserved for Phase 2) with updated docstrings and `test_check_register.py` self-tests.
+- **Schema/docs**: `make schema` regenerated `backend/openapi.yaml` + `frontend/src/lib/api/schema.d.ts`; ADR 0042 recorded; README/DEPLOYMENT/HANDOVER/OPERATIONS/BLOCKERS/TESTING/SECURITY/API/DATA_MODEL/ARCHITECTURE/EXTENDING/CHANGELOG updated.
+- **E2E baseline/prefill fixes**: stale Playwright selectors from the prior ADR 0040 rooms-first UI were corrected in `a-media`, `a-requirements`, `a-suppliers`, `a-purchasing`, `auth` and `a-visits` (room-create dialog, hidden `Project tools` details links, `/rooms/` redirects, account email page, trailing-slash URLs/IDs); a real capture prefill bug (`capture.tsx` query-param requirement/supplier values not applied when async option lists loaded after mount) was fixed and covered by a new `capture.test.tsx` regression test. No assertions were weakened.
+
+Exact observed gates (local PostgreSQL via `make test-db-up`, branch `consolidation`):
+- `make schema` → exit 0; `make schema-check` → exit 0 (no diff).
+- `make check-register` → PASS — `30/30 ids mapped, 251 named test occurrence(s)` (S01–S26 + S28–S31; S27 reserved).
+- `make test-infra` → PASS — `27 passed`.
+- `make check-production` → exit 0 — production-tagged checks and `check --deploy --fail-level ERROR` for both accepted modes (`SCAN_BACKEND=none`, and `SCAN_BACKEND=clamav` with an explicit non-default test `CLAMAV_HOST`); 13 deploy warnings, 0 errors.
+- `make layers` → `Contracts: 2 kept, 0 broken.`; `make compose-check` → `compose-check: docker compose config OK`; `make migrations-check` → `No changes detected`.
+- Targeted media/exports/security runs observed green during implementation (159 passed, 1 skipped; permission-matrix/S05/visibility/media command suites also green).
+- `make ci` → **PASS exit 0** — ruff check/format clean (319 files), mypy strict clean (291 files), tsc clean, eslint 0 errors (1 pre-existing warning in `suppliers/hooks.ts`), layers 2 kept/0 broken, backend pytest **1915 passed, 2 skipped** in 207.07s (coverage **93.48%** overall ≥85, required paths **99%** ≥95), frontend **25 files / 189 passed** (lines **77.28%** ≥70), schema-check/compose-check/check-register/check-production/migrations-check clean, security PASS (`allowlist entries=14 matched=14 unused=0 errors=0`).
+- `make e2e` → **PASS exit 0** — **20 passed (2.3m)** including the `a-visits` capture-prefill journey and both axe-sweep tests.
+- Not observed / not claimed: GitHub CI (no commit/tag/push per instruction); optional external production ClamAV verification remains operator work only if scanning is enabled (see `docs/BLOCKERS.md`); integration tests that require real Redis/ClamAV remain skipped by default in `make ci` (2 skipped).
+
+## Consolidation Phase 1 §0.6 self-review checklist (plan §0.6, 2026-12-18)
+
+- [x] Smallest coherent change; backend layering preserved (`make layers` 2 kept, 0 broken); no new app or layer.
+- [x] Media writes/business rules stay in `services.py` inside `transaction.atomic()`; views call services/selectors only; sandbox runs inside `process_asset`.
+- [x] Existing endpoint authentication, project scoping, capability maps and external redaction preserved; legacy PDF download tested for visibility/headers/membership; no permission/throttle weakened.
+- [x] Audit metadata remains ids/enums/amounts only (adds `scan_backend` enum); no notes/tokens/secrets/files.
+- [x] Money/history invariants untouched; legacy `pdf_asset` column retained; CSV/PDF immutability triggers unchanged; new migration only adds defaulted/blank `scan_backend` field.
+- [x] Named S28–S31 tests and coordinated register/checker/self-test updates present in the same working change; S12/S23 wording amended identically in both register tables; `make check-register` PASS.
+- [x] OpenAPI/frontend schema regenerated via `make schema`; schema/migrations/compose checks clean.
+- [x] Docs and ADR 0042 updated (SECURITY, API, DATA_MODEL, TESTING, README/DEPLOYMENT/HANDOVER/OPERATIONS/BLOCKERS, CHANGELOG, PROGRESS, ARCHITECTURE, EXTENDING).
+- [x] PostgreSQL-backed `make ci` and `make e2e` observed green; no test/gate/coverage/security check weakened.
+- [x] No secrets/real data/hostnames committed; Compose removes bundled ClamAV and adds no service, port, privilege, host network or Docker socket.
+- [x] Deliberately not performed (per instruction): commit, tag, push; orchestrator review/commit and GitHub CI observation remain.

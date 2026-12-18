@@ -1,10 +1,8 @@
-"""Media services: all writes/business rules (plan 3.3/7, ADR 0017)."""
+"""Media services: all writes/business rules (plan 3.3/7, ADR 0017, ADR 0042)."""
 
 import hashlib
-import io
 import re
 import uuid
-import warnings
 from datetime import timedelta
 from pathlib import PurePosixPath
 from typing import Any, BinaryIO, cast
@@ -14,23 +12,46 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
-from PIL import Image, ImageOps, UnidentifiedImageError
 from rest_framework.exceptions import APIException, ValidationError
 
 from apps.accounts.models import User
 from apps.audit import events as audit_events
 from apps.audit import services as audit_services
-from apps.media import detection
+from apps.media import detection, sandbox
 from apps.media import targets as targets_module
 from apps.media.models import AssetLink, MediaAsset
-from apps.media.scan import ScanOutcome, get_scanner
+from apps.media.scan import SCAN_BACKENDS, ScanOutcome, configured_backend, get_scanner
 from apps.media.storage import delete_quietly, ensure_parent_dir, get_media_storage
 from apps.projects.models import Project
 from apps.projects.services import Conflict
 
 _CHUNK = 64 * 1024
-DISPLAY_MAX = 1600
-THUMB_MAX = 400
+_GENERIC_DECLARED_TYPES = {"", "application/octet-stream"}
+_DECLARED_ALIASES = {
+    "image/jpg": "image/jpeg",
+    "image/pjpeg": "image/jpeg",
+    "image/x-png": "image/png",
+}
+
+
+def _allowed_upload_types() -> set[str]:
+    raw = getattr(settings, "ALLOWED_UPLOAD_TYPES", detection.DEFAULT_ALLOWED_UPLOAD_TYPES)
+    if isinstance(raw, str):
+        items = raw.split(",")
+    else:
+        items = [str(item) for item in raw]
+    configured = {item.strip().lower() for item in items if item.strip()}
+    return configured & set(detection.SUPPORTED_IMAGE_TYPES)
+
+
+def _declared_content_type(file_obj: Any) -> str:
+    raw = str(getattr(file_obj, "content_type", "") or "").split(";", 1)[0].strip().lower()
+    return _DECLARED_ALIASES.get(raw, raw)
+
+
+def _effective_scan_backend() -> str:
+    backend = configured_backend()
+    return backend if backend in SCAN_BACKENDS else ""
 
 
 class PayloadTooLarge(APIException):
@@ -158,24 +179,36 @@ def upload_asset(
         size = _stream_to_quarantine(file_obj, quarantine_key, max_bytes)
         with storage.open(quarantine_key, "rb") as stored:
             prefix = stored.read(16)
-        detected = detection.detect_signature(prefix)
-        if detected is None:
-            raise UnsupportedMediaType()
-        if not detection.kind_allows_format(kind, detected):
-            raise ValidationError({"kind": ["File type does not match the asset kind."]})
-        width: int | None = None
-        height: int | None = None
-        if detected.is_image:
+            stored.seek(0)
+            detected = detection.detect_signature(prefix)
+            # Phase 1A/1B (ADR 0042): image-only magic-byte allowlist.
+            if detected is None or not detected.is_image:
+                raise UnsupportedMediaType()
+            if detected.content_type not in _allowed_upload_types():
+                raise UnsupportedMediaType()
+            declared = _declared_content_type(file_obj)
+            if declared not in _GENERIC_DECLARED_TYPES and declared != detected.content_type:
+                raise ValidationError(
+                    {"file": ["Declared content type does not match file contents."]}
+                )
+            if not detection.kind_allows_format(kind, detected):
+                raise ValidationError({"kind": ["File type does not match the asset kind."]})
             try:
-                with storage.open(quarantine_key, "rb") as stored:
-                    width, height = detection.image_dimensions(cast(BinaryIO, stored))
+                width, height, frames = detection.inspect_image(cast(BinaryIO, stored))
             except detection.PixelLimitExceeded as exc:
                 raise ValidationError({"file": [str(exc)]}) from exc
-            except (UnidentifiedImageError, OSError, SyntaxError, ValueError):
-                # Header unreadable: the worker will reject as invalid_image
-                # only if it gets there; a header we cannot even parse here is
-                # a malformed upload (S11) — reject now with 400.
+            except detection.ImageHeaderInvalid:
+                # Malformed/truncated header rejects at upload (S11/S28).
                 raise ValidationError({"file": ["Image file is malformed."]}) from None
+            if frames > 1:
+                raise ValidationError(
+                    {"file": ["Animated or multi-frame images are not supported."]}
+                )
+            if detected.format == "JPEG":
+                stored.seek(0)
+                raw = stored.read()
+                if detection.has_trailing_data(raw, detected.format):
+                    raise ValidationError({"file": ["JPEG file has unsupported trailing data."]})
 
         # Quota under the project row lock (ADR-3).
         locked = Project.objects.select_for_update().get(id=project.id)
@@ -191,6 +224,7 @@ def upload_asset(
         if int(used) + size > quota:
             raise PayloadTooLarge("Project upload quota exceeded.")
 
+        scan_backend = _effective_scan_backend()
         asset = MediaAsset.objects.create(
             project=locked,
             kind=kind,
@@ -198,6 +232,7 @@ def upload_asset(
             caption=str(data.get("caption") or ""),
             original_filename=_sanitize_filename(str(getattr(file_obj, "name", "") or "")),
             content_type=detected.content_type,
+            scan_backend=scan_backend,
             size_bytes=size,
             width=width,
             height=height,
@@ -208,13 +243,20 @@ def upload_asset(
         )
         if link_type:
             _create_link(locked, asset, link_type, link_id)
+        metadata: dict[str, Any] = {
+            "kind": kind,
+            "visibility": visibility,
+            "status": "pending_scan",
+        }
+        if scan_backend:
+            metadata["scan_backend"] = scan_backend
         audit_services.record(
             project.id,
             actor,
             audit_events.ASSET_UPLOADED,
             "media_asset",
             asset.id,
-            {"kind": kind, "visibility": visibility, "status": "pending_scan"},
+            metadata,
             request_id,
         )
     except Exception:
@@ -365,7 +407,7 @@ def soft_delete_asset(
 # --- Worker pipeline (called by tasks.process_asset) ---
 
 
-def _mark_rejected(asset: MediaAsset, reason: str) -> None:
+def _mark_rejected(asset: MediaAsset, reason: str, scan_backend: str | None = None) -> None:
     storage = get_media_storage()
     for key in (asset.storage_key, asset.display_key, asset.thumb_key):
         delete_quietly(storage, key)
@@ -375,55 +417,27 @@ def _mark_rejected(asset: MediaAsset, reason: str) -> None:
         asset.storage_key = ""
         asset.display_key = ""
         asset.thumb_key = ""
-        asset.save(
-            update_fields=[
-                "status",
-                "reject_reason",
-                "storage_key",
-                "display_key",
-                "thumb_key",
-                "updated_at",
-            ]
-        )
-
-
-def _has_alpha(img: Image.Image) -> bool:
-    if img.mode in ("RGBA", "LA"):
-        return True
-    return img.mode == "P" and "transparency" in img.info
-
-
-def _flatten_for_jpeg(img: Image.Image) -> Image.Image:
-    if img.mode == "RGB":
-        return img
-    if img.mode == "CMYK":
-        return img.convert("RGB")
-    if img.mode in ("RGBA", "LA") or _has_alpha(img):
-        rgba = img.convert("RGBA")
-        background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
-        return Image.alpha_composite(background, rgba).convert("RGB")
-    return img.convert("RGB")
-
-
-def _save_image(img: Image.Image, fmt: str) -> bytes:
-    buf = io.BytesIO()
-    if fmt == "JPEG":
-        img.save(buf, format="JPEG", quality=85)
-    elif fmt == "PNG":
-        img.save(buf, format="PNG", optimize=True)
-    else:
-        img.save(buf, format=fmt)
-    return buf.getvalue()
-
-
-def _resize(img: Image.Image, max_side: int) -> Image.Image:
-    resized = img.copy()
-    resized.thumbnail((max_side, max_side))
-    return resized
+        fields = [
+            "status",
+            "reject_reason",
+            "storage_key",
+            "display_key",
+            "thumb_key",
+            "updated_at",
+        ]
+        if scan_backend is not None:
+            asset.scan_backend = scan_backend
+            fields.append("scan_backend")
+        asset.save(update_fields=fields)
 
 
 def process_asset(asset_id: uuid.UUID | str) -> None:
-    """Scan + re-encode one pending asset. Raises ScannerUnavailable for retry."""
+    """Scan + sandboxed re-encode one pending asset.
+
+    Raises ScannerUnavailable for retry. With SCAN_BACKEND=none the explicit
+    NoneScanner returns CLEAN but mandatory detection and sandbox decode still
+    run; no malformed/non-image bytes can become ready (ADR 0042).
+    """
     try:
         asset = MediaAsset.objects.get(id=asset_id)
     except (MediaAsset.DoesNotExist, ValueError, TypeError):
@@ -440,92 +454,65 @@ def process_asset(asset_id: uuid.UUID | str) -> None:
         return
 
     scanner = get_scanner()
+    scan_backend = str(getattr(scanner, "name", ""))
+    if scan_backend not in SCAN_BACKENDS:
+        scan_backend = ""
     with storage.open(quarantine_key, "rb") as stream:
         outcome = scanner.scan_stream(cast(BinaryIO, stream))  # may raise ScannerUnavailable
     if outcome is ScanOutcome.INFECTED:
-        _mark_rejected(asset, "malware")
+        _mark_rejected(asset, "malware", scan_backend)
         return
 
     with storage.open(quarantine_key, "rb") as stream:
         raw = stream.read()
     detected = detection.detect_signature(raw[:16])
-    if detected is None:
-        _mark_rejected(asset, "invalid_image")
+    if detected is None or not detected.is_image:
+        _mark_rejected(asset, "invalid_image", scan_backend)
+        return
+
+    try:
+        decoded = sandbox.decode_image(raw)
+    except sandbox.SandboxError:
+        _mark_rejected(asset, "invalid_image", scan_backend)
         return
 
     prefix = _final_prefix(asset.id)
     tmp_prefix = f"{prefix}.tmp-{uuid.uuid4().hex}"
     tmp_keys: list[str] = []
     try:
-        if detected.is_pdf:
-            original_bytes = raw
-            ext = "pdf"
-            content_type = "application/pdf"
-            width = height = None
-            display_bytes = thumb_bytes = None
-        else:
-            max_pixels = int(getattr(settings, "UPLOAD_MAX_PIXELS", 50_000_000))
-            Image.MAX_IMAGE_PIXELS = max_pixels
-            with warnings.catch_warnings():
-                warnings.simplefilter("error", Image.DecompressionBombWarning)
-                with Image.open(io.BytesIO(raw)) as probe:
-                    probe.verify()
-                with Image.open(io.BytesIO(raw)) as img:
-                    img.seek(0)  # animated WebP/GIF: first frame only (ADR-4)
-                    oriented = ImageOps.exif_transpose(img)
-                    oriented.load()
-                    width, height = oriented.size
-                    if width * height > max_pixels:
-                        raise detection.PixelLimitExceeded("Image exceeds pixel limit.")
-                    if _has_alpha(oriented):
-                        original_img = oriented.convert("RGBA")
-                        original_bytes = _save_image(original_img, "PNG")
-                        ext = "png"
-                        content_type = "image/png"
-                        base_for_variants = _flatten_for_jpeg(oriented.copy())
-                    else:
-                        base_for_variants = _flatten_for_jpeg(oriented.copy())
-                        original_bytes = _save_image(base_for_variants, "JPEG")
-                        ext = "jpg"
-                        content_type = "image/jpeg"
-                    display_bytes = _save_image(_resize(base_for_variants, DISPLAY_MAX), "JPEG")
-                    thumb_bytes = _save_image(_resize(base_for_variants, THUMB_MAX), "JPEG")
-
-        original_key = f"{prefix}/original.{ext}"
-        display_key = f"{prefix}/display.jpg" if display_bytes is not None else ""
-        thumb_key = f"{prefix}/thumb.jpg" if thumb_bytes is not None else ""
-        tmp_original = f"{tmp_prefix}/original.{ext}"
+        original_key = f"{prefix}/original.{decoded.ext}"
+        display_key = f"{prefix}/display.jpg"
+        thumb_key = f"{prefix}/thumb.jpg"
+        tmp_original = f"{tmp_prefix}/original.{decoded.ext}"
         tmp_display = f"{tmp_prefix}/display.jpg"
         tmp_thumb = f"{tmp_prefix}/thumb.jpg"
         for key, payload in (
-            (tmp_original, original_bytes),
-            (tmp_display, display_bytes),
-            (tmp_thumb, thumb_bytes),
+            (tmp_original, decoded.original),
+            (tmp_display, decoded.display),
+            (tmp_thumb, decoded.thumb),
         ):
-            if payload is not None:
-                ensure_parent_dir(storage, key)
-                with storage.open(key, "wb") as out:
-                    out.write(payload)
-                tmp_keys.append(key)
+            ensure_parent_dir(storage, key)
+            with storage.open(key, "wb") as out:
+                out.write(payload)
+            tmp_keys.append(key)
         # Move temp variants to final keys, then clean quarantine.
         _move_key(storage, tmp_original, original_key)
-        if display_bytes is not None:
-            _move_key(storage, tmp_display, display_key)
-        if thumb_bytes is not None:
-            _move_key(storage, tmp_thumb, thumb_key)
+        _move_key(storage, tmp_display, display_key)
+        _move_key(storage, tmp_thumb, thumb_key)
         delete_quietly(storage, quarantine_key)
-        sha256 = hashlib.sha256(original_bytes).hexdigest()
+        sha256 = hashlib.sha256(decoded.original).hexdigest()
         with transaction.atomic():
             asset.status = "ready"
             asset.reject_reason = ""
             asset.storage_key = original_key
             asset.display_key = display_key
             asset.thumb_key = thumb_key
-            asset.content_type = content_type
-            asset.size_bytes = len(original_bytes)
+            asset.content_type = decoded.content_type
+            asset.scan_backend = scan_backend
+            asset.size_bytes = len(decoded.original)
             asset.sha256 = sha256
-            asset.width = width
-            asset.height = height
+            asset.width = decoded.width
+            asset.height = decoded.height
             asset.save(
                 update_fields=[
                     "status",
@@ -534,6 +521,7 @@ def process_asset(asset_id: uuid.UUID | str) -> None:
                     "display_key",
                     "thumb_key",
                     "content_type",
+                    "scan_backend",
                     "size_bytes",
                     "sha256",
                     "width",
@@ -541,22 +529,18 @@ def process_asset(asset_id: uuid.UUID | str) -> None:
                     "updated_at",
                 ]
             )
-    except (
-        UnidentifiedImageError,
-        OSError,
-        SyntaxError,
-        ValueError,
-        detection.PixelLimitExceeded,
-        Image.DecompressionBombError,
-        Image.DecompressionBombWarning,
-    ):
+    except OSError:
         for key in tmp_keys:
             delete_quietly(storage, key)
-        _mark_rejected(asset, "invalid_image")
+        _mark_rejected(asset, "invalid_image", scan_backend)
 
 
 def _is_revision_referenced(asset: MediaAsset) -> bool:
-    """True if a ScheduleRevision references this asset (ADR-5)."""
+    """True if a ScheduleRevision references this asset (ADR-5).
+
+    Legacy `pdf_asset` references stay protected until the column is removed
+    in a later release (ADR 0042).
+    """
     if not apps.is_installed("apps.exports"):
         return False
     try:

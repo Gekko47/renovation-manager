@@ -55,11 +55,14 @@ test("phase 4 journey 3: upload -> processed, room/requirement photos, files lib
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(projectId).toHaveLength(36);
 
-  // Create a room, then upload a photo on the room page (linked to the room).
+  // Create a room (rooms-first dialog), then upload a photo on the room page.
   await page.goto(`/projects/${projectId}/rooms`);
-  await page.getByLabel("Room name").fill(roomName);
-  await page.getByLabel("Room type").selectOption("kitchen");
-  await page.getByRole("button", { name: "Create room" }).click();
+  await page.getByRole("button", { name: "Create a room" }).click();
+  const roomDialog = page.getByRole("dialog");
+  await roomDialog.getByLabel("Room name").fill(roomName);
+  await roomDialog.getByLabel("Room type").selectOption("kitchen");
+  await roomDialog.getByRole("button", { name: "Create room" }).click();
+  await expect(page.getByRole("link", { name: roomName })).toBeVisible();
   await page.getByRole("link", { name: roomName }).click();
   await expect(page.getByRole("heading", { name: roomName })).toBeVisible();
   await uploadPhoto(page, roomPhotoLabel);
@@ -69,7 +72,7 @@ test("phase 4 journey 3: upload -> processed, room/requirement photos, files lib
   await page.goto(`/projects/${projectId}/requirements`);
   await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
-  await page.getByLabel("Room").selectOption({ label: roomName });
+  await page.locator("#req-room").selectOption({ label: roomName });
   await page.getByLabel("Quantity").fill("1");
   await page.getByRole("button", { name: "Create item" }).click();
   await page.getByRole("link", { name: reqName }).click();

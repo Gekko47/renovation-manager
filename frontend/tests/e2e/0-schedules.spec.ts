@@ -68,15 +68,13 @@ test("phase 11 journey: approve selection -> issue revision -> ready + downloads
   await expect(
     page.getByText(new RegExp(`Revision 1: ${revisionTitle}`)),
   ).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "Download PDF" }).first(),
-  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Download PDF" })).toHaveCount(0);
   await expect(
     page.getByRole("link", { name: "Download CSV" }).first(),
   ).toBeVisible();
   await expectNoAxeViolations(page);
 
-  // Detail page + download actually returns a PDF.
+  // Detail page + download actually returns a CSV.
   await page
     .getByRole("link", { name: new RegExp(`Revision 1: ${revisionTitle}`) })
     .click();
@@ -85,13 +83,13 @@ test("phase 11 journey: approve selection -> issue revision -> ready + downloads
       name: new RegExp(`Revision 1: ${revisionTitle}`),
     }),
   ).toBeVisible();
-  const pdfHref = await page
-    .getByRole("link", { name: "Download PDF" })
+  const csvHref = await page
+    .getByRole("link", { name: "Download CSV" })
     .getAttribute("href");
-  expect(pdfHref).toContain("/schedule-revisions/");
-  const pdfResponse = await page.request.get(pdfHref ?? "");
-  expect(pdfResponse.status()).toBe(200);
-  expect(pdfResponse.headers()["content-type"]).toContain("application/pdf");
+  expect(csvHref).toContain("/schedule-revisions/");
+  const csvResponse = await page.request.get(csvHref ?? "");
+  expect(csvResponse.status()).toBe(200);
+  expect(csvResponse.headers()["content-type"]).toContain("text/csv");
   await expectNoAxeViolations(page);
 
   // 360px viewport: list still usable, no axe violations.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Security test register checker (consolidation plan 11.2 / 15, ADR 0031/0041).
 
-Parses the canonical S01-S26 register table from
+Parses the canonical S01-S26 + S28-S31 register table from
 docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md §11.2, cross-checks that
 docs/SECURITY.md mirrors the exact normalized rows (id, requirement, phase cells
 and row order), and scans the real test locations for named tests carrying each
@@ -23,12 +23,13 @@ or string literals. Unreadable/unparseable test sources fail the gate instead
 of being skipped silently.
 
 Stdlib only, deterministic (all output sorted). Exits non-zero if parsing
-yields anything other than exactly 26 unique ids S01-S26, if docs/SECURITY.md
-register rows drift from the canonical consolidation plan (changed id,
-requirement or phase cell, or changed row order), if a required discovery root
-is missing, if any test source cannot be read/parsed, or if any S-id has no
-named test. During consolidation EXPECTED_IDS stays S01-S26 until new
-registered named tests land in later phases (ADR 0041 decision 6).
+yields anything other than exactly 30 unique ids S01-S26 + S28-S31 (S27 is
+reserved for Phase 2 and not yet registered), if docs/SECURITY.md register rows
+drift from the canonical consolidation plan (changed id, requirement or phase
+cell, or changed row order), if a required discovery root is missing, if any
+test source cannot be read/parsed, or if any S-id has no named test.
+EXPECTED_IDS expands in lockstep as each phase's registered named tests land
+(ADR 0041 decision 6; Phase 1B added S28-S31).
 """
 
 from __future__ import annotations
@@ -42,7 +43,13 @@ ROOT = Path(__file__).resolve().parent.parent
 PLAN_PATH = ROOT / "docs" / "CONSOLIDATION_IMPLEMENTATION_PLAN.md"
 SECURITY_PATH = ROOT / "docs" / "SECURITY.md"
 REGISTER_HEADING = "## 11.2 Security test register"
-EXPECTED_IDS = tuple(f"S{number:02d}" for number in range(1, 27))
+# Phase 1B adds S28-S31; S27 lands with Phase 2, so the registered set skips it.
+EXPECTED_IDS = tuple(f"S{number:02d}" for number in range(1, 27)) + (
+    "S28",
+    "S29",
+    "S30",
+    "S31",
+)
 
 
 def _display(path: Path) -> str:

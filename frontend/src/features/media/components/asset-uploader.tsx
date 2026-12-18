@@ -76,7 +76,7 @@ export function AssetUploader({
     <Card>
       <h3 className="font-semibold">Upload a file</h3>
       <p className="mt-1 text-sm text-neutral-600">
-        JPEG, PNG, WebP or PDF up to 25 MB. Files are scanned and processed before they can be viewed.
+        Images only: JPEG, PNG or WebP up to 25 MB. Files are validated, scanned and re-encoded before they can be viewed.
       </p>
       <form className="mt-3 space-y-3" noValidate onSubmit={handleSubmit(onSubmit)}>
         <div className="space-y-1">
@@ -84,7 +84,7 @@ export function AssetUploader({
           <input
             id="upload-file"
             type="file"
-            accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
+            accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
             onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
             className="flex h-11 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
           />

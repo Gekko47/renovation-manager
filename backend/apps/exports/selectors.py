@@ -19,7 +19,7 @@ from apps.requirements.models import Requirement
 def visible_to(member: Any) -> QuerySet[Any]:
     """Internal: all. External: shared only, priced revisions need prices.view."""
     qs = ScheduleRevision.objects.filter(project_id=member.project_id).select_related(
-        "issued_by", "pdf_asset", "csv_asset"
+        "issued_by", "csv_asset"
     )
     if member.is_external:
         qs = qs.filter(shared_with_external=True)

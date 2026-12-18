@@ -201,6 +201,8 @@ def test_s15_user_text_is_inert(tmp_path: Any) -> None:
         assert resp["Content-Type"].startswith("application/json")
         content = client.get(asset_url(project.id, resp.json()["id"]) + "content/")
         assert content["Content-Security-Policy"] == "sandbox; default-src 'none'"
+        assert content["Cross-Origin-Resource-Policy"] == "same-origin"
+        assert "inline" in content["Content-Disposition"]
 
 
 @pytest.mark.django_db
@@ -235,20 +237,26 @@ def _prod_overrides(tmp_path: Any, **extra: Any) -> Any:
         "SESSION_COOKIE_SECURE": True,
         "CSRF_COOKIE_SECURE": True,
         "MEDIA_ROOT": str(tmp_path),
-        "SCAN_BACKEND": "eicar_stub",
+        "SCAN_BACKEND": "none",
     }
     base.update(extra)
     return override_settings(**base)
 
 
 def test_s23_production_checks_refuse_stub_and_missing_marker(tmp_path: Any) -> None:
-    with _prod_overrides(tmp_path):
+    with _prod_overrides(tmp_path, SCAN_BACKEND="eicar_stub"):
         ids = {e.id for e in production_checks()}
         assert "core.E010" in ids and "core.E011" in ids
     (tmp_path / ".renovation-media-ok").write_text("ok\n")
-    with _prod_overrides(tmp_path, SCAN_BACKEND="clamav"):
+    with _prod_overrides(tmp_path):
         ids = {e.id for e in production_checks()}
         assert "core.E010" not in ids and "core.E011" not in ids
+    with _prod_overrides(tmp_path, SCAN_BACKEND="clamav", CLAMAV_HOST="scanner.example.invalid"):
+        ids = {e.id for e in production_checks()}
+        assert "core.E010" not in ids and "core.E011" not in ids
+    with _prod_overrides(tmp_path, SCAN_BACKEND="clamav"):
+        ids = {e.id for e in production_checks()}
+        assert "core.E011" in ids
 
 
 @pytest.mark.django_db

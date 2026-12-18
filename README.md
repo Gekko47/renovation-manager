@@ -84,15 +84,20 @@ decimal arithmetic, and people outside the household see only what the owner exp
   counted separately (no FX conversion).
 
 ### Media pipeline
-- Private JPEG/PNG/WebP/PDF uploads with signature-based type detection (not extension trust),
-  quarantine, fail-closed scanning (ClamAV in production, EICAR stub in development/tests),
-  Pillow re-encoding that strips EXIF/GPS, thumbnails, authorised serving and scheduled purge.
+- Private image-only uploads (JPEG, PNG, WebP; PDF/SVG/HEIC/HTML/archives rejected) with
+  magic-byte type detection (not extension trust), declared/detected MIME checks, animated and
+  JPEG-trailing-data rejection, quarantine, optional external ClamAV or explicit recorded
+  `SCAN_BACKEND=none` (EICAR stub in development/tests), and sandboxed decode/re-encode that
+  strips EXIF/GPS, enforces memory/CPU/wall/pixel limits, creates thumbnails, serves with safe
+  headers and purges bytes on schedule. Receipts, quotations, technical sheets and business
+  cards can no longer be attached as PDFs; legacy PDFs remain read-only attachments.
 
 ### Schedule revisions and exports
 - Immutable, numbered schedule revisions with a `snapshot_sha256` checksum protected by a
   database trigger; corrections are new revisions.
-- PDF and CSV downloads generated from the snapshot only; CSV cells are formula-safe; live
-  budget, requirements and comparison CSV reports are also available.
+- CSV downloads generated from the snapshot only (formula-safe); live budget, requirements
+  and comparison CSV reports are also available. Existing legacy PDF revision assets remain
+  downloadable as attachments through the narrow read-only route; new revisions generate CSV only.
 - External members see only revisions explicitly shared with them (and priced revisions only
   with `prices.view`).
 
@@ -183,7 +188,7 @@ make typecheck                # mypy strict + tsc --noEmit
 make layers                   # import-linter layering contracts
 make test-backend             # pytest + backend coverage gates
 make test-frontend            # Vitest + coverage gate
-make test-integration         # PostgreSQL lock/trigger + ClamAV integration (skips if absent)
+make test-integration         # PostgreSQL lock/trigger + optional real-ClamAV integration (skips if absent; CI has a separate clamav-integration job)
 make schema                   # regenerate backend/openapi.yaml + frontend API types
 make schema-check             # fail if generated API artifacts drift
 make migrations-check         # makemigrations --check --dry-run
@@ -229,7 +234,9 @@ x-backend-env: &backend-env
   DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-app}
   REDIS_URL: redis://redis:6379/0
   MEDIA_ROOT: /data/media
-  SCAN_BACKEND: ${SCAN_BACKEND:-clamav}
+  SCAN_BACKEND: ${SCAN_BACKEND:-none}
+  CLAMAV_HOST: ${CLAMAV_HOST:-}
+  CLAMAV_PORT: ${CLAMAV_PORT:-3310}
   BACKEND_INTERNAL_URL: http://backend:8000
   FEATURE_URL_IMPORT: ${FEATURE_URL_IMPORT:-false}
   URL_IMPORT_MAX_BYTES: ${URL_IMPORT_MAX_BYTES:-2097152}
@@ -341,24 +348,6 @@ services:
       retries: 5
       start_period: 15s
 
-  clamav:
-    <<: *app-hardening
-    image: clamav/clamav:1.4.7
-    profiles: ["scan"]
-    read_only: true
-    cap_add: ["CHOWN", "FOWNER", "SETUID", "SETGID"]
-    tmpfs: ["/tmp", "/run", "/var/log/clamav"]
-    environment:
-      CLAMAV_NO_FRESHCLAMD: "true"
-    mem_limit: 2g
-    volumes: ["clamavdb:/var/lib/clamav"]
-    networks: [private]
-    healthcheck:
-      test: ["CMD-SHELL", "clamdcheck.sh"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 120s
 
   worker-imports:
     <<: *app-hardening
@@ -385,7 +374,6 @@ volumes:
   pgdata:
   redisdata:
   media:
-  clamavdb:
 ```
 
 ### Sample stack
@@ -398,7 +386,6 @@ volumes:
 | `beat` | default | Celery beat scheduler for periodic cleanup/expiry tasks | `private` |
 | `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`) | `private`; `pgdata` volume |
 | `redis` | default | Redis 7.4.2 with append-only persistence (broker, cache, throttles) | `private`; `redisdata` volume |
-| `clamav` | `scan` | ClamAV 1.4.7 scanner required by `SCAN_BACKEND=clamav` in production | `private`; `clamavdb` volume |
 | `worker-imports` | `imports` | Optional Celery worker for the URL import queue, off by default | `private` + non-internal `egress`; no media volume |
 
 ### Adapting the sample
@@ -422,14 +409,14 @@ volumes:
 
   ```sh
   cp deploy/examples/env.production.example .env && chmod 600 .env   # then edit placeholders
-  docker compose --profile scan up -d db redis clamav
+  docker compose up -d db redis
   docker compose run --rm --no-deps --entrypoint /bin/sh backend \
     -c "python manage.py init_media_marker"
   docker compose run --rm --no-deps --entrypoint /bin/sh backend \
     -c "python manage.py migrate --noinput"
   docker compose run --rm -it --no-deps --entrypoint /bin/sh backend \
     -c "python manage.py create_user admin@example.invalid 'Operator Name'"
-  docker compose --profile scan up -d --build
+  docker compose up -d --build
   ```
 
 - **Optional URL import:** leave `FEATURE_URL_IMPORT=false` and the `imports` profile stopped
@@ -490,8 +477,9 @@ and `POST /api/v1/invitations/{token}/accept/`. Members and invitations are mana
    `POST …/deliveries/{id}/receive/`; over-receipt returns `409 over_received`.
 3. Issue a schedule revision with `POST /api/v1/projects/{pid}/schedule-revisions/` and an
    `Idempotency-Key`. The revision freezes a snapshot and checksum; download it from
-   `/projects/{id}/schedules/{revId}` or `GET …/schedule-revisions/{id}/pdf/` and `…/csv/`.
-   PDF/CSV files are rendered from the snapshot only, and CSV cells are formula-safe.
+   `/projects/{id}/schedules/{revId}` and download the CSV from `GET …/schedule-revisions/{id}/csv/`.
+   CSV is rendered from the snapshot only and cells are formula-safe; legacy PDF assets remain
+   readable as attachments through the read-only legacy route only.
 
 ### 4. Optional: fetch product suggestions from a URL (when enabled)
 
@@ -518,7 +506,7 @@ flowchart LR
   BT["beat: Celery beat"] --> R
   WI["worker-imports: Celery -Q imports<br/>profile imports, egress network"] --> DB
   WI --> R
-  W -->|SCAN_BACKEND=clamav| CV["clamav: ClamAV 1.4.7<br/>profile scan"]
+  W -. optional SCAN_BACKEND=clamav .-> EXT["external ClamAV daemon (optional; not bundled)"]
 ```
 
 - **Frontend:** Next.js 16 (App Router), TypeScript strict, Tailwind CSS v4 and a minimal
@@ -537,7 +525,7 @@ flowchart LR
   holds all writes in `transaction.atomic()` with audit calls in the same transaction,
   `selectors.py` holds reads (including `visible_to(member)`), and views only call services
   and selectors.
-- **Async:** Celery workers handle media scanning/purge, PDF/CSV generation, email, cleanup and
+- **Async:** Celery workers handle media scanning/purge, CSV generation (legacy PDF read-only), email, cleanup and
   optional URL import; Celery beat schedules periodic tasks. Tasks take ids, reload and
   re-check state, and are safe to re-run.
 - **Data integrity:** PostgreSQL triggers make the audit log append-only and freeze issued
@@ -568,10 +556,12 @@ All configuration is environment variables. Development placeholders are in
 | `MEDIA_ROOT` | `/data/media` | Private media directory (mounted volume) |
 | `MEDIA_MIN_FREE_MB` | `1024` | Minimum free media space checked at startup and by `storage_check` |
 | `UPLOAD_MAX_BYTES` / `UPLOAD_MAX_PIXELS` | `26214400` / `50000000` | Per-file size and image pixel limits |
+| `ALLOWED_UPLOAD_TYPES` | `image/jpeg,image/png,image/webp` | Narrow-only image type allowlist (magic-byte verified) |
+| `UPLOAD_DECODE_MEMORY_MB` / `UPLOAD_DECODE_CPU_SECONDS` / `UPLOAD_DECODE_WALL_TIMEOUT_SECONDS` / `UPLOAD_DECODE_CONCURRENCY` | `768` / `20` / `30` / `2` | Sandboxed decode/re-encode resource limits and concurrency cap |
 | `PROJECT_UPLOAD_QUOTA_BYTES` | `5368709120` | Per-project upload quota |
 | `ASSET_PURGE_DELAY_DAYS` | `30` | Retention delay before deleted asset bytes are purged |
-| `SCAN_BACKEND` | `clamav` | `clamav` in production; `eicar_stub` for development/test only |
-| `CLAMAV_HOST` / `CLAMAV_PORT` | `clamav` / `3310` | Scanner connection for the `clamav` backend |
+| `SCAN_BACKEND` | `none` | Explicit production default is `none` (mandatory validation/sandbox decode still run); optional external `clamav`; `eicar_stub` is development/test/e2e only |
+| `CLAMAV_HOST` / `CLAMAV_PORT` | `<external clamd host>` / `3310` | Required explicit non-default host when `SCAN_BACKEND=clamav`; no bundled ClamAV service is shipped |
 | `EMAIL_HOST` / `EMAIL_PORT` / `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` / `EMAIL_USE_TLS` / `DEFAULT_FROM_EMAIL` | `smtp.example.com` / `587` / `mailer@example.com` / `<password>` / `true` / `noreply@example.com` | Optional SMTP for password-reset email; disabled when unset |
 | `DEFAULT_CURRENCY` / `DEFAULT_TIME_ZONE` / `DEFAULT_LOCALE` | `GBP` / `Europe/London` / `en-GB` | Project defaults |
 | `SESSION_IDLE_SECONDS` / `SESSION_ABSOLUTE_SECONDS` | `43200` / `2592000` | Session idle and absolute expiry |
@@ -589,7 +579,7 @@ All configuration is environment variables. Development placeholders are in
 
 Production processes run `manage.py check --tag production` before starting and refuse to run
 with debug on, a weak or placeholder secret, wildcard/empty allowed hosts, a non-HTTPS public
-URL, insecure cookies, a missing/unwritable media marker, or a scanner other than `clamav`.
+URL, insecure cookies, a missing/unwritable media marker, a stub/empty/unknown `SCAN_BACKEND`, or `SCAN_BACKEND=clamav` without an explicit non-default `CLAMAV_HOST`. Default production `SCAN_BACKEND=none` logs one startup line and still enforces image-only validation and sandboxed decode.
 
 ## Documentation
 

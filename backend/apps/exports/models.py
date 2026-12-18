@@ -23,6 +23,9 @@ class ScheduleRevision(ProjectOwnedModel):
     )
     snapshot = models.JSONField(default=dict, blank=True)
     snapshot_sha256 = models.CharField(max_length=64, blank=True, default="")
+    # Phase 1A legacy expand/contract (ADR 0042): retained nullable for one
+    # release, never written or serialized; RemoveField is scheduled for the
+    # release after one deployed release.
     pdf_asset = models.ForeignKey(
         "media.MediaAsset",
         null=True,

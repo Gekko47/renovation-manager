@@ -145,17 +145,17 @@ test("phase 12 journey 6: shared revision, builder portal, revoke denies; axe de
   ).toHaveCount(0);
   await expectNoAxeViolations(builderPage);
 
-  // Shared revision downloadable; members page forbidden for externals.
+  // Shared revision downloadable (CSV only); members page forbidden for externals.
   await builderPage.goto(`/projects/${projectId}/schedules`);
   await expect(
     builderPage.getByText(new RegExp(`Revision 1: ${revisionTitle}`)),
   ).toBeVisible();
-  const pdfHref = await builderPage
-    .getByRole("link", { name: "Download PDF" })
+  const csvHref = await builderPage
+    .getByRole("link", { name: "Download CSV" })
     .first()
     .getAttribute("href");
-  const pdfResponse = await builderPage.request.get(pdfHref ?? "");
-  expect(pdfResponse.status()).toBe(200);
+  const csvResponse = await builderPage.request.get(csvHref ?? "");
+  expect(csvResponse.status()).toBe(200);
   await builderPage.goto(`/projects/${projectId}/members`);
   await expect(
     builderPage.getByText(/Members are managed by the project owner/),

@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { Button } from "@/components/ui/button";
@@ -188,7 +188,7 @@ function CaptureWorkspace({
     setValue,
     getValues,
     control,
-    formState: { errors },
+    formState: { errors, dirtyFields },
   } = useForm<CaptureValues>({
     resolver: zodResolver(captureSchema),
     defaultValues: defaultValues(
@@ -218,6 +218,51 @@ function CaptureWorkspace({
     ? requirements.filter((requirement) => requirement.room === roomId)
     : requirements;
   const drafts = draftsData?.results ?? [];
+
+  // Query-param prefill can mount before the async option lists load. RHF
+  // applies default values to selects only when the matching <option> exists,
+  // so re-apply each initial value once its list arrives (unless the user
+  // already chose something).
+  const requirementPrefillApplied = useRef(false);
+  useEffect(() => {
+    if (requirementPrefillApplied.current) return;
+    if (!initialRequirementId) {
+      requirementPrefillApplied.current = true;
+      return;
+    }
+    const options = requirementsData?.results ?? [];
+    if (options.length === 0) return;
+    requirementPrefillApplied.current = true;
+    if (!dirtyFields.requirement_id) {
+      setValue("requirement_id", initialRequirementId, { shouldDirty: false });
+    }
+  }, [
+    dirtyFields.requirement_id,
+    initialRequirementId,
+    requirementsData,
+    setValue,
+  ]);
+
+  const supplierPrefillApplied = useRef(false);
+  useEffect(() => {
+    if (supplierPrefillApplied.current) return;
+    if (!initialSupplierId || !canViewSuppliers) {
+      supplierPrefillApplied.current = true;
+      return;
+    }
+    const suppliers = suppliersData?.results ?? [];
+    if (suppliers.length === 0) return;
+    supplierPrefillApplied.current = true;
+    if (!dirtyFields.supplier_id) {
+      setValue("supplier_id", initialSupplierId, { shouldDirty: false });
+    }
+  }, [
+    canViewSuppliers,
+    dirtyFields.supplier_id,
+    initialSupplierId,
+    suppliersData,
+    setValue,
+  ]);
 
   function setFieldError(key: string, message: string) {
     setFieldErrors((prev) => ({ ...prev, [key]: message }));

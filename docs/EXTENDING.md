@@ -140,7 +140,7 @@ models see [`DATA_MODEL.md`](DATA_MODEL.md); for API conventions see [`API.md`](
 10. **Background tasks (if applicable).** Celery tasks take ids only, reload and recheck
     state, are idempotent/re-runnable and time-limited; route queues explicitly in
     `CELERY_TASK_ROUTES`; use beat schedule only for recurring cleanup/expiry. Tests run
-    eager; real Redis/ClamAV integration is marked `integration` and skips honestly when
+    eager; optional real Redis/ClamAV integration is marked `integration` and skips honestly when
     absent locally.
 11. **Tests.** For every service: success, validation failure, permission failure and
     concurrency where relevant (two-thread PostgreSQL-backed tests skip honestly on SQLite;
@@ -270,7 +270,7 @@ make check-production       # production-tagged check + check --deploy
 make security-tools         # provision pinned scanner binaries (SHA-256 verified)
 make security               # gitleaks/semgrep/pip-audit/npm audit/trivy/SBOM + allowlist
 make test-infra             # S22 Compose render/hardening tests
-make test-integration       # integration-marked ClamAV + PostgreSQL row-lock tests
+make test-integration       # integration-marked optional ClamAV + PostgreSQL row-lock tests
 make test-s24               # backup/restore/verify_restore suite
 make e2e                    # Compose test/e2e stack + Playwright + axe sweep
 make ci                     # full local gate (all of the above except e2e/integration)

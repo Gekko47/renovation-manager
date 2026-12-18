@@ -189,20 +189,18 @@ class MediaAssetViewSet(ProjectScopedViewSet):
         else:
             key = asset.thumb_key
             content_type = "image/jpeg"
+        # Never serve active/browser-executable types from media (S30).
+        if content_type.lower() in ("text/html", "image/svg+xml"):
+            raise NotFound("Asset content is not available.")
         if not key:
             raise NotFound("Asset content is not available.")
         storage = get_media_storage()
         if not storage.exists(key):
             raise NotFound("Asset content is not available.")
         etag = f'"{asset.sha256}-{variant}"'
-        if request.headers.get("If-None-Match") == etag:
-            response = Response(status=status.HTTP_304_NOT_MODIFIED)
-            response["ETag"] = etag
-            response["Cache-Control"] = "private, no-cache"
-            return response
         download = str(request.query_params.get("download") or "") in ("1", "true")
-        is_pdf = content_type == "application/pdf"
-        as_attachment = is_pdf or download
+        inline_types = ("image/jpeg", "image/png", "image/webp")
+        as_attachment = download or content_type.lower() not in inline_types
         ext_map = {
             "image/jpeg": "jpg",
             "image/png": "png",
@@ -212,16 +210,23 @@ class MediaAssetViewSet(ProjectScopedViewSet):
         filename = (
             f"{services.slugify_label(asset.label, asset.id)}.{ext_map.get(content_type, 'bin')}"
         )
+        headers: dict[str, str] = {
+            "Content-Disposition": content_disposition_header(as_attachment, filename) or "",
+            "Cache-Control": "private, no-cache",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "sandbox; default-src 'none'",
+            "Cross-Origin-Resource-Policy": "same-origin",
+            "ETag": etag,
+        }
+        if request.headers.get("If-None-Match") == etag:
+            response = Response(status=status.HTTP_304_NOT_MODIFIED)
+            for header, value in headers.items():
+                response[header] = value
+            return response
         file_handle = storage.open(key, "rb")
         file_response = FileResponse(
             file_handle, content_type=content_type, as_attachment=as_attachment
         )
-        if as_attachment:
-            file_response["Content-Disposition"] = content_disposition_header(
-                as_attachment, filename
-            )
-        file_response["X-Content-Type-Options"] = "nosniff"
-        file_response["Content-Security-Policy"] = "sandbox; default-src 'none'"
-        file_response["ETag"] = etag
-        file_response["Cache-Control"] = "private, no-cache"
+        for header, value in headers.items():
+            file_response[header] = value
         return file_response

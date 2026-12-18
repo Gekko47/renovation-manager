@@ -125,7 +125,8 @@ jobs:
       # Playwright Chromium and OS dependencies for the real Compose e2e stack.
       - run: make e2e-deps
       # `make e2e` builds/starts compose.yaml + compose.test.yaml + compose.e2e.yaml
-      # (scan profile off, stub scanner), seeds the e2e user and runs Playwright + axe.
+      # (no scan profile, no bundled ClamAV; explicit SCAN_BACKEND=eicar_stub),
+      # seeds the e2e user and runs Playwright + axe.
       - run: make e2e
   security:
     runs-on: ubuntu-24.04
@@ -172,6 +173,42 @@ jobs:
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
+      REDIS_URL: redis://localhost:6379/0
+      SCAN_BACKEND: eicar_stub
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v6
+        with: { version: "0.13.15" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "24.24.0" }
+      - run: make setup
+      # Real PostgreSQL/Redis integration coverage: PostgreSQL row-lock
+      # concurrency (test_s16_*). ClamAV is optional and verified separately
+      # in the optional clamav-integration job (ADR 0042).
+      - run: make test-integration
+  clamav-integration:
+    # Optional external-ClamAV backend verification (ADR 0042): clearly
+    # separated from default production (SCAN_BACKEND=none). Not required for
+    # default production; proves external daemon fail-closed/EICAR behaviour.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17.4-alpine
+        env: { POSTGRES_PASSWORD: ci }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7.4.2-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
       clamav:
         # Pinned tag verified locally on Docker Hub 2026-12-16 (1.4.2 has no
         # runnable image tag; 1.4.7 is the current 1.4.x patch release). The
@@ -190,7 +227,7 @@ jobs:
       CLAMAV_HOST: 127.0.0.1
       CLAMAV_PORT: "3310"
       SCAN_BACKEND: clamav
-      # Integration job requires real ClamAV: scanner-unavailable is a failure.
+      # Optional ClamAV job requires the real daemon: outage is a failure.
       REQUIRE_CLAMAV: "1"
     steps:
       - uses: actions/checkout@v6
@@ -199,13 +236,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "24.24.0" }
       - run: make setup
-      # Real PostgreSQL/Redis/ClamAV integration coverage: integration-marked
-      # ClamAV EICAR test plus PostgreSQL row-lock concurrency (test_s16_*)
-      # tests. The consolidated target is PostgreSQL-only (ADR 0041 decision 4;
-      # local tests use `make test-db-up`); no SQLite fallback exists.
-      # REQUIRE_CLAMAV=1 makes the ClamAV test fail (not skip) when the real
-      # scanner is unavailable, so an unhealthy/misconfigured service cannot
-      # produce a false pass.
       - run: make test-integration
   backup-restore:
     runs-on: ubuntu-24.04

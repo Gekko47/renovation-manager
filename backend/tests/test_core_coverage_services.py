@@ -236,7 +236,7 @@ def test_decision_service_error_paths() -> None:
 # --- exports selectors/services ---
 
 
-def test_exports_snapshot_and_thumb_resolver_edges(tmp_path: Path) -> None:
+def test_exports_snapshot_edges_and_generation_noops(tmp_path: Path) -> None:
     owner, project = _owner_project()
     req = make_requirement(project)
     option = make_option(project, requirement=req)
@@ -281,16 +281,6 @@ def test_exports_snapshot_and_thumb_resolver_edges(tmp_path: Path) -> None:
     covers = export_selectors._cover_photo_ids(project.id, [req.id], [option.id])
     assert covers["_by_option"][option.id] == str(asset.id)  # type: ignore[index]
 
-    asset_thumb = _make_asset(project, owner, thumb_key="missing/thumb.jpg")
-    asset_no_thumb = _make_asset(project, owner, thumb_key="")
-    with override_settings(MEDIA_ROOT=str(tmp_path)):
-        resolver_cached = export_services._thumb_resolver(project.id, [str(asset_thumb.id)])
-        assert resolver_cached(str(asset_thumb.id)) is None
-        resolver = export_services._thumb_resolver(project.id)
-        assert resolver(str(asset_no_thumb.id)) is None
-        assert resolver(str(uuid.uuid4())) is None
-        assert resolver(str(asset_thumb.id)) is None
-
     assert export_services.generate_revision_files(str(uuid.uuid4())) is None
     revision = ScheduleRevision.objects.create(
         project=project,
@@ -301,6 +291,8 @@ def test_exports_snapshot_and_thumb_resolver_edges(tmp_path: Path) -> None:
         issued_at=timezone.now(),
     )
     assert export_services.generate_revision_files(str(revision.id)) is None
+    with override_settings(MEDIA_ROOT=str(tmp_path)):
+        assert export_services.generate_revision_files(str(revision.id)) is None
 
 
 # --- media services/selectors ---

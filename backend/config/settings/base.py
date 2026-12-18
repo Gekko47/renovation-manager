@@ -129,10 +129,18 @@ STORAGES = {
 
 UPLOAD_MAX_BYTES = env_int("UPLOAD_MAX_BYTES", 26214400)
 UPLOAD_MAX_PIXELS = env_int("UPLOAD_MAX_PIXELS", 50000000)
+ALLOWED_UPLOAD_TYPES = env_str("ALLOWED_UPLOAD_TYPES", "image/jpeg,image/png,image/webp")
+UPLOAD_DECODE_MEMORY_MB = env_int("UPLOAD_DECODE_MEMORY_MB", 768)
+UPLOAD_DECODE_CPU_SECONDS = env_int("UPLOAD_DECODE_CPU_SECONDS", 20)
+UPLOAD_DECODE_WALL_TIMEOUT_SECONDS = env_int("UPLOAD_DECODE_WALL_TIMEOUT_SECONDS", 30)
+UPLOAD_DECODE_CONCURRENCY = env_int("UPLOAD_DECODE_CONCURRENCY", 2)
 PROJECT_UPLOAD_QUOTA_BYTES = env_int("PROJECT_UPLOAD_QUOTA_BYTES", 5368709120)
 ASSET_PURGE_DELAY_DAYS = env_int("ASSET_PURGE_DELAY_DAYS", 30)
-SCAN_BACKEND = env_str("SCAN_BACKEND", "eicar_stub")
-CLAMAV_HOST = env_str("CLAMAV_HOST", "clamav")
+# ADR 0041 decision 1 / ADR 0042: explicit production default is no scanner;
+# development/test/e2e override to eicar_stub explicitly. clamav is optional
+# and requires an explicit CLAMAV_HOST (no bundled clamav service).
+SCAN_BACKEND = env_str("SCAN_BACKEND", "none")
+CLAMAV_HOST = env_str("CLAMAV_HOST", "")
 CLAMAV_PORT = env_int("CLAMAV_PORT", 3310)
 
 SESSION_IDLE_SECONDS = env_int("SESSION_IDLE_SECONDS", 43200)

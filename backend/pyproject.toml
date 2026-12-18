@@ -15,7 +15,6 @@ dependencies = [
   "gunicorn>=23.0",
   "argon2-cffi>=25.1",
   "Pillow>=11.3",
-  "ReportLab>=4.4",
   "django-otp>=1.5,<1.6",
 ]
 
@@ -32,7 +31,6 @@ dev = [
   "factory-boy>=3.3",
   "pip-audit>=2.9",
   "PyYAML>=6.0",
-  "pypdf>=7.4.0",
 ]
 
 [build-system]
@@ -60,7 +58,7 @@ module = "config.settings.*"
 ignore_errors = true
 
 [[tool.mypy.overrides]]
-module = ["celery", "celery.*", "apps.core.spectacular", "apps.core.tasks", "apps.accounts.tasks", "apps.media.tasks", "apps.exports.tasks", "apps.imports.tasks", "reportlab", "reportlab.*", "django_otp", "django_otp.*"]
+module = ["celery", "celery.*", "apps.core.spectacular", "apps.core.tasks", "apps.accounts.tasks", "apps.media.tasks", "apps.exports.tasks", "apps.imports.tasks", "django_otp", "django_otp.*"]
 ignore_missing_imports = true
 disable_error_code = ["import-untyped", "untyped-decorator", "no-untyped-call"]
 

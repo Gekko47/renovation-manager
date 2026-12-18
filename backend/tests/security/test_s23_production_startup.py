@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 import sys
@@ -42,6 +43,7 @@ def _prod_settings(tmp_path: Path, **overrides: Any) -> dict[str, Any]:
         "CSRF_COOKIE_SECURE": True,
         "MEDIA_ROOT": str(tmp_path),
         "SCAN_BACKEND": "clamav",
+        "CLAMAV_HOST": "scanner.example.invalid",
     }
     values.update(overrides)
     return values
@@ -73,6 +75,7 @@ def _prod_env(
         "REDIS_URL",
         "MEDIA_ROOT",
         "SCAN_BACKEND",
+        "CLAMAV_HOST",
         "DEBUG",
         "EMAIL_HOST",
         "SESSION_COOKIE_SECURE",
@@ -94,6 +97,7 @@ def _prod_env(
             "REDIS_URL": "redis://redis:6379/0",
             "MEDIA_ROOT": str(tmp_path),
             "SCAN_BACKEND": "clamav",
+            "CLAMAV_HOST": "scanner.example.invalid",
             "DEBUG": "false",
             "ENABLE_HSTS": "false",
             "PYTHONPATH": str(BACKEND_DIR),
@@ -254,6 +258,31 @@ def test_s23_stub_scanner_rejected(tmp_path: Path, backend: str) -> None:
     assert "core.E011" in _ids(tmp_path, SCAN_BACKEND=backend)
 
 
+def test_s23_none_and_explicit_clamav_modes_accepted(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.INFO):
+        assert "core.E011" not in _ids(tmp_path, SCAN_BACKEND="none")
+    assert "SCAN_BACKEND=none" in caplog.text
+    assert "core.E011" not in _ids(
+        tmp_path, SCAN_BACKEND="clamav", CLAMAV_HOST="scanner.example.invalid"
+    )
+    # clamav requires an explicit non-default host.
+    assert "core.E011" in _ids(tmp_path, SCAN_BACKEND="clamav", CLAMAV_HOST="")
+    assert "core.E011" in _ids(tmp_path, SCAN_BACKEND="clamav", CLAMAV_HOST="clamav")
+
+
+def test_s23_check_production_target_exercises_both_accepted_scan_modes() -> None:
+    makefile = (ROOT_DIR / "Makefile").read_text()
+    target_start = makefile.index("check-production:")
+    target_end = makefile.index("\n# Pinned scanner provisioning", target_start)
+    target = makefile[target_start:target_end]
+    assert "SCAN_BACKEND=none" in target
+    assert "SCAN_BACKEND=clamav" in target
+    assert "CLAMAV_HOST='scanner.invalid'" in target or "CLAMAV_HOST=scanner.invalid" in target
+    assert "SCAN_BACKEND=eicar_stub" not in target  # stub must fail, not be the passing env
+
+
 def test_s23_insecure_cookie_checks_rejected(tmp_path: Path) -> None:
     ids = _ids(tmp_path, SESSION_COOKIE_SECURE=False, CSRF_COOKIE_SECURE=False)
     assert {"core.E008", "core.E009"} <= ids
@@ -355,6 +384,8 @@ def test_s23_entrypoint_healthy_production_startup_passes(tmp_path: Path) -> Non
         ({"PUBLIC_APP_URL": "http://app.invalid"}, True, "core.E004"),
         ({"CSRF_TRUSTED_ORIGINS": "https://*"}, True, "core.E007"),
         ({"SCAN_BACKEND": "eicar_stub"}, True, "core.E011"),
+        ({"SCAN_BACKEND": "clamav", "CLAMAV_HOST": None}, True, "core.E011"),
+        ({"SCAN_BACKEND": "clamav", "CLAMAV_HOST": "clamav"}, True, "core.E011"),
         ({}, False, "core.E010"),
         ({"DATABASE_URL": ""}, True, "core.E005"),
         ({"DATABASE_URL": "sqlite:///tmp/rm-prod-test.sqlite3"}, True, "core.E005"),

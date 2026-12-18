@@ -53,6 +53,7 @@ services:
       DJANGO_SETTINGS_MODULE: config.settings.development
       DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:-change-me}@db:5432/${POSTGRES_DB:-app}
       REDIS_URL: redis://redis:6379/0
+      SCAN_BACKEND: eicar_stub
     volumes: ["./backend:/app", "/app/.venv"]
     read_only: false
   frontend:

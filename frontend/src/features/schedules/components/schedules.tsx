@@ -29,7 +29,6 @@ import {
   apiErrorMessage,
   reportUrl,
   revisionCsvUrl,
-  revisionPdfUrl,
   type ScheduleRevision,
 } from "../api";
 import { useIssueRevision, useRevision, useRevisions } from "../hooks";
@@ -71,12 +70,6 @@ export function RevisionDownloads({
     <div className="flex flex-wrap gap-2">
       <a
         className="inline-flex min-h-11 items-center rounded-md bg-neutral-900 px-4 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
-        href={revisionPdfUrl(projectId, revision.id)}
-      >
-        Download PDF
-      </a>
-      <a
-        className="inline-flex min-h-11 items-center rounded-md border border-neutral-300 px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
         href={revisionCsvUrl(projectId, revision.id)}
       >
         Download CSV
@@ -214,7 +207,7 @@ function IssueForm({ projectId }: { projectId: string }) {
       <ConfirmDialog
         open={confirmOpen}
         title="Issue this schedule revision?"
-        description="This freezes the current approved selections into an immutable numbered revision and generates PDF and CSV files. Corrections require a new revision."
+        description="This freezes the current approved selections into an immutable numbered revision and generates a CSV file. Corrections require a new revision."
         confirmLabel="Issue revision"
         pending={issue.isPending}
         onCancel={() => setConfirmOpen(false)}

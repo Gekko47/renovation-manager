@@ -15,8 +15,8 @@
 |---|---|---|
 | Unit | pytest | models, constraints, services, money, workflows (table-driven), csv_safe |
 | API | pytest + DRF test client | auth, permissions, validation, error envelope, pagination, idempotency |
-| Security | pytest (`security` marker) | register S01–S26 |
-| Integration | pytest (`integration` marker) | PostgreSQL triggers and locks, Redis, Celery, ClamAV |
+| Security | pytest (`security` marker) | register S01–S26 + S28–S31 (S27 reserved for Phase 2) |
+| Integration | pytest (`integration` marker) | PostgreSQL triggers and locks, Redis, Celery, optional external ClamAV |
 | Infra | pytest (`backend/tests/infra`) | `docker compose config --format json` assertions (S22), startup checks (S23) |
 | Frontend unit | Vitest + Testing Library | forms, components, `lib/money.ts` formatting, capability gating |
 | End to end | Playwright + axe | the seven journeys below, on desktop and 390 px mobile viewports |
@@ -35,8 +35,8 @@ Standards:
 | Layer | Tooling | What it covers |
 |---|---|---|
 | Backend unit/API | pytest + DRF test client (Django 5.2 + DRF 3.18.3) | models, constraints, services, money/tax (`core/money.py`), table-driven workflows, auth, permissions, validation, error envelope, pagination, idempotency, audit metadata, `csv_safe`, operator commands |
-| Backend security | pytest (`backend/tests/security/`, app `tests/`) | S01–S26 named tests (26/26 mapped by `scripts/check_register.py`), permission matrix (every project route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired), visibility guard introspection, S05 full sweep, S23 startup/check tests, S24 backup/restore tests, S25 hostile address table |
-| Backend integration | pytest `-m integration` + PostgreSQL-only S16 tests | real PostgreSQL rows locks/triggers, Redis/Celery, real ClamAV EICAR/INSTANCE test when a scanner is reachable; skips honestly when prerequisites are absent locally |
+| Backend security | pytest (`backend/tests/security/`, app `tests/`) | S01–S26 + S28–S31 named tests (30/30 mapped by `scripts/check_register.py`; S27 lands Phase 2), permission matrix (every project route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired), visibility guard introspection, S05 full sweep, S23 startup/check tests, S24 backup/restore tests, S25 hostile address table |
+| Backend integration | pytest `-m integration` + PostgreSQL-only S16 tests | real PostgreSQL row locks/triggers, Redis/Celery, optional external ClamAV EICAR/INSTANCE test when a scanner is reachable (separate optional `clamav-integration` CI job; skips honestly locally) |
 | Infra | pytest (`backend/tests/infra/test_compose_render.py`) | Compose YAML and rendered JSON hardening invariants (S22), profiles, no published ports, URL-import defaults |
 | Frontend unit/component | Vitest + Testing Library + `@vitest/coverage-v8` | forms/components, zod schemas, `lib/money.ts` strings, capability gating/no-fetch, confirm dialogs, imports/capture/media/schedules/purchasing/budgets/decisions/visits/suppliers/projects |
 | End to end | Playwright + `@axe-core/playwright` | full Compose test/e2e stack journeys (auth, projects/invitations, rooms/requirements, media, products, decisions, budgets, purchasing, schedules, builder portal, capture, URL import) plus route-enumerated axe sweep at desktop and 360 px |
@@ -69,7 +69,8 @@ The Phase 15 observation below is historical and used the now-superseded SQLite 
   row-lock and real-ClamAV integration tests skip honestly in the default local run) with
   **94.34 % overall coverage** and **99 %** on the required
   `services.py`/`selectors.py`/permission paths; frontend **187 passed** with **76.9 %
-  lines**; `make check-register` **26/26 ids mapped, 236 named test occurrences**;
+  lines**; the then-current Phase 15 register check (superseded by Phase 1B's
+  S01–S26 + S28–S31, currently 30/30 ids and 251 named occurrences);
   `make ci` exit 0; full `make e2e` exit 0 with **20 Playwright tests passed** (2.4m,
   including both every-route axe sweep tests). Local real PostgreSQL S24 backup/restore
   verification and a live local `clamav/clamav:1.4.7` healthcheck/EICAR check were also
@@ -89,7 +90,7 @@ so any N+1 regression blows the bound without scaling with collection size; rela
 and external-visibility variants are included where relevant. Keep these tests in the normal
 backend suite and add/update them for every list endpoint.
 
-### Integration, PostgreSQL and ClamAV caveats
+### Integration, PostgreSQL and optional ClamAV caveats
 
 - For the consolidated target, local `make ci` requires PostgreSQL started with
   `make test-db-up` (ADR 0041 decision 4); the ADR 0005 SQLite fallback is superseded and
@@ -100,20 +101,25 @@ backend suite and add/update them for every list endpoint.
   is `postgres://postgres:postgres@127.0.0.1:55432/renovation_test`, and the Make test
   targets default to it unless `DATABASE_URL` is already set. CI's `test-backend` job runs
   against real PostgreSQL 17.4 and Redis 7.4.2 services (existing service containers kept);
-  `make test-integration` runs the `integration`-marked ClamAV EICAR test plus
-  `-k test_s16_` tests against real PostgreSQL/Redis, and the CI `integration` job (nightly,
-  manual dispatch, and pushes to `main`) pins `clamav/clamav:1.4.7` (1.4.2 has no runnable
-  Docker Hub tag) and uses the image's official `clamdcheck.sh` healthcheck.
-- **Real ClamAV status (updated 2026-12-16):** the pinned `clamav/clamav:1.4.7` image was
-  verified live **locally** — `clamdcheck.sh` healthcheck passed and an EICAR scan returned
-  the infected verdict. Compose and CI use `clamdcheck.sh`. In CI (or when
-  `REQUIRE_CLAMAV=1`, or `CI=true` with `SCAN_BACKEND=clamav`) the integration EICAR test
-  **fails instead of skipping** on `ScannerUnavailable`, so an unhealthy/misconfigured
-  scanner cannot produce a false pass; outside CI/required mode it still skips honestly
-  when no scanner is reachable. The GitHub CI `integration` job succeeded in observed
-  runs #21 (head `deda1b1`), #24 and #25 (head `2d88a58`, all 9 jobs success, ADR 0039);
-  production operator verification is still required (see [`BLOCKERS.md`](BLOCKERS.md) and
-  [`HANDOVER.md`](HANDOVER.md)).
+  `make test-integration` runs the `integration`-marked optional ClamAV EICAR test plus
+  `-k test_s16_` tests against real PostgreSQL/Redis. The default CI `integration` job
+  (nightly, manual dispatch, and pushes to `main`) runs against PostgreSQL 17.4 and Redis
+  with `SCAN_BACKEND=eicar_stub` and no ClamAV service; the separate optional
+  `clamav-integration` job pins `clamav/clamav:1.4.7` (1.4.2 has no runnable Docker Hub
+  tag), uses the image's official `clamdcheck.sh` healthcheck and sets `REQUIRE_CLAMAV=1`.
+- **Optional ClamAV status (updated 2026-12-18, ADR 0042):** ClamAV is optional and not
+  bundled; Compose ships no ClamAV service/profile/volume and no `clamdcheck.sh`.
+  Production defaults to explicit `SCAN_BACKEND=none` with mandatory validation/sandbox
+  decode. The pinned `clamav/clamav:1.4.7` image was verified live **locally** in Phase 15
+  — `clamdcheck.sh` healthcheck passed and an EICAR scan returned the infected verdict.
+  In the optional `clamav-integration` job (or when `REQUIRE_CLAMAV=1`, or `CI=true` with
+  `SCAN_BACKEND=clamav`) the integration EICAR test **fails instead of skipping** on
+  `ScannerUnavailable`, so an unhealthy/misconfigured scanner cannot produce a false pass;
+  outside CI/required mode it still skips honestly when no scanner is reachable. The
+  historical Phase 15 `integration` job (then bundled) succeeded in observed runs #21
+  (head `deda1b1`), #24 and #25 (head `2d88a58`, all 9 jobs success, ADR 0039); production
+  operator verification of any external daemon is still required (see
+  [`BLOCKERS.md`](BLOCKERS.md) and [`HANDOVER.md`](HANDOVER.md)).
 - **GitHub CI run #25 observed SUCCESS (all 9 jobs).** Run #21 (`49938703249`, head
   `deda1b1`) had 6/9 jobs succeed and 3 fail: `compose-check`/`test-backend` on the
   Compose rendered-bind assertion and `e2e` on the invalid-invite `role="alert"`
@@ -128,7 +134,7 @@ backend suite and add/update them for every list endpoint.
   `test-backend`, `security`, `integration`, `backup-restore`, `e2e`), and scheduled run
   #24 (`50020232244`, head `9e52df7`) also succeeded all 9 jobs. Local verification before
   push: `make ci` exit 0 (backend 1880 passed / 8 skipped, frontend 187, 94.34 %/99 %
-  coverage, 76.9 % frontend lines, register 26/26 with 236 occurrences, security PASS
+  coverage, 76.9 % frontend lines, the then-current Phase 15 register check, security PASS
   14/14) and full `make e2e` **20 passed (2.2m)**. Published tags still point at `deda1b1`;
   scripted fresh-clone verification from `ae7e862` (20 passed, 2.2m) remains a local
   observation recorded in [`PROGRESS.md`](PROGRESS.md).
@@ -168,7 +174,8 @@ guard test is `backend/tests/infra/test_throttle_settings.py`.
 
 `scripts/e2e.sh` starts `docker compose -f compose.yaml -f compose.test.yaml -f
 compose.e2e.yaml up -d --build` (production standalone frontend on `127.0.0.1:3000`,
-test-settings backend/worker/beat, stub scanner, URL import off by default), waits for
+test-settings backend/worker/beat, explicit `SCAN_BACKEND=eicar_stub`, no bundled ClamAV
+service, URL import off by default), waits for
 `http://localhost:3000/healthz`, migrates, seeds the e2e operator user via `create_user
 --password-env` (falling back to `set_password`), clears stale MFA devices for reruns, and
 runs `npx playwright test` with `PLAYWRIGHT_BASE_URL=http://localhost:3000`. Cleanup always
@@ -198,10 +205,10 @@ make coverage-backend       # same coverage invocation and path gate
 make coverage-backend-paths # coverage report --fail-under=95 over required paths
 make test-frontend          # Vitest coverage with >=70% lines gate
 make test-infra             # S22 Compose YAML/rendered JSON tests
-make test-integration       # integration-marked ClamAV + PostgreSQL S16 tests (skips if absent outside CI; CI/REQUIRE_CLAMAV fails instead)
+make test-integration       # integration-marked optional ClamAV + PostgreSQL S16 tests (skips if absent outside CI; default CI job uses SCAN_BACKEND=eicar_stub, optional clamav-integration job uses REQUIRE_CLAMAV=1)
 make test-s24               # S24 backup/restore/verify suite (live PG when enabled)
 make migrations-check       # makemigrations --check --dry-run
-make check-register         # S01–S26 named-test register check (26/26)
+make check-register         # S01–S26 + S28–S31 named-test register check (30/30; S27 reserved for Phase 2)
 make check-production       # production-tagged checks + check --deploy --fail-level ERROR
 make schema-check           # OpenAPI + generated frontend types drift check
 make compose-check          # docker compose config (or YAML fallback)
@@ -312,6 +319,12 @@ target, ADR 0041 decision 4), and port 3000 free. The script:
 
 Record the exact commit, commands, outputs and date in `docs/PROGRESS.md` (never claim an
 unobserved run). Any failed step fails the fresh-clone verification.
+
+## Consolidation Phase 1 tests (ADR 0042)
+
+- **Phase 1A:** PDF upload acceptance tests were replaced by rejection tests; exports tests cover CSV-only generation and the narrow read-only legacy PDF download (headers, visibility, 304, missing bytes); `report_legacy_pdfs` is read-only; frontend unit/e2e tests assert CSV downloads and no PDF link.
+- **Phase 1B:** `backend/tests/media/test_phase1_upload_hardening.py` provides named `test_s28_*` (image-only magic allowlist, declared/detected mismatch, missing/generic MIME, animated WebP, JPEG trailing archive, truncated), `test_s29_*` (sandbox EXIF/GPS stripping, memory/CPU/wall limits via seams, timeout/nonzero/non-Linux guard, failure to `invalid_image`), `test_s30_*` (media/exports headers, CORP, content-disposition, safe 304s, HTML/SVG never served), and `test_s31_*` (`none` recorded/validated, ClamAV outage fail-closed/no fallback, unknown backend rejected, no bundled Compose ClamAV, optional `clamav-integration` job). Existing `test_s11_*`/`test_s12_*`/`test_s13_*` remain and now exercise the explicit stub mode. `test_s23_production_startup.py` covers both accepted production scan modes, E011 failures and the `make check-production` target; `test_compose_render.py` asserts the ClamAV service removal and CI job split.
+- Local/e2e stacks explicitly set `SCAN_BACKEND=eicar_stub`; production defaults to `none`; the optional external ClamAV backend is proven by the separate `clamav-integration` CI job (not required for default production).
 
 ## Historical phase counts and additions (Phases 2–14; final Phase 15 summary above)
 

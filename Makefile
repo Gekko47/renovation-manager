@@ -231,6 +231,10 @@ install-pg-client-17:
 	sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends postgresql-client-17; \
 	pg_dump --version; pg_restore --version; psql --version
 
+# ADR 0042: exercise both accepted production scan modes. SCAN_BACKEND=none
+# passes without a scanner; SCAN_BACKEND=clamav passes only with an explicit
+# non-default CLAMAV_HOST. eicar_stub/empty/unknown and clamav without an
+# explicit host fail E011 (asserted in test_s23_production_startup.py).
 check-production:
 	@set -eu; \
 	tmpdir=$$(mktemp -d); \
@@ -249,7 +253,7 @@ check-production:
 		REDIS_URL='redis://redis.invalid:6379/0' \
 		MEDIA_ROOT="$$tmpdir" \
 		MEDIA_MIN_FREE_MB=0 \
-		SCAN_BACKEND=clamav \
+		SCAN_BACKEND=none \
 		ENABLE_HSTS=false \
 		FEATURE_URL_IMPORT=false \
 		$(UV) run python manage.py check --tag production --fail-level ERROR; \
@@ -266,6 +270,24 @@ check-production:
 		MEDIA_ROOT="$$tmpdir" \
 		MEDIA_MIN_FREE_MB=0 \
 		SCAN_BACKEND=clamav \
+		CLAMAV_HOST='scanner.invalid' \
+		ENABLE_HSTS=false \
+		FEATURE_URL_IMPORT=false \
+		$(UV) run python manage.py check --tag production --fail-level ERROR; \
+	env -i PATH="$$PATH" HOME="$$HOME" \
+		APP_ENV=production \
+		DJANGO_SETTINGS_MODULE=config.settings.production \
+		DEBUG=false \
+		DJANGO_SECRET_KEY='ci-only-synthetic-key-0123456789abcdef0123456789abcdef0123456789abcdef' \
+		DJANGO_ALLOWED_HOSTS='example.invalid' \
+		PUBLIC_APP_URL='https://example.invalid' \
+		CSRF_TRUSTED_ORIGINS='https://example.invalid' \
+		DATABASE_URL='postgres://ci:ci@db.invalid:5432/ci' \
+		REDIS_URL='redis://redis.invalid:6379/0' \
+		MEDIA_ROOT="$$tmpdir" \
+		MEDIA_MIN_FREE_MB=0 \
+		SCAN_BACKEND=clamav \
+		CLAMAV_HOST='scanner.invalid' \
 		ENABLE_HSTS=false \
 		FEATURE_URL_IMPORT=false \
 		$(UV) run python manage.py check --deploy --fail-level ERROR

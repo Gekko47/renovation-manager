@@ -40,12 +40,14 @@ test("phase 3 journey: seeded categories, room, requirement, transition, history
   await expect(page.getByText("External and landscaping")).toBeVisible();
   await expectNoAxeViolations(page);
 
-  // Create a room.
+  // Create a room (rooms-first dialog).
   await page.goto(`/projects/${projectId}/rooms`);
   await expect(page.getByRole("heading", { name: "Rooms" })).toBeVisible();
-  await page.getByLabel("Room name").fill(roomName);
-  await page.getByLabel("Room type").selectOption("kitchen");
-  await page.getByRole("button", { name: "Create room" }).click();
+  await page.getByRole("button", { name: "Create a room" }).click();
+  const roomDialog = page.getByRole("dialog");
+  await roomDialog.getByLabel("Room name").fill(roomName);
+  await roomDialog.getByLabel("Room type").selectOption("kitchen");
+  await roomDialog.getByRole("button", { name: "Create room" }).click();
   await expect(page.getByRole("link", { name: roomName })).toBeVisible();
   await expectNoAxeViolations(page);
 
@@ -56,7 +58,7 @@ test("phase 3 journey: seeded categories, room, requirement, transition, history
   ).toBeVisible();
   await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
-  await page.getByLabel("Room").selectOption({ label: roomName });
+  await page.locator("#req-room").selectOption({ label: roomName });
   await page.getByLabel("Quantity").fill("2");
   await page.getByRole("button", { name: "Create item" }).click();
   const reqLink = page.getByRole("link", { name: reqName });

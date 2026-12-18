@@ -57,6 +57,7 @@ def test_upload_png_processed_ready_and_served(tmp_path: Any) -> None:
         body = resp.json()
         assert body["status"] == "ready"
         assert body["content_type"] == "image/jpeg"  # re-encoded (no alpha)
+        assert body["scan_backend"] == "eicar_stub"
         assert body["width"] == 8 and body["height"] == 6
         assert "storage_key" not in body and "sha256" not in body
         assert "original_filename" not in body
@@ -75,13 +76,18 @@ def test_upload_png_processed_ready_and_served(tmp_path: Any) -> None:
         assert content["Content-Type"] == "image/jpeg"
         assert content["X-Content-Type-Options"] == "nosniff"
         assert "sandbox" in content["Content-Security-Policy"]
+        assert content["Cross-Origin-Resource-Policy"] == "same-origin"
         assert content["Cache-Control"] == "private, no-cache"
+        assert "inline" in content["Content-Disposition"]
         assert content["ETag"] == f'"{asset.sha256}-thumb"'
         not_modified = client.get(
             asset_url(project.id, asset.id) + "content/?variant=thumb",
             HTTP_IF_NONE_MATCH=f'"{asset.sha256}-thumb"',
         )
         assert not_modified.status_code == 304
+        assert not_modified["Cross-Origin-Resource-Policy"] == "same-origin"
+        assert "inline" in not_modified["Content-Disposition"]
+        assert not_modified["ETag"] == f'"{asset.sha256}-thumb"'
         assert AuditEvent.objects.filter(event_type="asset.uploaded").exists()
 
 
@@ -95,7 +101,7 @@ def test_upload_rgba_png_stays_png(tmp_path: Any) -> None:
 
 
 @pytest.mark.django_db
-def test_upload_pdf_ready_no_variants_and_attachment(tmp_path: Any) -> None:
+def test_pdf_upload_rejected_unsupported_415(tmp_path: Any) -> None:
     with override_settings(MEDIA_ROOT=str(tmp_path)):
         _owner, project, client = _setup("pdf@example.com")
         resp = upload(
@@ -106,19 +112,8 @@ def test_upload_pdf_ready_no_variants_and_attachment(tmp_path: Any) -> None:
             label="Quote 1",
             filename="quote.pdf",
         )
-        assert resp.status_code == 202, resp.content
-        body = resp.json()
-        assert body["status"] == "ready" and body["content_type"] == "application/pdf"
-        assert body["width"] is None
-        asset = MediaAsset.objects.get(id=body["id"])
-        assert asset.storage_key.endswith("original.pdf")
-        assert not asset.display_key and not asset.thumb_key
-        content = client.get(asset_url(project.id, asset.id) + "content/")
-        assert content.status_code == 200
-        assert "attachment" in content["Content-Disposition"]
-        assert "quote-1.pdf" in content["Content-Disposition"]
-        thumb = client.get(asset_url(project.id, asset.id) + "content/?variant=thumb")
-        assert thumb.status_code == 404
+        assert resp.status_code == 415, resp.content
+        assert MediaAsset.objects.count() == 0
 
 
 @pytest.mark.django_db
@@ -155,7 +150,7 @@ def test_s11_kind_mismatch_and_schedule_export_400(tmp_path: Any) -> None:
         resp = upload(
             client, project.id, make_pdf_bytes(), kind="photo", label="PdfAsPhoto", filename="q.pdf"
         )
-        assert resp.status_code == 400
+        assert resp.status_code == 415
         resp = upload(client, project.id, make_png_bytes(), kind="schedule_export", label="Sys")
         assert resp.status_code == 400
 
@@ -518,7 +513,7 @@ def test_list_filter_and_no_internal_fields_leak(tmp_path: Any) -> None:
         _owner, project, client = _setup("list@example.com")
         upload(client, project.id, make_png_bytes(), kind="photo", label="One")
         upload(
-            client, project.id, make_pdf_bytes(), kind="quotation", label="Two", filename="q.pdf"
+            client, project.id, make_png_bytes(), kind="quotation", label="Two", filename="q.png"
         )
         resp = client.get(assets_url(project.id) + "?kind=photo")
         assert resp.status_code == 200

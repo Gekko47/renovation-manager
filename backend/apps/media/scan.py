@@ -1,10 +1,12 @@
-"""Malware scan backends (plan 7, ADR 0017 C3).
+"""Malware scan backends (plan 7, ADR 0017 C3, ADR 0042).
 
-``clamav`` speaks clamd INSTREAM over a stdlib socket (no new dependency).
-``eicar_stub`` detects only the EICAR test string and is for dev/test only;
-production refuses it (S23). Scanner outage raises ``ScannerUnavailable`` —
-callers must fail closed, never fall back to the stub or serve unscanned
-bytes.
+``none`` is an explicit, recorded production mode: mandatory magic-byte
+detection, pixel/size limits and the sandboxed decode/re-encode pipeline still
+run, but no malware daemon is contacted. ``clamav`` speaks clamd INSTREAM over a
+stdlib socket (no new dependency) and fails closed when unreachable. ``eicar_stub``
+detects only the EICAR test string and is for dev/test/e2e only; production
+refuses it (S23/S31). An unknown backend raises ``ScannerUnavailable`` — callers
+must fail closed, never silently fall back to ``none`` or the stub.
 """
 
 import socket
@@ -16,6 +18,7 @@ from django.conf import settings
 
 EICAR = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
 _CHUNK = 64 * 1024
+SCAN_BACKENDS = ("none", "clamav", "eicar_stub")
 
 
 class ScanOutcome(Enum):
@@ -25,6 +28,19 @@ class ScanOutcome(Enum):
 
 class ScannerUnavailable(Exception):
     """The scanner could not be reached or gave no usable verdict."""
+
+
+class NoneScanner:
+    """Explicit no-scanner mode; validation/re-encode pipeline still applies."""
+
+    name = "none"
+
+    def scan_stream(self, stream: BinaryIO) -> ScanOutcome:
+        # Consume nothing; the mandatory decode/re-encode runs after scanning.
+        return ScanOutcome.CLEAN
+
+    def scan_bytes(self, data: bytes) -> ScanOutcome:
+        return ScanOutcome.CLEAN
 
 
 class EicarStubScanner:
@@ -52,7 +68,7 @@ class ClamAVScanner:
     def __init__(
         self, host: str | None = None, port: int | None = None, timeout: float = 30.0
     ) -> None:
-        self.host = host or str(getattr(settings, "CLAMAV_HOST", "clamav"))
+        self.host = host if host is not None else str(getattr(settings, "CLAMAV_HOST", "") or "")
         self.port = port if port is not None else int(getattr(settings, "CLAMAV_PORT", 3310))
         self.timeout = timeout
 
@@ -70,6 +86,8 @@ class ClamAVScanner:
         return self.scan_chunks([data])
 
     def scan_chunks(self, chunks: Iterable[bytes]) -> ScanOutcome:
+        if not self.host:
+            raise ScannerUnavailable("clamav host is not configured")
         try:
             with socket.create_connection((self.host, self.port), timeout=self.timeout) as sock:
                 sock.settimeout(self.timeout)
@@ -95,8 +113,14 @@ class ClamAVScanner:
         raise ScannerUnavailable("clamav gave no verdict")
 
 
-def get_scanner() -> EicarStubScanner | ClamAVScanner:
-    backend = str(getattr(settings, "SCAN_BACKEND", "eicar_stub"))
+def configured_backend() -> str:
+    return str(getattr(settings, "SCAN_BACKEND", "none") or "").strip()
+
+
+def get_scanner() -> NoneScanner | EicarStubScanner | ClamAVScanner:
+    backend = configured_backend()
+    if backend == "none":
+        return NoneScanner()
     if backend == "clamav":
         return ClamAVScanner()
     if backend == "eicar_stub":

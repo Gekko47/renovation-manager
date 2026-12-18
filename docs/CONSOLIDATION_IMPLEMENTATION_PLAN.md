@@ -402,7 +402,7 @@ Tests named for the register live across `backend/tests/`, `backend/apps/*/tests
 | S09 | Invitation tokens are single-use, expire, are hashed at rest, and fail after revoke | 2 |
 | S10 | Membership revoke or expiry denies the very next request | 2, 12 |
 | S11 | Oversized, malformed, wrongly typed (including SVG, HEIC) and extension-spoofed uploads are rejected | 4 |
-| S12 | The EICAR test file is rejected and its bytes removed; scanner outage fails closed | 4 |
+| S12 | The EICAR test file is rejected and its bytes removed; scanner `none` is an explicit, recorded production mode (mandatory image validation/re-encode still applies); `clamav`/`eicar_stub` fail closed when selected and production rejects stub/unknown values | 4, 1B |
 | S13 | Uploaded images lose EXIF and GPS; decompression-bomb images are rejected | 4 |
 | S14 | Guessing asset ids, paths or traversal strings never returns file bytes without authorisation | 4 |
 | S15 | Injection and XSS payloads in every text field are stored and returned inert (JSON-escaped; rendered as text) | 3+ |
@@ -413,10 +413,14 @@ Tests named for the register live across `backend/tests/`, `backend/apps/*/tests
 | S20 | Frontend proxy forwards only `/api/v1/…`, strips disallowed headers, rejects traversal and oversize bodies | 1 |
 | S21 | Logs and error responses contain no passwords, tokens, cookies, `Authorization` values or secrets (log-capture test) | 1 |
 | S22 | `compose.yaml` renders with no published ports, no `privileged`, no `network_mode: host`, no Docker socket, application services run as non-root with `cap_drop: [ALL]`, `no-new-privileges` and read-only root filesystems | 0, 15 |
-| S23 | Production backend processes (`backend`, `worker`, `beat`, `worker-imports`) refuse to start with the stub scanner, debug on, a weak/missing secret key, `*` in allowed hosts or other bad production settings; the media marker/writability check applies to media-using roles (`backend`, `worker`) only, `beat`/`worker-imports` are exempt from that check only, and production settings force the gate even when `APP_ENV` is unset | 1, 4, 15 |
+| S23 | Production backend processes (`backend`, `worker`, `beat`, `worker-imports`) refuse to start with the stub scanner, debug on, a weak/missing secret key, `*` in allowed hosts or other bad production settings; `SCAN_BACKEND` accepts explicit `none` or `clamav` with an explicit non-default `CLAMAV_HOST` and rejects `eicar_stub`/empty/unknown; the media marker/writability check applies to media-using roles (`backend`, `worker`) only, `beat`/`worker-imports` are exempt from that check only, and production settings force the gate even when `APP_ENV` is unset | 1, 4, 15, 1B |
 | S24 | Restoring a backup into an empty database passes `verify_restore` (row counts, media checksums) | 15 |
 | S25 | (Phase 14) URL import blocks loopback, private, link-local, multicast, reserved and metadata addresses (IPv4 and IPv6, including IPv4-mapped IPv6 and decimal, octal and hex IP forms), non-http(s) schemes and unusual ports; revalidates every redirect; resists DNS rebinding | 14 |
 | S26 | Imported data is only a suggestion and never overwrites saved fields without an explicit user action | 14 |
+| S28 | Uploads accept image-only magic-byte-verified JPEG/PNG/WebP; PDF/SVG/HEIC/HTML/archives, extension spoofing, declared/detected mismatch and animated/multi-frame images are rejected | 1 |
+| S29 | Decode/re-encode runs in the sandboxed child with memory/CPU/wall limits; output strips EXIF/GPS and preserves pixel/size limits | 1 |
+| S30 | Media and export responses set server-side content type, nosniff, sandbox CSP, CORP, `Content-Disposition`, private no-cache and safe 304 headers; never serve HTML/SVG | 1 |
+| S31 | Optional ClamAV deployment fails closed on unavailable/failing scanner and EICAR, ships no bundled daemon, and cannot silently fall back to `none` | 1 |
 
 ## Security register expansion (S27–S45) and coordinated changes
 

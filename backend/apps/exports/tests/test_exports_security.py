@@ -10,6 +10,8 @@ from typing import Any
 
 import pytest
 from django.core.cache import cache
+from django.utils import timezone
+from rest_framework.test import APIClient
 
 from apps.accounts.tests.helpers import csrf_token
 from apps.audit.models import AuditEvent
@@ -23,6 +25,7 @@ from apps.requirements.models import Category, Requirement, Room
 from apps.suppliers.models import Supplier
 
 _counter = itertools.count(1)
+PRICE_SENTINEL = "9876.5400"
 
 
 @pytest.fixture(autouse=True)
@@ -119,7 +122,8 @@ def test_s05_external_download_matrix() -> None:
     detail = builder.get(f"{base}{shared_plain.id}/")
     assert detail.status_code == 200
     assert "notes" not in detail.json()
-    assert builder.get(f"{base}{shared_plain.id}/pdf/").status_code == 200
+    assert builder.get(f"{base}{shared_plain.id}/csv/").status_code == 200
+    assert builder.get(f"{base}{shared_plain.id}/pdf/").status_code == 404
     # Shared with prices but no prices.view: hidden everywhere (404).
     assert builder.get(f"{base}{shared_priced.id}/").status_code == 404
     assert builder.get(f"{base}{shared_priced.id}/csv/").status_code == 404
@@ -132,7 +136,7 @@ def test_s05_external_download_matrix() -> None:
         project, "builder2@example.com", Role.BUILDER, can_view_prices=True
     )
     assert priced_builder.get(f"{base}{shared_priced.id}/").status_code == 200
-    assert priced_builder.get(f"{base}{shared_priced.id}/pdf/").status_code == 200
+    assert priced_builder.get(f"{base}{shared_priced.id}/csv/").status_code == 200
     # Viewer behaves like builder for schedules.
     viewer = _member_client(project, "viewer@example.com", Role.VIEWER)
     assert viewer.get(f"{base}{shared_plain.id}/").status_code == 200
@@ -153,11 +157,124 @@ def test_s02_cross_project_revision_hidden() -> None:
     outsider = client_for(other_owner)
     url = f"/api/v1/projects/{other_project.id}/schedule-revisions/{revision.id}/"
     assert outsider.get(url).status_code == 404
+    assert outsider.get(f"{url}csv/").status_code == 404
     assert outsider.get(f"{url}pdf/").status_code == 404
     assert (
         outsider.get(f"/api/v1/projects/{other_project.id}/schedule-revisions/").json()["count"]
         == 0
     )
+
+
+@pytest.mark.django_db
+def test_s05_legacy_pdf_download_visibility_and_headers() -> None:
+    owner, project, client = _setup()
+    req = _approved(project, owner)
+    from apps.media.models import MediaAsset
+    from apps.media.storage import ensure_parent_dir, get_media_storage
+
+    legacy = MediaAsset.objects.create(
+        project=project,
+        kind="schedule_export",
+        label="Legacy PDF",
+        content_type="application/pdf",
+        size_bytes=12,
+        sha256="e" * 64,
+        status="ready",
+        storage_key="legacy/shared.pdf",
+        uploaded_by=owner,
+    )
+    storage = get_media_storage()
+    ensure_parent_dir(storage, "legacy/shared.pdf")
+    storage.save("legacy/shared.pdf", io.BytesIO(b"%PDF-1.4 x"))
+    plain = ScheduleRevision.objects.create(
+        project=project,
+        number=1,
+        title="Shared legacy",
+        notes="secret note",
+        shared_with_external=True,
+        include_prices=False,
+        status="ready",
+        snapshot={"schema_version": 1, "rows": []},
+        snapshot_sha256="f" * 64,
+        pdf_asset=legacy,
+        csv_asset=None,
+        issued_by=owner,
+        issued_at=timezone.now(),
+    )
+    base = f"/api/v1/projects/{project.id}/schedule-revisions/"
+    builder = _member_client(project, "legacybuilder@example.com", Role.BUILDER)
+    resp = builder.get(f"{base}{plain.id}/pdf/")
+    assert resp.status_code == 200
+    assert resp["Content-Type"] == "application/pdf"
+    assert "attachment" in resp["Content-Disposition"]
+    assert resp["X-Content-Type-Options"] == "nosniff"
+    assert "sandbox" in resp["Content-Security-Policy"]
+    assert resp["Cross-Origin-Resource-Policy"] == "same-origin"
+    assert resp["Cache-Control"] == "private, no-cache"
+    body = b"".join(resp.streaming_content)
+    assert b"secret note" not in body
+    assert PRICE_SENTINEL not in body.decode("latin-1")
+    # Unshared legacy revision and cross-project URL -> 404.
+    unshared = ScheduleRevision.objects.create(
+        project=project,
+        number=2,
+        title="Internal legacy",
+        shared_with_external=False,
+        status="ready",
+        snapshot={"schema_version": 1, "rows": []},
+        snapshot_sha256="1" * 64,
+        pdf_asset=legacy,
+        issued_by=owner,
+        issued_at=plain.issued_at,
+    )
+    assert builder.get(f"{base}{unshared.id}/pdf/").status_code == 404
+    other_owner = make_user("legacyother@example.com")
+    other_project = make_project(other_owner, name="LegacyOther")
+    assert (
+        client_for(other_owner)
+        .get(f"/api/v1/projects/{other_project.id}/schedule-revisions/{plain.id}/pdf/")
+        .status_code
+        == 404
+    )
+    assert req is not None
+
+
+@pytest.mark.django_db
+def test_s14_legacy_pdf_download_requires_membership_and_valid_asset() -> None:
+    owner, project, client = _setup()
+    _approved(project, owner)
+    from apps.media.models import MediaAsset
+
+    legacy = MediaAsset.objects.create(
+        project=project,
+        kind="schedule_export",
+        label="Legacy PDF",
+        content_type="application/pdf",
+        size_bytes=12,
+        sha256="e" * 64,
+        status="ready",
+        storage_key="legacy/missing.pdf",
+        uploaded_by=owner,
+    )
+    plain = ScheduleRevision.objects.create(
+        project=project,
+        number=1,
+        title="Shared legacy",
+        shared_with_external=True,
+        status="ready",
+        snapshot={"schema_version": 1, "rows": []},
+        snapshot_sha256="f" * 64,
+        pdf_asset=legacy,
+        issued_by=owner,
+        issued_at=timezone.now(),
+    )
+    url = f"/api/v1/projects/{project.id}/schedule-revisions/{plain.id}/pdf/"
+    anonymous = APIClient()
+    assert anonymous.get(url).status_code == 401
+    outsider = make_user("legacyoutsider@example.com", can_create=False)
+    assert client_for(outsider).get(url).status_code == 404
+    # Owner is authorised, but bytes are missing -> 404 (no fabricated file).
+    assert client.get(url).status_code == 404
 
 
 @pytest.mark.django_db

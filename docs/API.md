@@ -44,6 +44,15 @@ No new model, app or layer; capture reuses existing endpoints. New/changed read 
 - `GET /projects/{pid}/assets/?unassigned=true` — declared boolean method filter on `MediaAssetFilterSet`; keeps assets with zero `AssetLink` rows among the caller's visible assets, composing external visibility, `schedule_export` exclusion and deleted exclusion. `unassigned=false` is a no-op. OpenAPI documents the parameter.
 - Capture sequence (frontend or API): (1) `POST options/` with `is_draft=true` (`label`→`name`, optional `barcode`/`description`), (2) upload photo via `POST assets/` with existing `link_type=product_option`/`link_id` (unassigned when omitted), (3) optional supplier/price via existing nested offer/price endpoints (project currency/price-basis defaults, `captured_on` today, decimal strings), (4) optional `POST options/{id}/complete/`. No `Idempotency-Key` is required or invented for options.
 
+## Consolidation Phase 1: image-only media, sandbox and scan mode (ADR 0042)
+
+All under `/api/v1/projects/{pid}/`; uploads require `media.upload` and project membership.
+
+- `POST assets/` accepts image-only multipart uploads (JPEG, PNG, WebP) verified by magic bytes; PDF/SVG/HEIC/HTML/archives return 415 `unsupported_media_type`. A declared MIME type that mismatches detection returns 400; missing/empty/`application/octet-stream` declared types rely on magic-byte detection; `image/jpg`/`image/x-png` normalise. Animated/multi-frame images, JPEG trailing data after EOI, malformed/truncated files and pixel-bomb images return 400.
+- `MediaAsset` responses add read-only `scan_backend` (`none | clamav | eicar_stub`, blank for legacy assets). `status` remains `pending_scan → ready` after mandatory validation/sandbox decode (and optional scan); rejected reasons remain `malware | scan_unavailable | invalid_image | stale_pending`.
+- `GET assets/{id}/content/?variant=original|display|thumb&download=1` serves the stored content type with `X-Content-Type-Options: nosniff`, `Content-Security-Policy: sandbox; default-src 'none'`, `Cross-Origin-Resource-Policy: same-origin`, server-generated `Content-Disposition` (inline images unless `download=1`, attachment for CSV/legacy PDF), `Cache-Control: private, no-cache`, ETag and safe 304 headers. `text/html` and `image/svg+xml` are never served (404).
+- `GET schedule-revisions/{id}/pdf/` is a narrow read-only legacy attachment route (Phase 1A); new revisions generate CSV only. `manage.py report_legacy_pdfs` lists legacy PDF references without deleting rows/bytes.
+
 ## Phase 6: products, offers and prices (ADR 0019)
 
 All under `/api/v1/projects/{pid}/`. Reads (`project.view`) are filtered by `visible_to`; writes require `catalog.write`; price-history list requires `prices.view`; price create requires `catalog.write`. No `PUT`/`DELETE`. Decimals are strings; `preferred_offer` is nullable (`string | null`).
@@ -124,13 +133,13 @@ All routes are project-scoped. Reads/downloads require `schedules.view`, issuing
 |---|---|---|
 | GET/POST | `/projects/{pid}/schedule-revisions/` | List (newest first) / issue (`title`, optional `notes`, `scope_filter` with `room_ids`/`category_ids`, `include_prices`, `shared_with_external`); unknown/cross-project/archived filter ids -> 400 |
 | GET | `/projects/{pid}/schedule-revisions/{id}/` | Revision metadata (snapshot never serialised; `notes` stripped for external members) |
-| GET | `/projects/{pid}/schedule-revisions/{id}/pdf/` | PDF download (409 while generating/failed, 404 when bytes missing) |
-| GET | `/projects/{pid}/schedule-revisions/{id}/csv/` | CSV download (UTF-8 BOM, formula-safe) |
+| GET | `/projects/{pid}/schedule-revisions/{id}/pdf/` | Read-only legacy PDF attachment download (Phase 1A ADR 0042; only when a legacy `pdf_asset` exists, 404 when absent/missing bytes, 409 while not ready; no new PDFs are generated) |
+| GET | `/projects/{pid}/schedule-revisions/{id}/csv/` | CSV download (UTF-8 BOM, formula-safe; the only generated revision file) |
 | GET | `/projects/{pid}/reports/budget-summary.csv` | Live budget summary flattened (internal only) |
 | GET | `/projects/{pid}/reports/requirements.csv` | Live requirements inventory (internal only) |
 | GET | `/projects/{pid}/reports/comparison.csv?requirement={id}` | Live option comparison for one requirement (internal only) |
 
-External members see only `shared_with_external` revisions, and priced revisions only with `prices.view` (hidden -> 404). Download filenames are ASCII slugs (<project-slug-schedule-revN.pdf|csv<); headers carry `Cache-Control: private, no-cache`.
+External members see only `shared_with_external` revisions, and priced revisions only with `prices.view` (hidden -> 404). Download filenames are ASCII slugs (<project-slug-schedule-revN.csv< or legacy `.pdf`); downloads carry server-generated `Content-Disposition` (attachment), `X-Content-Type-Options: nosniff`, CSP sandbox, `Cross-Origin-Resource-Policy: same-origin` and `Cache-Control: private, no-cache`, with safe 304 responses. Revision serializers expose `csv_asset` only; legacy `pdf_asset` is not serialized.
 
 ## Phase 8: decisions and comments (ADR 0021)
 

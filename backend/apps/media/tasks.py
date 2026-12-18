@@ -15,7 +15,14 @@ def _mark_scan_unavailable(asset_id: str) -> None:
     except (MediaAsset.DoesNotExist, ValueError, TypeError):
         return
     if asset.status == "pending_scan":
-        services._mark_rejected(asset, "scan_unavailable")
+        from apps.media.scan import SCAN_BACKENDS, configured_backend
+
+        backend = configured_backend()
+        services._mark_rejected(
+            asset,
+            "scan_unavailable",
+            backend if backend in SCAN_BACKENDS else None,
+        )
 
 
 @shared_task(bind=True, soft_time_limit=120, time_limit=180, max_retries=10)

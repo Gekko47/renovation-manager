@@ -153,10 +153,11 @@ def test_issue_creates_ready_revision_with_assets() -> None:
     assert revision.snapshot["schema_version"] == 1
     assert revision.snapshot["project"]["currency"] == "GBP"
     assert revision.snapshot["rows"][0]["line_total"] == "20.00"
-    assert revision.pdf_asset is not None and revision.pdf_asset.kind == "schedule_export"
+    assert revision.pdf_asset is None  # Phase 1A: no PDF generation (ADR 0042)
     assert revision.csv_asset is not None and revision.csv_asset.kind == "schedule_export"
-    assert revision.pdf_asset.status == "ready"
-    assert revision.pdf_asset.sha256
+    assert revision.csv_asset.status == "ready"
+    assert revision.csv_asset.sha256
+    assert "pdf_asset" not in resp.json() and data.get("pdf_asset") is None
     event = AuditEvent.objects.filter(event_type="revision.issued").first()
     assert event is not None
     assert event.metadata["revision_number"] == 1
@@ -240,7 +241,7 @@ def test_s18_immutable_columns_rejected_mutable_allowed() -> None:
     # Worker-mutable columns still work.
     asset = MediaAsset.objects.filter(project_id=project.id, kind="schedule_export").first()
     assert asset is not None
-    ScheduleRevision.objects.filter(id=revision.id).update(status="ready", pdf_asset=asset)
+    ScheduleRevision.objects.filter(id=revision.id).update(status="ready", csv_asset=asset)
     revision.refresh_from_db()
     assert revision.status == "ready"
 
@@ -284,25 +285,48 @@ def test_csv_columns_and_price_omission() -> None:
 
 
 @pytest.mark.django_db
-def test_pdf_smoke_contains_revision_number() -> None:
+def test_legacy_pdf_download_only_when_legacy_asset_exists() -> None:
     owner, project, client = _setup()
     req = _req(project, _category(project), room=_room(project))
     _approved(project, owner, req)
-    data = _issue(client, project, {"title": "PDF check", "include_prices": True}).json()
+    data = _issue(client, project, {"title": "Legacy", "include_prices": True}).json()
     _generate(data["id"])
     revision = ScheduleRevision.objects.get(id=data["id"])
-    from apps.media.storage import get_media_storage
+    url = f"{_revisions_url(project)}{revision.id}/pdf/"
+    # New revisions have no PDF: legacy route is 404, CSV is the only download.
+    assert client.get(url).status_code == 404
+    legacy_asset = MediaAsset.objects.create(
+        project=project,
+        kind="schedule_export",
+        label="Legacy revision PDF",
+        content_type="application/pdf",
+        size_bytes=len(b"%PDF-1.4 legacy"),
+        sha256="a" * 64,
+        status="ready",
+        storage_key="legacy/rev.pdf",
+        uploaded_by=owner,
+    )
+    from apps.media.storage import ensure_parent_dir, get_media_storage
 
-    assert revision.pdf_asset is not None
-    with get_media_storage().open(revision.pdf_asset.storage_key, "rb") as handle:
-        pdf = handle.read()
-    assert pdf.startswith(b"%PDF")
-    from pypdf import PdfReader
-
-    reader = PdfReader(io.BytesIO(pdf))
-    assert len(reader.pages) >= 1
-    text = "".join(page.extract_text() or "" for page in reader.pages)
-    assert "Schedule revision 1" in text
+    storage = get_media_storage()
+    ensure_parent_dir(storage, "legacy/rev.pdf")
+    storage.save("legacy/rev.pdf", io.BytesIO(b"%PDF-1.4 legacy"))
+    ScheduleRevision.objects.filter(id=revision.id).update(pdf_asset=legacy_asset)
+    resp = client.get(url)
+    assert resp.status_code == 200
+    assert resp["Content-Type"] == "application/pdf"
+    assert "attachment" in resp["Content-Disposition"]
+    assert resp["X-Content-Type-Options"] == "nosniff"
+    assert resp["Content-Security-Policy"] == "sandbox; default-src 'none'"
+    assert resp["Cross-Origin-Resource-Policy"] == "same-origin"
+    assert resp["Cache-Control"] == "private, no-cache"
+    assert b"".join(resp.streaming_content) == b"%PDF-1.4 legacy"
+    # Safe 304 headers when the ETag matches.
+    cached = client.get(url, HTTP_IF_NONE_MATCH=f'"{legacy_asset.sha256}"')
+    assert cached.status_code == 304
+    assert cached["Cross-Origin-Resource-Policy"] == "same-origin"
+    assert "attachment" in cached["Content-Disposition"]
+    assert cached["X-Content-Type-Options"] == "nosniff"
 
 
 @pytest.mark.django_db
@@ -376,20 +400,19 @@ def test_downloads_and_not_ready_conflict() -> None:
     data = _issue(client, project, {"title": "DL"}).json()
     _generate(data["id"])
     revision = ScheduleRevision.objects.get(id=data["id"])
-    pdf_resp = client.get(f"{_revisions_url(project)}{revision.id}/pdf/")
-    assert pdf_resp.status_code == 200
-    assert pdf_resp["Content-Type"] == "application/pdf"
-    assert "attachment" in pdf_resp["Content-Disposition"]
-    assert pdf_resp["Cache-Control"] == "private, no-cache"
     csv_resp = client.get(f"{_revisions_url(project)}{revision.id}/csv/")
     assert csv_resp.status_code == 200
     assert csv_resp["Content-Type"] == "text/csv"
+    assert "attachment" in csv_resp["Content-Disposition"]
+    assert csv_resp["Cross-Origin-Resource-Policy"] == "same-origin"
+    assert csv_resp["X-Content-Type-Options"] == "nosniff"
+    assert csv_resp["Cache-Control"] == "private, no-cache"
     # Force back to generating via raw update of mutable column -> 409.
     ScheduleRevision.objects.filter(id=revision.id).update(status="generating")
-    conflict = client.get(f"{_revisions_url(project)}{revision.id}/pdf/")
+    conflict = client.get(f"{_revisions_url(project)}{revision.id}/csv/")
     assert conflict.status_code == 409
-    # Audit: export.generated recorded for the successful downloads.
-    assert AuditEvent.objects.filter(event_type="export.generated").count() >= 2
+    # Audit: export.generated recorded for the successful download.
+    assert AuditEvent.objects.filter(event_type="export.generated").count() >= 1
 
 
 @pytest.mark.django_db
@@ -420,48 +443,25 @@ def test_failed_generation_sanitised() -> None:
 
 
 @pytest.mark.django_db
-def test_failed_generation_after_csv_storage_leaves_no_orphan(monkeypatch: Any) -> None:
+def test_failed_generation_before_storage_leaves_no_orphan(monkeypatch: Any) -> None:
     owner, project, client = _setup()
     req = _req(project, _category(project), room=_room(project))
     _approved(project, owner, req)
-    data = _issue(client, project, {"title": "Fail after CSV"}).json()
+    data = _issue(client, project, {"title": "Fail before CSV"}).json()
     revision = ScheduleRevision.objects.get(id=data["id"])
     from apps.exports import services as export_services
-    from apps.media.storage import get_media_storage
 
-    real_store = export_services._store_asset
-    stored_keys: list[str] = []
+    def failing_store(*_args: Any, **_kwargs: Any) -> Any:
+        raise RuntimeError("synthetic failure after CSV render")
 
-    def flaky_store(
-        project_arg: Any, revision_arg: Any, fmt: str, payload: bytes, content_type: str
-    ) -> Any:
-        if fmt == "pdf":
-            raise RuntimeError("synthetic failure after CSV stored")
-        asset = real_store(project_arg, revision_arg, fmt, payload, content_type)
-        stored_keys.append(asset.storage_key)
-        return asset
-
-    monkeypatch.setattr(export_services, "_store_asset", flaky_store)
+    monkeypatch.setattr(export_services, "_store_asset", failing_store)
     export_services.generate_revision_files(str(revision.id))
     revision.refresh_from_db()
     assert revision.status == "failed"
     assert revision.generation_error == "generation_failed"
     assert "synthetic" not in revision.generation_error
     assert not MediaAsset.objects.filter(project_id=project.id, kind="schedule_export").exists()
-    storage = get_media_storage()
-    assert stored_keys
-    for key in stored_keys:
-        assert not storage.exists(key)
-
-
-def test_pdf_text_truncates_before_escaping() -> None:
-    from apps.exports.pdf import MAX_CELL, _text
-
-    raw = "A" * (MAX_CELL - 1) + "&" + "B" * 50
-    result = _text(raw)
-    expected = "A" * (MAX_CELL - 1) + chr(38) + "amp;"
-    assert result == expected
-    assert chr(38) + "amp;" + "amp;" not in result
+    assert revision.csv_asset is None
 
 
 def test_s19_numeric_and_decimal_cells_not_prefixed() -> None:
@@ -492,6 +492,52 @@ def test_no_patch_or_delete_on_revisions() -> None:
 
     assert patch(client, url, {"title": "Hacked"}, format="json").status_code == 405
     assert client.delete(url, HTTP_X_CSRFTOKEN=csrf_token(client)).status_code == 405
+
+
+@pytest.mark.django_db
+def test_report_legacy_pdfs_command_is_read_only() -> None:
+    from django.core.management import call_command
+
+    owner, project, client = _setup()
+    from apps.media.storage import ensure_parent_dir, get_media_storage
+
+    legacy = MediaAsset.objects.create(
+        project=project,
+        kind="schedule_export",
+        label="Legacy pdf",
+        content_type="application/pdf",
+        size_bytes=12,
+        sha256="a" * 64,
+        status="ready",
+        storage_key="legacy/report.pdf",
+        uploaded_by=owner,
+    )
+    storage = get_media_storage()
+    ensure_parent_dir(storage, "legacy/report.pdf")
+    storage.save("legacy/report.pdf", io.BytesIO(b"%PDF-1.4 legacy"))
+    revision = ScheduleRevision.objects.create(
+        project=project,
+        number=1,
+        title="Legacy",
+        status="ready",
+        snapshot={"schema_version": 1, "rows": []},
+        snapshot_sha256="b" * 64,
+        pdf_asset=legacy,
+        issued_by=owner,
+        issued_at=__import__("django.utils.timezone", fromlist=["now"]).now(),
+    )
+    out = io.StringIO()
+    call_command("report_legacy_pdfs", stdout=out)
+    text = out.getvalue()
+    assert "revisions_with_pdf_asset: 1" in text
+    assert f"revision id={revision.id}" in text and f"pdf_asset={legacy.id}" in text
+    assert "assets_content_type_pdf: 1" in text
+    assert f"asset id={legacy.id}" in text
+    # Report-only: rows and stored bytes remain; file content is never printed.
+    assert ScheduleRevision.objects.filter(id=revision.id, pdf_asset=legacy).exists()
+    assert MediaAsset.objects.filter(id=legacy.id).exists()
+    assert storage.exists("legacy/report.pdf")
+    assert "%PDF-1.4 legacy" not in text
 
 
 @pytest.mark.django_db

@@ -1,4 +1,4 @@
-"""Exports views: thin wrappers over services/selectors (ADR 0024)."""
+"""Exports views: thin wrappers over services/selectors (ADR 0024, ADR 0042)."""
 
 import io
 from typing import Any, cast
@@ -38,12 +38,52 @@ def _user(request: Request) -> User:
     return cast(User, request.user)
 
 
-def _csv_response(data: bytes, filename: str) -> FileResponse:
-    response = FileResponse(io.BytesIO(data), content_type="text/csv", as_attachment=True)
+def _apply_download_headers(response: Any, filename: str, etag: str | None = None) -> None:
     response["Content-Disposition"] = content_disposition_header(True, filename)
     response["Cache-Control"] = "private, no-cache"
     response["X-Content-Type-Options"] = "nosniff"
     response["Content-Security-Policy"] = "sandbox; default-src 'none'"
+    response["Cross-Origin-Resource-Policy"] = "same-origin"
+    if etag:
+        response["ETag"] = etag
+
+
+def _not_modified(request: Request, filename: str, etag: str | None) -> Any | None:
+    if etag and request.headers.get("If-None-Match") == etag:
+        response = Response(status=status.HTTP_304_NOT_MODIFIED)
+        _apply_download_headers(response, filename, etag)
+        return response
+    return None
+
+
+def _csv_response(
+    data: bytes,
+    filename: str,
+    request: Request | None = None,
+    etag: str | None = None,
+) -> Any:
+    if request is not None:
+        cached = _not_modified(request, filename, etag)
+        if cached is not None:
+            return cached
+    response = FileResponse(io.BytesIO(data), content_type="text/csv", as_attachment=True)
+    _apply_download_headers(response, filename, etag)
+    return response
+
+
+def _file_download(
+    request: Request,
+    handle: Any,
+    content_type: str,
+    filename: str,
+    etag: str | None = None,
+) -> Any:
+    cached = _not_modified(request, filename, etag)
+    if cached is not None:
+        handle.close()
+        return cached
+    response = FileResponse(handle, content_type=content_type, as_attachment=True)
+    _apply_download_headers(response, filename, etag)
     return response
 
 
@@ -62,6 +102,7 @@ class ScheduleRevisionViewSet(_NoUnmappedMethodMixin, ProjectScopedViewSet):
         "list": "schedules.view",
         "retrieve": "schedules.view",
         "create": "schedules.issue",
+        # Legacy read-only attachment download (ADR 0042); no new PDFs.
         "pdf": "schedules.view",
         "csv": "schedules.view",
     }
@@ -95,11 +136,11 @@ class ScheduleRevisionViewSet(_NoUnmappedMethodMixin, ProjectScopedViewSet):
 
         return execute_idempotent(request, _do)
 
-    def _download(self, request: Request, fmt: str) -> Any:
+    def _csv_download(self, request: Request) -> Any:
         revision = self.get_object()
         if revision.status != RevisionStatus.READY:
             raise Conflict("Schedule revision files are not ready yet.")
-        asset = revision.pdf_asset if fmt == "pdf" else revision.csv_asset
+        asset = revision.csv_asset
         if asset is None or not asset.storage_key:
             raise NotFound("Schedule revision file is not available.")
         storage = get_media_storage()
@@ -108,34 +149,53 @@ class ScheduleRevisionViewSet(_NoUnmappedMethodMixin, ProjectScopedViewSet):
         services.record_export(
             _user(request),
             self.project,
-            fmt=fmt,
+            fmt="csv",
             revision=revision,
             request_id=_request_id(request),
         )
-        content_type = "application/pdf" if fmt == "pdf" else "text/csv"
-        filename = services.download_filename(self.project, revision, fmt)
-        response = FileResponse(
-            storage.open(asset.storage_key, "rb"),
-            content_type=content_type,
-            as_attachment=True,
+        filename = services.download_filename(self.project, revision, "csv")
+        etag = f'"{asset.sha256}"' if asset.sha256 else None
+        return _file_download(
+            request, storage.open(asset.storage_key, "rb"), "text/csv", filename, etag
         )
-        response["Content-Disposition"] = content_disposition_header(True, filename)
-        response["Cache-Control"] = "private, no-cache"
-        response["X-Content-Type-Options"] = "nosniff"
-        response["Content-Security-Policy"] = "sandbox; default-src 'none'"
-        if asset.sha256:
-            response["ETag"] = f'"{asset.sha256}"'
-        return response
+
+    def _legacy_pdf_download(self, request: Request) -> Any:
+        """Read-only legacy PDF attachment (Phase 1A ADR 0042; no generation)."""
+        revision = self.get_object()
+        if revision.status != RevisionStatus.READY:
+            raise Conflict("Schedule revision files are not ready yet.")
+        asset = revision.pdf_asset
+        if asset is None or not asset.storage_key:
+            raise NotFound("Schedule revision PDF is not available.")
+        storage = get_media_storage()
+        if not storage.exists(asset.storage_key):
+            raise NotFound("Schedule revision PDF is not available.")
+        services.record_export(
+            _user(request),
+            self.project,
+            fmt="pdf",
+            revision=revision,
+            request_id=_request_id(request),
+        )
+        filename = services.download_filename(self.project, revision, "pdf")
+        etag = f'"{asset.sha256}"' if asset.sha256 else None
+        return _file_download(
+            request,
+            storage.open(asset.storage_key, "rb"),
+            "application/pdf",
+            filename,
+            etag,
+        )
 
     @extend_schema(exclude=True)
     @action(detail=True, methods=["get"])
     def pdf(self, request: Request, pk: Any = None, **kwargs: Any) -> Any:
-        return self._download(request, "pdf")
+        return self._legacy_pdf_download(request)
 
     @extend_schema(exclude=True)
     @action(detail=True, methods=["get"])
     def csv(self, request: Request, pk: Any = None, **kwargs: Any) -> Any:
-        return self._download(request, "csv")
+        return self._csv_download(request)
 
 
 class ReportViewSet(_NoUnmappedMethodMixin, ProjectScopedViewSet):

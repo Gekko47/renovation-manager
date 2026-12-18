@@ -23,7 +23,6 @@ For the human-only checklist see [`HANDOVER.md`](HANDOVER.md); for backup/restor
 | `beat` | default | Celery beat daily/hourly cleanup and expiry tasks; schedule on `/tmp/celerybeat-schedule` | `private` |
 | `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`) | `private`; `pgdata` volume |
 | `redis` | default | Redis 7.4.2 (`redis:7.4.2-alpine`) with append-only persistence | `private`; `redisdata` volume |
-| `clamav` | `scan` | ClamAV 1.4.7 (`clamav/clamav:1.4.7`) scanner for uploads (`SCAN_BACKEND=clamav`) | `private`; `clamavdb` volume |
 | `worker-imports` | `imports` | Optional Celery worker for URL import queue `imports` | `private` + non-internal `egress`; **no media volume** |
 
 Security boundary facts:
@@ -91,7 +90,10 @@ their contracts:
 | `DJANGO_ALLOWED_HOSTS` | Comma-separated explicit public hostname plus internal `backend` (placeholder example: `app.example.com,backend`); empty or any `*` fails startup |
 | `PUBLIC_APP_URL` | `https://` public origin of the frontend (placeholder example: `https://app.example.com`); `http://` fails startup |
 | `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Database credentials and database name; generate a distinct strong `POSTGRES_PASSWORD` (placeholder `replace-me` is not acceptable). Compose builds `DATABASE_URL` internally from these values |
-| `SCAN_BACKEND` | `clamav` — required in production; the stub is rejected at startup |
+| `SCAN_BACKEND` | `none` (explicit production default; image validation + sandboxed re-encode still enforced) or `clamav` with an explicit non-default `CLAMAV_HOST`; `eicar_stub`/empty/unknown rejected at startup. No bundled ClamAV service is shipped |
+| `CLAMAV_HOST` / `CLAMAV_PORT` | Required explicit non-default clamd host/port only when `SCAN_BACKEND=clamav` (optional external daemon) |
+| `ALLOWED_UPLOAD_TYPES` | `image/jpeg,image/png,image/webp` (narrow-only) |
+| `UPLOAD_DECODE_MEMORY_MB` / `UPLOAD_DECODE_CPU_SECONDS` / `UPLOAD_DECODE_WALL_TIMEOUT_SECONDS` / `UPLOAD_DECODE_CONCURRENCY` | `768` / `20` / `30` / `2` |
 | `ENABLE_HSTS` | Keep `false` until HTTPS is verified end-to-end, then set `true` and restart |
 | `FEATURE_URL_IMPORT` | `false` by default; leave off unless you complete the §8/§10 enablement review |
 | `URL_IMPORT_MAX_BYTES`, `URL_IMPORT_TIMEOUT_SECONDS` | Explicit limits when URL import is enabled (defaults `2097152`, `10`) |
@@ -140,7 +142,7 @@ python manage.py check --tag production --fail-level ERROR
 and refuses to `exec` the service if any production check fails. Checks include debug off,
 strong/non-placeholder secret, explicit non-wildcard hosts, HTTPS public URL, valid
 database/Redis URLs, HTTPS CSRF trusted origins, secure session/CSRF cookies, the media
-marker present **and writable** under `MEDIA_ROOT`, `SCAN_BACKEND=clamav`, and the
+marker present **and writable** under `MEDIA_ROOT`, an explicit accepted scanner mode (`none`, or `clamav` with a non-default explicit `CLAMAV_HOST`), and the
 capability-map system check. The media marker/writability checks are role-aware: Compose
 sets `APP_SERVICE_ROLE` per service and only `beat` and `worker-imports` (which have no
 media volume by design) are exempt from `E010`/`E012`; all other production checks still
@@ -152,8 +154,8 @@ before the gate passes, the initial bootstrap commands must be run with an entry
 override until the marker exists:
 
 ```sh
-# 1. Start dependencies needed for bootstrap (and optional scanner).
-docker compose --profile scan up -d db redis clamav
+# 1. Start dependencies needed for bootstrap (no bundled ClamAV service).
+docker compose up -d db redis
 
 # 2. Create the media marker and run migrations with the entrypoint override.
 docker compose run --rm --no-deps --entrypoint /bin/sh backend \
@@ -165,8 +167,8 @@ docker compose run --rm --no-deps --entrypoint /bin/sh backend \
 docker compose run --rm -it --no-deps --entrypoint /bin/sh backend \
   -c "python manage.py create_user admin@example.invalid 'Operator Name'"
 
-# 4. Start the full production stack (includes clamav because of the scan profile).
-docker compose --profile scan up -d --build
+# 4. Start the full production stack (SCAN_BACKEND=none by default; external clamd optional).
+docker compose up -d --build
 ```
 
 Notes:
@@ -184,8 +186,7 @@ Notes:
   history or env var on a shared host.
 - `seed_demo` is development/test only and refuses production. Never run it on a production
   deployment.
-- `clamav` is in the `scan` profile; start it with `--profile scan` in production because
-  `SCAN_BACKEND=clamav` is required. `worker-imports` is in the `imports` profile and is
+- No bundled `clamav` service/profile/volume is shipped (ADR 0042). Production defaults to explicit `SCAN_BACKEND=none`; operators who need malware scanning configure an external daemon via `SCAN_BACKEND=clamav` and an explicit non-default `CLAMAV_HOST`. `worker-imports` is in the `imports` profile and is
   optional and off by default.
 
 ### Verify health after bootstrap
@@ -194,7 +195,7 @@ The base Compose file publishes no ports. Check container health and use `exec` 
 internal probes; public checks go through your reverse proxy at the real hostname:
 
 ```sh
-docker compose --profile scan ps
+docker compose ps
 docker compose exec -T backend python -c \
   "import urllib.request; print(urllib.request.urlopen('http://localhost:8000/api/v1/health/live').read().decode())"
 docker compose exec -T backend python -c \
@@ -223,7 +224,7 @@ The production-tagged checks (`backend/config/checks.py`, ADR 0029) fail closed 
   CSRF cookie;
 - `core.E010` / `core.E012` — missing media marker, or media marker/root not writable
   (enforced for all roles except the explicitly exempt `beat` and `worker-imports`);
-- `core.E011` — `SCAN_BACKEND` is not `clamav`;
+- `core.E011` — `SCAN_BACKEND` is not `none` or `clamav`, or `clamav` lacks an explicit non-default `CLAMAV_HOST`;
 - the capability-map system check from `backend/apps/projects/checks.py`.
 
 `make check-production` runs the production-tagged check and
@@ -255,8 +256,7 @@ Example invocation with the Traefik override (operator applies only after config
 proxy network and `.env`):
 
 ```sh
-docker compose -f compose.yaml -f deploy/examples/compose.traefik.example.yaml \
-  --profile scan up -d --build
+docker compose -f compose.yaml -f deploy/examples/compose.traefik.example.yaml up -d --build
 ```
 
 Keep proxy TLS termination and HSTS decisions in the operator's proxy/Django settings:
@@ -281,19 +281,7 @@ and `docker compose config --format json` rendered invariants. Key postures:
 - `redis`: official `redis:7.4.2-alpine`, runs as the image `redis` account `999:1000`
   (supported direct-user path), read-only rootfs with tmpfs `/tmp`, `cap_drop: ALL`, no
   extra capabilities.
-- `clamav`: official `clamav/clamav:1.4.7` (the `1.4.2` tag is absent on Docker Hub)
-  under profile `scan`. **Documented deviation (ADR 0033):** no `user:` override is set
-  because the image owns its freshclam/clamd startup and `/var/lib/clamav` ownership and
-  does not document a safe fixed numeric uid for the volume. It keeps `cap_drop: ["ALL"]`
-  and adds only the proven minimum `cap_add: [CHOWN, FOWNER, SETUID, SETGID]` needed by the
-  image init for volume/run ownership and dropping to the `clamd` user;
-  `CLAMAV_NO_FRESHCLAMD=true` (database baked into the image, private network internal),
-  read-only rootfs with tmpfs `/tmp`, `/run` and `/var/log/clamav`, the `clamavdb` volume,
-  private network and the official `clamdcheck.sh` healthcheck (verified live against the
-  pinned 1.4.7 image; the CI integration job pins the same image and uses the same
-  healthcheck). Do not add `privileged` or broad capabilities; if you need a different
-  scanner deployment, document the residual risk and keep fail-closed scan behaviour
-  (`SCAN_BACKEND=clamav`).
+- **No bundled ClamAV:** the bundled `clamav` service/profile/volume is not shipped (ADR 0042). `SCAN_BACKEND=none` is explicit and secure because mandatory image-only detection, pixel/size limits and sandboxed decode/re-encode still run; an external daemon is optional and fails closed when unreachable. CI keeps a separate optional `clamav-integration` job.
 
 Worker/beat/imports healthchecks:
 
@@ -315,7 +303,7 @@ Before changing anything:
    ```sh
    git fetch --tags
    git checkout v1.0.0-rc1   # operator pushes/verifies the release tag first
-   docker compose --profile scan build --pull
+   docker compose build --pull
    ```
 
 4. Because the media marker already exists on a healthy deployment, apply migrations with
@@ -323,7 +311,7 @@ Before changing anything:
    replaced):
 
    ```sh
-   docker compose --profile scan run --rm --no-deps backend \
+   docker compose run --rm --no-deps backend \
      python manage.py migrate --noinput
    ```
 
@@ -331,8 +319,8 @@ Before changing anything:
    functional sign-in/page check through the proxy:
 
    ```sh
-   docker compose --profile scan up -d
-   docker compose --profile scan ps
+   docker compose up -d
+   docker compose ps
    ```
 
 6. Review allowlist expiry dates (currently 2027-01-15 for residual Debian 12 advisories;
@@ -348,7 +336,7 @@ Rollback:
   the pre-upgrade backup into a **named, empty** recovery database using
   `scripts/restore.sh` (never drop the production database via a script), verify with
   `manage.py verify_restore`, then point the stack at the verified database.
-- Never delete named volumes (`pgdata`, `redisdata`, `media`, `clamavdb`) as a rollback
+- Never delete named volumes (`pgdata`, `redisdata`, `media`) as a rollback
   step. Keep backups/offsite copies per operator retention.
 
 ## 8. Network isolation checklist (operator action)
@@ -381,14 +369,7 @@ operator must still verify the runtime environment before exposing the service:
 
 ## 9. Known deployment limitations and release-candidate notes
 
-- The pinned `clamav/clamav:1.4.7` image was verified locally in the final-review fix pass:
-  its `clamdcheck.sh` healthcheck passed and an EICAR scan through the backend returned the
-  expected infected verdict. The GitHub CI `integration` job (which sets
-  `REQUIRE_CLAMAV=1` so an unavailable scanner fails rather than skips) succeeded in
-  observed runs #21, #24 and #25 (head `2d88a58`, all 9 jobs success); before relying on
-  production scanning, start the `scan` profile, confirm `clamdcheck.sh` is healthy and
-  confirm clean/EICAR verdicts through the backend. Fail-closed scanning bounds the worst
-  case (stuck `pending_scan`, never unscanned serving). See [`BLOCKERS.md`](BLOCKERS.md).
+- ClamAV is optional and not bundled (ADR 0041 decision 1 / ADR 0042). Production defaults to explicit `SCAN_BACKEND=none`; mandatory image validation and sandboxed re-encode still apply. Operators who need malware scanning point `SCAN_BACKEND=clamav` at an external daemon with an explicit non-default `CLAMAV_HOST`; an unreachable/failing scanner fails closed and never falls back to `none`. The optional `clamav-integration` CI job (which pins `clamav/clamav:1.4.7` and sets `REQUIRE_CLAMAV=1`) proves the external daemon backend; production verification remains an operator step. See [`BLOCKERS.md`](BLOCKERS.md).
 - Phase 15 local verification is recorded in [`PROGRESS.md`](PROGRESS.md) (latest local
   `make ci`: backend 1880 passed / 8 skipped, 94.34 % overall / 99 % required paths,
   frontend 187 passed / 76.9 % lines, register 26/26 with 236 occurrences; full `make e2e`
@@ -401,7 +382,7 @@ operator must still verify the runtime environment before exposing the service:
   (`50029838239`, head `2d88a58`, completed `2026-12-17T10:22:26Z`) observed SUCCESS with
   all 9 jobs success**, and scheduled run #24 (`50020232244`, head `9e52df7`) also
   succeeded all 9 jobs (ADR 0039). Real `DB_MODE=compose` backup/restore integration and
-  production ClamAV verification remain operator actions/unobserved; the operator must
+  optional external ClamAV verification remain operator actions/unobserved; the operator must
   also decide the release-tag action because the published tags still point at the pre-fix
   run #21 head `deda1b1`.
 - Residual Debian 12 base-image advisories with no fixed bookworm package are narrowly

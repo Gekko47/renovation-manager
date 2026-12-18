@@ -5,6 +5,7 @@ production backend, worker, beat or worker-imports process starts through
 ``backend/entrypoint.sh`` (``manage.py check --tag production --fail-level ERROR``).
 """
 
+import logging
 import os
 from pathlib import Path
 from urllib.parse import urlparse
@@ -12,6 +13,8 @@ from urllib.parse import urlparse
 from django.conf import settings
 from django.core.checks import Error, register
 from django.core.exceptions import ImproperlyConfigured
+
+logger = logging.getLogger(__name__)
 
 PLACEHOLDERS = {
     "dev-only-change-me-placeholder-not-for-production-0000000000",
@@ -119,6 +122,31 @@ def production_checks(app_configs: object = None, **kwargs: object) -> list[Erro
                         id="core.E012",
                     )
                 )
-    if str(getattr(settings, "SCAN_BACKEND", "")) != "clamav":
-        errors.append(Error("SCAN_BACKEND must be clamav in production.", id="core.E011"))
+    # ADR 0041 decision 1 / ADR 0042: production accepts explicit `none` or
+    # `clamav`; `eicar_stub`, empty and unknown values are rejected. `clamav`
+    # requires an explicit non-default CLAMAV_HOST; `none` logs one startup line.
+    scan_backend = str(getattr(settings, "SCAN_BACKEND", "") or "").strip()
+    if scan_backend == "none":
+        logger.info(
+            "SCAN_BACKEND=none: malware scanning disabled in production; "
+            "mandatory image validation and sandboxed re-encode remain enforced."
+        )
+    elif scan_backend == "clamav":
+        clamav_host = str(getattr(settings, "CLAMAV_HOST", "") or "").strip()
+        if not clamav_host or clamav_host.lower() == "clamav":
+            errors.append(
+                Error(
+                    "SCAN_BACKEND=clamav requires an explicit non-default CLAMAV_HOST "
+                    "in production.",
+                    id="core.E011",
+                )
+            )
+    else:
+        errors.append(
+            Error(
+                "SCAN_BACKEND must be none or clamav in production "
+                "(eicar_stub, empty and unknown values are rejected).",
+                id="core.E011",
+            )
+        )
     return errors
