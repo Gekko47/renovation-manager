@@ -59,8 +59,14 @@ function formatViolations(
     .join("\n");
 }
 
-async function expectNoAxeViolations(page: Page, label: string) {
-  const results = await new AxeBuilder({ page }).analyze();
+async function expectNoAxeViolations(
+  page: Page,
+  label: string,
+  include?: string,
+) {
+  let builder = new AxeBuilder({ page });
+  if (include) builder = builder.include(include);
+  const results = await builder.analyze();
   expect(
     results.violations,
     `${label} axe violations:\n${formatViolations(results.violations)}`,
@@ -166,8 +172,10 @@ const PUBLIC_ROUTES: RouteCase[] = [
     name: "home",
     path: "/",
     ready: async (page) => {
+      // `/` is a client-side auth-aware redirect: signed out → /login.
+      await expect(page).toHaveURL(/\/login\/?$/);
       await expect(
-        page.getByRole("heading", { name: "Renovation Manager" }),
+        page.getByRole("heading", { name: "Sign in" }),
       ).toBeVisible();
     },
   },
@@ -428,6 +436,15 @@ function projectRoutes(fixtures: Fixtures): RouteCase[] {
       ready: async (page) => {
         await expect(
           page.getByRole("heading", { name: "Account" }),
+        ).toBeVisible();
+      },
+    },
+    {
+      name: "change password",
+      path: "/change-password",
+      ready: async (page) => {
+        await expect(
+          page.getByRole("heading", { name: "Change your password" }),
         ).toBeVisible();
       },
     },
@@ -699,6 +716,62 @@ test("phase 15 axe sweep: all authenticated project routes desktop + 360px", asy
     } finally {
       await inviteContext.close();
     }
+  });
+
+  await test.step("shell overlays: menus at 1280px and drawer/sheet at 360px", async () => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(`/projects/${fixtures.projectId}/rooms`);
+    await expect(
+      page.getByRole("heading", { name: "Rooms", exact: true }),
+    ).toBeVisible();
+
+    await page.getByRole("button", { name: "Account menu" }).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.waitForTimeout(250);
+    await expectNoAxeViolations(page, "account menu 1280px", '[role="menu"]');
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toBeHidden();
+
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await page.waitForTimeout(250);
+    await expectNoAxeViolations(page, "add menu 1280px", '[role="menu"]');
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toBeHidden();
+
+    await page.getByRole("button", { name: /project switcher/i }).click();
+    await expect(page.getByRole("menu")).toBeVisible();
+    await expect(
+      page.getByRole("menu").getByText("All projects"),
+    ).toBeVisible();
+    await page.waitForTimeout(250);
+    await expectNoAxeViolations(
+      page,
+      "project switcher 1280px",
+      '[role="menu"]',
+    );
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toBeHidden();
+
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.getByRole("button", { name: "Open menu" }).click();
+    await expect(page.getByTestId("side-menu-drawer")).toBeVisible();
+    await page.waitForTimeout(250);
+    await expectNoAxeViolations(page, "drawer 360px");
+    await expectNoHorizontalOverflow(page, "drawer 360px");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("side-menu-drawer")).toBeHidden();
+
+    const bottomNav = page.getByRole("navigation", {
+      name: "Bottom navigation",
+    });
+    await bottomNav.getByRole("button", { name: "Add" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.waitForTimeout(250);
+    await expectNoAxeViolations(page, "add sheet 360px");
+    await expectNoHorizontalOverflow(page, "add sheet 360px");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
   });
 
   // Also exercise the signed-in accept-invitation view in the owner context.

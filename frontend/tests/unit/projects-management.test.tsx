@@ -49,8 +49,9 @@ import {
   InvitationsList,
   InviteForm,
   MembersTable,
+  ProjectDangerZone,
+  ProjectProvider,
   ProjectSettingsForm,
-  ProjectShell,
   type Membership,
   type ProjectDetail,
 } from "@/features/projects";
@@ -651,39 +652,30 @@ describe("members and invitations management", () => {
   });
 });
 
-describe("ProjectShell", () => {
-  it("renders project metadata, nav and archive confirmation for an owner", async () => {
+describe("ProjectProvider", () => {
+  it("renders the project heading, description and children without shell metadata", async () => {
     getMock.mockResolvedValue(ok(makeProject()));
-    postMock.mockResolvedValue(ok(makeProject({ status: "archived" })));
 
     render(
-      <ProjectShell projectId="project-1">
+      <ProjectProvider>
         <p>Child content</p>
-      </ProjectShell>,
+      </ProjectProvider>,
       { wrapper },
     );
     expect(
       await screen.findByRole("heading", { name: "Kitchen renovation" }),
     ).toBeTruthy();
-    expect(screen.getByText(/Your role:/)).toBeTruthy();
-    expect(screen.getByText(/Currency:/)).toBeTruthy();
-    expect(screen.getByText(/Prices:/)).toBeTruthy();
     expect(screen.getByText("Replace the kitchen units")).toBeTruthy();
     expect(screen.getByText("1 Fictional Street")).toBeTruthy();
     expect(screen.getByText("Child content")).toBeTruthy();
-
-    fireEvent.click(
-      screen.getAllByRole("button", { name: "Archive project" })[0]!,
-    );
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Archive project" }),
-    );
-    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
-    expect(postMock.mock.calls[0]?.[0]).toBe("/api/v1/projects/{id}/archive/");
+    expect(screen.queryByText(/Your role:/)).toBeNull();
+    expect(screen.queryByText(/Currency:/)).toBeNull();
+    expect(screen.queryByText(/Prices:/)).toBeNull();
+    expect(screen.queryByText("Project tools")).toBeNull();
+    expect(screen.queryByText("Project menu")).toBeNull();
   });
 
-  it("shows shared-with-you for external members and restore for archived projects", async () => {
+  it("shows shared-with-you and the archived banner for external members", async () => {
     const archived = makeProject({
       status: "archived",
       my_membership: {
@@ -693,59 +685,15 @@ describe("ProjectShell", () => {
       },
     } as unknown as Partial<ProjectDetail>);
     getMock.mockResolvedValue(ok(archived));
-    postMock.mockResolvedValue(ok(makeProject()));
 
-    render(<ProjectShell projectId="project-1" />, { wrapper });
+    render(
+      <ProjectProvider>
+        <span />
+      </ProjectProvider>,
+      { wrapper },
+    );
     expect(await screen.findByText(/Shared with you/)).toBeTruthy();
     expect(screen.getByText(/This project is archived/)).toBeTruthy();
-    expect(
-      screen.getAllByRole("link", { name: "Approved selections" })[0],
-    ).toBeTruthy();
-
-    // Builder has no project.manage, so no restore button.
-    expect(
-      screen.queryByRole("button", { name: "Restore project" }),
-    ).toBeNull();
-  });
-
-  it("restores an archived project and handles archive errors", async () => {
-    const archivedOwner = makeProject({ status: "archived" });
-    getMock.mockResolvedValue(ok(archivedOwner));
-    postMock.mockResolvedValueOnce(ok(makeProject()));
-    const { unmount } = render(<ProjectShell projectId="project-1" />, {
-      wrapper,
-    });
-    fireEvent.click(
-      (await screen.findAllByRole("button", { name: "Restore project" }))[0],
-    );
-    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
-    expect(postMock.mock.calls[0]?.[0]).toBe("/api/v1/projects/{id}/restore/");
-    unmount();
-
-    getMock.mockReset();
-    getMock.mockResolvedValueOnce(ok(makeProject()));
-    postMock.mockReset();
-    postMock.mockResolvedValueOnce(
-      err(409, {
-        error: {
-          code: "conflict",
-          message: "Project is locked.",
-          details: {},
-          request_id: "r7",
-        },
-      }),
-    );
-    render(<ProjectShell projectId="project-1" />, { wrapper });
-    fireEvent.click(
-      (await screen.findAllByRole("button", { name: "Archive project" }))[0],
-    );
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Archive project" }),
-    );
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "Project is locked.",
-    );
   });
 
   it("renders not-found for 404 and generic errors otherwise", async () => {
@@ -759,9 +707,12 @@ describe("ProjectShell", () => {
         },
       }),
     );
-    const { unmount } = render(<ProjectShell projectId="project-1" />, {
-      wrapper,
-    });
+    const { unmount } = render(
+      <ProjectProvider>
+        <span />
+      </ProjectProvider>,
+      { wrapper },
+    );
     expect(await screen.findByText(/404 — Not found/)).toBeTruthy();
     unmount();
 
@@ -775,8 +726,82 @@ describe("ProjectShell", () => {
         },
       }),
     );
-    render(<ProjectShell projectId="project-1" />, { wrapper });
+    render(
+      <ProjectProvider>
+        <span />
+      </ProjectProvider>,
+      { wrapper },
+    );
     expect(await screen.findByText("Backend offline")).toBeTruthy();
+  });
+});
+
+describe("ProjectDangerZone", () => {
+  it("archives an active project after confirmation", async () => {
+    postMock.mockResolvedValue(ok(makeProject({ status: "archived" })));
+    render(<ProjectDangerZone project={makeProject()} />, { wrapper });
+    expect(
+      screen.getByRole("heading", { name: "Danger zone" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Archive project" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Archive project" }),
+    );
+    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    expect(postMock.mock.calls[0]?.[0]).toBe("/api/v1/projects/{id}/archive/");
+  });
+
+  it("restores an archived project and handles archive errors", async () => {
+    const archivedOwner = makeProject({ status: "archived" });
+    postMock.mockResolvedValueOnce(ok(makeProject()));
+    const { unmount } = render(
+      <ProjectDangerZone project={archivedOwner} />,
+      { wrapper },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Restore project" }));
+    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    expect(postMock.mock.calls[0]?.[0]).toBe("/api/v1/projects/{id}/restore/");
+    unmount();
+
+    postMock.mockReset();
+    postMock.mockResolvedValueOnce(
+      err(409, {
+        error: {
+          code: "conflict",
+          message: "Project is locked.",
+          details: {},
+          request_id: "r7",
+        },
+      }),
+    );
+    render(<ProjectDangerZone project={makeProject()} />, { wrapper });
+    fireEvent.click(screen.getByRole("button", { name: "Archive project" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Archive project" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Project is locked.",
+    );
+  });
+
+  it("hides archive/restore controls without project.manage", () => {
+    const external = makeProject({
+      my_membership: {
+        id: "m2",
+        role: "builder",
+        capabilities: ["project.view"],
+      },
+    } as unknown as Partial<ProjectDetail>);
+    render(<ProjectDangerZone project={external} />, { wrapper });
+    expect(screen.queryByRole("heading", { name: "Danger zone" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Archive project" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Restore project" }),
+    ).toBeNull();
   });
 });
 

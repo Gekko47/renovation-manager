@@ -9,8 +9,14 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { defaultProjectLanding } from "@/features/navigation";
 
-import { apiErrorMessage, type Project } from "../api";
+import {
+  apiErrorMessage,
+  getMyMembership,
+  type Project,
+  type ProjectDetail,
+} from "../api";
 import { useCreateProject } from "../hooks";
 import { createProjectSchema, type CreateProjectValues } from "../schemas";
 
@@ -41,7 +47,15 @@ export function CreateProjectForm() {
     try {
       const created = await createProject.mutateAsync(body);
       if (created.id) {
-        router.push(`/projects/${created.id}/rooms`);
+        const detail = created as unknown as ProjectDetail;
+        router.push(
+          defaultProjectLanding({
+            projectId: created.id,
+            viewportWidth:
+              typeof window === "undefined" ? 1024 : window.innerWidth,
+            membership: getMyMembership(detail),
+          }),
+        );
       } else {
         router.push("/projects");
       }

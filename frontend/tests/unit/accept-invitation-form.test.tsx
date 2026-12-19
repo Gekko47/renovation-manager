@@ -141,7 +141,7 @@ describe("AcceptInvitationForm", () => {
     );
     await waitFor(() =>
       expect(push).toHaveBeenCalledWith(
-        "/login?next=%2Fprojects%2Fproject-9%2Frooms",
+        "/login?next=%2Fprojects%2Fproject-9%2Frequirements",
       ),
     );
   });
@@ -163,7 +163,7 @@ describe("AcceptInvitationForm", () => {
     expect(screen.queryByLabelText("Password")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Accept invitation" }));
     await waitFor(() =>
-      expect(push).toHaveBeenCalledWith("/projects/project-9/rooms"),
+      expect(push).toHaveBeenCalledWith("/projects/project-9/requirements"),
     );
     const [, init] = postMock.mock.calls[0] as [string, { body: unknown }];
     expect(init.body).toEqual({ display_name: "", password: "" });

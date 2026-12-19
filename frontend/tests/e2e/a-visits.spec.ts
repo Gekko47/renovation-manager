@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { clickProjectTool } from "./project-tools";
+import { clickMenuLink } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
@@ -59,9 +59,9 @@ test("phase 7 journey: log visit from supplier page, link requirement+option, ac
   await expect(supplierLink).toBeVisible();
   const supplierHref = await supplierLink.getAttribute("href");
   const supplierId = supplierHref
-    ? new URL(supplierHref, "http://localhost").pathname.match(
+    ? (new URL(supplierHref, "http://localhost").pathname.match(
         /\/suppliers\/([0-9a-f-]{36})/,
-      )?.[1] ?? ""
+      )?.[1] ?? "")
     : "";
 
   // Requirement + option (needed for linking).
@@ -170,7 +170,7 @@ test("phase 7 journey: log visit from supplier page, link requirement+option, ac
   ).toBeVisible();
 
   // Builder denial in a second context (invite pattern from a-suppliers).
-  await clickProjectTool(page, "Members");
+  await clickMenuLink(page, "Members");
   await page.getByLabel("Email address").fill(builderEmail);
   await page.getByLabel("Role", { exact: true }).selectOption("builder");
   await page.getByRole("button", { name: "Send invitation" }).click();
@@ -198,7 +198,7 @@ test("phase 7 journey: log visit from supplier page, link requirement+option, ac
   await builderPage.getByLabel("Password").fill(builderPassword);
   await builderPage.getByRole("button", { name: "Sign in" }).click();
   await expect(builderPage).toHaveURL(
-    new RegExp(`/projects/${projectId}/rooms/?$`),
+    new RegExp(`/projects/${projectId}/requirements/?$`),
   );
   await expect(
     builderPage.getByRole("link", { name: "Store visits" }),

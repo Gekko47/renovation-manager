@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { clickProjectTool } from "./project-tools";
+import { clickMenuLink, openAccountMenu } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
 // NOTE: filename sorts before auth.spec.ts on purpose. Playwright runs files
@@ -46,7 +46,7 @@ test("phase 2 journey: create project, invite builder, accept in second context,
   expect(projectId).toHaveLength(36);
 
   // Owner invites a builder from the Members page.
-  await clickProjectTool(page, "Members");
+  await clickMenuLink(page, "Members");
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/members/?$`));
   await expectNoAxeViolations(page);
 
@@ -86,12 +86,20 @@ test("phase 2 journey: create project, invite builder, accept in second context,
   await builderPage.getByLabel("Email").fill(builderEmail);
   await builderPage.getByLabel("Password").fill(builderPassword);
   await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(new RegExp(`/projects/${projectId}/rooms/?$`));
-  await expect(builderPage.getByText("builder")).toBeVisible();
-  // Builder-reduced navigation: no Settings or Audit log links.
-  await expect(builderPage.getByRole("link", { name: "Settings" })).toHaveCount(
-    0,
+  await expect(builderPage).toHaveURL(
+    new RegExp(`/projects/${projectId}/requirements/?$`),
   );
+  // External role badge lives in the account menu (not duplicated chrome).
+  await openAccountMenu(builderPage);
+  await expect(
+    builderPage.getByRole("menu").getByText("builder", { exact: true }),
+  ).toBeVisible();
+  await builderPage.keyboard.press("Escape");
+  await expect(builderPage.getByRole("menu")).toBeHidden();
+  // Builder-reduced navigation: no Settings or Audit log links.
+  await expect(
+    builderPage.getByRole("link", { name: "Settings", exact: true }),
+  ).toHaveCount(0);
   await expect(
     builderPage.getByRole("link", { name: "Audit log" }),
   ).toHaveCount(0);

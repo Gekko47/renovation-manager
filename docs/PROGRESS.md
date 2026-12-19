@@ -2404,3 +2404,132 @@ ADR `0041`.
   regression.
 - No backend, migration, serializer, URL, settings or OpenAPI change; `make
   schema` was not needed (`make schema-check` clean).
+
+## UX Revision Phase U2 — app shell, navigation, breadcrumbs and default landing (2026-12-19)
+
+Source of truth: `docs/plans/renovation-manager-ux-implementation-plan.md`
+(Phase U2), `docs/UX_GUIDE.md`, ADR `0055` (owner decisions), ADR `0025`
+(external navigation), ADR `0041`/`0048`/`0049` (single-origin static export),
+ADR `0060` (no tags during U0–U9), ADR `0061` (route-group RSC payloads and
+root redirect), and the U0 selector inventory in `docs/ux/BASELINE.md`.
+
+### U2 task list — completed 2026-12-19
+- [x] U2-T1 route groups: moved every page into `frontend/src/app/(auth)/` and
+  `frontend/src/app/(app)/` preserving all 30 URL shapes and the dynamic
+  placeholder `generateStaticParams()` layouts; `/change-password` stays
+  shell-free (`(auth)` `AuthGuard` + `AuthLayout`); added client
+  `ProjectProvider` in `(app)/projects/[id]/layout.tsx` (one `useProject` per
+  project, generic 404/error, external `Shared with you`, archived status
+  banner); added `(auth)`/`(app)` layouts and `AuthLayout`; removed the root
+  layout wrappers so every route has exactly one
+  `<main id="main-content" tabIndex={-1}>`.
+- [x] U2-T2 nav config: added `frontend/src/features/navigation/nav.config.ts`
+  as the single source for destinations, icons, capability requirements,
+  groups (Plan/Money/Project/Account), surfaces (sidebar/drawer/bottom/avatar/
+  add) and external variants; ADR 0025 external destinations preserved
+  (`Overview`, `Rooms`, `Approved selections`, `Files`, `Schedules`, optional
+  `Budget`/`Orders`); labels `Stores`, `Store visits`, `Renovation items`,
+  `Approved selections`, `Overview`, `Files`, `Members`, `Settings`,
+  `Audit log`, `Account settings`, `Sign out`; project access helpers moved to
+  `frontend/src/lib/project-access.ts` to avoid feature cycles.
+- [x] U2-T3 shell components: added `AppHeader`, `SideMenu` (persistent
+  collapsible sidebar ≥1024 px with remembered state; drawer <1024 px with
+  focus trap/Escape/focus return), `BottomTabs` (<768 px: Stores, Items,
+  centred add, Rooms, Home), `AddMenu` (capability-filtered; no-op for
+  external; temporary destinations to existing create routes until U4/U5/U7
+  QuickAdd), `ProjectSwitcher`, `AvatarMenu` (external role badge; Account
+  settings/Sign out), `Breadcrumbs` + `useBreadcrumbs()` (route metadata +
+  TanStack Query cache only, `<nav aria-label="Breadcrumb"><ol>`, last crumb
+  plain with `aria-current="page"`, >4 crumbs collapsed, phone parent link),
+  `ProjectEntryLink`, and `AppShell`.
+- [x] U2-T4 route params: kept `useRouteParams()` from
+  `frontend/src/lib/route-params.ts` (no duplicate wrapper); verified all 30
+  route shapes and static-export deep links; server `SAFE_RELATIVE_RE` now
+  allows the Next route-group `!` RSC segment hash while retaining relative/
+  containment/traversal checks (ADR 0061; S37 test fixture/assertions updated
+  in place with the same test ID/counts).
+- [x] U2-T5 cleanup: deleted `ProjectShell` (metadata sentence, `<details>`
+  project menu/tools, duplicated Archive/Restore, `OverviewLinks`) and
+  per-page `<main>`/`AuthGuard` wrappers; moved Archive/Restore to
+  `ProjectDangerZone` in Settings; kept one skip-link target and preserved
+  archived/error copy; updated the gallery route-less page to own
+  `main#main-content`.
+- [x] U2-T6 default landing and `/`: added `defaultProjectLanding`,
+  remembered tab storage (`rm:prefs:<userId>`, `rm:ui:<userId>:<projectId>`),
+  and `HomeRedirect` `/` client-side auth-aware redirect (signed in →
+  `/projects`; forced password change → `/change-password?next=%2Fprojects`;
+  signed out → `/login`); `authFetch` no longer globally redirects 401s while
+  on `/` (`shouldRedirectOn401`; ADR 0061), keeping protected-route
+  `AuthGuard` `next` behaviour and the public-401 endpoint list unchanged;
+  updated project creation, invitation accept (`/requirements` external,
+  `/login?next=…`), project-list entry links and deep-link preservation.
+- [x] U2-T7 + U0-T4 executable updates (one pass): replaced
+  `frontend/tests/e2e/project-tools.ts` with `navigation.ts`
+  (`openMenu`/`clickMenuLink`/`openProjectSwitcher`/`openAccountMenu`) and
+  updated all affected journeys (`a-*`, `auth.spec.ts`); added
+  `frontend/tests/e2e/a-shell.spec.ts` (desktop sidebar/collapse persistence/
+  skip link/aria-current/Add/Avatar/Project switcher menus; phone drawer
+  keyboard/Escape/focus return, bottom tabs, default landing, remembered tab,
+  deep link, Add sheet focus return, drawer sign-out; axe desktop/360 and no
+  horizontal overflow); extended `a-axe-sweep.spec.ts` (`/change-password`,
+  `/` redirect readiness, 1280/360 overlay axe for menus, drawer and Add
+  sheet); updated `visual-baseline.spec.ts` `/` readiness; refreshed the
+  isolated clean-volume reference subset under `docs/ux/baseline/` (4 routes ×
+  2 viewports). Added/updated unit tests: navigation config/external filtering,
+  all-30 breadcrumbs, default landing/storage, `/` redirect, shell keyboard/
+  focus/overlay behaviour (297 tests total).
+- [x] Docs: added ADR `0061`; updated `docs/UX_GUIDE.md`,
+  `docs/ux/BASELINE.md`, `docs/ux/baseline/README.md`, this progress record
+  and `CHANGELOG.md`. No OpenAPI/backend schema, migration, permission,
+  capability-matrix or security-register change (`make schema` not needed;
+  `make schema-check` and `make migrations-check` clean).
+
+### U2 decisions and notes
+- ADR `0061` records the two build/runtime effects: Next route-group RSC
+  payload names contain `!` (server allows it with containment/traversal
+  checks unchanged), and `/` owns its signed-out `/login` redirect rather than
+  the global 401 `?next=%2F` redirect.
+- `AddMenu` keeps a temporary compatible path: its capability-filtered items
+  navigate to existing create routes (`/visits`, `/capture`, `/requirements`,
+  `/rooms`, `/suppliers`) until U4/U5/U7 QuickAdd pop-ups replace the
+  destination; external members receive no Add controls.
+- Radix DropdownMenu is modal and aria-hides the rest of the app while open;
+  overlay axe checks therefore analyse the open menu surface after the
+  entrance motion settles (and full-page axe checks cover the closed state,
+  drawer and sheet). No rules or tests were weakened.
+- Visual baseline reference images were captured on an isolated clean-volume
+  stack: `projects`, `rooms` and `project-capture` intentionally show the U2
+  shell; `login` shows the accepted U1 token/font foundation plus U2
+  `AuthLayout`. Deterministic fixtures/masking unchanged.
+- Scope guard: U3 was not started; no HEIC/OCR/durable-upload work; no
+  third-party calls; no `ProjectShell`/`project-tools` references remain in
+  active code/tests; legacy tags untouched and no tag created (ADR 0060).
+
+### U2 observed verification (local, 2026-12-19)
+- `make ci` -> **exit 0**: ruff check/format clean (382 files), eslint 0
+  errors / 1 pre-existing `SupplierBranch` warning, mypy strict 330 files no
+  issues, `tsc --noEmit` clean, layers **2 kept, 0 broken**, backend
+  **2173 passed, 2 skipped** in 370.97 s, backend coverage **90.79% overall**
+  (gate ≥85%) / **98%** required paths gate passed, frontend **36 files / 297
+  tests passed, 81.69% lines** (gate ≥70%), `check-ui-tokens: OK — scanned 155
+  file(s), 36 allowlisted`, `schema-check` clean, `compose-check` OK,
+  `check_register: OK - 45/45 ids mapped, 427 named test occurrence(s)`,
+  `check-production` exit 0, `migrations-check` `No changes detected`,
+  security **result PASS** (`allowlist entries=16 matched=15 unused=1
+  errors=0`).
+- `make e2e` -> **exit 0** on a clean-volume stack: **32 Playwright tests
+  passed (5.2 m)**, including both U2 shell tests, updated journeys, both axe
+  sweep tests, design-gallery axe/screenshot tests, visual-baseline spec and
+  all consolidation S37/S38 deep-link/CSP tests; stack torn down by script.
+- `npm run build` (local production defaults) -> **exit 0**; 30 route shapes;
+  `generate-routes` wrote 30 routes; `inject-nonce-placeholder` 33 HTML files /
+  708 tagged elements; `prepare-dist` static=56 templates=33 rsc=93. The
+  gallery-enabled e2e image build emitted 33 HTML / 798 tagged elements.
+- Focused dev runs during implementation: `a-shell.spec.ts` 2 passed;
+  affected journey specs 15 passed; `a-purchasing` + `a-budgets` rerun 2
+  passed after the ADR 0061 `!` fix; unit suites 4 files/30 tests and
+  `navigation-shell.test.tsx` 15 tests passed; `visual-baseline` reference
+  refresh 1 passed (39.2 s).
+- **Unobserved / not claimed:** GitHub CI for this commit (no push), real
+  phone review (U10), and U3+ work. No git tag was created; legacy
+  `phase-15` (`deda1b1`) and `v1.0.0-rc1` (`12e0902`) remain untouched.

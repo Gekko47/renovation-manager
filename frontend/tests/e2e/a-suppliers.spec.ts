@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { clickProjectTool, openProjectTools } from "./project-tools";
+import { clickMenuLink } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
@@ -47,14 +47,13 @@ test("phase 5 journey: create supplier + branch, edit, archive/restore, axe desk
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(projectId).toHaveLength(36);
 
-  // Project tools nav exposes Suppliers to internal members.
-  await openProjectTools(page);
+  // Side-menu navigation exposes Stores (suppliers) to internal members.
   await expect(
     page
       .getByRole("navigation", { name: "Project" })
-      .getByRole("link", { name: "Suppliers", exact: true }),
+      .getByRole("link", { name: "Stores", exact: true }),
   ).toBeVisible();
-  await clickProjectTool(page, "Suppliers");
+  await clickMenuLink(page, "Stores");
   await expect(page.getByRole("heading", { name: "Suppliers" })).toBeVisible();
   await expectNoAxeViolations(page);
 
@@ -172,9 +171,9 @@ test("phase 5 journey: create supplier + branch, edit, archive/restore, axe desk
   await expectNoAxeViolations(page);
 
   // L7: external-member denial in a second context (invite builder pattern
-  // from a-projects.spec.ts). The builder must see no Suppliers nav link, no
+  // from a-projects.spec.ts). The builder must see no Stores nav link, no
   // supplier data, and the internal-only forbidden state on both routes.
-  await clickProjectTool(page, "Members");
+  await clickMenuLink(page, "Members");
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/members/?$`));
   await page.getByLabel("Email address").fill(builderEmail);
   await page.getByLabel("Role", { exact: true }).selectOption("builder");
@@ -202,10 +201,15 @@ test("phase 5 journey: create supplier + branch, edit, archive/restore, axe desk
   await builderPage.getByLabel("Email").fill(builderEmail);
   await builderPage.getByLabel("Password").fill(builderPassword);
   await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(new RegExp(`/projects/${projectId}/rooms/?$`));
-  // No Suppliers nav link for external members.
+  await expect(builderPage).toHaveURL(
+    new RegExp(`/projects/${projectId}/requirements/?$`),
+  );
+  // No Stores or Store visits nav links for external members.
   await expect(
-    builderPage.getByRole("link", { name: "Suppliers" }),
+    builderPage.getByRole("link", { name: "Stores", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    builderPage.getByRole("link", { name: "Store visits" }),
   ).toHaveCount(0);
   // Directory route: forbidden state, no supplier data.
   await builderPage.goto(`/projects/${projectId}/suppliers`);

@@ -50,6 +50,10 @@ def _make_dist(tmp_path: Path) -> dict[str, str]:
     (rsc / "projects" / "_" / "audit" / "__next.projects.$d$id.audit.__PAGE__.txt").write_text(
         "rsc-page", encoding="utf-8"
     )
+    # Route-group builds hash the page segment with a `!` prefix segment.
+    (
+        rsc / "projects" / "_" / "audit" / "__next.!KGFwcCk.projects.$d$id.audit.__PAGE__.txt"
+    ).write_text("rsc-group-page", encoding="utf-8")
     (dist / "routes.json").write_text(
         json.dumps(
             {
@@ -140,12 +144,19 @@ def test_s37_spa_serves_required_route_shapes_and_rsc_payloads(tmp_path: Path) -
         page_payload = client.get("/projects/proj-1/audit/__next.projects.$d$id.audit.__PAGE__.txt")
         assert page_payload.status_code == 200
         assert page_payload.content == b"rsc-page"
+        group_payload = client.get(
+            "/projects/proj-1/audit/__next.!KGFwcCk.projects.$d$id.audit.__PAGE__.txt"
+        )
+        assert group_payload.status_code == 200
+        assert group_payload.content == b"rsc-group-page"
         header_rsc = client.get("/projects/proj-1/audit/", HTTP_RSC="1")
         assert header_rsc.status_code == 200
         assert header_rsc.content == b"rsc-audit"
         # Unknown route shapes and template traversal are 404.
         assert client.get("/projects/proj-1/nope/").status_code == 404
         assert client.get("/projects/proj-1/audit/..%2f..%2findex.txt").status_code == 404
+        assert client.get("/projects/proj-1/audit/..%2findex.txt").status_code == 404
+        assert client.get("/projects/proj-1/audit/!..%2findex.txt").status_code == 404
 
 
 @pytest.mark.django_db

@@ -1,19 +1,50 @@
-import Link from "next/link";
+"use client";
 
-import { DesignGalleryGate } from "@/components/design-gallery-gate";
+import { useSyncExternalStore } from "react";
+
+import {
+  DesignGalleryGate,
+  isDesignGalleryEnabled,
+  isDesignGalleryRequested,
+} from "@/components/design-gallery-gate";
+import { HomeRedirect } from "@/components/home-redirect";
+
+const subscribeNoop = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
 
 export default function HomePage() {
-  return (
-    <DesignGalleryGate>
-      <main className="mx-auto max-w-2xl p-6">
-        <h1 className="text-page-title font-[650] [font-stretch:112%]">Renovation Manager</h1>
-        <p className="mt-2 text-body">
-          Plan rooms, compare renovation products and track store visits.{" "}
-          <Link className="font-medium text-blueprint underline" href="/projects">
-            Your projects
-          </Link>
+  // Gallery builds stay route-less at `/?design-gallery=1`; the redirect must
+  // not mount useMe there (signed-out gallery would otherwise hit /auth/me).
+  const hydrated = useSyncExternalStore(
+    subscribeNoop,
+    getClientSnapshot,
+    getServerSnapshot,
+  );
+
+  if (!hydrated) {
+    return (
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="mx-auto flex min-h-screen max-w-md flex-col justify-center p-4 focus:outline-none"
+      >
+        <p role="status" className="text-secondary text-slate">
+          Loading…
         </p>
       </main>
+    );
+  }
+
+  const gallery =
+    isDesignGalleryEnabled() &&
+    isDesignGalleryRequested(window.location.search);
+  if (gallery) {
+    return <DesignGalleryGate>{null}</DesignGalleryGate>;
+  }
+  return (
+    <DesignGalleryGate>
+      <HomeRedirect />
     </DesignGalleryGate>
   );
 }

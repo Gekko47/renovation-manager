@@ -5,7 +5,11 @@ design system, microcopy, components, local storage keys, accessibility rules
 and owner decisions in ADRs `0055`–`0060`. U1 implementation recorded
 2026-12-19: accepted defaults below are implemented in the frontend token
 layer, Archivo font assets, UI primitives, tone map, token guardrail and design
-gallery (see §2 and `docs/ux/gallery/`). Implementation follows
+gallery (see §2 and `docs/ux/gallery/`). U2 implementation recorded
+2026-12-19: `(auth)`/`(app)` route groups preserve all 30 URLs; one persistent
+app shell provides the header, desktop sidebar, phone drawer and bottom tabs,
+breadcrumbs, capability-filtered menus, default landing and `/` redirect
+(ADR 0061; component notes in §4). Implementation follows
 `docs/plans/renovation-manager-ux-implementation-plan.md` and the repository
 rules (`AGENTS.md`, `.roo/rules/`).
 
@@ -208,6 +212,23 @@ Build one set under `frontend/src/components/ui/` in U1; keep legacy
 | AppHeader, SideMenu, BottomTabs, AddMenu, ProjectSwitcher, AvatarMenu | Shell §4 |
 | ImageCapture, OcrSuggestions | Camera/file fallback, downscale, suggestion-only OCR UX |
 
+**U2 implementation (2026-12-19):** `AppHeader`, `SideMenu` (persistent
+collapsible sidebar ≥1024 px; drawer <1024 px), `BottomTabs` (<768 px),
+`AddMenu`, `ProjectSwitcher`, `AvatarMenu`, `Breadcrumbs` + `useBreadcrumbs()`
+and `ProjectEntryLink` live in `frontend/src/features/navigation/`;
+`ProjectProvider` and `ProjectDangerZone` live in
+`frontend/src/features/projects/components/`; `AuthLayout` and `HomeRedirect`
+live in `frontend/src/components/`. Each route renders one
+`<main id="main-content" tabIndex={-1}>` (including `/change-password`, the
+route-less gallery and `/`); `ProjectShell` was removed. Breadcrumbs use route
+metadata plus TanStack Query cached data only (no fetches). Default landing:
+external builder/viewer → Approved selections; phone internal with
+`internal.view` → Stores/visits unless a valid remembered tab exists; desktop
+→ Rooms; deep links are never overridden. `AddMenu` entries temporarily
+navigate to the existing create destinations until U4/U5/U7 QuickAdd
+pop-ups replace them, and external members get no Add controls. `/` is a
+client-side auth-aware redirect (`HomeRedirect`; ADR 0061).
+
 Quick-add anatomy (U4): title verb+noun, optional camera slot only when OCR is
 enabled and upload permission exists, 1–3 required fields, More details
 disclosure, sticky footer primary action, `Add and create another` where useful,
@@ -320,9 +341,10 @@ permissions ADR and test change, not a UX restyle.
 
 - `docs/plans/renovation-manager-ux-implementation-plan.md` — authoritative
   implementation scope, phases U0–U10 + U5B, assumptions and traceability.
-- `docs/ux/BASELINE.md` — current route/selector inventory and U0 code/test
-  remaining items.
-- `docs/decisions/0055`–`0060` — owner decisions and policies above.
+- `docs/ux/BASELINE.md` — current route/selector inventory, U0 baseline and
+  U2 selector/e2e/visual-baseline updates.
+- `docs/decisions/0055`–`0060` — owner decisions and policies above; ADR
+  `0061` records the U2 route-group RSC payload and root-redirect details.
 - `docs/ux/gallery/` — U1 design gallery review screenshots and refresh steps.
 - `frontend/src/app/fonts/Archivo-OFL.txt` — third-party Archivo font licence
   (not a repository `LICENSE`).

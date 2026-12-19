@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { clickProjectTool } from "./project-tools";
+import { clickMenuLink } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
 // Journey 6 (plan §13): issue a revision, invite a builder, builder accepts
@@ -86,7 +86,7 @@ test("phase 12 journey 6: shared revision, builder portal, revoke denies; axe de
   await expect(page.getByText(/shared/).first()).toBeVisible();
 
   // Invite the builder (no price/budget/order flags).
-  await clickProjectTool(page, "Members");
+  await clickMenuLink(page, "Members");
   await page.getByLabel("Email address").fill(builderEmail);
   await page.getByLabel("Role", { exact: true }).selectOption("builder");
   await page.getByRole("button", { name: "Send invitation" }).click();
@@ -114,7 +114,9 @@ test("phase 12 journey 6: shared revision, builder portal, revoke denies; axe de
   await builderPage.getByLabel("Email").fill(builderEmail);
   await builderPage.getByLabel("Password").fill(builderPassword);
   await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(new RegExp(`/projects/${projectId}/rooms/?$`));
+  await expect(builderPage).toHaveURL(
+    new RegExp(`/projects/${projectId}/requirements/?$`),
+  );
 
   // Builder portal nav (ADR 0025): Approved selections, no internal links.
   const nav = builderPage.getByRole("navigation", { name: "Project" });
@@ -122,9 +124,11 @@ test("phase 12 journey 6: shared revision, builder portal, revoke denies; axe de
     nav.getByRole("link", { name: "Approved selections" }),
   ).toBeVisible();
   await expect(nav.getByRole("link", { name: "Members" })).toHaveCount(0);
-  await expect(nav.getByRole("link", { name: "Suppliers" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Stores" })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Store visits" })).toHaveCount(0);
-  await expect(nav.getByRole("link", { name: "Settings" })).toHaveCount(0);
+  await expect(
+    nav.getByRole("link", { name: "Settings", exact: true }),
+  ).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Audit log" })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Orders" })).toHaveCount(0);
   await expect(nav.getByRole("link", { name: "Budget" })).toHaveCount(0);
@@ -162,13 +166,35 @@ test("phase 12 journey 6: shared revision, builder portal, revoke denies; axe de
   ).toBeVisible();
   await expectNoAxeViolations(builderPage);
 
-  // 360px: approved selections still usable.
+  // 360px: approved selections still usable and the drawer keeps no internal
+  // links; keyboard Escape closes and returns focus to the menu trigger.
   await builderPage.setViewportSize({ width: 360, height: 740 });
   await builderPage.goto(`/projects/${projectId}/requirements`);
   await expect(
     builderPage.getByRole("heading", { name: "Approved selections" }),
   ).toBeVisible();
   await expectNoAxeViolations(builderPage);
+  await builderPage.getByRole("button", { name: "Open menu" }).click();
+  const drawer = builderPage.getByTestId("side-menu-drawer");
+  await expect(drawer).toBeVisible();
+  const drawerNav = drawer.getByRole("navigation", { name: "Project" });
+  await expect(
+    drawerNav.getByRole("link", { name: "Approved selections" }),
+  ).toBeVisible();
+  await expect(drawerNav.getByRole("link", { name: "Stores" })).toHaveCount(0);
+  await expect(drawerNav.getByRole("link", { name: "Members" })).toHaveCount(0);
+  await expect(
+    builderPage
+      .getByRole("banner")
+      .getByRole("button", { name: "Add", exact: true }),
+  ).toHaveCount(0);
+  await builderPage.waitForTimeout(250);
+  await expectNoAxeViolations(builderPage);
+  await builderPage.keyboard.press("Escape");
+  await expect(drawer).toBeHidden();
+  await expect(
+    builderPage.getByRole("button", { name: "Open menu" }),
+  ).toBeFocused();
 
   // Owner revokes; builder's next navigation is the generic 404 (ADR 0025).
   await page.goto(`/projects/${projectId}/members`);

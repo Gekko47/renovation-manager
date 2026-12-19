@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { clickProjectTool } from "./project-tools";
+import { clickMenuLink } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
 // Journey 7 (plan §13 / §10.3): mobile draft capture, resume, complete, builder
@@ -39,7 +39,8 @@ test("phase 13 journey 7: capture draft -> resume -> complete; builder denied; a
   await page.getByLabel("Project name").fill(projectName);
   await page.getByLabel("Currency (optional)").fill("EUR");
   await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/rooms\/?$/);
+  // U2 default landing: phone internal members land on Stores (`/visits`).
+  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/visits\/?$/);
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(projectId).toHaveLength(36);
 
@@ -114,7 +115,7 @@ test("phase 13 journey 7: capture draft -> resume -> complete; builder denied; a
 
   // Builder denial: invite, accept in a second context, no Capture nav / forbidden page.
   await page.setViewportSize({ width: 1280, height: 900 });
-  await clickProjectTool(page, "Members");
+  await clickMenuLink(page, "Members");
   await page.getByLabel("Email address").fill(builderEmail);
   await page.getByLabel("Role", { exact: true }).selectOption("builder");
   await page.getByRole("button", { name: "Send invitation" }).click();
@@ -141,11 +142,18 @@ test("phase 13 journey 7: capture draft -> resume -> complete; builder denied; a
   await builderPage.getByLabel("Email").fill(builderEmail);
   await builderPage.getByLabel("Password").fill(builderPassword);
   await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(new RegExp(`/projects/${projectId}/rooms/?$`));
+  await expect(builderPage).toHaveURL(
+    new RegExp(`/projects/${projectId}/requirements/?$`),
+  );
 
   const builderNav = builderPage.getByRole("navigation", { name: "Project" });
   await expect(
     builderNav.getByRole("link", { name: "Capture a product" }),
+  ).toHaveCount(0);
+  await expect(
+    builderPage
+      .getByRole("banner")
+      .getByRole("button", { name: "Add", exact: true }),
   ).toHaveCount(0);
   await builderPage.goto(`/projects/${projectId}/capture`);
   await expect(builderPage.getByText(/403 — Access denied/)).toBeVisible();

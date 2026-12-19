@@ -1,8 +1,7 @@
 "use client";
 
-import Link from "next/link";
-
 import { Card } from "@/components/ui/card";
+import { ProjectEntryLink } from "@/features/navigation";
 
 import { apiErrorMessage } from "../api";
 import { useProjects } from "../hooks";
@@ -28,32 +27,30 @@ export function ProjectsList() {
     <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
       {data.results.map((project) => (
         <li key={project.id}>
-          <Card className="h-full transition-colors duration-150 hover:border-emerald-800/40 motion-reduce:transition-none">
-            <h2 className="text-xl font-medium">
-              <Link
-                className="rounded-sm text-neutral-900 underline decoration-neutral-300 underline-offset-4 hover:decoration-emerald-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-900"
-                href={`/projects/${project.id}/rooms`}
+          <Card className="h-full transition-colors duration-150 hover:border-blueprint motion-reduce:transition-none">
+            <h2 className="text-row-title font-semibold">
+              <ProjectEntryLink
+                projectId={project.id}
+                className="rounded-sm text-ink underline decoration-line underline-offset-4 hover:decoration-blueprint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blueprint focus-visible:ring-offset-2 focus-visible:ring-offset-surface"
               >
                 {project.name}
-              </Link>
+              </ProjectEntryLink>
             </h2>
-            <p className="mt-1 text-sm text-neutral-600">
+            <p className="mt-1 text-secondary text-slate">
               Status:{" "}
-              <span className="font-medium text-neutral-900">
-                {project.status}
-              </span>
+              <span className="font-medium text-ink">{project.status}</span>
               {project.currency ? (
                 <>
-                  {" · Currency: "}
-                  <span className="font-medium text-neutral-900">
+                  {" / "}
+                  <span className="font-medium text-ink">
                     {project.currency}
                   </span>
                 </>
               ) : null}
               {project.price_basis ? (
                 <>
-                  {" · Prices: "}
-                  <span className="font-medium text-neutral-900">
+                  {" / "}
+                  <span className="font-medium text-ink">
                     {project.price_basis === "inclusive"
                       ? "inc. tax"
                       : "ex. tax"}
@@ -62,7 +59,7 @@ export function ProjectsList() {
               ) : null}
             </p>
             {project.description ? (
-              <p className="mt-1 text-sm text-neutral-700">
+              <p className="mt-1 text-secondary text-slate">
                 {project.description}
               </p>
             ) : null}

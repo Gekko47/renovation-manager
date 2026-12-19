@@ -1,5 +1,12 @@
 import { api, ApiError, unwrap } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
+export {
+  getMyMembership,
+  hasCapability,
+  isExternalRole,
+  projectCapabilities,
+  type MyMembershipLike,
+} from "@/lib/project-access";
 
 export type Project = components["schemas"]["Project"];
 export type ProjectDetail = components["schemas"]["ProjectDetail"];
@@ -14,23 +21,6 @@ export type Role = components["schemas"]["RoleEnum"];
 export type PriceBasis = components["schemas"]["PriceBasisEnum"];
 export type AcceptInvitationBody = components["schemas"]["AcceptInvitation"];
 export type MyMembership = components["schemas"]["MyMembership"];
-
-/**
- * Generated `MyMembership` is fully typed, but the backend legitimately returns
- * `my_membership: null` when no member is resolved in context
- * (`ProjectDetailSerializer.get_my_membership`), so keep only that narrow guard.
- */
-export function getMyMembership(project: ProjectDetail | null | undefined): MyMembership | null {
-  return project?.my_membership ?? null;
-}
-
-export function hasCapability(membership: MyMembership | null | undefined, capability: string): boolean {
-  return Boolean(membership?.capabilities.includes(capability));
-}
-
-export function projectCapabilities(project: ProjectDetail | null | undefined): string[] {
-  return getMyMembership(project)?.capabilities ?? [];
-}
 
 export function apiErrorMessage(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {

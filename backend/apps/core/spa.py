@@ -49,8 +49,10 @@ CSP_TEMPLATE = (
 RESERVED_PREFIXES = ("/api", "/healthz", "/media", "/_next")
 ROUTE_PARAM_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 # Next static export names per-page RSC payloads with literal `$d$id`/`$d$reqId`
-# segments (for example `__next.projects.$d$id.rooms.__PAGE__.txt`).
-SAFE_RELATIVE_RE = re.compile(r"^[A-Za-z0-9._$/-]+$")
+# segments and route-group hashes (for example
+# `__next.!KGFwcCk.projects.$d$id.rooms.__PAGE__.txt`). The `!` is part of the
+# generated segment hash and is not a path separator.
+SAFE_RELATIVE_RE = re.compile(r"^[A-Za-z0-9._$!/-]+$")
 
 
 @dataclass(frozen=True)

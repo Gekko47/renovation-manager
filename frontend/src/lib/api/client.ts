@@ -68,7 +68,29 @@ function csrfToken(): string | null {
   return getCsrfTokenFromCookie(document.cookie);
 }
 
-export async function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+/**
+ * Whether a 401 from `pathname` should trigger the global login redirect.
+ * The root route is the U2 client-side auth-aware redirect: its `useMe` 401
+ * is handled by HomeRedirect (which navigates to `/login` without a `next`
+ * pointing back at `/`). Login/invite are public forms; public 401 endpoints
+ * surface in their own UI.
+ */
+export function shouldRedirectOn401(
+  pathname: string,
+  currentPathname: string,
+): boolean {
+  return (
+    !isPublic401Path(pathname) &&
+    currentPathname !== "/" &&
+    !currentPathname.startsWith("/login") &&
+    !currentPathname.startsWith("/invite/")
+  );
+}
+
+export async function authFetch(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+): Promise<Response> {
   const request = new Request(input, init);
   if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
     let token = csrfToken();
@@ -91,11 +113,7 @@ export async function authFetch(input: RequestInfo | URL, init?: RequestInit): P
     } catch {
       pathname = "";
     }
-    if (
-      !isPublic401Path(pathname) &&
-      !window.location.pathname.startsWith("/login") &&
-      !window.location.pathname.startsWith("/invite/")
-    ) {
+    if (shouldRedirectOn401(pathname, window.location.pathname)) {
       queryClient.clear();
       const next = window.location.pathname + window.location.search;
       // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- global fetch interceptor outside React
@@ -107,7 +125,9 @@ export async function authFetch(input: RequestInfo | URL, init?: RequestInit): P
 
 export const api = createClient<paths>({ baseUrl: "", fetch: authFetch });
 
-export async function unwrap<T>(promise: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
+export async function unwrap<T>(
+  promise: Promise<{ data?: T; error?: unknown; response: Response }>,
+): Promise<T> {
   const { data, error, response } = await promise;
   if (error !== undefined && error !== null) {
     throw ApiError.fromBody(response.status, error);

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { defaultProjectLanding } from "@/features/navigation";
 import { ApiError } from "@/lib/api/client";
 
 import { apiErrorMessage, type InvitationPreview } from "../api";
@@ -40,7 +41,19 @@ export function AcceptInvitationForm({ token, preview, signedInEmail = null }: A
     setNeedsLogin(false);
     try {
       const membership = await acceptInvitation.mutateAsync(body);
-      const projectPath = membership.project ? `/projects/${membership.project}/rooms` : "/projects";
+      const role = membership.role ?? preview?.role;
+      const internal = role === "owner" || role === "editor";
+      const projectPath = membership.project
+        ? defaultProjectLanding({
+            projectId: membership.project,
+            viewportWidth:
+              typeof window === "undefined" ? 1024 : window.innerWidth,
+            membership: {
+              role,
+              capabilities: internal ? ["internal.view"] : [],
+            },
+          })
+        : "/projects";
       if (isSignedIn) {
         router.push(projectPath);
       } else {

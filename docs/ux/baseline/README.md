@@ -4,6 +4,13 @@ Captured 2026-12-19 from the current post-consolidation application tree
 (application code at HEAD `243d3a3`; U0 adds test/docs/CI upload only) using
 `frontend/tests/e2e/visual-baseline.spec.ts`.
 
+**U2 refresh (2026-12-19):** all eight reference images were recaptured from
+an isolated clean-volume e2e stack after the U2 shell landed. `projects`,
+`rooms` and `project-capture` now show the persistent app shell (header,
+sidebar/bottom tabs, breadcrumbs, project heading); `login` reflects the
+accepted U1 design tokens/font and the U2 `AuthLayout` wrapper. Deterministic
+fixtures, masking and the refresh command below are unchanged.
+
 These eight images are the small, reviewable reference subset of the full
 30-route × 2-viewport (390×844 and 1440×900) baseline captured on every CI
 e2e run and uploaded as the `visual-baseline` artifact

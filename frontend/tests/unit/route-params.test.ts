@@ -45,6 +45,38 @@ describe("route table and pathname params (Phase 6A)", () => {
     });
   });
 
+  it("matches every one of the 30 route-table shapes with and without trailing slash", () => {
+    const samples: Record<string, string> = {
+      "{id}": "p1",
+      "{token}": "tok-1",
+      "{optId}": "opt-1",
+      "{oid}": "o-1",
+      "{revId}": "rev-1",
+      "{roomId}": "room-1",
+      "{reqId}": "req-1",
+      "{sid}": "s-1",
+      "{vid}": "v-1",
+    };
+    for (const route of ROUTES) {
+      const sample = route.pattern.replace(
+        /\{([A-Za-z_][A-Za-z0-9_]*)\}/g,
+        (_match, name: string) => samples[`{${name}}`] ?? "x",
+      );
+      for (const variant of [sample, sample.replace(/\/$/, "")]) {
+        const match = matchRoute(variant);
+        expect(match?.pattern, `${route.pattern} <- ${variant}`).toBe(
+          route.pattern,
+        );
+        expect(Object.keys(match?.params ?? {}).sort()).toEqual(
+          [...route.pattern.matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g)]
+            .map((item) => item[1])
+            .sort(),
+        );
+      }
+    }
+    expect(ROUTES).toHaveLength(30);
+  });
+
   it("decodes percent-encoded params and rejects path traversal", () => {
     expect(matchRoute("/invite/tok%2D1/")).toEqual({
       pattern: "/invite/{token}/",

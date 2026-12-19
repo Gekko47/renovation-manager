@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,12 +14,13 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
 });
 
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/projects/project-1",
+  usePathname: () => "/projects/project-1/rooms",
 }));
 
+import { buildAddMenuItems, buildNavGroups } from "@/features/navigation";
 import {
   AuditEventList,
-  ProjectNav,
+  getMyMembership,
   ProjectSettingsForm,
   type ProjectDetail,
 } from "@/features/projects";
@@ -59,86 +60,108 @@ describe("capability gating", () => {
     });
   });
 
-  it("owner nav shows Settings and Audit log links", () => {
-    render(
-      <ProjectNav
-        project={makeProject([
-          "project.view",
-          "project.manage",
-          "members.manage",
-          "audit.view",
-          "catalog.write",
-        ])}
-      />,
-    );
-    fireEvent.click(screen.getByText("Project tools"));
-    expect(screen.getByRole("link", { name: "Settings" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Audit log" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Members" })).toBeTruthy();
-    expect(
-      screen.getByRole("link", { name: "Capture a product" }),
-    ).toBeTruthy();
+  function navLabels(capabilities: string[]) {
+    const project = makeProject(capabilities);
+    const groups = buildNavGroups({
+      membership: getMyMembership(project),
+      projectId: project.id,
+      pathname: `/projects/${project.id}/rooms`,
+    });
+    return groups.flatMap((group) => group.items.map((item) => item.resolvedLabel));
+  }
+
+  it("owner nav shows Settings, Audit log, Members and Stores/Store visits", () => {
+    const labels = navLabels([
+      "project.view",
+      "project.manage",
+      "members.manage",
+      "audit.view",
+      "catalog.write",
+      "internal.view",
+    ]);
+    expect(labels).toContain("Settings");
+    expect(labels).toContain("Audit log");
+    expect(labels).toContain("Members");
+    expect(labels).toContain("Stores");
+    expect(labels).toContain("Store visits");
+    expect(labels).toContain("Renovation items");
+    expect(labels).not.toContain("Approved selections");
   });
 
-  it("builder nav hides Settings and Audit log links", () => {
-    render(<ProjectNav project={makeProject(["project.view"])} />);
-    fireEvent.click(screen.getByText("Project tools"));
-    expect(screen.queryByRole("link", { name: "Settings" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Audit log" })).toBeNull();
-    // ADR 0025: external members get no Members link.
-    expect(screen.queryByRole("link", { name: "Members" })).toBeNull();
-    // Phase 13: Capture is gated on catalog.write.
-    expect(
-      screen.queryByRole("link", { name: "Capture a product" }),
-    ).toBeNull();
-    expect(screen.getByRole("link", { name: "Project overview" })).toBeTruthy();
+  it("builder nav hides Settings, Audit log, Members and internal links", () => {
+    const labels = navLabels(["project.view", "schedules.view"]);
+    expect(labels).not.toContain("Settings");
+    expect(labels).not.toContain("Audit log");
+    expect(labels).not.toContain("Members");
+    expect(labels).not.toContain("Stores");
+    expect(labels).not.toContain("Store visits");
+    expect(labels).toContain("Overview");
+    expect(labels).toContain("Rooms");
   });
 
-  it("builder nav shows Approved selections and hides internal links (ADR 0025)", () => {
-    render(
-      <ProjectNav project={makeProject(["project.view", "schedules.view"])} />,
-    );
-    fireEvent.click(screen.getByText("Project tools"));
-    expect(
-      screen.getByRole("link", { name: "Approved selections" }),
-    ).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Renovation items" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Suppliers" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Store visits" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Orders" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Budget" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Schedules" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Files" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Rooms" })).toBeTruthy();
+  it("builder nav shows Approved selections and keeps Schedules/Files/Rooms (ADR 0025)", () => {
+    const labels = navLabels(["project.view", "schedules.view"]);
+    expect(labels).toContain("Approved selections");
+    expect(labels).not.toContain("Renovation items");
+    expect(labels).not.toContain("Stores");
+    expect(labels).not.toContain("Store visits");
+    expect(labels).not.toContain("Orders");
+    expect(labels).not.toContain("Budget");
+    expect(labels).toContain("Schedules");
+    expect(labels).toContain("Files");
+    expect(labels).toContain("Rooms");
   });
 
   it("builder nav shows Orders and Budget only with the matching capabilities", () => {
-    render(
-      <ProjectNav
-        project={makeProject(["project.view", "orders.view", "budget.view"])}
-      />,
-    );
-    fireEvent.click(screen.getByText("Project tools"));
-    expect(screen.getByRole("link", { name: "Orders" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Budget" })).toBeTruthy();
+    const labels = navLabels([
+      "project.view",
+      "orders.view",
+      "budget.view",
+    ]);
+    expect(labels).toContain("Orders");
+    expect(labels).toContain("Budget");
   });
 
-  it("owner nav labels requirements as Renovation items", () => {
-    render(
-      <ProjectNav
-        project={makeProject([
-          "project.view",
-          "project.manage",
-          "members.manage",
-          "audit.view",
-        ])}
-      />,
-    );
-    fireEvent.click(screen.getByText("Project tools"));
-    expect(screen.getByRole("link", { name: "Renovation items" })).toBeTruthy();
+  it("external members get no add-menu actions", () => {
     expect(
-      screen.queryByRole("link", { name: "Approved selections" }),
-    ).toBeNull();
+      buildAddMenuItems({
+        role: "builder",
+        capabilities: ["project.view", "schedules.view"],
+      }),
+    ).toEqual([]);
+    expect(
+      buildAddMenuItems({
+        role: "viewer",
+        capabilities: ["project.view"],
+      }),
+    ).toEqual([]);
+  });
+
+  it("internal catalog writers get capability-filtered add actions", () => {
+    const owner = buildAddMenuItems({
+      role: "owner",
+      capabilities: [
+        "catalog.write",
+        "internal.view",
+        "media.upload",
+      ],
+    });
+    expect(owner.map((item) => item.label)).toEqual([
+      "Store visit",
+      "Product photo",
+      "Renovation item",
+      "Room",
+      "Store",
+    ]);
+    const editorWithoutInternal = buildAddMenuItems({
+      role: "editor",
+      capabilities: ["catalog.write"],
+    });
+    expect(editorWithoutInternal.map((item) => item.label)).toEqual([
+      "Product photo",
+      "Renovation item",
+      "Room",
+    ]);
   });
 
   it("settings form is forbidden without project.manage", () => {

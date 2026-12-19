@@ -11,13 +11,11 @@ export const RAW_COLOR_PATTERN =
 
 // Existing files to migrate in U8. Do not add new files here.
 export const DEFAULT_ALLOWLIST = [
-  "src/app/account/page.tsx",
-  "src/app/login/page.tsx",
-  "src/app/projects/[id]/members/page.tsx",
-  "src/app/projects/[id]/page.tsx",
-  "src/app/projects/page.tsx",
-  "src/app/reset-password/confirm/page.tsx",
-  "src/app/reset-password/page.tsx",
+  "src/app/(app)/account/page.tsx",
+  "src/app/(app)/projects/[id]/members/page.tsx",
+  "src/app/(auth)/login/page.tsx",
+  "src/app/(auth)/reset-password/confirm/page.tsx",
+  "src/app/(auth)/reset-password/page.tsx",
   "src/components/change-password-form.tsx",
   "src/components/login-form.tsx",
   "src/components/mfa-form.tsx",
@@ -40,8 +38,6 @@ export const DEFAULT_ALLOWLIST = [
   "src/features/projects/components/invite-form.tsx",
   "src/features/projects/components/members-table.tsx",
   "src/features/projects/components/project-settings-form.tsx",
-  "src/features/projects/components/project-shell.tsx",
-  "src/features/projects/components/projects-list.tsx",
   "src/features/projects/components/states.tsx",
   "src/features/purchasing/components/orders.tsx",
   "src/features/requirements/components/categories-manager.tsx",

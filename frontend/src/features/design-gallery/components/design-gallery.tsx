@@ -57,11 +57,7 @@ import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import { Sheet } from "@/components/ui/sheet";
 import { Stat } from "@/components/ui/stat";
-import {
-  EmptyState,
-  ErrorState,
-  LoadingState,
-} from "@/components/ui/states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { StatusChip } from "@/components/ui/status-chip";
 import { Stepper } from "@/components/ui/stepper";
 import { Swatch } from "@/components/ui/swatch";
@@ -160,7 +156,7 @@ function GalleryContent() {
   const { showToast } = useToast();
 
   return (
-    <main>
+    <main id="main-content" tabIndex={-1} className="focus:outline-none">
       <PageContainer size="standard" className="space-y-10">
         <PageHeader
           title="Design gallery"
@@ -288,7 +284,12 @@ function GalleryContent() {
 
         <Section id="gallery-forms" title="Fields, selects and chip groups">
           <div className="grid gap-5 rounded-card border border-line bg-surface p-5 md:grid-cols-2">
-            <Field id="gallery-room-name" label="Room name" hint="Shown on the schedule." required>
+            <Field
+              id="gallery-room-name"
+              label="Room name"
+              hint="Shown on the schedule."
+              required
+            >
               <Input placeholder="Kitchen" />
             </Field>
             <Field
@@ -298,7 +299,11 @@ function GalleryContent() {
             >
               <Textarea placeholder="Notes for the project team" />
             </Field>
-            <Field id="gallery-select" label="Room type" hint="Short fixed list uses a native select.">
+            <Field
+              id="gallery-select"
+              label="Room type"
+              hint="Short fixed list uses a native select."
+            >
               <Select defaultValue="kitchen">
                 <option value="kitchen">Kitchen</option>
                 <option value="bathroom">Bathroom</option>
@@ -354,10 +359,16 @@ function GalleryContent() {
               description="The member will immediately lose access."
               footer={
                 <>
-                  <Button variant="secondary" onClick={() => setDialogOpen(false)}>
+                  <Button
+                    variant="secondary"
+                    onClick={() => setDialogOpen(false)}
+                  >
                     Cancel
                   </Button>
-                  <Button variant="destructive" onClick={() => setDialogOpen(false)}>
+                  <Button
+                    variant="destructive"
+                    onClick={() => setDialogOpen(false)}
+                  >
                     Revoke access
                   </Button>
                 </>
@@ -377,7 +388,10 @@ function GalleryContent() {
               description="Bottom sheet under 768 px, centred dialog above it."
               footer={
                 <>
-                  <Button variant="secondary" onClick={() => setSheetOpen(false)}>
+                  <Button
+                    variant="secondary"
+                    onClick={() => setSheetOpen(false)}
+                  >
                     Cancel
                   </Button>
                   <Button onClick={() => setSheetOpen(false)}>Add room</Button>
@@ -448,7 +462,9 @@ function GalleryContent() {
               <p className="text-secondary text-ink">Items tab content.</p>
             </TabsContent>
             <TabsContent value="files">
-              <p className="text-secondary text-ink">Photos and files tab content.</p>
+              <p className="text-secondary text-ink">
+                Photos and files tab content.
+              </p>
             </TabsContent>
             <TabsContent value="notes">
               <p className="text-secondary text-ink">Notes tab content.</p>
@@ -463,7 +479,9 @@ function GalleryContent() {
                 leading={<Swatch roomType="kitchen" />}
                 title="Kitchen"
                 subtitle="4 of 6 items decided"
-                trailing={<Progress value={4} max={6} label="Kitchen progress" />}
+                trailing={
+                  <Progress value={4} max={6} label="Kitchen progress" />
+                }
               />
               <ListRow
                 title="Bathroom"

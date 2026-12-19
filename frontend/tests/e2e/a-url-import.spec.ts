@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { clickProjectTool } from "./project-tools";
+import { clickMenuLink } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
@@ -271,7 +271,7 @@ test("phase 14: URL import UI is not exposed to external builder", async ({
     .click();
   await expect(page.getByText(/approved/).first()).toBeVisible();
 
-  await clickProjectTool(page, "Members");
+  await clickMenuLink(page, "Members");
   await page.getByLabel("Email address").fill(builderEmail);
   await page.getByLabel("Role", { exact: true }).selectOption("builder");
   await page.getByRole("button", { name: "Send invitation" }).click();
@@ -304,7 +304,9 @@ test("phase 14: URL import UI is not exposed to external builder", async ({
   await builderPage.getByLabel("Email").fill(builderEmail);
   await builderPage.getByLabel("Password").fill(builderPassword);
   await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(new RegExp(`/projects/${projectId}/rooms/?$`));
+  await expect(builderPage).toHaveURL(
+    new RegExp(`/projects/${projectId}/requirements/?$`),
+  );
 
   await builderPage.goto(`/projects/${projectId}/requirements/${reqId}`);
   await expect(

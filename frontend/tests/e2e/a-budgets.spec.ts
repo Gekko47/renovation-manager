@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { clickProjectTool } from "./project-tools";
+import { clickMenuLink } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
@@ -26,7 +26,7 @@ async function inviteBuilder(
   name: string,
   withBudget: boolean,
 ): Promise<void> {
-  await clickProjectTool(page, "Members");
+  await clickMenuLink(page, "Members");
   const email = `${name}-${stamp}@example.com`;
   await page.getByLabel("Email address").fill(email);
   await page.getByLabel("Role", { exact: true }).selectOption("builder");
@@ -57,7 +57,9 @@ async function inviteBuilder(
   await builderPage.getByLabel("Email").fill(email);
   await builderPage.getByLabel("Password").fill("builder-password-12345");
   await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(new RegExp(`/projects/${projectId}/rooms/?$`));
+  await expect(builderPage).toHaveURL(
+    new RegExp(`/projects/${projectId}/requirements/?$`),
+  );
   await builderPage.goto(`/projects/${projectId}/budget`);
   if (withBudget) {
     await expect(

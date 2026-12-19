@@ -466,8 +466,10 @@ function buildRoutes(fixtures: Fixtures): {
       name: "home",
       path: "/",
       ready: async (page) => {
+        // U2: `/` is a client-side auth-aware redirect (signed out → /login).
+        await expect(page).toHaveURL(/\/login\/?$/);
         await expect(
-          page.getByRole("heading", { name: "Renovation Manager" }),
+          page.getByRole("heading", { name: "Sign in" }),
         ).toBeVisible();
       },
     },

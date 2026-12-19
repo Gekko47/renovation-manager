@@ -71,8 +71,12 @@ test("auth journey: sign in, enable MFA, sign out, sign in with MFA, sign out ev
     page.getByText("Two-factor authentication", { exact: false }).first(),
   ).toBeVisible();
 
-  // Sign out and sign back in (MFA step).
-  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  // Sign out and sign back in (MFA step). Scope to the page card because the
+  // app shell sidebar also offers Sign out.
+  await page
+    .locator("#main-content")
+    .getByRole("button", { name: "Sign out", exact: true })
+    .click();
   await expect(page).toHaveURL(/\/login/);
   await signIn(page);
   await expect(page).toHaveURL(/\/mfa/);

@@ -51,6 +51,10 @@ describe("Design gallery gate", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Design gallery" }),
     ).toBeTruthy();
+    // The route-less gallery is a full page and owns the skip-link target.
+    const main = document.querySelector("main#main-content");
+    expect(main).toBeTruthy();
+    expect(main?.getAttribute("tabindex")).toBe("-1");
     expect(screen.queryByText("Home content")).toBeNull();
     await waitFor(() =>
       expect(screen.getByRole("heading", { name: "Typography" })).toBeTruthy(),

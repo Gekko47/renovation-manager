@@ -8,6 +8,7 @@ export {
   getMyMembership,
   getProject,
   hasCapability,
+  isExternalRole,
   listAuditEvents,
   listInvitations,
   listMembers,
@@ -39,7 +40,8 @@ export { ConfirmDialog } from "./components/confirm-dialog";
 export { CreateProjectForm } from "./components/create-project-form";
 export { InviteForm } from "./components/invite-form";
 export { InvitationsList, MembersTable } from "./components/members-table";
-export { ProjectNav, ProjectShell } from "./components/project-shell";
+export { ProjectDangerZone } from "./components/project-danger-zone";
+export { ProjectProvider } from "./components/project-provider";
 export { ProjectSettingsForm } from "./components/project-settings-form";
 export { ProjectsList } from "./components/projects-list";
 export { EmptyState, ErrorState, ForbiddenState, LoadingState, NotFoundState } from "./components/states";

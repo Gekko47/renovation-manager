@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { clickProjectTool } from "./project-tools";
+import { clickMenuLink } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
@@ -149,7 +149,7 @@ test("phase 9 journey: create -> place -> schedule -> partial receive -> full re
   await page.setViewportSize({ width: 1280, height: 800 });
 
   // Builder WITH orders.view: read-only orders, prices hidden.
-  await clickProjectTool(page, "Members");
+  await clickMenuLink(page, "Members");
   const builderEmail = `order-builder-${stamp}@example.com`;
   await page.getByLabel("Email address").fill(builderEmail);
   await page.getByLabel("Role", { exact: true }).selectOption("builder");
@@ -175,7 +175,9 @@ test("phase 9 journey: create -> place -> schedule -> partial receive -> full re
   await builderPage.getByLabel("Email").fill(builderEmail);
   await builderPage.getByLabel("Password").fill("builder-password-12345");
   await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(new RegExp(`/projects/${projectId}/rooms/?$`));
+  await expect(builderPage).toHaveURL(
+    new RegExp(`/projects/${projectId}/requirements/?$`),
+  );
   await builderPage.goto(`/projects/${projectId}/orders`);
   await expect(
     builderPage.getByRole("link", { name: "PO-0001" }),
@@ -189,7 +191,7 @@ test("phase 9 journey: create -> place -> schedule -> partial receive -> full re
   await builderContext.close();
 
   // Builder WITHOUT orders.view: no Orders nav link, direct visit denied.
-  await clickProjectTool(page, "Members");
+  await clickMenuLink(page, "Members");
   const deniedEmail = `order-denied-${stamp}@example.com`;
   await page.getByLabel("Email address").fill(deniedEmail);
   await page.getByLabel("Role", { exact: true }).selectOption("builder");
@@ -214,7 +216,7 @@ test("phase 9 journey: create -> place -> schedule -> partial receive -> full re
   await deniedPage.getByLabel("Password").fill("builder-password-12345");
   await deniedPage.getByRole("button", { name: "Sign in" }).click();
   await expect(deniedPage).toHaveURL(
-    new RegExp(`/projects/${projectId}/rooms/?$`),
+    new RegExp(`/projects/${projectId}/requirements/?$`),
   );
   await deniedPage.goto(`/projects/${projectId}/orders`);
   await expect(deniedPage.getByText(/do not have permission/i)).toBeVisible();
