@@ -2283,3 +2283,124 @@ Source of truth: `docs/plans/renovation-manager-ux-implementation-plan.md`
 - Reference subset is intentionally 4 routes × 2 viewports (login, projects,
   rooms, capture); the full 60-image run is retained per CI run as the
   `visual-baseline` artifact. No app source change was required for U0.
+
+## UX Revision Phase U1 — design foundation: tokens, type, icons, primitives (2026-12-19)
+
+Source of truth: `docs/plans/renovation-manager-ux-implementation-plan.md`
+(Phase U1), `docs/UX_GUIDE.md`, ADR `0055` (owner decision 1 accepted
+defaults), ADRs `0056`–`0060`, `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md` and
+ADR `0041`.
+
+### U1 task list — completed 2026-12-19
+- [x] U1-T1 tokens: replaced `frontend/src/app/globals.css` with semantic
+  Tailwind 4 `@theme` tokens (plaster/surface/ink/slate/line/edge/blueprint/
+  blueprint-hover/blueprint-tint/tape/tape-hover/sage/sage-tint/rust/rust-tint/
+  danger/danger-tint), room swatch and status tone tokens, spacing/radius/
+  shadow/container/type scale tokens, `color-scheme: light`, focus visibility
+  and reduced-motion handling; removed the `ui-serif` heading rule.
+- [x] U1-T2 font: self-hosted Archivo variable (`next/font/local`, weight
+  100–900, stretch 62–125%) from `frontend/src/app/fonts/
+  archivo-latin-wdth-normal.woff2`; added SIL OFL licence
+  `frontend/src/app/fonts/Archivo-OFL.txt` (third-party font licence, not a
+  repository `LICENSE`); static export emits the font under self-hosted
+  `_next/static/media` for `font-src 'self'`.
+- [x] U1-T3 dependencies: pinned exact versions with `npm install --save-exact`
+  (reasons in commit): `lucide-react@1.94.0`,
+  `@radix-ui/react-dialog@1.3.6`,
+  `@radix-ui/react-dropdown-menu@2.3.1`,
+  `@radix-ui/react-popover@1.4.1`,
+  `@radix-ui/react-tabs@1.2.6`,
+  `@radix-ui/react-tooltip@1.5.1`; in-house live-region Toast (no `sonner`),
+  no `cmdk` (accessible Combobox built on Radix Dialog primitives);
+  `npm audit --omit=dev` reports 0 vulnerabilities; `package-lock.json`
+  updated for frozen installs; no unrelated UI framework added.
+- [x] U1-T4 primitives: added under `frontend/src/components/ui/` — Button
+  (primary/add/secondary/ghost/destructive + legacy default/outline aliases;
+  44 px default/36 px compact desktop; icon-only requires accessible name),
+  Field, Input, Textarea, Select, Combobox, ChipGroup (single/multi),
+  Sheet, Dialog, Menu, Popover, Tooltip, Tabs, Toast, Badge, StatusChip,
+  Swatch, ListRow/RowGroup/Card, PageHeader, PageContainer, EmptyState/
+  LoadingState/ErrorState/Skeleton, Stepper, Progress, Stat. Preserved
+  `Button`, `Card`, `Input`, `Label` paths and `ConfirmDialog` API/tests.
+- [x] U1-T5 tone map: added `frontend/src/lib/ui/tone.ts` mapping all 13
+  requirement statuses, 4 option statuses and 14 room types; Vitest parses the
+  backend `TextChoices` enums and fails on missing values.
+- [x] U1-T6 guardrails: added `frontend/scripts/check-ui-tokens.mjs` (plus
+  `.d.mts` for the Vitest self-test) failing on raw `neutral-`/`emerald-`/
+  `stone-`/`amber-`/`red-`/`green-` classes outside `components/ui/` and
+  `globals.css`, with a 40-file U8 allowlist; added `make check-ui-tokens`,
+  wired it into `make ci` and the GitHub CI `lint-typecheck-layers` job;
+  added `frontend/tests/unit/ui-tokens.test.ts` (repo + fixture self-tests)
+  and `frontend/tests/unit/ui-contrast.test.ts` parsing `globals.css`
+  (27 token pair + swatch checks, normal text ≥4.5:1, UI ≥3:1, tape fill with
+  ink).
+- [x] U1-T7 design gallery: added route-less
+  `frontend/src/features/design-gallery/components/design-gallery.tsx`
+  rendered only in `NEXT_PUBLIC_DESIGN_GALLERY=1` builds at `/?design-gallery=1`
+  via `DesignGalleryGate`; production `next.config.ts` aliases the import to
+  `features/design-gallery/disabled.ts` (verified no "Design gallery" code in
+  the production `.dist`); `Dockerfile` build arg defaults 0 and
+  `compose.e2e.yaml` sets 1; added `frontend/tests/unit/ui-gallery.test.tsx`,
+  `frontend/tests/e2e/a-design-gallery.spec.ts` (axe desktop/360 + open dialog,
+  no horizontal overflow, screenshots) and committed review screenshots in
+  `docs/ux/gallery/` with `README.md`.
+
+### U1 observed verification (local, 2026-12-19)
+- `make test-db-up` -> ready (`renovation-test-db`, PostgreSQL 17.4 on
+  `127.0.0.1:55432`).
+- Focused new unit tests (`npx vitest run` on tone/tokens/contrast/primitives/
+  overlays/gallery) -> **6 files, 64 tests passed**.
+- `make test-frontend` (also run inside `make ci`) -> **31 files, 249 tests
+  passed**, lines coverage **79%** (`12235/15486`, gate ≥70%).
+- `cd frontend && npm run build` (production defaults) -> **exit 0**; 30 route
+  shapes; `inject-nonce-placeholder` 33 HTML files / 636 tagged elements;
+  `prepare-dist` static=53/templates=33/rsc=93; no "Design gallery" chunk in
+  `.dist`.
+- `cd frontend && NEXT_PUBLIC_DESIGN_GALLERY=1 npm run build` -> **exit 0**;
+  30 route shapes; 33 HTML files / 685 tagged elements; gallery chunk present
+  only in this opt-in build.
+- `cd frontend && npm audit --omit=dev` -> **0 vulnerabilities**.
+- `make e2e` -> **exit 0**, **30 Playwright tests passed**
+  (2.7 m on the final clean-volume run), including both
+  `a-design-gallery.spec.ts` tests (gallery axe desktop/360 + open dialog,
+  screenshots saved under `frontend/test-results/design-gallery/`) and all 28
+  prior journeys/axe/visual-baseline tests; isolated stack torn down. Note:
+  an immediate rerun without clearing the persisted test Compose volumes hit
+  the pre-existing `z-phase6` login-IP throttle bucket (429 "Too many attempts"
+  on the first test); running `docker compose ... down -v` to clear the test
+  volumes and rerunning passed 30/30. No test or throttle setting was changed.
+- `make ci` -> **exit 0**: ruff check/format clean (382 files), eslint 0
+  errors / 1 pre-existing `SupplierBranch` warning, mypy strict 330 files no
+  issues, `tsc --noEmit` clean, layers **2 kept, 0 broken**, backend
+  **2173 passed, 2 skipped** in 275.87 s, coverage **90.78% overall** (gate
+  ≥85%) and required-paths gate passed (measured files per pattern
+  14/14/1/1/1), frontend **31 files / 249 passed / 79% lines**,
+  `check-ui-tokens: OK — scanned 133 file(s), 40 allowlisted`,
+  schema-check clean, `compose-check: docker compose config OK`,
+  `check_register: OK - 45/45 ids mapped, 427 named test occurrence(s)`,
+  check-production exit 0, migrations-check `No changes detected`, security
+  **result PASS** (`allowlist entries=16 matched=15 unused=1 errors=0`).
+- `git diff --check` clean.
+- **Unobserved / not claimed:** GitHub CI for this commit (no push), owner
+  visual review beyond the committed gallery screenshots (defaults remain
+  accepted per ADR 0055 owner decision 1; owner-requested gallery changes can
+  still be applied before U2), real-phone testing (U10), and `make security`
+  Docker image scans beyond the local `make ci` security run. No git tag was
+  created (ADR 0060; no tags during U0–U9); legacy tags untouched.
+
+### U1 decisions / notes
+- The gallery defaults (palette, Archivo, lucide icons) are the accepted plan
+  defaults under owner decision 1 / ADR 0055; no ADR deviation was needed.
+- The `check-ui-tokens` allowlist contains the 40 existing pre-U8 files; do not
+  add new files to it, and shrink it to empty in U8 as planned.
+- Existing feature files keep their old `Button`/`Card`/`Input`/`Label` imports
+  and existing tests; U2+ migrates pages gradually. `ConfirmDialog` keeps its
+  public API and native dialog tests unchanged.
+- E2E harness note: `compose.test.yaml` uses persistent named volumes
+  (`test-pgdata`); `scripts/e2e.sh` tears down containers but not volumes, so
+  `z-phase6`'s deliberate 30-failure login-IP bucket can throttle an immediate
+  rerun within 15 minutes. Clearing the e2e stack volumes before a rerun
+  restores a clean run; this is a pre-existing harness wrinkle, not a U1 code
+  regression.
+- No backend, migration, serializer, URL, settings or OpenAPI change; `make
+  schema` was not needed (`make schema-check` clean).

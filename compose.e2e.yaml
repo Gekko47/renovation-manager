@@ -4,6 +4,9 @@
 # this override pins the test entry point to localhost:3000 for Playwright.
 services:
   app:
+    build:
+      args:
+        NEXT_PUBLIC_DESIGN_GALLERY: "1"
     ports: !override ["127.0.0.1:3000:8000"]
     environment:
       PUBLIC_APP_URL: http://localhost:3000

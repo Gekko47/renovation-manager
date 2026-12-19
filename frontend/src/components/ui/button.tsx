@@ -1,45 +1,82 @@
+"use client";
+
 import { cva, type VariantProps } from "class-variance-authority";
-import type { ButtonHTMLAttributes } from "react";
+import { forwardRef, type ComponentPropsWithRef } from "react";
 
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex min-h-11 items-center justify-center rounded-md px-4 text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-900 focus-visible:ring-offset-2 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none",
+  "inline-flex items-center justify-center gap-2 rounded-field text-sm font-medium transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blueprint focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none",
   {
     variants: {
       variant: {
-        default: "bg-emerald-900 text-white hover:bg-emerald-800",
-        outline:
-          "border border-neutral-300 bg-white text-neutral-900 hover:bg-stone-50",
-        destructive: "bg-red-700 text-white hover:bg-red-600",
-        ghost: "hover:bg-neutral-100 text-neutral-900",
+        primary: "bg-blueprint text-surface hover:bg-blueprint-hover",
+        add: "rounded-full bg-tape text-ink hover:bg-tape-hover",
+        secondary: "border border-edge bg-surface text-ink hover:bg-plaster",
+        ghost: "text-ink hover:bg-blueprint-tint",
+        destructive: "bg-danger text-surface hover:opacity-90",
+        // Legacy aliases kept until U8 removes old call sites.
+        default: "bg-blueprint text-surface hover:bg-blueprint-hover",
+        outline: "border border-edge bg-surface text-ink hover:bg-plaster",
       },
       size: {
-        default: "h-11 px-4",
-        sm: "h-9 px-3 text-xs",
+        default: "h-11 min-h-11 px-4",
+        compact: "h-11 min-h-11 px-3 text-sm md:h-9 md:min-h-9",
+        sm: "h-11 min-h-11 px-3 text-sm md:h-9 md:min-h-9",
+      },
+      iconOnly: {
+        true: "px-0",
+        false: "",
       },
     },
-    defaultVariants: { variant: "default", size: "default" },
+    compoundVariants: [
+      { iconOnly: true, size: "default", class: "w-11" },
+      { iconOnly: true, size: "compact", class: "w-11 md:w-9" },
+      { iconOnly: true, size: "sm", class: "w-11 md:w-9" },
+    ],
+    defaultVariants: { variant: "primary", size: "default", iconOnly: false },
   },
 );
 
-export interface ButtonProps
-  extends
-    ButtonHTMLAttributes<HTMLButtonElement>,
-    VariantProps<typeof buttonVariants> {}
+type NativeButtonProps = ComponentPropsWithRef<"button">;
+type ButtonVariantProps = Omit<VariantProps<typeof buttonVariants>, "iconOnly">;
 
-export function Button({
-  className,
-  variant,
-  size,
-  type = "button",
-  ...props
-}: ButtonProps) {
-  return (
-    <button
-      type={type}
-      className={cn(buttonVariants({ variant, size }), className)}
-      {...props}
-    />
+type ButtonBaseProps = Omit<NativeButtonProps, "aria-label"> &
+  ButtonVariantProps & {
+    iconOnly?: boolean;
+    "aria-label"?: string;
+  };
+
+export type ButtonProps = ButtonBaseProps &
+  (
+    | { iconOnly: true; "aria-label": string }
+    | { iconOnly?: false; "aria-label"?: string }
   );
-}
+
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
+  function Button(
+    {
+      className,
+      variant,
+      size,
+      iconOnly = false,
+      type = "button",
+      "aria-label": ariaLabel,
+      ...props
+    },
+    ref,
+  ) {
+    if (process.env.NODE_ENV !== "production" && iconOnly && !ariaLabel) {
+      console.warn("Button with iconOnly requires an accessible aria-label.");
+    }
+    return (
+      <button
+        ref={ref}
+        type={type}
+        aria-label={ariaLabel}
+        className={cn(buttonVariants({ variant, size, iconOnly }), className)}
+        {...props}
+      />
+    );
+  },
+);

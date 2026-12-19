@@ -10,7 +10,11 @@ WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
+# U1-T7: the route-less design gallery is compiled only when an e2e build
+# passes NEXT_PUBLIC_DESIGN_GALLERY=1; production defaults to 0.
+ARG NEXT_PUBLIC_DESIGN_GALLERY=0
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV NEXT_PUBLIC_DESIGN_GALLERY=${NEXT_PUBLIC_DESIGN_GALLERY}
 # next build -> generate-routes -> inject nonce placeholders -> prepare .dist
 RUN npm run build
 

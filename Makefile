@@ -1,4 +1,4 @@
-.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up coverage-backend coverage-backend-paths frontend-build e2e e2e-deps schema schema-check security security-tools security-verify check-egress-isolation build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-queue test-s24 test-phase4 test-phase5 test-phase6 test-phase7 test-phase8 backup restore-test install-pg-client-17 backup-bundle backup-verify backup-status backup-prune restore-bundle maintenance-mode apply-import-retention finalize-pending-assets export-audit ci-backup-restore-container ci preflight doctor prod-boot release-validate release-login release-build release-scan release-push release-sign release-verify release-compose release-upload release-dry-run
+.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up check-ui-tokens coverage-backend coverage-backend-paths frontend-build e2e e2e-deps schema schema-check security security-tools security-verify check-egress-isolation build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-queue test-s24 test-phase4 test-phase5 test-phase6 test-phase7 test-phase8 backup restore-test install-pg-client-17 backup-bundle backup-verify backup-status backup-prune restore-bundle maintenance-mode apply-import-retention finalize-pending-assets export-audit ci-backup-restore-container ci preflight doctor prod-boot release-validate release-login release-build release-scan release-push release-sign release-verify release-compose release-upload release-dry-run
 
 ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 # Tool resolution (ADR 0008): PATH first (CI provisions uv + Node 24 via setup
@@ -80,6 +80,10 @@ coverage-backend-paths:
 
 test-frontend:
 	cd frontend && npm run test:coverage
+
+# U1-T6 guardrail: raw Tailwind colour classes outside the semantic token layer.
+check-ui-tokens:
+	cd frontend && node scripts/check-ui-tokens.mjs
 
 test-db-up:
 	@set -eu; \
@@ -524,5 +528,5 @@ layers:
 preflight:
 	./scripts/preflight.sh
 
-ci: lint typecheck layers test-backend test-frontend schema-check compose-check check-register check-production migrations-check security
-	@echo 'ci: full local gate passed (backend/frontend coverage, register, production checks, migrations-check, security; e2e/integration run via dedicated targets)'
+ci: lint typecheck layers test-backend test-frontend check-ui-tokens schema-check compose-check check-register check-production migrations-check security
+	@echo 'ci: full local gate passed (backend/frontend coverage, token check, register, production checks, migrations-check, security; e2e/integration run via dedicated targets)'

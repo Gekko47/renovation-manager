@@ -1,11 +1,13 @@
 # Renovation Manager — UX Guide
 
-Status: U0 documentation artifact (created 2026-12-19) recording the accepted
-UX revision terms, design system, microcopy, components, local storage keys,
-accessibility rules and owner decisions in ADRs `0055`–`0060`.
-Implementation follows `docs/plans/renovation-manager-ux-implementation-plan.md`
-and the repository rules (`AGENTS.md`, `.roo/rules/`). No application code was
-changed by this guide.
+Status: U0 guide (created 2026-12-19) recording the accepted UX revision terms,
+design system, microcopy, components, local storage keys, accessibility rules
+and owner decisions in ADRs `0055`–`0060`. U1 implementation recorded
+2026-12-19: accepted defaults below are implemented in the frontend token
+layer, Archivo font assets, UI primitives, tone map, token guardrail and design
+gallery (see §2 and `docs/ux/gallery/`). Implementation follows
+`docs/plans/renovation-manager-ux-implementation-plan.md` and the repository
+rules (`AGENTS.md`, `.roo/rules/`).
 
 Sources: UX revision plan §3.1/§6/§8, implementation plan §2/§3/§5/§9, decision
 log, ADR 0025 (external portal), ADR 0040 (partially superseded by ADR 0055),
@@ -43,6 +45,24 @@ Canonical token source: `frontend/src/app/globals.css` Tailwind 4 `@theme`
 `emerald-`, `stone-`, `amber-`, `red-`, `green-`) are disallowed outside
 `components/ui/`/`globals.css` by `check-ui-tokens` (U1-T6, enforced fully in
 U8).
+
+**U1 implementation (2026-12-19):** the accepted defaults below are implemented
+and verified. `frontend/src/app/globals.css` defines the semantic `@theme`
+tokens, room swatches, status tones, radius/spacing/shadow/container/type
+scales and `color-scheme: light`; `frontend/src/app/layout.tsx` loads
+self-hosted Archivo via `next/font/local` (weight 100–900, stretch 62–125%)
+from `frontend/src/app/fonts/archivo-latin-wdth-normal.woff2` with
+`frontend/src/app/fonts/Archivo-OFL.txt`; `frontend/src/components/ui/` holds
+the U1 primitives (legacy Button/Card/Input/Label paths preserved);
+`frontend/src/lib/ui/tone.ts` maps all 13 requirement statuses, 4 alternative
+statuses and 14 room types; `make check-ui-tokens` enforces the raw-colour ban
+with a 40-file U8 allowlist and `frontend/tests/unit/ui-contrast.test.ts`
+checks every §2.1 pair (plus swatches) against WCAG. The U1 gallery review
+checkpoint is `/?design-gallery=1` in `NEXT_PUBLIC_DESIGN_GALLERY=1` builds
+(screenshots in `docs/ux/gallery/`); no production route was added and the
+production build aliases the gallery import to a stub so it is not shipped.
+Owner-requested changes to the accepted defaults remain possible before U2
+(ADR 0055 owner decision 1).
 
 ### 2.1 Colour tokens (accepted defaults, owner decision 1)
 
@@ -303,6 +323,9 @@ permissions ADR and test change, not a UX restyle.
 - `docs/ux/BASELINE.md` — current route/selector inventory and U0 code/test
   remaining items.
 - `docs/decisions/0055`–`0060` — owner decisions and policies above.
+- `docs/ux/gallery/` — U1 design gallery review screenshots and refresh steps.
+- `frontend/src/app/fonts/Archivo-OFL.txt` — third-party Archivo font licence
+  (not a repository `LICENSE`).
 - `docs/SECURITY.md` and `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md` §11.2 — the
   canonical S01–S45 register; S46–S49 are added only in the U7 implementation
   commit with lockstep checker/self-tests.

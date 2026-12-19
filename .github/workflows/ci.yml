@@ -28,6 +28,7 @@ jobs:
       - run: make lint
       - run: make typecheck
       - run: make layers
+      - run: make check-ui-tokens
       - run: make check-register
       - run: make check-production
   test-backend:
