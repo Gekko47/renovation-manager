@@ -2187,3 +2187,99 @@ These supersede the earlier Phase 5 gate results above for this tree:
   deterministic test and run #31's observed 15/15 result. No push, tag or
   history rewrite; legacy tags `phase-15` (`deda1b1`) and `v1.0.0-rc1`
   (`12e0902`) untouched; `v1.0.0-rc2` not tagged.
+
+## UX Revision Phase U0 — baseline, decisions, guardrails and reconciliation (2026-12-19)
+
+Source of truth: `docs/plans/renovation-manager-ux-implementation-plan.md`
+(Phase U0), `docs/UX_GUIDE.md`, `docs/ux/BASELINE.md`, ADRs `0055`–`0060`,
+`docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md` and ADR `0041`.
+
+### U0 task list — completed 2026-12-19
+- [x] U0-T1 visual baseline: `frontend/tests/e2e/visual-baseline.spec.ts`
+  asserts the route-shape set equals all 30 patterns in
+  `frontend/src/lib/route-table.json` and captures 30 routes × 390×844 and
+  1440×900 (60 screenshots + manifest) using deterministic fictional fixtures
+  (`Visual Baseline Project`, `Kitchen`, `Sample Tile Store`, `Wall tiles`,
+  `Metro 600`) with dynamic values masked. Uses `E2E_SPA_EMAIL` (the second
+  seeded user) because `auth.spec.ts` enables MFA on `E2E_EMAIL` before this
+  spec runs alphabetically. CI e2e job uploads the `visual-baseline` artifact
+  from `frontend/test-results/visual-baseline/`. Small approved reference
+  subset committed under `docs/ux/baseline/` (4 routes × 2 viewports:
+  login, projects, rooms, capture) with `README.md` refresh instructions.
+- [x] U0-T2 metrics: measured the four headline tasks on a fresh local
+  isolated Docker e2e stack with a temporary Playwright harness (4 tasks ×
+  2 viewports × 3 runs = 24 measurements; harness removed before commit) and
+  recorded method/date/results in `docs/ux/METRICS.md`. Reused fixtures:
+  seeded owner project, room Kitchen, requirement Wall tiles, unassigned
+  Loose tile, store Sample Tile Store with prior visit, alternative Metro 600
+  with offer/price. Medians:
+  - log product at visited store: **9 taps** — 3.65 s @390×844, 1.22 s @1440×900
+  - create project + first room: **6 taps** — 0.35 s @390×844, 0.38 s @1440×900
+  - find where tile is sold: **4 taps** — 1.31 s @390×844, 2.74 s @1440×900
+  - assign room to item: **6 taps** — 1.15 s @390×844, 1.00 s @1440×900
+  (Tap definition and end states in `docs/ux/METRICS.md`; local timings are
+  a relative baseline, not real-phone/WAN claims.)
+- [x] U0-T3 decisions/guides: ADRs `0055`–`0060`, `docs/UX_GUIDE.md`,
+  `docs/plans/` (implementation plan, revision plan, decision log,
+  consolidation plan and moved `renovation_app_implementation_plan_v2.md`),
+  `docs/ux/BASELINE.md` and `docs/ux/METRICS.md` present; U0 status updated in
+  `docs/ux/BASELINE.md` §4–§5.
+- [x] U0-T4 selector inventory: recorded in `docs/ux/BASELINE.md` §2; U2+
+  selector updates remain for their phases.
+- [x] U0 gate, documentation updates and local commit (Conventional Commit,
+  branch `consolidation`; **no git tag** per ADR 0060; legacy `phase-15`
+  `deda1b1` and `v1.0.0-rc1` `12e0902` untouched; no push/history rewrite).
+
+### U0 observed verification (local, 2026-12-19)
+- `make test-db-up` -> ready (`renovation-test-db` / `renovation_test` on
+  `127.0.0.1:55432`).
+- Focused baseline on isolated fresh stack (`docker compose -p
+  rm-u0-baseline -f compose.yaml -f compose.build.yaml -f compose.test.yaml
+  -f compose.e2e.yaml ...`, seeded `spa@example.com` user):
+  `cd frontend && VISUAL_BASELINE_UPDATE_REFERENCE=1 E2E_SPA_EMAIL=spa@example.com
+  E2E_SPA_PASSWORD=spa-password-12345 PLAYWRIGHT_BASE_URL=http://localhost:3000
+  npx playwright test tests/e2e/visual-baseline.spec.ts --reporter=line` ->
+  **1 passed (17.7 s)** on the final tree; 61 files under
+  `frontend/test-results/visual-baseline/` (30 + 30 screenshots +
+  `manifest.json`), 8 reference PNGs under `docs/ux/baseline/`; stack/volumes
+  removed (`down -v`). An earlier focused run on the same spec before the
+  `E2E_SPA_EMAIL` switch passed in 20.0 s; full `make e2e` below exercised the
+  final spec.
+- Temporary U0-T2 measurement harness: **1 passed (40.3 s)**, 24 measurements;
+  raw values consumed into `docs/ux/METRICS.md`; `tmp-u0-metrics.spec.ts`
+  and `frontend/metrics-results.json` deleted.
+- `make test-frontend` -> **exit 0**: 25 test files, **185 passed**, lines
+  coverage **76.88%** (gate ≥70%), 14.95 s.
+- `make ci` -> **exit 0**: ruff check/format clean (382 files), eslint 0
+  errors (1 pre-existing `SupplierBranch` warning in `suppliers/hooks.ts`),
+  mypy strict 330 files no issues, `tsc --noEmit` clean, layers **2 kept,
+  0 broken**, backend **2173 passed, 2 skipped** in 276.22 s, coverage
+  **90.78% overall** (gate ≥85%) / **98% required paths** (gate ≥95%),
+  frontend **25 files / 185 passed / 76.88% lines**, schema-check clean,
+  `compose-check: docker compose config OK`, `check_register: OK - 45/45 ids
+  mapped, 427 named test occurrence(s)`, check-production exit 0 (13
+  pre-existing `check --deploy` warnings, 0 errors), migrations-check `No
+  changes detected`, security **result PASS** (`allowlist entries=16
+  matched=15 unused=1 errors=0`; local-mode missing scanner tools are skipped
+  by the script where applicable, installed scanners ran).
+- Full `make e2e` -> **exit 0**: **28 Playwright tests passed (2.9 m)**,
+  including `visual-baseline.spec.ts` (23rd test) and both axe sweeps;
+  containers and `renovation-manager_private` network removed.
+- No backend/schema/migration/OpenAPI/runtime config changed; `make schema`
+  not needed (schema-check clean, generated types unchanged).
+- Unobserved / not claimed: GitHub CI for this commit (no push), real-phone
+  timings/network conditions, rerun of `make prod-boot`/release gates (not
+  applicable to U0). No tag created at U0 per ADR 0060.
+
+### U0 decisions / notes
+- Measurement notes: current capture flow is not store-first (no visit
+  prefill/binding) and costs 9 taps vs the U5 target of ≤6; assign-room has no
+  visible success confirmation and the item-detail Room select did not
+  preselect the stored room when options loaded asynchronously (observed in
+  baseline; to address in U6 per plan); these are recorded in
+  `docs/ux/METRICS.md` as baseline findings, not changed in U0.
+- `/change-password/` baseline is the signed-in non-forced state; forced
+  password-change remains covered by `a-change-password.spec.ts`.
+- Reference subset is intentionally 4 routes × 2 viewports (login, projects,
+  rooms, capture); the full 60-image run is retained per CI run as the
+  `visual-baseline` artifact. No app source change was required for U0.
