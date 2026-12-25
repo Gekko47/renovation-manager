@@ -16,7 +16,7 @@ dependencies = [
   "gunicorn>=23.0",
   "argon2-cffi>=25.1",
   "Pillow>=11.3",
-  "django-otp>=1.5,<1.6",
+  "django-otp>=1.5,<1.9",
   # Phase 6A/6B (ADR 0048): Django serves the exported frontend static assets.
   "whitenoise>=6.11,<7",
 ]
