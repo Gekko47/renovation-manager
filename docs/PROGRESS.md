@@ -2537,3 +2537,18 @@ root redirect), and the U0 selector inventory in `docs/ux/BASELINE.md`.
 ## CI run #41 security fix (2026-12-25)
 Five unfixed advisories allowlisted until 2027-01-15 (ADR 0062). Owner
 sign-off is pending.
+
+## CI run #42 e2e diagnostics (2026-12-25)
+`e2e` failed on a docs-only commit. A local run reproduced an intermittent
+failure: invalidation reused an in-flight first list load. Fixed by cancelling
+project queries before invalidating (products, requirements, decisions hooks),
+with a unit test. The CI log itself was not readable (needs repo auth), so it is
+not confirmed that run #42 failed for this reason. Added the Playwright `github`
+reporter in CI and a `curl` timeout in `scripts/e2e.sh`.
+
+Observed locally: lint/typecheck/layers/ui-token/register/production/schema/
+migrations/compose checks and security PASS; frontend 298 passed; backend all
+pass (2169 in one container run without `node`, its 2 node tests rerun with it),
+coverage 90.80% overall / 98% required paths; e2e 32/32 on a clean database.
+Host-published ports timed out on this machine, so backend and e2e ran in
+containers sharing the database/app network rather than through `make`.

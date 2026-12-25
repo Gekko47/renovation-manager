@@ -100,7 +100,10 @@ function useInvalidate(projectId: string) {
   return () => {
     // Broad project invalidation: option writes also change requirement
     // option_counts and comparison payloads (requirements hooks precedent).
-    void queryClient.invalidateQueries({ queryKey: ["projects", projectId] });
+    // Cancel first: invalidation alone reuses an in-flight *first* load, which
+    // can predate the write and leave the list stale.
+    const filter = { queryKey: ["projects", projectId] };
+    void queryClient.cancelQueries(filter).then(() => queryClient.invalidateQueries(filter));
   };
 }
 
