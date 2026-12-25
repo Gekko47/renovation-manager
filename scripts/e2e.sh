@@ -52,7 +52,7 @@ compose run --rm --no-deps app python manage.py migrate --noinput
 compose up -d
 echo "e2e: waiting for single-origin app..."
 i=0
-until curl -fsS http://localhost:3000/healthz >/dev/null 2>&1; do
+until curl -fsS --max-time 5 http://localhost:3000/healthz >/dev/null 2>&1; do
   i=$((i+1))
   if [ "$i" -gt 60 ]; then echo "e2e: app did not become healthy" >&2; compose logs --tail=50 app; exit 1; fi
   sleep 5

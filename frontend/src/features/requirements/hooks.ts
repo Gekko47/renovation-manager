@@ -102,7 +102,10 @@ export function useRequirementHistory(projectId: string, reqId: string, enabled 
 function useInvalidate(projectId: string) {
   const queryClient = useQueryClient();
   return () => {
-    void queryClient.invalidateQueries({ queryKey: ["projects", projectId] });
+    // Cancel first: invalidation alone reuses an in-flight *first* load, which
+    // can predate the write and leave the list stale.
+    const filter = { queryKey: ["projects", projectId] };
+    void queryClient.cancelQueries(filter).then(() => queryClient.invalidateQueries(filter));
   };
 }
 

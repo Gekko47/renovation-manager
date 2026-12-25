@@ -806,3 +806,42 @@ describe("comparison rendering", () => {
     expect(screen.queryByText("Foreign currency")).toBeNull();
   });
 });
+
+describe("create alternative while the list is still loading", () => {
+  it("shows the new alternative instead of the stale first response", async () => {
+    mockApi(["project.view", "catalog.write", "prices.view"]);
+    const fallback = getMock.getMockImplementation()!;
+    let releaseFirst: (() => void) | undefined;
+    let listCalls = 0;
+    getMock.mockImplementation((path: string, init?: unknown) => {
+      if (path !== "/api/v1/projects/{project_id}/options/")
+        return fallback(path, init);
+      listCalls += 1;
+      if (listCalls > 1)
+        return Promise.resolve(ok({ count: 1, results: [baseOption] }));
+      return new Promise((resolve) => {
+        releaseFirst = () => resolve(ok({ count: 0, results: [] }));
+      });
+    });
+    postMock.mockResolvedValue(ok(baseOption));
+
+    render(
+      <RequirementOptionsSection projectId="project-1" reqId="req-1" />,
+      { wrapper },
+    );
+    fireEvent.change(await screen.findByLabelText("Alternative name"), {
+      target: { value: "Oak Worktop" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create alternative" }),
+    );
+    await waitFor(() => expect(postMock).toHaveBeenCalled());
+    // Let the mutation's onSuccess run before the first list response lands.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    releaseFirst!();
+
+    expect(
+      await screen.findByRole("link", { name: "Oak Worktop" }),
+    ).toBeTruthy();
+  });
+});

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: a newly added alternative (also requirement or decision changes) could be missing from the list if it was saved while the list was still loading (the intermittent CI `e2e` failure).
+- CI e2e: Playwright failures are reported as GitHub annotations, and the e2e health-wait `curl` has a 5 s timeout.
 - CI run #41: added expiring allowlist exceptions for five unfixed Pillow, krb5 and SQLite advisories (ADR 0062).
 
 ### Added — UX Revision Phase U2 app shell, navigation, breadcrumbs and default landing (ADR 0061, 2026-12-19)
