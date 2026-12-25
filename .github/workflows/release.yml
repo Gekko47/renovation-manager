@@ -44,7 +44,7 @@ jobs:
     steps:
       # ADR 0013: SHA-256 repository; checkout v6 initialises the right object format.
       - uses: actions/checkout@v6
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v4
         with: { node-version: "24.24.0" }
