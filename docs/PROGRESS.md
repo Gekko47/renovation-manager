@@ -2533,3 +2533,7 @@ root redirect), and the U0 selector inventory in `docs/ux/BASELINE.md`.
 - **Unobserved / not claimed:** GitHub CI for this commit (no push), real
   phone review (U10), and U3+ work. No git tag was created; legacy
   `phase-15` (`deda1b1`) and `v1.0.0-rc1` (`12e0902`) remain untouched.
+
+## CI run #41 security fix (2026-12-25)
+Five unfixed advisories allowlisted until 2027-01-15 (ADR 0062). Owner
+sign-off is pending.
