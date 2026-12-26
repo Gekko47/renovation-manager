@@ -17,7 +17,7 @@ from config.env import (
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
-APP_VERSION = env_str("APP_VERSION", "v1.0.0-rc2")
+APP_VERSION = env_str("APP_VERSION", "v1.0.0-rc3")
 APP_ENV = env_str("APP_ENV", "development")
 # Production services declare their role so S23 can require the media marker
 # only for services that mount the media volume. Default backend (fail closed).

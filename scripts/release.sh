@@ -32,7 +32,7 @@ case "$RELEASE_MODE" in
     ;;
 esac
 
-VERSION="${RELEASE_VERSION:-${GITHUB_REF_NAME:-v1.0.0-rc2}}"
+VERSION="${RELEASE_VERSION:-${GITHUB_REF_NAME:-v1.0.0-rc3}}"
 REGISTRY="${RELEASE_REGISTRY:-ghcr.io/gekko47}"
 REGISTRY_HOST="${REGISTRY%%/*}"
 PLATFORM="${RELEASE_PLATFORM:-linux/amd64}"
@@ -276,7 +276,7 @@ EOF
     fi
     echo "release: WARNING: could not attach SBOM attestation for $image (local mode only)"
   fi
-  if ! "$cosign_bin" attest --yes --type slsaprovenance --predicate "$predicate" "${image}@${digest}" >/dev/null; then
+  if ! "$cosign_bin" attest --yes --type slsaprovenance1 --predicate "$predicate" "${image}@${digest}" >/dev/null; then
     if [ "$RELEASE_MODE" = "release" ]; then
       echo "release: ERROR: could not attach provenance attestation for $image@$digest" >&2
       return 1
@@ -455,7 +455,10 @@ upload_assets() {
     echo "release: ERROR: gh CLI is required to upload release assets" >&2
     exit 1
   fi
-  "$gh_bin" release create "$VERSION" \
+  # A version with a suffix (-rc3) is a pre-release, never "Latest".
+  prerelease=false
+  case "$VERSION" in *-*) prerelease=true ;; esac
+  "$gh_bin" release create "$VERSION" --prerelease="$prerelease" \
     --title "Renovation Manager $VERSION" \
     --notes "Release $VERSION (images signed by digest; compose.yaml + .env.example + README.md attached)." \
     "$ARTIFACT_DIR/compose.yaml" "$ARTIFACT_DIR/.env.example" "$ARTIFACT_DIR/README.md"
