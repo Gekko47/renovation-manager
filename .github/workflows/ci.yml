@@ -20,7 +20,7 @@ jobs:
     steps:
       # ADR 0013: SHA-256 repository; checkout v6 initialises the right object format.
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v7
         with: { node-version: "24.24.0" }
@@ -46,7 +46,7 @@ jobs:
       DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v7
         with: { node-version: "24.24.0" }
@@ -67,7 +67,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v7
         with: { node-version: "24.24.0" }
@@ -85,7 +85,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v7
         with: { node-version: "24.24.0" }
@@ -111,7 +111,7 @@ jobs:
       DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v7
         with: { node-version: "24.24.0" }
@@ -125,7 +125,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v7
         with: { node-version: "24.24.0" }
@@ -151,7 +151,7 @@ jobs:
       CI: "true"
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v7
         with: { node-version: "24.24.0" }
@@ -197,7 +197,7 @@ jobs:
       SECURITY_VERIFY_RELEASE_VERIFY: "0"
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v7
         with: { node-version: "24.24.0" }
@@ -229,7 +229,7 @@ jobs:
       SCAN_BACKEND: eicar_stub
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v7
         with: { node-version: "24.24.0" }
@@ -275,7 +275,7 @@ jobs:
       REQUIRE_CLAMAV: "1"
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v7
         with: { node-version: "24.24.0" }
@@ -305,7 +305,7 @@ jobs:
       S24_REAL_POSTGRES_RESTORE: "1"
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v7
         with: { node-version: "24.24.0" }
@@ -337,7 +337,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
         with: { version: "0.13.15" }
       - uses: actions/setup-node@v7
         with: { node-version: "24.24.0" }
