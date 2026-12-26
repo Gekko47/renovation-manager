@@ -68,9 +68,11 @@ class RoomFilterSet(_ArchivedFilterSet):
 
 
 class RequirementFilterSet(_ArchivedFilterSet):
+    unassigned = django_filters.BooleanFilter(field_name="room", lookup_expr="isnull")
+
     class Meta:
         model = Requirement
-        fields = ["archived", "room", "category", "status", "priority"]
+        fields = ["archived", "room", "unassigned", "category", "status", "priority"]
 
 
 class CategoryViewSet(ProjectScopedViewSet):

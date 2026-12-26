@@ -6,8 +6,11 @@ from typing import Any
 from django.db.models import Case, F, Q, QuerySet, Value, When
 
 from apps.core.money import convert, line_total
+from apps.media import selectors as media_selectors
 from apps.products.models import Offer, OfferPrice, ProductOption
+from apps.requirements import selectors as req_selectors
 from apps.requirements import workflow as req_workflow
+from apps.requirements.models import Requirement
 
 _STATUS_RANK = {"approved": 0, "shortlisted": 1, "candidate": 2, "rejected": 3}
 
@@ -197,8 +200,16 @@ def comparison(
         "preferred_offer__branch",
     )
     options = list(qs)
-    preferred_ids = [o.preferred_offer_id for o in options if o.preferred_offer_id is not None]
-    prices = current_prices_for_offers(preferred_ids)
+    offers = list(
+        visible_to(member, Offer)
+        .filter(option__in=[o.id for o in options], archived_at__isnull=True)
+        .order_by("supplier__name", "branch__name", "created_at")
+    )
+    prices = current_prices_for_offers(
+        list(
+            {o.preferred_offer_id for o in options if o.preferred_offer_id} | {o.id for o in offers}
+        )
+    )
     show_prices = not member.is_external or "prices.view" in _capabilities(member)
     foreign_count = 0
     entries: list[dict[str, Any]] = []
@@ -252,7 +263,135 @@ def comparison(
         "price_basis": project.price_basis,
         "foreign_currency_prices": foreign_count,
         "options": entries,
+        "where_to_buy": _where_to_buy(options, offers, prices, project, show_prices),
     }
+
+
+def _where_to_buy(
+    options: list[Any],
+    offers: list[Any],
+    prices: dict[Any, OfferPrice],
+    project: Any,
+    show_prices: bool,
+) -> list[dict[str, Any]]:
+    """The same offers, grouped by the store that sells them."""
+    by_id = {option.id: option for option in options}
+    stores: dict[tuple[Any, Any], dict[str, Any]] = {}
+    for offer in offers:
+        option = by_id[offer.option_id]
+        price = prices.get(offer.id)
+        same_currency = price is not None and str(price.currency) == str(project.currency)
+        store = stores.setdefault(
+            (offer.supplier_id, offer.branch_id),
+            {
+                "supplier": _supplier_summary(offer.supplier),
+                "branch": _branch_summary(offer.branch),
+                "offers": [],
+            },
+        )
+        store["offers"].append(
+            {
+                "offer_id": offer.id,
+                "option_id": option.id,
+                "option_name": option.name,
+                "option_status": option.status,
+                "is_preferred": option.preferred_offer_id == offer.id,
+                "availability": offer.availability,
+                "lead_time_days": offer.lead_time_days,
+                "converted_unit_price": (
+                    converted_unit_price(price, project) if show_prices and same_currency else None
+                ),
+                "captured_on": price.captured_on if show_prices and price is not None else None,
+                "unpriced": show_prices and not same_currency,
+            }
+        )
+    return list(stores.values())
+
+
+_GROUP_ORDER = ("needs_decision", "other", "to_buy", "on_the_way", "done")
+
+
+def room_items_queryset(member: Any, room_id: Any | None) -> QuerySet[Any]:
+    """Live items of one room (``None``: items without a room), next action first."""
+    rank = Case(
+        *[
+            When(status__in=statuses, then=Value(_GROUP_ORDER.index(group)))
+            for group, statuses in req_workflow.STATUS_GROUPS.items()
+        ],
+        default=Value(_GROUP_ORDER.index("other")),
+    )
+    qs: QuerySet[Any] = req_selectors.visible_to(member, Requirement).filter(
+        archived_at__isnull=True
+    )
+    qs = qs.filter(room__isnull=True) if room_id is None else qs.filter(room_id=room_id)
+    return qs.exclude(status="cancelled").annotate(_rank=rank).order_by("_rank", "name", "id")
+
+
+def room_items(member: Any, project: Any, requirements: list[Any]) -> list[dict[str, Any]]:
+    """One row per item with the chosen products, their price and a picture."""
+    chosen: dict[Any, list[Any]] = {}
+    options = list(
+        visible_to(member, ProductOption)
+        .filter(
+            requirement__in=[r.id for r in requirements],
+            status="approved",
+            is_draft=False,
+            archived_at__isnull=True,
+        )
+        .select_related("preferred_offer__supplier")
+        .order_by("created_at")
+    )
+    for option in options:
+        chosen.setdefault(option.requirement_id, []).append(option)
+    show_prices = "prices.view" in _capabilities(member)
+    prices = (
+        current_prices_for_offers([o.preferred_offer_id for o in options if o.preferred_offer_id])
+        if show_prices
+        else {}
+    )
+    covers = media_selectors.cover_asset_ids(
+        member,
+        {
+            "requirement": [r.id for r in requirements],
+            "product_option": [o.id for o in options],
+        },
+    )
+
+    def product(option: Any) -> dict[str, Any]:
+        offer = option.preferred_offer
+        if offer is not None and offer.archived_at is not None:
+            offer = None
+        price = prices.get(offer.id) if offer else None
+        same_currency = price is not None and str(price.currency) == str(project.currency)
+        return {
+            "id": option.id,
+            "name": option.name,
+            "supplier_id": offer.supplier_id if offer else None,
+            "supplier_name": offer.supplier.name if offer else None,
+            "converted_unit_price": converted_unit_price(price, project) if same_currency else None,
+            # Never report the price status to someone who may not see prices.
+            "unpriced": show_prices and not same_currency,
+        }
+
+    rows: list[dict[str, Any]] = []
+    for requirement in requirements:
+        picked = chosen.get(requirement.id, [])
+        # The chosen product is what will be in the room, so its photo wins.
+        keys = [("product_option", o.id) for o in picked] + [("requirement", requirement.id)]
+        rows.append(
+            {
+                "requirement": requirement,
+                "group": req_workflow.status_group(str(requirement.status)),
+                "alternatives": (
+                    requirement.option_counts_candidate
+                    + requirement.option_counts_shortlisted
+                    + requirement.option_counts_approved
+                ),
+                "chosen": [product(option) for option in picked],
+                "cover_asset_id": next((covers[key] for key in keys if key in covers), None),
+            }
+        )
+    return rows
 
 
 def _capabilities(member: Any) -> list[str]:

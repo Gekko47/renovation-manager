@@ -39,6 +39,25 @@ EXTERNAL_VISIBLE = {
     "installed",
 }
 
+# What the owner has to do next, as shown on the room screen (docs/UX_GUIDE.md).
+# Research, on hold and cancelled belong to no group.
+STATUS_GROUPS: dict[str, tuple[str, ...]] = {
+    "needs_decision": ("options_available", "shortlisted", "awaiting_decision"),
+    "to_buy": ("approved", "ready_to_purchase"),
+    "on_the_way": ("ordered", "partially_delivered"),
+    "done": ("delivered", "installed"),
+}
+DECIDED_STATUSES = (
+    *STATUS_GROUPS["to_buy"],
+    *STATUS_GROUPS["on_the_way"],
+    *STATUS_GROUPS["done"],
+)
+
+
+def status_group(status: str) -> str:
+    return next((group for group, members in STATUS_GROUPS.items() if status in members), "other")
+
+
 # Static manual targets per from-status. on_hold/cancelled are dynamic
 # (restore to status_before_pause) and handled in allowed_manual_targets.
 MANUAL_TRANSITIONS: dict[str, tuple[str, ...]] = {

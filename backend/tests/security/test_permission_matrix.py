@@ -42,6 +42,7 @@ from apps.products.views import (
     OfferViewSet,
     ProductOptionViewSet,
     RequirementComparisonViewSet,
+    RoomItemViewSet,
 )
 from apps.projects import capabilities as caps_module
 from apps.projects.models import Invitation, Membership, Project, Role
@@ -128,6 +129,7 @@ EXPECTED_TEMPLATES = {
     "/api/v1/projects/{id}/options/{option_id}/offers/{id}/restore/",
     "/api/v1/projects/{id}/options/{option_id}/offers/{offer_id}/prices/",
     "/api/v1/projects/{id}/requirements/{id}/comparison/",
+    "/api/v1/projects/{id}/room-items/",
     "/api/v1/projects/{id}/visits/",
     "/api/v1/projects/{id}/visits/{id}/",
     "/api/v1/projects/{id}/visits/{id}/archive/",
@@ -247,6 +249,7 @@ ROUTE_TEMPLATES: dict[str, str] = {
     "prices_list": "/api/v1/projects/{id}/options/{option_id}/offers/{offer_id}/prices/",
     "price_create": "/api/v1/projects/{id}/options/{option_id}/offers/{offer_id}/prices/",
     "comparison": "/api/v1/projects/{id}/requirements/{id}/comparison/",
+    "room_items": "/api/v1/projects/{id}/room-items/",
     "visits_list": "/api/v1/projects/{id}/visits/",
     "visit_create": "/api/v1/projects/{id}/visits/",
     "visit_detail": "/api/v1/projects/{id}/visits/{id}/",
@@ -374,6 +377,7 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "prices_list": (OfferPriceViewSet, "list", 200),
     "price_create": (OfferPriceViewSet, "create", 201),
     "comparison": (RequirementComparisonViewSet, "retrieve", 200),
+    "room_items": (RoomItemViewSet, "list", 200),
     "visits_list": (SupplierVisitViewSet, "list", 200),
     "visit_create": (SupplierVisitViewSet, "create", 201),
     "visit_detail": (SupplierVisitViewSet, "retrieve", 200),
@@ -1778,6 +1782,20 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
         },
     ),
     (
+        "room_items",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
         "comparison",
         "GET",
         {
@@ -2772,6 +2790,8 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
             f"/api/v1/projects/{pid}/options/{scenario['option'].id}/offers/{scenario['offer'].id}/prices/",
             {"amount": "11.0000", "currency": "GBP", "captured_on": "2026-01-02"},
         )
+    if route_key == "room_items":
+        return client.get(f"/api/v1/projects/{pid}/room-items/?unassigned=true")
     if route_key == "comparison":
         return client.get(
             f"/api/v1/projects/{pid}/requirements/{scenario['requirement'].id}/comparison/"

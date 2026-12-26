@@ -3,11 +3,12 @@
 from typing import Any, cast
 
 import django_filters  # type: ignore[import-untyped]
+from django.core.exceptions import ValidationError as DjangoValidationError
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
 from rest_framework.decorators import action
-from rest_framework.exceptions import NotFound
+from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.request import Request
 from rest_framework.response import Response
 
@@ -22,10 +23,11 @@ from apps.products.serializers import (
     OptionStatusTransitionSerializer,
     PreferredOfferSerializer,
     ProductOptionSerializer,
+    RoomItemSerializer,
 )
 from apps.projects.scoping import ProjectScopedViewSet
 from apps.requirements import selectors as req_selectors
-from apps.requirements.models import Requirement
+from apps.requirements.models import Requirement, Room
 
 
 def _request_id(request: Request) -> str:
@@ -382,3 +384,40 @@ class RequirementComparisonViewSet(ProjectScopedViewSet):
         include_rejected = _truthy(request.query_params.get("include_rejected"))
         data = selectors.comparison(self.member, self.project, requirement, include_rejected)
         return Response(ComparisonSerializer(data).data)
+
+
+class RoomItemViewSet(ProjectScopedViewSet):
+    """Everything planned in one room, as shown on the room screen."""
+
+    serializer_class = RoomItemSerializer
+    capability_map = {"list": "project.view"}
+    http_method_names = ["get", "head", "options"]
+    filter_backends = []
+
+    def get_queryset(self) -> Any:
+        if getattr(self, "swagger_fake_view", False):
+            return Requirement.objects.none()
+        params = self.request.query_params
+        room_id = params.get("room")
+        if bool(room_id) == _truthy(params.get("unassigned")):
+            raise ValidationError({"room": ["Give either room or unassigned=true."]})
+        if not room_id:
+            return selectors.room_items_queryset(self.member, None)
+        try:
+            room = req_selectors.visible_to(self.member, Room).filter(id=room_id).first()
+        except DjangoValidationError:
+            room = None
+        if room is None:
+            raise NotFound("Room not found.")
+        return selectors.room_items_queryset(self.member, room.id)
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter("room", OpenApiTypes.UUID, description="Items in this room."),
+            OpenApiParameter("unassigned", OpenApiTypes.BOOL, description="Items without a room."),
+        ]
+    )
+    def list(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        page = self.paginate_queryset(self.get_queryset()) or []
+        rows = selectors.room_items(self.member, self.project, page)
+        return self.get_paginated_response(self.get_serializer(rows, many=True).data)
