@@ -324,7 +324,8 @@ def room_items_queryset(member: Any, room_id: Any | None) -> QuerySet[Any]:
         archived_at__isnull=True
     )
     qs = qs.filter(room__isnull=True) if room_id is None else qs.filter(room_id=room_id)
-    return qs.exclude(status="cancelled").annotate(_rank=rank).order_by("_rank", "name", "id")
+    qs = qs.exclude(status="cancelled").annotate(_rank=rank)
+    return qs.order_by("_rank", "name", "id")
 
 
 def room_items(member: Any, project: Any, requirements: list[Any]) -> list[dict[str, Any]]:
