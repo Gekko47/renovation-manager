@@ -381,6 +381,67 @@ def test_s22_compose_no_published_ports_and_hardened() -> None:
     assert "compose.build.yaml" in source
 
 
+# Optional settings the README example leaves out because the app's own default
+# is the same. A new variable in compose.yaml must be added here or to the README.
+README_OMITTED_ENV = {
+    "APP_PORT",
+    "APP_VERSION",
+    "BACKUP_DIR",
+    "BACKUP_EXTRA_PATH",
+    "BACKUP_INCLUDE_MEDIA",
+    "BACKUP_INCLUDE_SECRET_KEY",
+    "BACKUP_KEEP_DAILY",
+    "BACKUP_KEEP_MONTHLY",
+    "BACKUP_KEEP_WEEKLY",
+    "BACKUP_MIN_FREE_GB",
+    "BACKUP_RETENTION_ENABLED",
+    "BACKUP_SCHEDULE",
+    "BOOTSTRAP_ADMIN_CREDENTIALS_FILE",
+    "BOOTSTRAP_ADMIN_DISPLAY_NAME",
+    "BOOTSTRAP_ADMIN_EMAIL",
+    "BOOTSTRAP_ADMIN_PASSWORD_FILE",
+    "BOOTSTRAP_PREMIGRATE_BACKUP",
+    "CLAMAV_HOST",
+    "CLAMAV_PORT",
+    "CSRF_TRUSTED_ORIGINS",
+    "DJANGO_ALLOWED_HOSTS",
+    "DJANGO_SECRET_KEY",
+    "DJANGO_SECRET_KEY_FILE",
+    "ENABLE_HSTS",
+    "FEATURE_URL_IMPORT",
+    "FRONTEND_DIST_DIR",
+    "GUNICORN_THREADS",
+    "GUNICORN_WORKERS",
+    "IMPORT_JOB_RETENTION_DAYS",
+    "SCAN_BACKEND",
+    "TRUSTED_ORIGINS",
+    "UPLOAD_DECODE_CONCURRENCY",
+    "URL_IMPORT_MAX_BYTES",
+    "URL_IMPORT_TIMEOUT_SECONDS",
+}
+
+
+def test_s22_readme_compose_example_matches_release_file() -> None:
+    """The README example is compose.yaml minus the importer and optional env."""
+    blocks = re.findall(r"^```yaml\n(.*?)^```$", (ROOT / "README.md").read_text(), re.M | re.S)
+    assert len(blocks) == 1
+    example = yaml.load(blocks[0], Loader=_ComposeLoader)  # noqa: S506
+    release = _load("compose.yaml")
+
+    # A project name here would hide existing volumes after switching files.
+    assert set(example) == {"services", "volumes", "networks"}
+    assert set(example["services"]) == {"app", "db"}
+    assert example["services"]["db"] == release["services"]["db"]
+    app, release_app = example["services"]["app"], release["services"]["app"]
+    env, release_env = app.pop("environment"), release_app.pop("environment")
+    assert app == release_app
+    assert env == {key: release_env.get(key) for key in env}
+    assert set(release_env) - set(env) == README_OMITTED_ENV
+    assert example["volumes"] == release["volumes"]
+    release["networks"].pop("egress")
+    assert example["networks"] == release["networks"]
+
+
 def test_s22_compose_url_import_env_defaults_and_dev_override() -> None:
     compose = _load("compose.yaml")
     services = compose["services"]

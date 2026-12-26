@@ -1,9 +1,9 @@
 # Renovation Manager
 
-A self-hosted web app for running a home renovation project end to end: rooms and
-requirements, suppliers, product options and prices, decisions, purchase orders and deliveries,
-budgets, private photos/documents, and immutable schedule exports — with controlled access for
-external builders and viewers.
+A self-hosted web app for running a home renovation from start to finish. Pick a room and
+see everything planned in it. It also covers suppliers, product options and prices,
+decisions, purchase orders and deliveries, budgets, private photos and schedule exports.
+Builders and viewers see only what you share.
 
 ## Why
 
@@ -32,10 +32,13 @@ decimal arithmetic, and people outside the household see only what the owner exp
 
 ## Features
 
-### Projects, rooms and requirements
-- Projects with rooms, categories and requirements; archive and restore instead of deletion.
-- Requirement lifecycle history, filters/search/ordering, pagination and a read-only project
-  dashboard.
+### Rooms and items
+- Pick a room and see everything planned in it on one screen: status, chosen product, store
+  and unit price. Filter by what needs a decision, what to buy, what is on the way and what
+  is done.
+- Items without a room have their own list, where each can be given one.
+- An item page shows its alternatives, where to buy them and the visits where they were seen.
+- Rooms and items are archived and restored, never deleted, and every status change is kept.
 
 ### Roles and access control
 - Four project roles: `owner`, `editor`, `builder`, `viewer`. `builder` and `viewer` are
@@ -133,13 +136,127 @@ decimal arithmetic, and people outside the household see only what the owner exp
 
 ## Quick Start
 
-You need Docker Engine with the Compose v2 plugin on an amd64 machine. Download
-`compose.yaml` and `.env.example` from the
-[latest release](https://github.com/Gekko47/renovation-manager/releases) into an
-empty folder (the first release with this setup is `v1.0.0-rc2`), then:
+You need Docker Engine with the Compose v2 plugin on an amd64 machine.
+
+> **The image is not published yet.** The first release that includes it is
+> `v1.0.0-rc2`. Until it is on the
+> [releases page](https://github.com/Gekko47/renovation-manager/releases),
+> [build it from source](#build-from-source).
+
+**1. Save this as `compose.yaml` in an empty folder.** You do not need to edit it.
+
+```yaml
+services:
+  app:
+    image: ${APP_IMAGE:-ghcr.io/gekko47/renovation-app}:${APP_VERSION:-v1.0.0-rc2}
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    # The only published port. By default only this computer can reach it.
+    ports: ["${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000"]
+    environment:
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:?set PUBLIC_APP_URL}
+      DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-app}
+      APP_BIND: ${APP_BIND:-127.0.0.1}
+      ALLOW_INSECURE_HTTP: ${ALLOW_INSECURE_HTTP:-false}
+      ALLOW_DIRECT_EXPOSURE: ${ALLOW_DIRECT_EXPOSURE:-false}
+      TRUSTED_PROXY_CIDRS: ${APP_TRUSTED_PROXY_CIDRS:-}
+      # Fixed values. Leave these as they are.
+      APP_ENV: ${APP_ENV:-production}
+      APP_SERVICE_ROLE: app
+      DJANGO_SETTINGS_MODULE: config.settings.production
+      RUN_BOOTSTRAP: ${RUN_BOOTSTRAP:-true}
+      DATA_DIR: /data
+      MEDIA_ROOT: /data/media
+      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
+    volumes:
+      - ${DATA_LOCATION:-app-data}:/data
+    networks: [private, edge]
+    dns: ["127.0.0.1"] # no outside DNS lookups
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')\" && python manage.py worker_heartbeat --queue default --max-age 900"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    stop_grace_period: 60s
+    # Runs without root, extra privileges or a writable system disk.
+    user: "10001:10001"
+    init: true
+    read_only: true
+    tmpfs: ["/tmp", "/dev/shm"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 1g
+    cpus: "1.0"
+
+  db:
+    image: postgres:17.4-alpine@sha256:7062a2109c4b51f3c792c7ea01e83ed12ef9a980886e3b3d380a7d2e5f6ce3f5
+    restart: unless-stopped
+    command: ["postgres", "-c", "max_connections=100", "-c", "shared_buffers=128MB"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-app}
+    volumes:
+      - ${DB_DATA_LOCATION:-db-data}:/var/lib/postgresql/data
+    networks: [private]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-app} -d $${POSTGRES_DB:-app}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    user: "70:70"
+    read_only: true
+    tmpfs: ["/tmp", "/var/run/postgresql"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 256
+    mem_limit: 512m
+    cpus: "1.0"
+
+volumes:
+  app-data:
+  db-data:
+
+networks:
+  # Only app and db, with no way out.
+  private:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${PRIVATE_NETWORK_SUBNET:-172.30.0.0/24}
+  # Needed for the published port to work.
+  edge:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+    ipam:
+      config:
+        - subnet: ${EDGE_NETWORK_SUBNET:-172.28.0.0/24}
+```
+
+**2. Save your settings as `.env` in the same folder.** To try it on this computer:
 
 ```bash
-mv .env.example .env && chmod 600 .env   # set PUBLIC_APP_URL and POSTGRES_PASSWORD
+PUBLIC_APP_URL=http://localhost:8080
+ALLOW_INSECURE_HTTP=true
+# Letters and digits only, for example from: openssl rand -hex 24
+POSTGRES_PASSWORD=
+```
+
+For everyday use, choose how people will reach the app:
+
+| | Settings in `.env` |
+|---|---|
+| **HTTPS through your reverse proxy** (recommended) | `PUBLIC_APP_URL=https://app.example.com`, without `ALLOW_INSECURE_HTTP`. Point the proxy at `127.0.0.1:8080`. For Traefik, start from [this example](deploy/examples/compose.traefik.example.yaml). |
+| **Home network without HTTPS** | `PUBLIC_APP_URL=http://<this computer's address>:8080`, `ALLOW_INSECURE_HTTP=true`, `APP_BIND=0.0.0.0` and `ALLOW_DIRECT_EXPOSURE=true`. Passwords and photos travel unencrypted, and phones block the barcode scanner. |
+
+**3. Start it and read the first password.**
+
+```bash
+chmod 600 .env
 docker compose up -d --wait
 docker compose exec app cat /data/secrets/bootstrap/admin-credentials.txt
 ```
@@ -147,11 +264,24 @@ docker compose exec app cat /data/secrets/bootstrap/admin-credentials.txt
 Open your `PUBLIC_APP_URL` and sign in with the printed email and one-time
 password. You then choose your own password, and the file is deleted.
 
-- **With HTTPS (recommended):** point your reverse proxy at `127.0.0.1:8080`.
-  Traefik users can start from
-  [`compose.traefik.example.yaml`](deploy/examples/compose.traefik.example.yaml).
-- **Without HTTPS:** `.env` has ready-made lines for trying it on one computer
-  and for a home network. The phone barcode scanner needs HTTPS.
+The example leaves out settings that already have a sensible default. To change
+one, such as the backup schedule, use the full [`compose.yaml`](compose.yaml)
+with [`.env.example`](.env.example) instead. It is the same stack with every
+setting available, plus the optional importer. Replace the file in the same
+folder: Docker names the data volumes after the folder, so from another folder the
+app would start empty.
+
+### Build from source
+
+This needs `git` and internet access during the build:
+
+```bash
+git clone https://github.com/Gekko47/renovation-manager.git
+cd renovation-manager
+cp .env.example .env && chmod 600 .env   # fill in the settings from step 2
+docker compose -f compose.yaml -f compose.build.yaml up -d --build --wait
+docker compose exec app cat /data/secrets/bootstrap/admin-credentials.txt
+```
 
 ### Your data
 
@@ -303,7 +433,7 @@ make restore-test             # scratch-database restore verification
 
 ## Docker Compose Stack
 
-[`compose.yaml`](compose.yaml) is the whole install. Exactly **one** host port is
+[`compose.yaml`](compose.yaml) is the full version of the [Quick Start](#quick-start) example. Exactly **one** host port is
 published, on `app`, and only on this machine by default. The database and the
 optional importer are reachable only inside Docker. Every container runs as a
 non-root user with a read-only file system and no extra privileges.
@@ -337,18 +467,6 @@ Redis, Celery beat and the separate Node `frontend`/`worker` services are not pa
   Configure the proxy body limit (`>= UPLOAD_MAX_BYTES`) and timeouts above gunicorn's
   120 s. Keep `ENABLE_HSTS=false` until HTTPS is verified, then set it to `true` and
   restart.
-- **First start bootstrap:** the `app` preflight generates `/data/secrets/secret_key`
-  (0600) when no key is supplied, creates the `/data` layout and media marker,
-  applies migrations (with a verified pre-migration backup when the DB already
-  has schema), creates one unique bootstrap admin when zero users exist, writes
-  one-time credentials to `/data/secrets/bootstrap/admin-credentials.txt`
-  (0700/0600, never logged), runs the production checks and starts both runner
-  children. Read the credentials once with
-  `docker compose exec app cat /data/secrets/bootstrap/admin-credentials.txt`
-  and complete the forced first-login password change (which consumes the file).
-  The manual `manage.py init_media_marker`/`migrate`/`create_user` entrypoint
-  override remains a documented fallback. Never use `seed_demo` in production.
-
 - **Optional URL import (egress isolation):** leave `FEATURE_URL_IMPORT=false` and the
   `imports` profile stopped unless you have reviewed egress isolation. Apply the host
   `DOCKER-USER` rules in [`docs/NETWORKING.md`](docs/NETWORKING.md), test DNS forwarding
@@ -483,9 +601,9 @@ for releases and `make prod-boot`); production placeholders are in
 |---|---|---|
 | `APP_ENV` | `production` | Selects environment behaviour; production enables the fail-closed startup gate |
 | `DJANGO_SETTINGS_MODULE` | `config.settings.production` | Django settings module |
-| `DJANGO_SECRET_KEY` | `<50+ random characters>` | Required production secret; placeholders rejected at startup |
+| `DJANGO_SECRET_KEY` | `<50+ random characters>` | Signing key. Created on first start when empty; see [Signing key](#signing-key). Placeholders are rejected at startup |
 | `DJANGO_ALLOWED_HOSTS` | empty | Follows `PUBLIC_APP_URL` (plus `app` and `localhost`) when empty; if set, list explicit hosts. `*` fails startup |
-| `PUBLIC_APP_URL` | `https://app.example.com` | Public app/static-frontend origin; must be `https://` in production |
+| `PUBLIC_APP_URL` | `https://app.example.com` | The address people open. Must be `https://` unless `ALLOW_INSECURE_HTTP=true` |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `app` / `<strong password>` / `app` | Database credentials for the `db` service; Compose builds `DATABASE_URL`. PostgreSQL also holds the Procrastinate queue and `renovation_cache` table (no Redis) |
 | `DATABASE_URL` | `postgres://app:change-me@db:5432/app` | Full database URL for non-Compose/local runs (PostgreSQL only) |
 | `IMPORTER_SECRET_KEY` / `IMPORTER_SECRET_KEY_FILE` | empty by default | Separate importer secret (env or 0600 `_FILE`); required with a strong non-placeholder value when the optional `imports` profile runs; never reused as the main key (S40) |
@@ -525,6 +643,25 @@ for releases and `make prod-boot`); production placeholders are in
 Production processes run `manage.py check --tag production` before starting and refuse to run
 with debug on, a weak or placeholder secret, wildcard/empty allowed hosts, a non-HTTPS public
 URL, insecure cookies, a missing/unwritable media marker, a stub/empty/unknown `SCAN_BACKEND`, or `SCAN_BACKEND=clamav` without an explicit non-default `CLAMAV_HOST`, or a non-loopback `APP_BIND` without `ALLOW_DIRECT_EXPOSURE=true` (`core.E013`). Default production `SCAN_BACKEND=none` logs one startup line and still enforces image-only validation and sandboxed decode.
+
+### First account
+
+On the first start with no users, the app creates one administrator and writes a
+one-time password to `/data/secrets/bootstrap/admin-credentials.txt`. The file is
+readable only by the app, never logged, and removed once you choose your own
+password. Until then every other page is blocked. To choose the details yourself,
+set `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_DISPLAY_NAME` or
+`BOOTSTRAP_ADMIN_PASSWORD_FILE` before the first start, using the full `compose.yaml`.
+
+### Signing key
+
+The app uses `DJANGO_SECRET_KEY` if set, then `DJANGO_SECRET_KEY_FILE` (mode `0600`).
+With neither, it creates `/data/secrets/secret_key` on the first start. Nightly
+backups include the created key, so keep them private. A key you supply yourself is
+not included and must be backed up separately. Changing the key signs everyone out
+and cancels open invitation and password-reset links.
+
+The optional importer has its own `IMPORTER_SECRET_KEY` and never uses this one.
 
 ## Documentation
 
@@ -593,96 +730,3 @@ scanner setup and allowlist process.
 
 No `LICENSE` file is included in this repository, so no open-source license is granted by
 default. Contact the maintainer before redistributing or reusing the code.
-
-## Consolidation Phase 3 — release deployment, bootstrap admin and secrets
-
-The consolidated release is `v1.0.0-rc2`. `compose.yaml` is the image-only release
-file (build contexts are in `compose.build.yaml`), with exactly one published
-web port on `app` at `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000`. `db` and
-`importer` publish nothing. Phase 5 GO (ADR 0046) removed Redis and Celery beat
-(the queue/cache are PostgreSQL-only); Phase 6 GO (ADR 0048/0049) removed the
-Node `frontend` service/image and proxy so `app` serves the exported SPA and API
-on one origin from the single Node-free runtime image. Phase 7 GO/GO (ADR 0050)
-merged the `default` Procrastinate worker into the `app` fail-together runner
-(Gunicorn web + worker children, `init: true`, 60 s stop grace with a 55 s
-runner internal grace); the optional `importer` remains the only separate worker
-service and uses its own `IMPORTER_SECRET_KEY[_FILE]` (never the main key; `app`
-never receives the importer key).
-
-### Bootstrap admin (unique per deployment — no literal secrets)
-
-On the first production start with zero users, `app` `RUN_BOOTSTRAP=true`
-generates the Django secret key (if no `DJANGO_SECRET_KEY`/`DJANGO_SECRET_KEY_FILE`
-is supplied), creates `/data` layout + media marker, applies migrations and
-creates one unique admin:
-
-- `BOOTSTRAP_ADMIN_EMAIL` (optional; default unique `owner-<random>@bootstrap.invalid`)
-- `BOOTSTRAP_ADMIN_DISPLAY_NAME` (optional; default `Owner`)
-- `BOOTSTRAP_ADMIN_PASSWORD_FILE` (optional operator-provided 0600 secret file)
-- `BOOTSTRAP_ADMIN_CREDENTIALS_FILE` (default `/data/secrets/bootstrap/admin-credentials.txt`)
-
-Without an operator password file, the one-time credentials are written
-atomically to that local-only file (directory 0700, file 0600, never logged,
-never overwritten, gitignored). Read them once while the file exists:
-
-```bash
-docker compose exec app cat /data/secrets/bootstrap/admin-credentials.txt
-```
-
-The first sign-in is forced to `/change-password`; every other API route returns
-403 `password_change_required` until the password change succeeds, which clears
-the flag and removes the credentials file. Literal default passwords are never
-stored in this README or the repository (that would violate the no-secrets rule);
-credentials are always generated per deployment or supplied by the operator.
-
-### Secret key resolution and backup semantics
-
-`DJANGO_SECRET_KEY` wins; otherwise `DJANGO_SECRET_KEY_FILE` (0600, validated,
-missing/empty/unreadable/insecure fails closed); otherwise the app preflight
-generates `/data/secrets/secret_key` (dir 0700, file 0600) before production
-checks run. Losing the key breaks HMAC email correlation/throttle keys, CSRF and
-signing; Phase 4 in-container backup bundles include the generated
-`/data/secrets/secret_key` as a mode-0600 manifest entry when
-`BACKUP_INCLUDE_SECRET_KEY=true` (the only approved secret in backups, ADR 0041
-decision 2 / ADR 0045), while an operator-supplied environment/secret-store key
-must be backed up separately. Host `scripts/backup.sh` stays non-destructive and
-excludes the key. `IMPORTER_SECRET_KEY` (or
-`IMPORTER_SECRET_KEY_FILE`) is a separate key required when the profile-gated
-`importer` service runs; production check `core.E002` rejects a missing, short
-or placeholder importer key and the main `DJANGO_SECRET_KEY` is never used as a
-fallback.
-
-`RUN_BOOTSTRAP=true` applies only to `app` (once before the combined runner
-starts both children); `importer` never bootstraps, waits on app health, and
-still runs its production checks.
-Rotating `DJANGO_SECRET_KEY` invalidates existing sessions and pending
-password-reset/invitation links (derived from `SECRET_KEY` + row nonce); re-issue
-them after rotation.
-
-## Consolidation Phase 8 — egress isolation, security verification and release candidate `v1.0.0-rc2`
-
-- **Final security register:** the canonical `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md`
-  §11.2 and `docs/SECURITY.md` mirror are the full **S01–S45** set; `make check-register`
-  enforces that every id has a named test (S37/S38/S42 are present because the Phase 5/6
-  spikes recorded GO; Phase 8 added S41). See [`docs/SECURITY.md`](docs/SECURITY.md).
-- **Egress isolation (optional URL import):** the `egress` network has a pinned subnet
-  (`${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}`), is non-external and publishes no ports; only
-  the profile-gated `importer` joins it. Apply the host `DOCKER-USER` drop rules in
-  [`docs/NETWORKING.md`](docs/NETWORKING.md) for RFC1918/CGNAT/link-local/metadata/IPv6
-  ULA/link-local destinations, test DNS forwarding, then run the operator-only
-  `scripts/check-egress-isolation.sh --confirm` (`--dry-run` prints the plan and
-  `NOT VERIFIED`). NAS/OS hosts may restrict `iptables`; the app-level SSRF checks remain
-  primary and `FEATURE_URL_IMPORT=false` stays the default.
-- **Consolidated security verification:** `make security-verify` runs the cross-cutting
-  security suites, register, Compose posture and conditional runtime/SBOM/signature checks;
-  CI runs it in the `security-verify` job (downloading the `security` job reports artifact
-  and building the app image). `make test-phase8` runs the Phase 8 targeted suites.
-  Unobserved host/CI items are listed in [`docs/BLOCKERS.md`](docs/BLOCKERS.md) and
-  [`docs/HANDOVER.md`](docs/HANDOVER.md); never claim an unobserved result.
-- **Release candidate `v1.0.0-rc2`:** this tree is the release-candidate state. The tag is
-  not created by the agent: after review and observed gates the operator/orchestrator
-  creates a new tag `v1.0.0-rc2` on the verified commit and pushes it. Legacy tags
-  `phase-15` (`deda1b1`) and `v1.0.0-rc1` (`12e0902`) remain untouched and are excluded by
-  name in `.github/workflows/release.yml`; `make release-validate`/`make release-dry-run`
-  are available before tagging and the release workflow scans, signs by digest and verifies
-  before upload.
