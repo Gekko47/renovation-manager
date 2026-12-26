@@ -5126,8 +5126,9 @@ components:
           maxLength: 150
         sort_order:
           type: integer
-          maximum: 2147483647
-          minimum: -2147483648
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
         archived_at:
           type: string
           format: date-time
@@ -6247,8 +6248,9 @@ components:
           $ref: '#/components/schemas/AvailabilityEnum'
         lead_time_days:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 0
+          format: int64
           nullable: true
         internal_notes:
           type: string
@@ -7022,8 +7024,9 @@ components:
           maxLength: 150
         sort_order:
           type: integer
-          maximum: 2147483647
-          minimum: -2147483648
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
         archived_at:
           type: string
           format: date-time
@@ -7225,8 +7228,9 @@ components:
           $ref: '#/components/schemas/AvailabilityEnum'
         lead_time_days:
           type: integer
-          maximum: 2147483647
+          maximum: 9223372036854775807
           minimum: 0
+          format: int64
           nullable: true
         internal_notes:
           type: string
@@ -7616,8 +7620,9 @@ components:
           type: string
         sort_order:
           type: integer
-          maximum: 2147483647
-          minimum: -2147483648
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
         archived_at:
           type: string
           format: date-time
@@ -8499,8 +8504,9 @@ components:
           type: string
         sort_order:
           type: integer
-          maximum: 2147483647
-          minimum: -2147483648
+          maximum: 9223372036854775807
+          minimum: -9223372036854775808
+          format: int64
         archived_at:
           type: string
           format: date-time

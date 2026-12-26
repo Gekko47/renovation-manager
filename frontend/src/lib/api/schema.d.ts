@@ -1814,6 +1814,7 @@ export interface components {
             /** Format: uuid */
             readonly project: string;
             name: string;
+            /** Format: int64 */
             sort_order?: number;
             /** Format: date-time */
             readonly archived_at: string | null;
@@ -2245,6 +2246,7 @@ export interface components {
             branch?: string | null;
             supplier_sku?: string;
             availability?: components["schemas"]["AvailabilityEnum"];
+            /** Format: int64 */
             lead_time_days?: number | null;
             internal_notes?: string;
             readonly supplier_summary: components["schemas"]["SupplierSummary"] | null;
@@ -2702,6 +2704,7 @@ export interface components {
             /** Format: uuid */
             readonly project?: string;
             name?: string;
+            /** Format: int64 */
             sort_order?: number;
             /** Format: date-time */
             readonly archived_at?: string | null;
@@ -2789,6 +2792,7 @@ export interface components {
             branch?: string | null;
             supplier_sku?: string;
             availability?: components["schemas"]["AvailabilityEnum"];
+            /** Format: int64 */
             lead_time_days?: number | null;
             internal_notes?: string;
             readonly supplier_summary?: components["schemas"]["SupplierSummary"] | null;
@@ -2951,6 +2955,7 @@ export interface components {
             level?: string;
             description?: string;
             internal_notes?: string;
+            /** Format: int64 */
             sort_order?: number;
             /** Format: date-time */
             readonly archived_at?: string | null;
@@ -3306,6 +3311,7 @@ export interface components {
             level?: string;
             description?: string;
             internal_notes?: string;
+            /** Format: int64 */
             sort_order?: number;
             /** Format: date-time */
             readonly archived_at: string | null;
