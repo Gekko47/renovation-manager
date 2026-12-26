@@ -1,149 +1,56 @@
 # Renovation Manager
 
-A self-hosted web app for running a home renovation from start to finish. Pick a room and
-see everything planned in it. It also covers suppliers, product options and prices,
-decisions, purchase orders and deliveries, budgets, private photos and schedule exports.
-Builders and viewers see only what you share.
+Plan a home renovation room by room, on your own server. Pick a room and see everything
+planned in it: what still needs a decision, what to buy and where, and what has arrived.
+Your data stays with you. The app sends nothing to third parties.
 
-## Why
+**Contents:** [What it does](#what-it-does) ·
+[Install](#install) ·
+[First steps](#first-steps) ·
+[Look after your data](#look-after-your-data) ·
+[Configuration](#configuration) ·
+[Troubleshooting](#troubleshooting) ·
+[Development](#development) ·
+[Documentation](#documentation)
 
-Home renovations spread decisions, quotes, supplier visits, receipts and photos across email
-threads, spreadsheets and messaging apps. Renovation Manager keeps all of it in one
-project-scoped place where every price and decision is traceable, money is handled with exact
-decimal arithmetic, and people outside the household see only what the owner explicitly shares.
+## What it does
 
-**Badges:** Python 3.13 · Django 5.2 · Next.js 16 · PostgreSQL 17 · Docker Compose
-(static technology badges; the project embeds no telemetry, coverage or hosted-service badges)
+- **Rooms:** every item in a room on one screen, with its status, chosen product, store and
+  unit price. Filter by what needs a decision, what to buy, what is on the way and what is done.
+- **Products and prices:** compare alternatives side by side, keep the price history, and see
+  which store sells what.
+- **Stores and visits:** log a visit on your phone, with product photos and barcodes.
+- **Decisions:** propose and approve a product. Each item has one approved choice at a time.
+- **Orders and deliveries:** order what was approved and tick off what arrives.
+- **Budget:** planned, approved, ordered and actual costs. Prices in another currency are
+  shown but left out of the totals.
+- **Schedules:** issue a numbered, unchangeable list for your builder and download it as CSV.
+- **Sharing:** invite others by link and choose what they see.
 
-## Table of Contents
+| Role | Can |
+|---|---|
+| Owner | Do everything, including members, settings and the audit log |
+| Editor | Edit rooms, items, products, visits and orders. Approving is optional |
+| Builder | See what is shared and comment. Prices, budget and orders are optional |
+| Viewer | See what is shared. Prices, budget and orders are optional |
 
-- [Features](#features)
-- [Non-Goals](#non-goals)
-- [Quick Start](#quick-start)
-- [Development Setup](#development-setup)
-- [Docker Compose Stack](#docker-compose-stack)
-- [Usage Examples](#usage-examples)
-- [Architecture](#architecture)
-- [Configuration](#configuration)
-- [Documentation](#documentation)
-- [Development and Contributing](#development-and-contributing)
-- [Security](#security)
-- [Licensing](#licensing)
+It does not place orders with stores, take payments or convert currencies. There is no open
+sign-up and no native phone app; it runs in the phone's browser. Photos can be JPEG, PNG or
+WebP, not HEIC or PDF.
 
-## Features
+## Install
 
-### Rooms and items
-- Pick a room and see everything planned in it on one screen: status, chosen product, store
-  and unit price. Filter by what needs a decision, what to buy, what is on the way and what
-  is done.
-- Items without a room have their own list, where each can be given one.
-- An item page shows its alternatives, where to buy them and the visits where they were seen.
-- Rooms and items are archived and restored, never deleted, and every status change is kept.
+You need an amd64 machine with [Docker Engine](https://docs.docker.com/engine/install/) and
+the Compose plugin. The two containers may use up to 1.5 GB of memory together.
 
-### Roles and access control
-- Four project roles: `owner`, `editor`, `builder`, `viewer`. `builder` and `viewer` are
-  external members; `owner` and `editor` are internal.
-- Invitations use expiring, single-use, hashed tokens. Revoking a membership or letting it
-  expire denies the very next request.
-- Every endpoint is authenticated, project-scoped and capability-checked. Error policy:
-  anonymous gets `401`; no active membership, wrong project or hidden object gets `404`;
-  visible object without the required capability gets `403`.
-- External members never receive internal-only fields such as `internal_notes`, and price
-  fields are hidden unless their role includes `prices.view`.
-- Append-only business audit log and separate security event log; both keep ids/enums/amounts,
-  never note text, tokens or passwords.
+Ready-made images start with release `v1.0.0-rc2`. If it is not on the
+[releases page](https://github.com/Gekko47/renovation-manager/releases) yet,
+[build from source](#build-from-source) instead.
 
-### Accounts and sessions
-- No open registration: the operator creates accounts with `manage.py create_user`.
-- Argon2id password hashing, cache-backed throttling, optional TOTP MFA with recovery codes,
-  session idle/absolute expiry, "sign out everywhere" revocation, and password reset either
-  through SMTP or the operator `manage.py set_password` fallback.
+### 1. Create `compose.yaml`
 
-### Suppliers, branches and visits
-- Supplier directory with branches and visit records linked to requirements and options,
-  follow-up actions and internal notes.
-
-### Products, offers and prices
-- Product options with variants, specifications, dimensions and GTIN/barcode checks.
-- Multiple offers per option with append-only dated price history, preferred offer,
-  side-by-side comparison, shortlist/reject/restore and draft mobile capture (camera and
-  barcode entry).
-
-### Decisions and comments
-- Propose, approve, decline, revoke and supersede decisions with row-locked concurrency so
-  only one active approval wins per requirement.
-- Unified requirement timeline plus internal-only and shared comment threads.
-
-### Purchasing and deliveries
-- Purchase orders built from approved decisions, with frozen product snapshots and required
-  `Idempotency-Key` on create and place.
-- Deliveries and one-shot receipts; over-receipt is rejected and order/requirement states are
-  recomputed.
-
-### Budgets
-- Server-side budget summary separating planned, estimated, approved, committed and actual
-  figures, with allocations at project, category and room scope plus contingency.
-- `Decimal` arithmetic only; API money values are decimal strings; totals are computed by the
-  backend, never the browser. Foreign-currency prices are shown but excluded from totals and
-  counted separately (no FX conversion).
-
-### Media pipeline
-- Private image-only uploads (JPEG, PNG, WebP; PDF/SVG/HEIC/HTML/archives rejected) with
-  magic-byte type detection (not extension trust), declared/detected MIME checks, animated and
-  JPEG-trailing-data rejection, quarantine, optional external ClamAV or explicit recorded
-  `SCAN_BACKEND=none` (EICAR stub in development/tests), and sandboxed decode/re-encode that
-  strips EXIF/GPS, enforces memory/CPU/wall/pixel limits, creates thumbnails, serves with safe
-  headers and purges bytes on schedule. Receipts, quotations, technical sheets and business
-  cards can no longer be attached as PDFs; legacy PDFs remain read-only attachments.
-
-### Schedule revisions and exports
-- Immutable, numbered schedule revisions with a `snapshot_sha256` checksum protected by a
-  database trigger; corrections are new revisions.
-- CSV downloads generated from the snapshot only (formula-safe); live budget, requirements
-  and comparison CSV reports are also available. Existing legacy PDF revision assets remain
-  downloadable as attachments through the narrow read-only route; new revisions generate CSV only.
-- External members see only revisions explicitly shared with them (and priced revisions only
-  with `prices.view`).
-
-### Optional product URL import (off by default)
-- `FEATURE_URL_IMPORT=false` by default. When enabled, a suggestion-only import that never
-  overwrites saved fields automatically and runs in a separate `importer` queue/profile.
-- Uses an SSRF-safe HTTP client that rejects loopback, private, link-local, metadata and
-  reserved destinations, revalidates redirects and enforces explicit size and time limits.
-
-### Operations
-- Health endpoints (`/healthz`, `/api/v1/health/live`, `/api/v1/health/ready`), structured JSON
-  logs with secret redaction, backup/restore scripts with checksum manifests and row-count
-  verification, media/storage checks and hardened production Compose files.
-
-## Non-Goals
-
-- **No FX conversion.** Foreign-currency prices are displayed and excluded from totals; there
-  is no exchange-rate service.
-- **Not a multi-tenant SaaS.** A deployment is a single self-hosted instance managed by its
-  operator; there is no hosted signup or shared cloud service.
-- **No open registration or social login.** Accounts are operator-created; access to projects
-  is by invitation.
-- **No telemetry or third-party calls.** The app sends no analytics or monitoring data to any
-  third party. The optional URL import is the sole, off-by-default, operator-enabled exception.
-- **No automated infrastructure.** Cloud provisioning, DNS, TLS/ACME, secret generation,
-  offsite backup replication, monitoring and a reverse proxy are operator responsibilities.
-- **No hard deletes of business records.** Records are archived/restored; audit rows, price
-  history and issued revision snapshots are immutable.
-- **No supplier integrations, payment processing or invoicing.** Purchase orders and deliveries
-  are tracked inside the app; ordering and payment happen outside it.
-- **No native mobile app.** The UI is a responsive web app, including the mobile capture flow.
-
-## Quick Start
-
-You need Docker Engine with the Compose v2 plugin on an amd64 machine.
-
-> **The image is not published yet.** The first release that includes it is
-> `v1.0.0-rc2`. Until it is on the
-> [releases page](https://github.com/Gekko47/renovation-manager/releases),
-> [build it from source](#build-from-source).
-
-**1. Save this as `compose.yaml` in an empty folder.** You do not need to edit it.
+Make an empty folder and save this in it as `compose.yaml`. You can use it as it is: your own
+values go in `.env` in the next step.
 
 ```yaml
 services:
@@ -237,23 +144,61 @@ networks:
         - subnet: ${EDGE_NETWORK_SUBNET:-172.28.0.0/24}
 ```
 
-**2. Save your settings as `.env` in the same folder.** To try it on this computer:
+| Part | What it is |
+|---|---|
+| `app` | The website, the API and the background jobs |
+| `db` | The PostgreSQL database. It cannot be reached from outside Docker |
+| `volumes` | Where your data is kept between restarts and upgrades |
+| `${NAME:-value}` | Uses `NAME` from `.env`, or `value` if it is not there |
+
+### 2. Create `.env`
+
+Save this as `.env` in the same folder. These values are for trying the app on the computer
+that runs it:
 
 ```bash
 PUBLIC_APP_URL=http://localhost:8080
 ALLOW_INSECURE_HTTP=true
-# Letters and digits only, for example from: openssl rand -hex 24
+# Letters and digits only. Create one with: openssl rand -hex 24
 POSTGRES_PASSWORD=
 ```
 
-For everyday use, choose how people will reach the app:
+Choose the password once. Changing it here later does not change it in the database.
 
-| | Settings in `.env` |
-|---|---|
-| **HTTPS through your reverse proxy** (recommended) | `PUBLIC_APP_URL=https://app.example.com`, without `ALLOW_INSECURE_HTTP`. Point the proxy at `127.0.0.1:8080`. For Traefik, start from [this example](deploy/examples/compose.traefik.example.yaml). |
-| **Home network without HTTPS** | `PUBLIC_APP_URL=http://<this computer's address>:8080`, `ALLOW_INSECURE_HTTP=true`, `APP_BIND=0.0.0.0` and `ALLOW_DIRECT_EXPOSURE=true`. Passwords and photos travel unencrypted, and phones block the barcode scanner. |
+To use the app from other devices, replace the first two lines:
 
-**3. Start it and read the first password.**
+<table>
+<tr><th>With HTTPS (recommended)</th><th>Home network without HTTPS</th></tr>
+<tr><td>
+
+```bash
+PUBLIC_APP_URL=https://app.example.com
+```
+
+</td><td>
+
+```bash
+PUBLIC_APP_URL=http://192.168.1.50:8080
+ALLOW_INSECURE_HTTP=true
+APP_BIND=0.0.0.0
+ALLOW_DIRECT_EXPOSURE=true
+```
+
+</td></tr>
+<tr><td>
+
+Point your reverse proxy at `127.0.0.1:8080`. For Traefik, start from
+[this example](deploy/examples/compose.traefik.example.yaml).
+
+</td><td>
+
+Use this computer's own address. Passwords and photos travel unencrypted, so only do this on
+a network you trust. Phones block the barcode scanner without HTTPS.
+
+</td></tr>
+</table>
+
+### 3. Start it
 
 ```bash
 chmod 600 .env
@@ -261,46 +206,53 @@ docker compose up -d --wait
 docker compose exec app cat /data/secrets/bootstrap/admin-credentials.txt
 ```
 
-Open your `PUBLIC_APP_URL` and sign in with the printed email and one-time
-password. You then choose your own password, and the file is deleted.
-
-The example leaves out settings that already have a sensible default. To change
-one, such as the backup schedule, use the full [`compose.yaml`](compose.yaml)
-with [`.env.example`](.env.example) instead. It is the same stack with every
-setting available, plus the optional importer. Replace the file in the same
-folder: Docker names the data volumes after the folder, so from another folder the
-app would start empty.
+Open your `PUBLIC_APP_URL` and sign in with the email and one-time password from the last
+command. You then choose your own password, and the file is deleted.
 
 ### Build from source
 
-This needs `git` and internet access during the build:
+This needs `git`, and internet access during the build:
 
 ```bash
 git clone https://github.com/Gekko47/renovation-manager.git
 cd renovation-manager
-cp .env.example .env && chmod 600 .env   # fill in the settings from step 2
+cp .env.example .env     # fill it in as in step 2
+chmod 600 .env
 docker compose -f compose.yaml -f compose.build.yaml up -d --build --wait
 docker compose exec app cat /data/secrets/bootstrap/admin-credentials.txt
 ```
 
-### Your data
+## First steps
 
-Everything is stored in two Docker volumes, `app-data` (photos, backups, signing
-key) and `db-data` (database). They survive restarts, upgrades and
-`docker compose down`.
+1. Create a project and tick the rooms you are renovating.
+2. Open a room and choose **Add item**, for example "Wall tiles".
+3. Open the item and add alternatives with a store and a price.
+4. Compare them, then propose and approve one. The room now shows it under **To buy**.
+5. Under **Members**, invite your partner or builder. The app gives you a link to send them,
+   and they choose their own password.
 
+## Look after your data
+
+Everything is in two Docker volumes: `app-data` (photos, backups and signing key) and
+`db-data` (database). They survive restarts, upgrades and `docker compose down`.
+
+> [!WARNING]
 > `docker compose down -v` deletes both volumes, **including the backups**.
 
-A backup is made every night. Copy the backups to another machine regularly:
+### Back up
+
+The app makes a backup every night, on the same disk as the data. Copy the backups to another
+machine regularly, and keep them private:
 
 ```bash
 docker compose exec app python manage.py backup_bundle   # back up now
 docker compose cp app:/data/backups/. ./backups-copy     # copy them out
 ```
 
-To restore, for example on a new machine, start the app once and then replace
-what it holds. `<TS>` is the timestamp in the backup file names. **This overwrites
-the current data:**
+### Restore
+
+On a new machine, install and start the app first. `<TS>` is the timestamp in the backup file
+names. **This overwrites the current data:**
 
 ```bash
 tar -C ./backups-copy -cf - . | docker compose exec -T app tar -xf - -C /data/backups
@@ -310,18 +262,24 @@ docker compose run --rm app python manage.py restore_bundle /data/backups --time
 docker compose up -d --wait
 ```
 
-Leave out the two `secret` options if you supply your own `DJANGO_SECRET_KEY`. Use
-`tar` as shown: files copied in with `docker compose cp` are not readable by the
-app. More in [Backup and recovery](docs/BACKUP_AND_RECOVERY.md).
+Leave out the two `secret` options if you set your own `DJANGO_SECRET_KEY`. Use `tar` as
+shown: the app cannot read files copied in with `docker compose cp`. More in
+[Backup and recovery](docs/BACKUP_AND_RECOVERY.md).
 
-To upgrade, set the new `APP_VERSION` in `.env`, then run
-`docker compose pull && docker compose up -d --wait`. The app backs up the
-database before it changes it.
+### Upgrade
+
+Set the new version in `.env`, for example `APP_VERSION=v1.0.0`, then:
+
+```bash
+docker compose pull
+docker compose up -d --wait
+```
+
+The app backs up the database before it changes it. Read the [changelog](CHANGELOG.md) first.
 
 ### Use folders instead of volumes
 
-Set `DATA_LOCATION` and `DB_DATA_LOCATION` in `.env` to paths on a local disk
-(not SMB or NFS) and prepare them **before the first start**:
+Prepare two folders on a local disk (not SMB or NFS) **before the first start**:
 
 ```bash
 mkdir -p ./data ./postgres
@@ -329,404 +287,139 @@ sudo chown -R 10001:10001 ./data
 sudo chown -R 70:70 ./postgres
 ```
 
-Compose creates a missing folder itself, but owned by root, and the stack then
-does not start; the `chown` commands fix that. Changing these settings later does
-not move existing data.
+Then add them to `.env`. Changing this later does not move existing data.
 
-## Development Setup
-
-### Prerequisites
-
-- Docker Engine with the Compose v2 plugin
-- Python 3.13 with [`uv`](https://docs.astral.sh/uv/getting-started/installation/)
-- Node.js 24 with `npm`
-- GNU `make` and a Bash-capable shell
-
-Run `make doctor` (or `make preflight`) to confirm the toolchain.
-
-### Run the development stack
-
-```sh
-make setup     # check tools, copy .env.dev.example to .env if absent, frozen uv sync, npm ci
-make up        # builds frontend/.dist, then Compose dev stack: http://localhost:3000/
+```bash
+DATA_LOCATION=./data
+DB_DATA_LOCATION=./postgres
 ```
-
-The development override (`compose.yaml` + `compose.build.yaml` + `compose.dev.yaml`)
-publishes loopback-only ports: `app` (Django serving the exported static frontend and API
-on one origin) `3000`, PostgreSQL `5433`, Mailpit SMTP `1025` and UI `8025`. `make up`
-runs `make frontend-build` first and mounts `frontend/.dist` read-only at
-`/app/frontend-dist`; there is no Node dev server or proxy. It runs the combined `app`
-service (fail-together runner: Gunicorn web + Procrastinate `default` worker), PostgreSQL
-database (Procrastinate queue + `renovation_cache` table) and the optional `importer`,
-plus Mailpit, with source bind mounts and the `eicar_stub` scanner. Redis, Celery beat and
-the separate Node `frontend`/`worker` services/images are removed (Phase 5/6/7 GO,
-ADR 0046/0048/0049/0050).
-
-The dev `app` startup (development settings, role `app`/`backend`, `RUN_BOOTSTRAP=true`)
-runs the shared preflight (creating the `/data` layout and media marker) and
-`manage.py migrate --noinput` before the combined runner starts Gunicorn and the
-Procrastinate `default` worker, so a fresh dev database needs no manual migrate. A
-preflight or migration failure exits non-zero before the runner/Gunicorn/worker start.
-Explicit `manage.py`/operator commands, the `importer` role and test/e2e settings are not
-auto-migrated. Wait for `make logs` to show startup/migration progress and check readiness
-(`/api/v1/health/ready`); the public health probes `/healthz` and `/api/v1/health/live`
-remain 200 liveness checks, while `/api/v1/health/ready` returns
-`503 {"status":"unavailable"}` until the database and migrations are ready (ADR 0053).
-
-In a second terminal, load the fictional demo data (refuses production; uses `example.invalid`
-addresses and obviously fictional records):
-
-```sh
-docker compose -f compose.yaml -f compose.build.yaml -f compose.dev.yaml exec app python manage.py seed_demo
-```
-
-`make logs` follows the dev-stack logs; `make down` stops it.
-
-### Run the tests
-
-Local backend tests require PostgreSQL (the consolidated target is PostgreSQL-only; ADR 0041 decision 4 supersedes the ADR 0005 SQLite fallback). Start the pinned local test database (container `renovation-test-db`, image `postgres:17.4-alpine`, loopback port `55432`, database `renovation_test`) with:
-
-```sh
-make test-db-up              # starts/reuses pinned postgres:17.4-alpine on 127.0.0.1:55432
-```
-
-The documented test URL is `postgres://postgres:postgres@127.0.0.1:55432/renovation_test` (override with `TEST_DB_PORT`/`TEST_DB_NAME`/`TEST_DB_USER`/`TEST_DB_PASSWORD`/`TEST_DATABASE_URL` or export your own `DATABASE_URL`). `make test-backend`, `make test-infra`, `make test-s24`, `make test-integration`, `make test-queue`, `make test-phase5`, `make test-phase6`, `make test-phase7`, `make test-phase8`, `make security-verify` and `make ci` default to that URL. `backend/config/settings/test.py` fails closed with the exact `make test-db-up` command/message when no PostgreSQL `DATABASE_URL` is configured; SQLite is not supported.
-
-```sh
-make down                     # free localhost:3000 before the e2e stack
-make e2e-deps                 # install Playwright Chromium (non-root)
-make e2e                      # isolated Compose test/e2e stack + Playwright + axe sweep
-make ci                       # full local gate (see below)
-```
-
-Useful targets:
-
-```sh
-make test-db-up               # start local PostgreSQL for backend tests (PostgreSQL-only)
-make frontend-build           # export frontend/.dist (Next static export + routes + nonce placeholders)
-make lint                     # ruff check/format-check + eslint
-make typecheck                # mypy strict + tsc --noEmit
-make layers                   # import-linter layering contracts
-make test-backend             # pytest + backend coverage gates
-make test-frontend            # Vitest + coverage gate
-make test-integration         # PostgreSQL lock/trigger + optional real-ClamAV integration (skips if absent; CI has a separate clamav-integration job)
-make test-queue               # Procrastinate queue/isolation/retry/heartbeat + S42 DatabaseCache/throttle concurrency tests
-make test-phase5              # targeted Phase 5 suites (queue, S42, S23/S26/S27/S45, tokens, health, Compose)
-make test-phase6              # Phase 6 SPA/CSP/S20/S37/S38 and single-origin app tests
-make test-phase7              # Phase 7 runner S39/S40/S23/S24/S34/S38/Compose/register tests
-make test-phase8              # Phase 8 S41 egress isolation/register/Compose/Phase 7 tests
-make schema                   # regenerate backend/openapi.yaml + frontend API types
-make schema-check             # fail if generated API artifacts drift
-make migrations-check         # makemigrations --check --dry-run
-make check-register           # verify final S01–S45 security register ids have named tests
-make check-production         # production-tagged checks + check --deploy
-make compose-check            # validate the Compose configuration
-make security-tools           # one-time pinned scanner provisioning (SHA-256 verified)
-make security                 # scanners, SBOMs and allowlist gate
-make security-verify          # consolidated security suites/register/posture (Phase 8)
-make check-egress-isolation ARGS='--dry-run'  # operator egress script dry-run (S41)
-make backup                   # timestamped DB dump, manifest and row counts
-make restore-test             # scratch-database restore verification
-```
-
-`make ci` runs lint, typecheck, layers, backend and frontend tests with coverage gates, schema-check, compose-check, check-register, check-production, migrations-check and security. For the consolidated target it is PostgreSQL-backed: start the local test database with `make test-db-up` first; the test settings fail closed (with the exact command/URL) if no PostgreSQL connection is configured.
-
-## Docker Compose Stack
-
-[`compose.yaml`](compose.yaml) is the full version of the [Quick Start](#quick-start) example. Exactly **one** host port is
-published, on `app`, and only on this machine by default. The database and the
-optional importer are reachable only inside Docker. Every container runs as a
-non-root user with a read-only file system and no extra privileges.
-
-> Never commit real secrets, hostnames or personal data. Keep `.env` untracked with
-> mode `600`; production startup refuses placeholder secrets.
-
-### Services
-
-| Service | Profile | Role | Network / storage |
-|---|---|---|---|
-| `app` | default | Fail-together non-root runner: Django 5.2 + gunicorn on port 8000 serving the REST API at `/api/v1/` and the exported Next.js static frontend on one origin, plus the Procrastinate `default` worker (concurrency 2) + durable heartbeat; the only published port (loopback default) | `private` (only service eligible for the operator proxy network via the Traefik example); `app-data` volume at `/data` |
-| `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`); stores business data, Procrastinate queue tables and `renovation_cache` | `private`; `db-data` volume at `/var/lib/postgresql/data` |
-| `importer` | `imports` | Optional Procrastinate worker for the URL import queue, off by default; separate `IMPORTER_SECRET_KEY`; no `/data` or media mount | `private` + non-internal `egress` (pinned subnet; host `DOCKER-USER` isolation) |
-
-Redis, Celery beat and the separate Node `frontend`/`worker` services are not part of the stack (Phase 5/6/7 GO, ADR 0046/0048/0049/0050). The app healthcheck verifies both canonical readiness and the `default` queue worker heartbeat.
-
-### Adapting the stack
-
-- **Settings:** `.env` needs `PUBLIC_APP_URL` and `POSTGRES_PASSWORD`. Everything else
-  has a default, listed in [`.env.example`](.env.example). Known placeholder keys and
-  wildcard hosts are rejected at startup.
-- **Media on its own disk:** use
-  [`deploy/examples/compose.media-bind.example.yaml`](deploy/examples/compose.media-bind.example.yaml)
-  (set `MEDIA_HOST_PATH`, create the directory and chown it to `10001:10001`).
-- **Reverse proxy and TLS:** use [`deploy/examples/compose.traefik.example.yaml`](deploy/examples/compose.traefik.example.yaml)
-  as a starting point. It clears the base published port (`!reset []`), joins only `app`
-  to the external network named by `PROXY_NETWORK`, routes to port 8000 and pins
-  `TRUSTED_PROXY_CIDRS` from `TRAEFIK_TRUSTED_PROXY_CIDRS`; router labels come from
-  `PROXY_ROUTER_NAME`, `PROXY_HOST`, `PROXY_ENTRYPOINT` and `PROXY_CERT_RESOLVER`.
-  Configure the proxy body limit (`>= UPLOAD_MAX_BYTES`) and timeouts above gunicorn's
-  120 s. Keep `ENABLE_HSTS=false` until HTTPS is verified, then set it to `true` and
-  restart.
-- **Optional URL import (egress isolation):** leave `FEATURE_URL_IMPORT=false` and the
-  `imports` profile stopped unless you have reviewed egress isolation. Apply the host
-  `DOCKER-USER` rules in [`docs/NETWORKING.md`](docs/NETWORKING.md), test DNS forwarding
-  from the egress network, and run `scripts/check-egress-isolation.sh --confirm`
-  (operator-run; `--dry-run` prints the plan). Then set `FEATURE_URL_IMPORT=true`, start
-  `docker compose --profile imports up -d importer`, and keep explicit
-  `URL_IMPORT_MAX_BYTES` / `URL_IMPORT_TIMEOUT_SECONDS` values. App-level SSRF checks
-  remain primary; NAS/OS hosts may restrict `iptables`.
-
-For the full deployment guide, operator handover checklist and hardening notes, see
-[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md), [`docs/HANDOVER.md`](docs/HANDOVER.md) and the
-[`deploy/examples/`](deploy/examples/) directory.
-
-## Usage Examples
-
-All UI pages and API calls share the single app origin (Django serves the exported static
-SPA and `/api/v1/*`; there is no Node proxy). The API base path is `/api/v1/` (JSON,
-UUID ids, decimal money as strings, no `PUT`; state changes are `POST` verb actions). The
-complete contract is [`backend/openapi.yaml`](backend/openapi.yaml) and
-[`docs/API.md`](docs/API.md). State-changing API calls need the CSRF cookie/token from
-`GET /api/v1/auth/csrf/` and the `X-CSRFToken` header.
-
-### 1. Create a project and invite a builder
-
-1. Sign in at `/login` (accounts are created by the operator; there is no signup page).
-2. On `/projects`, create a project, then open `/projects/{id}/members`.
-3. Create an invitation for the builder's email. The invitee opens `/invite/{token}`, sets a
-   password and accepts. Invitation tokens are single-use, expire and are stored hashed.
-4. The builder is an external member: they see only shared content on the builder portal, not
-   `internal_notes` or hidden price fields. Revoking the membership or letting it expire denies
-   their next request (`404`).
-
-API equivalents: `POST /api/v1/projects/`,
-`POST /api/v1/projects/{pid}/invitations/`, then the public `GET /api/v1/invitations/{token}/`
-and `POST /api/v1/invitations/{token}/accept/`. Members and invitations are managed at
-`/api/v1/projects/{pid}/members/` and `/api/v1/projects/{pid}/invitations/`.
-
-### 2. Capture a supplier, compare options and approve a decision
-
-1. Open `/projects/{id}/suppliers` to add suppliers and branches, and log visits under
-   `/projects/{id}/visits`.
-2. On `/projects/{id}/requirements/{reqId}`, add product options with offers and dated prices
-   (or capture one on a phone at `/projects/{id}/capture`).
-3. Open `/projects/{id}/requirements/{reqId}/compare` for the side-by-side comparison
-   (`GET /api/v1/projects/{pid}/requirements/{id}/comparison/`). Prices are shown in the
-   project currency with tax basis label; foreign-currency prices are listed but excluded from
-   totals.
-4. Propose and approve a decision on the requirement. Approval is transactional with row
-   locks, so only one active approval wins per requirement; the project budget updates from
-   server-side calculations.
-
-### 3. Place a purchase order, receive a delivery and issue a schedule revision
-
-1. Create a purchase order from approved decisions at `/projects/{id}/orders`
-   (`POST /api/v1/projects/{pid}/purchase-orders/`) with a required `Idempotency-Key` header.
-   Repeating the same key and body replays the response; a different body returns `409
-   idempotency_conflict`.
-2. Add lines while the order is a draft, then `POST …/purchase-orders/{id}/place/` with an
-   `Idempotency-Key`. Schedule deliveries (`POST …/deliveries/`) and receive them with
-   `POST …/deliveries/{id}/receive/`; over-receipt returns `409 over_received`.
-3. Issue a schedule revision with `POST /api/v1/projects/{pid}/schedule-revisions/` and an
-   `Idempotency-Key`. The revision freezes a snapshot and checksum; download it from
-   `/projects/{id}/schedules/{revId}` and download the CSV from `GET …/schedule-revisions/{id}/csv/`.
-   CSV is rendered from the snapshot only and cells are formula-safe; legacy PDF assets remain
-   readable as attachments through the read-only legacy route only.
-
-### 4. Optional: fetch product suggestions from a URL (when enabled)
-
-With `FEATURE_URL_IMPORT=true` and `importer` running, `POST
-/api/v1/projects/{pid}/imports/` with `{"url": "https://shop.example.com/item/123"}` returns
-`202` with a pending job. Poll `GET /api/v1/projects/{pid}/imports/{id}/`: the result contains
-untrusted suggestion strings (name, brand, SKU, GTIN, display-only price) that the user may
-copy into the option form field by field. Nothing is saved automatically.
-
-## Architecture
-
-```mermaid
-flowchart LR
-  B["Browser"] -->|HTTPS| RP["Operator reverse proxy / TLS or direct loopback edge"]
-  RP --> APP["app: fail-together runner (non-root)<br/>Django + gunicorn on :8000 + Procrastinate default worker<br/>API /api/v1/* + static SPA via WhiteNoise"]
-  APP --> DB[("db: PostgreSQL 17<br/>business data + Procrastinate queue + DatabaseCache")]
-  APP --> M["media storage: local-disk bind mount /data/media"]
-  APP -. optional SCAN_BACKEND=clamav .-> EXT["external ClamAV daemon (optional; not bundled)"]
-  WI["importer: Procrastinate queue imports (profile imports)<br/>egress network; separate secret; no media"] --> DB
-```
-
-- **Frontend:** Next.js 16 (App Router) statically exported (`output: "export"`,
-  `trailingSlash: true`), TypeScript strict, Tailwind CSS v4 and a minimal shadcn/ui setup,
-  TanStack Query for server data, react-hook-form + zod for forms. Features live in
-  `frontend/src/features/`; generated API types are in `frontend/src/lib/api/schema.d.ts`.
-  The build emits `frontend/.dist/` (static assets, nonce-placeholder HTML templates, RSC
-  payloads and `routes.json`), which the single app image copies to `/app/frontend-dist`.
-- **Single-origin serving:** there is no Next.js proxy, route handler or Node runtime.
-  `apps/core/spa.py` serves known route shapes from `routes.json`, maps RSC payloads, returns
-  404 for unknown paths, never falls back to the SPA for `/api`, `/healthz` or `/media`, and
-  substitutes a fresh per-response CSP nonce into the placeholder on every HTML response.
-  WhiteNoise serves `/_next/static/*` immutable. Django validates authentication, CSRF,
-  permissions and input at the edge; forwarded headers are trusted only from
-  `TRUSTED_PROXY_CIDRS` (empty by default = trust none).
-- **Backend:** Django 5.2 + Django REST Framework, apps in `backend/apps/` layered 0–11 and
-  enforced by import-linter (`make layers`): `core` (0), `accounts` (1), `audit` (2),
-  `projects` (3), `media` (4), `requirements`/`suppliers`/`imports` (5), `products` (6),
-  `decisions`/`comments`/`visits` (7), `purchasing` (8), `budgets` (9), `exports` (10),
-  `dashboard` (11). Inside each app: `models.py` holds data and constraints, `services.py`
-  holds all writes in `transaction.atomic()` with audit calls in the same transaction,
-  `selectors.py` holds reads (including `visible_to(member)`), and views only call services
-  and selectors.
-- **Async:** Procrastinate 3.12 workers on PostgreSQL handle media scanning/purge, CSV
-  generation (legacy PDF read-only), email/invitations, cleanup, backups and optional URL
-  import; periodic schedules are Procrastinate `@app.periodic` registrations (Redis/Celery/
-  beat removed, Phase 5 GO ADR 0046). Tasks take ids (email/invitation tokens are re-derived
-  in the worker, never queued in plaintext), reload and re-check state, and are safe to
-  re-run. Cache/throttles use `AtomicDatabaseCache` on PostgreSQL (S42).
-- **Data integrity:** PostgreSQL triggers make the audit log append-only and freeze issued
-  schedule revision snapshots; partial unique indexes and row locks protect approvals, order
-  placement and receipts; `Idempotency-Key` protects order creation/placement and revision
-  issuing.
-
-More detail, including request-flow and extension patterns, is in
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md).
 
 ## Configuration
 
-All configuration is environment variables. Development placeholders are in
-[`.env.dev.example`](.env.dev.example) (`make setup` copies it to `.env`);
-[`.env.example`](.env.example) is the minimal release template (placeholders only, copied by hand
-for releases and `make prod-boot`); production placeholders are in
-[`deploy/examples/env.production.example`](deploy/examples/env.production.example). Never commit
-`.env`, real secrets, real hostnames or real personal data.
+These settings go in `.env`. Run `docker compose up -d` after a change.
 
-| Variable | Example (fictional) | Purpose |
+| Setting | Default | What it does |
 |---|---|---|
-| `APP_ENV` | `production` | Selects environment behaviour; production enables the fail-closed startup gate |
-| `DJANGO_SETTINGS_MODULE` | `config.settings.production` | Django settings module |
-| `DJANGO_SECRET_KEY` | `<50+ random characters>` | Signing key. Created on first start when empty; see [Signing key](#signing-key). Placeholders are rejected at startup |
-| `DJANGO_ALLOWED_HOSTS` | empty | Follows `PUBLIC_APP_URL` (plus `app` and `localhost`) when empty; if set, list explicit hosts. `*` fails startup |
-| `PUBLIC_APP_URL` | `https://app.example.com` | The address people open. Must be `https://` unless `ALLOW_INSECURE_HTTP=true` |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `app` / `<strong password>` / `app` | Database credentials for the `db` service; Compose builds `DATABASE_URL`. PostgreSQL also holds the Procrastinate queue and `renovation_cache` table (no Redis) |
-| `DATABASE_URL` | `postgres://app:change-me@db:5432/app` | Full database URL for non-Compose/local runs (PostgreSQL only) |
-| `IMPORTER_SECRET_KEY` / `IMPORTER_SECRET_KEY_FILE` | empty by default | Separate importer secret (env or 0600 `_FILE`); required with a strong non-placeholder value when the optional `imports` profile runs; never reused as the main key (S40) |
-| `DB_STATEMENT_TIMEOUT_MS` / `EMAIL_TIMEOUT` | `60000` / `20` | App worker/importer PostgreSQL statement timeout (ms; 0 disables) and email send timeout (seconds) |
-| `WORKER_HEARTBEAT_INTERVAL_SECONDS` / `WORKER_HEARTBEAT_MAX_AGE_SECONDS` | `30` / `900` | Durable worker heartbeat update interval and healthcheck freshness limit (Phase 5) |
-| `MEDIA_ROOT` | `/data/media` | Private media directory (mounted volume) |
-| `MEDIA_MIN_FREE_MB` | `1024` | Minimum free media space checked at startup and by `storage_check` |
-| `UPLOAD_MAX_BYTES` / `UPLOAD_MAX_PIXELS` | `26214400` / `50000000` | Per-file size and image pixel limits |
-| `ALLOWED_UPLOAD_TYPES` | `image/jpeg,image/png,image/webp` | Narrow-only image type allowlist (magic-byte verified) |
-| `UPLOAD_DECODE_MEMORY_MB` / `UPLOAD_DECODE_CPU_SECONDS` / `UPLOAD_DECODE_WALL_TIMEOUT_SECONDS` / `UPLOAD_DECODE_CONCURRENCY` | `768` / `20` / `30` / `2` | Sandboxed decode/re-encode resource limits and concurrency cap |
-| `PROJECT_UPLOAD_QUOTA_BYTES` | `5368709120` | Per-project upload quota |
-| `ASSET_PURGE_DELAY_DAYS` | `30` | Retention delay before deleted asset bytes are purged |
-| `SCAN_BACKEND` | `none` | Explicit production default is `none` (mandatory validation/sandbox decode still run); optional external `clamav`; `eicar_stub` is development/test/e2e only |
-| `CLAMAV_HOST` / `CLAMAV_PORT` | `<external clamd host>` / `3310` | Required explicit non-default host when `SCAN_BACKEND=clamav`; no bundled ClamAV service is shipped |
-| `EMAIL_HOST` / `EMAIL_PORT` / `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` / `EMAIL_USE_TLS` / `DEFAULT_FROM_EMAIL` | `smtp.example.com` / `587` / `mailer@example.com` / `<password>` / `true` / `noreply@example.com` | Optional SMTP for password-reset email; disabled when unset |
-| `DEFAULT_CURRENCY` / `DEFAULT_TIME_ZONE` / `DEFAULT_LOCALE` | `GBP` / `Europe/London` / `en-GB` | Project defaults |
-| `SESSION_IDLE_SECONDS` / `SESSION_ABSOLUTE_SECONDS` | `43200` / `2592000` | Session idle and absolute expiry |
-| `SECURITY_EVENT_RETENTION_DAYS` | `180` | Security event retention |
-| `LOG_LEVEL` | `INFO` | Structured JSON log level |
-| `ENABLE_HSTS` | `false` | Set `true` only after HTTPS and redirects are verified |
-| `GUNICORN_WORKERS` / `GUNICORN_THREADS` | `2` / `4` | Gunicorn `gthread` worker/thread counts (validated 1–64); keep within container limits |
-| `FRONTEND_DIST_DIR` | `/app/frontend-dist` | Exported static frontend directory served by Django (local default `frontend/.dist`) |
-| `FEATURE_URL_IMPORT` | `false` | Optional URL import, off by default |
-| `URL_IMPORT_MAX_BYTES` / `URL_IMPORT_TIMEOUT_SECONDS` | `2097152` / `10` | Explicit fetch limits when URL import is enabled |
-| `CSRF_TRUSTED_ORIGINS` | `https://app.example.com` | Derived from `PUBLIC_APP_URL` by default; override only for another trusted HTTPS origin |
-| `TRUSTED_ORIGINS` | empty | Explicit scheme-qualified origins for insecure local/LAN mode; no wildcard |
-| `ALLOW_INSECURE_HTTP` | `false` | Explicit, noisy opt-in for plain HTTP local/LAN/SSH-tunnel mode |
-| `APP_BIND` / `APP_PORT` | `127.0.0.1` / `8080` | Single approved web/app port (loopback default; added in Phase 3A) |
-| `ALLOW_DIRECT_EXPOSURE` | `false` | Explicit opt-in for non-loopback `APP_BIND` (`core.E013`); forces trust-nothing mode |
-| `DATA_LOCATION` / `DB_DATA_LOCATION` | empty | Docker volumes `app-data` / `db-data` when empty; otherwise folders on a local disk (no SMB/NFS), prepared as in [Quick Start](#use-folders-instead-of-volumes) |
-| `PRIVATE_NETWORK_SUBNET` / `EGRESS_NETWORK_SUBNET` | `172.30.0.0/24` / `172.31.0.0/24` | Pinned Compose subnets (`private` internal; `egress` non-internal for the optional isolated `importer`); never wildcard |
-| `TRUSTED_PROXY_CIDRS` | empty | Immediate proxy peer CIDRs trusted for forwarded headers; empty = trust none; never wildcard |
-| `APP_SERVICE_ROLE` | set per service | Set by Compose for each service (`app`, `importer`); do not override |
-| `APP_TRUSTED_PROXY_CIDRS` / `TRAEFIK_TRUSTED_PROXY_CIDRS` | empty / `172.29.0.0/24` (placeholder) | Direct-edge trust-nothing default vs pinned Traefik proxy hop CIDR; never wildcard |
-| `BACKUP_DIR` | `./backups` (host scripts) | Output directory for backup bundles. Host scripts default to `./backups`; in-container/backup settings default to `<DATA_DIR>/backups` (`/data/backups` in Compose). |
+| `PUBLIC_APP_URL` | required | The address people open |
+| `POSTGRES_PASSWORD` | required | The database password |
+| `APP_VERSION` | `v1.0.0-rc2` | The release to run |
+| `APP_PORT` | `8080` | The port on this computer |
+| `APP_BIND` | `127.0.0.1` | Who can reach the port. `0.0.0.0` means every device on the network and also needs `ALLOW_DIRECT_EXPOSURE=true` |
+| `ALLOW_INSECURE_HTTP` | `false` | Allows an `http://` address |
+| `APP_TRUSTED_PROXY_CIDRS` | empty | Your reverse proxy's network, so the app sees each visitor's real address |
+| `DATA_LOCATION`, `DB_DATA_LOCATION` | Docker volumes | [Folders](#use-folders-instead-of-volumes) to use instead |
 
-Production processes run `manage.py check --tag production` before starting and refuse to run
-with debug on, a weak or placeholder secret, wildcard/empty allowed hosts, a non-HTTPS public
-URL, insecure cookies, a missing/unwritable media marker, a stub/empty/unknown `SCAN_BACKEND`, or `SCAN_BACKEND=clamav` without an explicit non-default `CLAMAV_HOST`, or a non-loopback `APP_BIND` without `ALLOW_DIRECT_EXPOSURE=true` (`core.E013`). Default production `SCAN_BACKEND=none` logs one startup line and still enforces image-only validation and sandboxed decode.
+For anything else, add a `compose.override.yaml` next to `compose.yaml`. Compose reads it
+automatically, so `compose.yaml` stays untouched. This example changes the backups and the
+defaults for new projects:
 
-### First account
+```yaml
+services:
+  app:
+    environment:
+      BACKUP_SCHEDULE: "30 2 * * *"
+      BACKUP_KEEP_DAILY: "14"
+      DEFAULT_CURRENCY: EUR
+      DEFAULT_TIME_ZONE: Europe/Paris
+```
 
-On the first start with no users, the app creates one administrator and writes a
-one-time password to `/data/secrets/bootstrap/admin-credentials.txt`. The file is
-readable only by the app, never logged, and removed once you choose your own
-password. Until then every other page is blocked. To choose the details yourself,
-set `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_DISPLAY_NAME` or
-`BOOTSTRAP_ADMIN_PASSWORD_FILE` before the first start, using the full `compose.yaml`.
+All settings are listed in [Configuration](docs/CONFIGURATION.md). The repository's
+[`compose.yaml`](compose.yaml) is a longer version of the same setup. It reads the release
+settings in [`.env.example`](.env.example) from `.env` and adds the optional product import
+from web addresses, which is off by default.
 
-### Signing key
+**Signing key:** on the first start the app creates `/data/secrets/secret_key`, and its backups
+include it. If you set `DJANGO_SECRET_KEY` yourself, it must be backed up separately. Changing
+the key signs everyone out and cancels open invitation and password-reset links.
 
-The app uses `DJANGO_SECRET_KEY` if set, then `DJANGO_SECRET_KEY_FILE` (mode `0600`).
-With neither, it creates `/data/secrets/secret_key` on the first start. Nightly
-backups include the created key, so keep them private. A key you supply yourself is
-not included and must be backed up separately. Changing the key signs everyone out
-and cancels open invitation and password-reset links.
+## Troubleshooting
 
-The optional importer has its own `IMPORTER_SECRET_KEY` and never uses this one.
+Start with `docker compose ps` and `docker compose logs app`.
+
+| Problem | What to do |
+|---|---|
+| `set PUBLIC_APP_URL` or `set POSTGRES_PASSWORD` | The value is missing in `.env`, or `.env` is in another folder |
+| `app` keeps restarting | The log names the setting that failed the safety check, often an `http://` address without `ALLOW_INSECURE_HTTP=true` |
+| The page opens on the server but not on other devices | Use one of the two setups in [step 2](#2-create-env) |
+| Permission errors with your own folders | Run the `chown` commands [above](#use-folders-instead-of-volumes) |
+| A network address clash on start | Set `PRIVATE_NETWORK_SUBNET` or `EDGE_NETWORK_SUBNET` in `.env` to a free range |
+| The app is empty after moving `compose.yaml` | Docker names volumes after the folder. Move it back, or [restore a backup](#restore) |
+| Someone forgot their password | `docker compose exec app python manage.py set_password person@example.com` |
+
+More in the [operations guide](docs/OPERATIONS.md).
+
+## Development
+
+You need Docker with Compose, Python 3.13 with
+[`uv`](https://docs.astral.sh/uv/getting-started/installation/), Node.js 24 and `make`.
+
+```bash
+make setup    # check tools, create .env, install dependencies
+make up       # start the app at http://localhost:3000
+```
+
+In a second terminal, load the demo project and set a password for its owner:
+
+```bash
+dev="docker compose -f compose.yaml -f compose.build.yaml -f compose.dev.yaml"
+$dev exec app python manage.py seed_demo
+$dev exec app python manage.py set_password demo-owner@example.invalid
+```
+
+| Command | What it does |
+|---|---|
+| `make logs`, `make down` | Follow the logs, stop the stack |
+| `make test-db-up` | Start the PostgreSQL that the backend tests need |
+| `make test-backend`, `make test-frontend` | Run the tests |
+| `make e2e-deps`, `make e2e` | Install the browser, then run the browser tests. Stop the dev stack first |
+| `make schema` | Update the API schema and frontend types after an API change |
+| `make ci` | Run everything a change must pass. Needs `make test-db-up` |
+
+### How it fits together
+
+```mermaid
+flowchart LR
+  B["Browser"] -->|HTTPS| P["Your reverse proxy"]
+  P --> A["app<br/>Django API, static Next.js pages<br/>and background worker"]
+  A --> D[("db<br/>PostgreSQL: data, job queue, cache")]
+  A --> M["/data<br/>photos, backups, signing key"]
+  I["importer (optional)"] --> D
+```
+
+- `backend/`: Django 5.2 and Django REST Framework. Writes go in `services.py`, reads in
+  `selectors.py`, and `make layers` checks which app may import which.
+- `frontend/`: Next.js 16 and TypeScript, exported as static files that Django serves. There
+  is no Node server in production.
+
+### Contributing
+
+- Keep changes small, include tests, and use Conventional Commits.
+- Run `make ci`, plus `make e2e` if the change is visible to users.
+- Never weaken a test, a security check or a coverage limit to make a change pass.
+- Use made-up data only. Never commit secrets, real addresses or `.env` files.
+- Do not add tracking or calls to third-party services.
 
 ## Documentation
 
-- [Deployment guide](docs/DEPLOYMENT.md) — Compose architecture, bootstrap, proxy/TLS examples, upgrades and rollback
-- [Networking and trust model](docs/NETWORKING.md) — trusted-proxy CIDRs, loopback default, proxy patterns and exposure warnings
-- [Operations runbook](docs/OPERATIONS.md) — health checks, logs, workers, media/storage checks, account runbooks, incidents
-- [Backup and recovery](docs/BACKUP_AND_RECOVERY.md) — bundle layout, checksums, restore procedures and verification
-- [Operator handover](docs/HANDOVER.md) — human-only steps the repository does not automate
-- [Architecture](docs/ARCHITECTURE.md) and [data model](docs/DATA_MODEL.md)
-- [API conventions](docs/API.md) and the generated [OpenAPI schema](backend/openapi.yaml)
-- [Security](docs/SECURITY.md) and the [scan allowlist](docs/security-allowlist.md)
-- [Testing](docs/TESTING.md)
-- [Extending the codebase](docs/EXTENDING.md)
-- [Architecture decision records](docs/decisions/)
-- [Changelog](CHANGELOG.md)
-
-## Development and Contributing
-
-- Install the toolchain and run `make setup` once. `make doctor` checks the resolved `uv`,
-  `node` and `npm`.
-- Keep changes focused and use Conventional Commit messages. Include tests with every change:
-  service success/validation/permission cases (plus concurrency where relevant), each role and
-  anonymous/non-member access, and table-driven workflow transitions.
-- Run `make ci` before finishing a task. For user-visible changes also run `make e2e`.
-- When the API changes, run `make schema` and commit both `backend/openapi.yaml` and
-  `frontend/src/lib/api/schema.d.ts`. Never hand-write API types or endpoint lists.
-- Respect the layering: run `make layers`. A higher backend layer may import a lower one,
-  never the reverse, and same-layer apps do not import each other. Writes belong in
-  `services.py` inside `transaction.atomic()`; views only call services and selectors.
-- Never disable CSRF, authentication, throttling or permission checks; never weaken a test or
-  lower a coverage gate to pass.
-- Use fictional data only (`example.invalid` addresses, placeholder hostnames). Never commit
-  secrets, real personal data, real hostnames or `.env` files. `seed_demo` refuses production.
-- Do not add telemetry or call third-party services. The optional URL import is the only
-  exception and stays off by default.
-
-See [`docs/TESTING.md`](docs/TESTING.md) for the test pyramid, coverage gates, query-count
-rules, accessibility sweep and fresh-clone verification instructions.
+| For running it | For developing it |
+|---|---|
+| [Configuration](docs/CONFIGURATION.md) | [Architecture](docs/ARCHITECTURE.md) and [data model](docs/DATA_MODEL.md) |
+| [Deployment](docs/DEPLOYMENT.md) | [API](docs/API.md) and [OpenAPI schema](backend/openapi.yaml) |
+| [Networking and proxies](docs/NETWORKING.md) | [Testing](docs/TESTING.md) |
+| [Operations](docs/OPERATIONS.md) | [Extending the code](docs/EXTENDING.md) |
+| [Backup and recovery](docs/BACKUP_AND_RECOVERY.md) | [Interface guide](docs/UX_GUIDE.md) |
+| [Operator checklist](docs/HANDOVER.md) | [Decision records](docs/decisions/) and [remaining work](docs/plans/completion-plan.md) |
 
 ## Security
 
-- **Access model:** every endpoint is authenticated, project-scoped and capability-checked.
-  Anonymous requests get `401`; missing membership, wrong project or hidden objects get `404`;
-  visible objects without the required capability get `403`. External members (builder/viewer)
-  are redacted: internal-only fields and restricted price fields are stripped server-side, and
-  a guard test introspects every serializer to keep it that way.
-- **Uploads and media:** signature checks, size/pixel limits, fail-closed scanning, EXIF/GPS
-  stripping, quarantine, random storage keys and authorised serving only. Assets are served
-  only after reaching a ready state.
-- **Integrity:** append-only audit log and immutable issued revision snapshots are enforced by
-  database triggers; money uses `Decimal` everywhere; CSV exports neutralise spreadsheet
-  formulas; idempotency keys and row locks protect critical actions.
-- **Secrets:** configuration is environment-only, logs redact sensitive keys, and production
-  startup fails closed on weak or placeholder secrets. Never commit secrets or real hostnames;
-  grant the deployment user read access only to the `.env`/secret store.
-- **Reporting a vulnerability:** this is a self-hosted project with no public bug-bounty
-  programme or hosted service. Report suspected vulnerabilities privately to the maintainer or
-  operator through your agreed private channel. Include the affected commit/release, impact,
-  reproduction steps and placeholder configuration — never live secrets, cookies, tokens or
-  personal data — and do not test deployments you are not authorised to test.
+Every request is checked for sign-in, project membership and role. Uploaded photos are
+re-encoded, which removes location data. The containers run without root and with a read-only
+file system. Details are in [Security](docs/SECURITY.md).
 
-See [`docs/SECURITY.md`](docs/SECURITY.md) for the threat table, security test register,
-scanner setup and allowlist process.
+Report a suspected vulnerability privately to the maintainer, never in a public issue. Include
+the version and the steps to reproduce it, but no passwords or personal data.
 
-## Licensing
+## Licence
 
-No `LICENSE` file is included in this repository, so no open-source license is granted by
-default. Contact the maintainer before redistributing or reusing the code.
+No licence has been chosen yet, so no permission to reuse or redistribute the code is granted.
+Please ask the maintainer first.

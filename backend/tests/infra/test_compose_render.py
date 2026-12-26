@@ -424,8 +424,9 @@ README_OMITTED_ENV = {
 def test_s22_readme_compose_example_matches_release_file() -> None:
     """The README example is compose.yaml minus the importer and optional env."""
     blocks = re.findall(r"^```yaml\n(.*?)^```$", (ROOT / "README.md").read_text(), re.M | re.S)
-    assert len(blocks) == 1
-    example = yaml.load(blocks[0], Loader=_ComposeLoader)  # noqa: S506
+    assert len(blocks) == 2
+    example = yaml.load(blocks[0], Loader=_ComposeLoader)
+    override = yaml.load(blocks[1], Loader=_ComposeLoader)
     release = _load("compose.yaml")
 
     # A project name here would hide existing volumes after switching files.
@@ -440,6 +441,13 @@ def test_s22_readme_compose_example_matches_release_file() -> None:
     assert example["volumes"] == release["volumes"]
     release["networks"].pop("egress")
     assert example["networks"] == release["networks"]
+
+    # The override example only sets app variables the settings really read.
+    assert set(override) == {"services"} and set(override["services"]) == {"app"}
+    assert set(override["services"]["app"]) == {"environment"}
+    settings = (ROOT / "backend/config/settings/base.py").read_text()
+    for key in override["services"]["app"]["environment"]:
+        assert f'"{key}"' in settings, key
 
 
 def test_s22_compose_url_import_env_defaults_and_dev_override() -> None:
