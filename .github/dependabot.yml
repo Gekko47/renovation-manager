@@ -24,6 +24,9 @@ updates:
       # typescript-eslint and openapi-typescript do not support TypeScript 7 yet.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+      # Keep Node types on the Node version CI and the images run (24).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "uv"
     directory: "/backend"
     schedule:

@@ -5217,7 +5217,7 @@ components:
           readOnly: true
         status:
           allOf:
-          - $ref: '#/components/schemas/StatusD52Enum'
+          - $ref: '#/components/schemas/Status871Enum'
           readOnly: true
         product_url:
           type: string
@@ -5315,7 +5315,7 @@ components:
           readOnly: true
         tax_basis:
           allOf:
-          - $ref: '#/components/schemas/TaxBasis99eEnum'
+          - $ref: '#/components/schemas/TaxBasis1a5Enum'
           readOnly: true
         tax_rate:
           type: string
@@ -5839,7 +5839,7 @@ components:
         tax_basis:
           nullable: true
           oneOf:
-          - $ref: '#/components/schemas/TaxBasis1e7Enum'
+          - $ref: '#/components/schemas/TaxBasis850Enum'
           - $ref: '#/components/schemas/NullEnum'
         tax_rate:
           type: string
@@ -6224,7 +6224,7 @@ components:
           type: string
           maxLength: 3
         tax_basis:
-          $ref: '#/components/schemas/TaxBasis99eEnum'
+          $ref: '#/components/schemas/TaxBasis1a5Enum'
         tax_rate:
           type: string
           format: decimal
@@ -6268,7 +6268,7 @@ components:
       type: object
       properties:
         to:
-          $ref: '#/components/schemas/ToD52Enum'
+          $ref: '#/components/schemas/To871Enum'
         reason:
           type: string
           default: ''
@@ -6937,7 +6937,7 @@ components:
         tax_basis:
           nullable: true
           oneOf:
-          - $ref: '#/components/schemas/TaxBasis1e7Enum'
+          - $ref: '#/components/schemas/TaxBasis850Enum'
           - $ref: '#/components/schemas/NullEnum'
         tax_rate:
           type: string
@@ -7223,7 +7223,7 @@ components:
           type: string
         status:
           allOf:
-          - $ref: '#/components/schemas/StatusD52Enum'
+          - $ref: '#/components/schemas/Status871Enum'
           readOnly: true
         rejection_reason:
           type: string
@@ -7531,17 +7531,23 @@ components:
         supplier_type:
           $ref: '#/components/schemas/SupplierTypeEnum'
         website:
-          type: string
-          format: uri
-          default: ''
-          maxLength: 500
+          oneOf:
+          - type: string
+            format: uri
+            default: ''
+            maxLength: 500
+          - type: string
+            maxLength: 0
         phone:
           type: string
           maxLength: 40
         email:
-          type: string
-          format: email
-          maxLength: 254
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 254
+          - type: string
+            maxLength: 0
         internal_notes:
           type: string
         archived_at:
@@ -7586,9 +7592,12 @@ components:
           type: string
           maxLength: 40
         email:
-          type: string
-          format: email
-          maxLength: 254
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 254
+          - type: string
+            maxLength: 0
         internal_notes:
           type: string
         archived_at:
@@ -7825,7 +7834,7 @@ components:
           type: string
         status:
           allOf:
-          - $ref: '#/components/schemas/StatusD52Enum'
+          - $ref: '#/components/schemas/Status871Enum'
           readOnly: true
         rejection_reason:
           type: string
@@ -8129,7 +8138,7 @@ components:
           readOnly: true
         tax_basis:
           allOf:
-          - $ref: '#/components/schemas/TaxBasis99eEnum'
+          - $ref: '#/components/schemas/TaxBasis1a5Enum'
           readOnly: true
         tax_rate:
           type: string
@@ -8590,6 +8599,18 @@ components:
       description: |-
         * `active` - Active
         * `archived` - Archived
+    Status871Enum:
+      enum:
+      - candidate
+      - shortlisted
+      - rejected
+      - approved
+      type: string
+      description: |-
+        * `candidate` - Candidate
+        * `shortlisted` - Shortlisted
+        * `rejected` - Rejected
+        * `approved` - Approved
     StatusBeforePauseEnum:
       enum:
       - to_research
@@ -8620,18 +8641,6 @@ components:
         * `installed` - Installed
         * `on_hold` - On hold
         * `cancelled` - Cancelled
-    StatusD52Enum:
-      enum:
-      - candidate
-      - shortlisted
-      - rejected
-      - approved
-      type: string
-      description: |-
-        * `candidate` - Candidate
-        * `shortlisted` - Shortlisted
-        * `rejected` - Rejected
-        * `approved` - Approved
     Supplier:
       type: object
       properties:
@@ -8649,17 +8658,23 @@ components:
         supplier_type:
           $ref: '#/components/schemas/SupplierTypeEnum'
         website:
-          type: string
-          format: uri
-          default: ''
-          maxLength: 500
+          oneOf:
+          - type: string
+            format: uri
+            default: ''
+            maxLength: 500
+          - type: string
+            maxLength: 0
         phone:
           type: string
           maxLength: 40
         email:
-          type: string
-          format: email
-          maxLength: 254
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 254
+          - type: string
+            maxLength: 0
         internal_notes:
           type: string
         archived_at:
@@ -8712,9 +8727,12 @@ components:
           type: string
           maxLength: 40
         email:
-          type: string
-          format: email
-          maxLength: 254
+          oneOf:
+          - type: string
+            format: email
+            maxLength: 254
+          - type: string
+            maxLength: 0
         internal_notes:
           type: string
         archived_at:
@@ -8875,15 +8893,7 @@ components:
         * `supplier` - Supplier
         * `supplier_visit` - Supplier visit
         * `purchase_order` - Purchase order
-    TaxBasis1e7Enum:
-      enum:
-      - inclusive
-      - exclusive
-      type: string
-      description: |-
-        * `inclusive` - inclusive
-        * `exclusive` - exclusive
-    TaxBasis99eEnum:
+    TaxBasis1a5Enum:
       enum:
       - inclusive
       - exclusive
@@ -8891,6 +8901,14 @@ components:
       description: |-
         * `inclusive` - Inclusive
         * `exclusive` - Exclusive
+    TaxBasis850Enum:
+      enum:
+      - inclusive
+      - exclusive
+      type: string
+      description: |-
+        * `inclusive` - inclusive
+        * `exclusive` - exclusive
     TimelineItem:
       type: object
       properties:
@@ -8956,7 +8974,7 @@ components:
         * `option_status` - option_status
         * `decision` - decision
         * `comment` - comment
-    ToD52Enum:
+    To871Enum:
       enum:
       - candidate
       - shortlisted
