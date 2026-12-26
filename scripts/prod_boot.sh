@@ -135,8 +135,8 @@ wait_for_url() {
   return 1
 }
 wait_for_url "$ORIGIN/api/v1/health/live"
-curl -fsS "$ORIGIN/api/v1/health/ready" | grep -q '"status":"ok"'
-curl -fsS "$ORIGIN/healthz" | grep -q '"status":"ok"'
+curl -fsS "$ORIGIN/api/v1/health/ready" | grep -Eq '"status": ?"ok"'
+curl -fsS "$ORIGIN/healthz" | grep -Eq '"status": ?"ok"'
 log "health live/ready and /healthz OK on published origin"
 
 # --- Phase 7 runtime hardening + fail-together restart (ADR 0050, S39) ------

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -105,3 +107,14 @@ def test_health_ready_returns_503_when_database_connection_fails(
     assert response.json() == {"status": "unavailable"}
     assert client.get("/api/v1/health/live").status_code == 200
     assert client.get("/healthz").status_code == 200
+
+
+@pytest.mark.django_db
+def test_prod_boot_health_greps_match_the_real_responses() -> None:
+    """/healthz (JsonResponse) spaces its JSON differently from the DRF probes."""
+    script = (Path(__file__).resolve().parents[3] / "scripts" / "prod_boot.sh").read_text()
+    checks = re.findall(r"""curl -fsS "\$ORIGIN(\S+)" \| grep -E?q '([^']+)'""", script)
+    assert [path for path, _ in checks] == ["/api/v1/health/ready", "/healthz"]
+    client = APIClient()
+    for path, pattern in checks:
+        assert re.search(pattern, client.get(path).content.decode()), path
