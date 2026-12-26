@@ -39,6 +39,7 @@ test("phase 6 journey 2: add options, offer + price, compare, reject, restore, a
 
   // Supplier (needed for the offer form's supplier select).
   await page.goto(`/projects/${projectId}/suppliers`);
+  await page.getByRole("button", { name: "Add store" }).click();
   await page.getByLabel("Supplier name").fill(supplierName);
   await page
     .getByLabel("Supplier type", { exact: true })
@@ -48,6 +49,7 @@ test("phase 6 journey 2: add options, offer + price, compare, reject, restore, a
 
   // Requirement.
   await page.goto(`/projects/${projectId}/requirements`);
+  await page.getByRole("button", { name: "Add item" }).click();
   await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
   await page.getByLabel("Quantity").fill("2");
@@ -62,6 +64,7 @@ test("phase 6 journey 2: add options, offer + price, compare, reject, restore, a
   await expect(
     page.getByRole("heading", { name: "Alternatives" }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Add alternative" }).click();
   await page.getByLabel("Alternative name").fill(optionOne);
   await page.getByLabel("Manufacturer (optional)").fill("Acme Timber");
   await page.getByLabel("Barcode (optional)").fill("5901234123457");
@@ -73,6 +76,7 @@ test("phase 6 journey 2: add options, offer + price, compare, reject, restore, a
   await expect(page.getByRole("link", { name: optionOne })).toBeVisible();
   await expectNoAxeViolations(page);
 
+  await page.getByRole("button", { name: "Add alternative" }).click();
   await page.getByLabel("Alternative name").fill(optionTwo);
   await page.getByLabel("Manufacturer (optional)").fill("Pine Co");
   await page.getByRole("button", { name: "Create alternative" }).click();

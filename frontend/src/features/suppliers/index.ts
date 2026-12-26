@@ -22,7 +22,7 @@ export {
   type SupplierListParams,
   type SupplierType,
 } from "./api";
-export { SupplierDetail, SuppliersList, safeHttpUrl } from "./components/suppliers";
+export { StoreSheet, SupplierDetail, SuppliersList, safeHttpUrl } from "./components/suppliers";
 export {
   supplierKeys,
   useArchiveBranch,

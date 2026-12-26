@@ -46,6 +46,7 @@ test("phase 13 journey 7: capture draft -> resume -> complete; builder denied; a
 
   // Requirement to complete the captured option onto.
   await page.goto(`/projects/${projectId}/requirements`);
+  await page.getByRole("button", { name: "Add item" }).click();
   await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
   await page.getByLabel("Quantity").fill("1");

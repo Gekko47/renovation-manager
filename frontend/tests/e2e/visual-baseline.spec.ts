@@ -728,7 +728,7 @@ function buildRoutes(fixtures: Fixtures): {
           page.getByRole("heading", { name: "Alternatives" }),
         ).toBeVisible();
         await expect(
-          page.getByRole("link", { name: OPTION_NAME }),
+          page.getByRole("link", { name: OPTION_NAME }).first(),
         ).toBeVisible();
       },
     },
@@ -751,7 +751,7 @@ function buildRoutes(fixtures: Fixtures): {
       path: `/projects/${pid}/rooms/`,
       ready: async (page) => {
         await expect(
-          page.getByRole("heading", { name: "Rooms", exact: true }),
+          page.getByRole("heading", { name: ROOM_NAME, exact: true }),
         ).toBeVisible();
         await expect(page.getByRole("link", { name: ROOM_NAME })).toBeVisible();
       },

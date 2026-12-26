@@ -370,7 +370,41 @@ def test_dashboard_counts_zero_statuses_and_no_room_bucket() -> None:
     assert data["by_status"]["installed"] == 0
     buckets = {b["room_name"]: b["count"] for b in data["by_room"]}
     assert buckets["Kitchen"] == 1 and buckets["No room"] == 1
+    no_room = next(b for b in data["by_room"] if b["room_id"] is None)
+    assert (no_room["total"], no_room["decided"], no_room["needs_decision"]) == (1, 1, 0)
     assert "recent_audit_events" in data  # owner has audit.view
+
+
+@pytest.mark.django_db
+def test_dashboard_room_progress_ignores_cancelled_and_covers_every_status() -> None:
+    _owner, project, client = _setup()
+    room = make_room(project)
+    for status in workflow.ALL_STATUSES:
+        make_requirement(project, name=status, room=room, status=status)
+    data = client.get(f"/api/v1/projects/{project.id}/dashboard/").json()
+    assert data["by_room"] == [
+        {
+            "room_id": str(room.id),
+            "room_name": "Kitchen",
+            "count": 13,
+            "total": 12,
+            "decided": 6,
+            "needs_decision": 3,
+        }
+    ]
+
+
+@pytest.mark.django_db
+def test_requirements_unassigned_filter() -> None:
+    _owner, project, client = _setup()
+    make_requirement(project, name="Placed", room=make_room(project))
+    make_requirement(project, name="Loose")
+    url = f"/api/v1/projects/{project.id}/requirements/"
+    names = {
+        value: [r["name"] for r in client.get(url, {"unassigned": value}).json()["results"]]
+        for value in ("true", "false")
+    }
+    assert names == {"true": ["Loose"], "false": ["Placed"]}
 
 
 # --- F1: archived retrieve/restore reachable (review fix) ---

@@ -3088,6 +3088,10 @@ paths:
           * `installed` - Installed
           * `on_hold` - On hold
           * `cancelled` - Cancelled
+      - in: query
+        name: unassigned
+        schema:
+          type: boolean
       tags:
       - projects
       security:
@@ -3462,6 +3466,51 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Decision'
+          description: ''
+  /api/v1/projects/{project_id}/room-items/:
+    get:
+      operationId: projects_room_items_list
+      description: Everything planned in one room, as shown on the room screen.
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: room
+        schema:
+          type: string
+          format: uuid
+        description: Items in this room.
+      - in: query
+        name: unassigned
+        schema:
+          type: boolean
+        description: Items without a room.
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedRoomItemList'
           description: ''
   /api/v1/projects/{project_id}/rooms/:
     get:
@@ -5184,6 +5233,11 @@ components:
           items:
             $ref: '#/components/schemas/ComparisonOption'
           readOnly: true
+        where_to_buy:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoreOffers'
+          readOnly: true
       required:
       - foreign_currency_prices
       - options
@@ -5193,6 +5247,7 @@ components:
       - requirement_id
       - requirement_name
       - unit
+      - where_to_buy
     ComparisonOption:
       type: object
       properties:
@@ -5217,7 +5272,7 @@ components:
           readOnly: true
         status:
           allOf:
-          - $ref: '#/components/schemas/Status871Enum'
+          - $ref: '#/components/schemas/OptionStatusEnum'
           readOnly: true
         product_url:
           type: string
@@ -5362,8 +5417,7 @@ components:
         by_room:
           type: array
           items:
-            type: object
-            additionalProperties: {}
+            $ref: '#/components/schemas/DashboardRoom'
         recent_audit_events:
           type: array
           items:
@@ -5377,6 +5431,30 @@ components:
       required:
       - by_room
       - by_status
+    DashboardRoom:
+      type: object
+      properties:
+        room_id:
+          type: string
+          format: uuid
+          nullable: true
+        room_name:
+          type: string
+        count:
+          type: integer
+        total:
+          type: integer
+        decided:
+          type: integer
+        needs_decision:
+          type: integer
+      required:
+      - count
+      - decided
+      - needs_decision
+      - room_id
+      - room_name
+      - total
     Decision:
       type: object
       properties:
@@ -5591,6 +5669,20 @@ components:
         * `cm` - Centimetres
         * `m` - Metres
         * `in` - Inches
+    GroupEnum:
+      enum:
+      - needs_decision
+      - to_buy
+      - on_the_way
+      - done
+      - other
+      type: string
+      description: |-
+        * `needs_decision` - needs_decision
+        * `to_buy` - to_buy
+        * `on_the_way` - on_the_way
+        * `done` - done
+        * `other` - other
     Health:
       type: object
       properties:
@@ -6264,11 +6356,23 @@ components:
       - offer
       - project
       - updated_at
+    OptionStatusEnum:
+      enum:
+      - candidate
+      - shortlisted
+      - rejected
+      - approved
+      type: string
+      description: |-
+        * `candidate` - Candidate
+        * `shortlisted` - Shortlisted
+        * `rejected` - Rejected
+        * `approved` - Approved
     OptionStatusTransition:
       type: object
       properties:
         to:
-          $ref: '#/components/schemas/To871Enum'
+          $ref: '#/components/schemas/OptionStatusEnum'
         reason:
           type: string
           default: ''
@@ -6666,6 +6770,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Requirement'
+    PaginatedRoomItemList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoomItem'
     PaginatedRoomList:
       type: object
       required:
@@ -7223,7 +7350,7 @@ components:
           type: string
         status:
           allOf:
-          - $ref: '#/components/schemas/Status871Enum'
+          - $ref: '#/components/schemas/OptionStatusEnum'
           readOnly: true
         rejection_reason:
           type: string
@@ -7834,7 +7961,7 @@ components:
           type: string
         status:
           allOf:
-          - $ref: '#/components/schemas/Status871Enum'
+          - $ref: '#/components/schemas/OptionStatusEnum'
           readOnly: true
         rejection_reason:
           type: string
@@ -8406,6 +8533,101 @@ components:
       - name
       - project
       - updated_at
+    RoomItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        room:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        category_name:
+          type: string
+          readOnly: true
+        quantity:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          readOnly: true
+        unit:
+          allOf:
+          - $ref: '#/components/schemas/UnitEnum'
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusBeforePauseEnum'
+          readOnly: true
+        group:
+          allOf:
+          - $ref: '#/components/schemas/GroupEnum'
+          readOnly: true
+        alternatives:
+          type: integer
+          readOnly: true
+        chosen:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoomItemProduct'
+          readOnly: true
+        cover_asset_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+      required:
+      - alternatives
+      - category_name
+      - chosen
+      - cover_asset_id
+      - group
+      - id
+      - name
+      - quantity
+      - room
+      - status
+      - unit
+    RoomItemProduct:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        supplier_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        supplier_name:
+          type: string
+          readOnly: true
+          nullable: true
+        converted_unit_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,4})?$
+          readOnly: true
+          nullable: true
+        unpriced:
+          type: boolean
+          readOnly: true
+      required:
+      - converted_unit_price
+      - id
+      - name
+      - supplier_id
+      - supplier_name
+      - unpriced
     RoomTypeEnum:
       enum:
       - bedroom
@@ -8599,18 +8821,6 @@ components:
       description: |-
         * `active` - Active
         * `archived` - Archived
-    Status871Enum:
-      enum:
-      - candidate
-      - shortlisted
-      - rejected
-      - approved
-      type: string
-      description: |-
-        * `candidate` - Candidate
-        * `shortlisted` - Shortlisted
-        * `rejected` - Rejected
-        * `approved` - Approved
     StatusBeforePauseEnum:
       enum:
       - to_research
@@ -8641,6 +8851,81 @@ components:
         * `installed` - Installed
         * `on_hold` - On hold
         * `cancelled` - Cancelled
+    StoreOffer:
+      type: object
+      properties:
+        offer_id:
+          type: string
+          format: uuid
+          readOnly: true
+        option_id:
+          type: string
+          format: uuid
+          readOnly: true
+        option_name:
+          type: string
+          readOnly: true
+        option_status:
+          allOf:
+          - $ref: '#/components/schemas/OptionStatusEnum'
+          readOnly: true
+        is_preferred:
+          type: boolean
+          readOnly: true
+        availability:
+          allOf:
+          - $ref: '#/components/schemas/AvailabilityEnum'
+          readOnly: true
+        lead_time_days:
+          type: integer
+          readOnly: true
+          nullable: true
+        converted_unit_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,4})?$
+          readOnly: true
+          nullable: true
+        captured_on:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+        unpriced:
+          type: boolean
+          readOnly: true
+      required:
+      - availability
+      - captured_on
+      - converted_unit_price
+      - is_preferred
+      - lead_time_days
+      - offer_id
+      - option_id
+      - option_name
+      - option_status
+      - unpriced
+    StoreOffers:
+      type: object
+      properties:
+        supplier:
+          allOf:
+          - $ref: '#/components/schemas/SupplierSummary'
+          readOnly: true
+        branch:
+          allOf:
+          - $ref: '#/components/schemas/BranchSummary'
+          readOnly: true
+          nullable: true
+        offers:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoreOffer'
+          readOnly: true
+      required:
+      - branch
+      - offers
+      - supplier
     Supplier:
       type: object
       properties:
@@ -8974,18 +9259,6 @@ components:
         * `option_status` - option_status
         * `decision` - decision
         * `comment` - comment
-    To871Enum:
-      enum:
-      - candidate
-      - shortlisted
-      - rejected
-      - approved
-      type: string
-      description: |-
-        * `candidate` - Candidate
-        * `shortlisted` - Shortlisted
-        * `rejected` - Rejected
-        * `approved` - Approved
     TotpConfirm:
       type: object
       properties:

@@ -57,19 +57,19 @@ test("phase 4 journey 3: upload -> processed, room/requirement photos, files lib
 
   // Create a room (rooms-first dialog), then upload a photo on the room page.
   await page.goto(`/projects/${projectId}/rooms`);
-  await page.getByRole("button", { name: "Create a room" }).click();
+  await page.getByRole("button", { name: "Add room" }).click();
   const roomDialog = page.getByRole("dialog");
   await roomDialog.getByLabel("Room name").fill(roomName);
   await roomDialog.getByLabel("Room type").selectOption("kitchen");
   await roomDialog.getByRole("button", { name: "Create room" }).click();
-  await expect(page.getByRole("link", { name: roomName })).toBeVisible();
-  await page.getByRole("link", { name: roomName }).click();
   await expect(page.getByRole("heading", { name: roomName })).toBeVisible();
+  await page.getByText("Photos and files").click();
   await uploadPhoto(page, roomPhotoLabel);
   await expectNoAxeViolations(page);
 
   // Create a requirement in the room, upload a photo on its page.
   await page.goto(`/projects/${projectId}/requirements`);
+  await page.getByRole("button", { name: "Add item" }).click();
   await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
   await page.locator("#req-room").selectOption({ label: roomName });
@@ -77,6 +77,7 @@ test("phase 4 journey 3: upload -> processed, room/requirement photos, files lib
   await page.getByRole("button", { name: "Create item" }).click();
   await page.getByRole("link", { name: reqName }).click();
   await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
+  await page.getByText("Photos and files").click();
   await uploadPhoto(page, reqPhotoLabel);
   await expectNoAxeViolations(page);
 

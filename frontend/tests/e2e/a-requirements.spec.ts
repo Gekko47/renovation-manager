@@ -43,12 +43,12 @@ test("phase 3 journey: seeded categories, room, requirement, transition, history
   // Create a room (rooms-first dialog).
   await page.goto(`/projects/${projectId}/rooms`);
   await expect(page.getByRole("heading", { name: "Rooms" })).toBeVisible();
-  await page.getByRole("button", { name: "Create a room" }).click();
+  await page.getByRole("button", { name: "Add room" }).click();
   const roomDialog = page.getByRole("dialog");
   await roomDialog.getByLabel("Room name").fill(roomName);
   await roomDialog.getByLabel("Room type").selectOption("kitchen");
   await roomDialog.getByRole("button", { name: "Create room" }).click();
-  await expect(page.getByRole("link", { name: roomName })).toBeVisible();
+  await expect(page.getByRole("heading", { name: roomName })).toBeVisible();
   await expectNoAxeViolations(page);
 
   // Create a requirement in that room.
@@ -56,6 +56,7 @@ test("phase 3 journey: seeded categories, room, requirement, transition, history
   await expect(
     page.getByRole("heading", { name: "Renovation items" }),
   ).toBeVisible();
+  await page.getByRole("button", { name: "Add item" }).click();
   await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
   await page.locator("#req-room").selectOption({ label: roomName });
@@ -68,42 +69,40 @@ test("phase 3 journey: seeded categories, room, requirement, transition, history
   // Transition to researching with confirmation; history records it.
   await reqLink.click();
   await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
-  await page.getByLabel("Move to status").selectOption("researching");
-  await page.getByLabel("Reason (optional)").fill("starting research");
   await page.getByRole("button", { name: "Change status" }).click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "Confirm status change" }).click();
-  await expect(page.getByText(/to research → researching/)).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Change status" });
+  await dialog.getByLabel("Move to status").selectOption("researching");
+  await dialog.getByLabel("Reason (optional)").fill("starting research");
+  await expectNoAxeViolations(page);
+  await dialog.getByRole("button", { name: "Save status" }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByText("History", { exact: true }).click();
+  await expect(page.getByText(/To research → Researching/)).toBeVisible();
   await expect(page.getByText(/starting research/)).toBeVisible();
   await expectNoAxeViolations(page);
 
   // F1 regression: archive -> archived detail stays reachable -> restore.
-  await page.getByRole("button", { name: "Archive requirement" }).click();
+  await page.getByRole("button", { name: "Item options" }).click();
+  await page.getByRole("menuitem", { name: "Archive item" }).click();
   const archiveDialog = page.getByRole("dialog");
   await expect(archiveDialog).toBeVisible();
   await archiveDialog
-    .getByRole("button", { name: "Archive requirement" })
+    .getByRole("button", { name: "Archive item" })
     .click();
   await expect(
-    page.getByRole("button", { name: "Restore requirement" }),
+    page.getByRole("button", { name: "Restore item" }),
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
-  await page.getByRole("button", { name: "Restore requirement" }).click();
-  const restoreDialog = page.getByRole("dialog");
-  await expect(restoreDialog).toBeVisible();
-  await restoreDialog
-    .getByRole("button", { name: "Restore requirement" })
-    .click();
+  await page.getByRole("button", { name: "Restore item" }).click();
   await expect(
-    page.getByRole("button", { name: "Archive requirement" }),
+    page.getByRole("button", { name: "Item options" }),
   ).toBeVisible();
 
   // F1 regression: room archive -> archived detail reachable -> restore.
   await page.goto(`/projects/${projectId}/rooms`);
-  await page.getByRole("link", { name: roomName }).click();
   await expect(page.getByRole("heading", { name: roomName })).toBeVisible();
-  await page.getByRole("button", { name: "Archive room" }).click();
+  await page.getByRole("button", { name: "Room options" }).click();
+  await page.getByRole("menuitem", { name: "Archive room" }).click();
   const roomArchiveDialog = page.getByRole("dialog");
   await expect(roomArchiveDialog).toBeVisible();
   await roomArchiveDialog.getByRole("button", { name: "Archive room" }).click();
@@ -111,11 +110,8 @@ test("phase 3 journey: seeded categories, room, requirement, transition, history
     page.getByRole("button", { name: "Restore room" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Restore room" }).click();
-  const roomRestoreDialog = page.getByRole("dialog");
-  await expect(roomRestoreDialog).toBeVisible();
-  await roomRestoreDialog.getByRole("button", { name: "Restore room" }).click();
   await expect(
-    page.getByRole("button", { name: "Archive room" }),
+    page.getByRole("button", { name: "Room options" }),
   ).toBeVisible();
 
   // Dashboard counts reflect the transition.
@@ -139,7 +135,6 @@ test("phase 3 journey: seeded categories, room, requirement, transition, history
   await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
   await expectNoAxeViolations(page);
   await page.goto(`/projects/${projectId}/rooms`);
-  await page.getByRole("link", { name: roomName }).click();
   await expect(page.getByRole("heading", { name: roomName })).toBeVisible();
   await expectNoAxeViolations(page);
 });

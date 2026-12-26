@@ -41,7 +41,10 @@ test("phase 2 journey: create project, invite builder, accept in second context,
   await page.getByLabel("Project name").fill(projectName);
   await page.getByRole("button", { name: "Create project" }).click();
   await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/rooms\/?$/);
-  await expect(page.getByRole("heading", { name: projectName })).toBeVisible();
+  // The shell names the project; the rooms page starts with its own title.
+  await expect(
+    page.getByRole("navigation", { name: "Breadcrumb" }).getByText(projectName),
+  ).toBeVisible();
   const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(projectId).toHaveLength(36);
 

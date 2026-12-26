@@ -1,9 +1,16 @@
 "use client";
 
+import { Suspense } from "react";
+
+import { LoadingState } from "@/components/ui/states";
+import { RoomsHome } from "@/features/requirements";
 import { useRouteParams } from "@/lib/route-params";
-import { RoomsList } from "@/features/requirements";
 
 export default function RoomsPage() {
   const { id } = useRouteParams();
-  return <RoomsList projectId={id} />;
+  return (
+    <Suspense fallback={<LoadingState label="Loading rooms…" />}>
+      <RoomsHome projectId={id} />
+    </Suspense>
+  );
 }

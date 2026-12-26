@@ -44,6 +44,7 @@ test("phase 9 journey: create -> place -> schedule -> partial receive -> full re
 
   // Supplier.
   await page.goto(`/projects/${projectId}/suppliers`);
+  await page.getByRole("button", { name: "Add store" }).click();
   await page.getByLabel("Supplier name").fill(supplierName);
   await page
     .getByLabel("Supplier type", { exact: true })
@@ -53,12 +54,14 @@ test("phase 9 journey: create -> place -> schedule -> partial receive -> full re
 
   // Requirement (qty 2) + option + offer + price.
   await page.goto(`/projects/${projectId}/requirements`);
+  await page.getByRole("button", { name: "Add item" }).click();
   await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
   await page.getByLabel("Quantity").fill("2");
   await page.getByRole("button", { name: "Create item" }).click();
   await expect(page.getByRole("link", { name: reqName })).toBeVisible();
   await page.getByRole("link", { name: reqName }).click();
+  await page.getByRole("button", { name: "Add alternative" }).click();
   await page.getByLabel("Alternative name").fill(optionName);
   await page.getByRole("button", { name: "Create alternative" }).click();
   await expect(page.getByRole("link", { name: optionName })).toBeVisible();
@@ -121,7 +124,7 @@ test("phase 9 journey: create -> place -> schedule -> partial receive -> full re
   // Requirement progression is visible on its page.
   await page.goto(`/projects/${projectId}/requirements`);
   await page.getByRole("link", { name: reqName }).click();
-  await expect(page.getByText(/partially delivered/).first()).toBeVisible();
+  await expect(page.getByText("Partially delivered").first()).toBeVisible();
 
   // Schedule + receive the remainder -> delivered.
   await page.goto(`/projects/${projectId}/orders`);
@@ -137,8 +140,9 @@ test("phase 9 journey: create -> place -> schedule -> partial receive -> full re
 
   await page.goto(`/projects/${projectId}/requirements`);
   await page.getByRole("link", { name: reqName }).click();
+  await page.getByText("History", { exact: true }).click();
   await expect(
-    page.getByText(/partially delivered → delivered/).first(),
+    page.getByText(/Partially delivered → Delivered/).first(),
   ).toBeVisible();
 
   // 360px: order detail still usable + axe clean.

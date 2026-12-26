@@ -1282,6 +1282,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/room-items/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Everything planned in one room, as shown on the room screen. */
+        get: operations["projects_room_items_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/rooms/": {
         parameters: {
             query?: never;
@@ -1838,6 +1855,7 @@ export interface components {
             readonly price_basis: components["schemas"]["PriceBasisEnum"];
             readonly foreign_currency_prices: number;
             readonly options: components["schemas"]["ComparisonOption"][];
+            readonly where_to_buy: components["schemas"]["StoreOffers"][];
         };
         ComparisonOption: {
             /** Format: uuid */
@@ -1847,7 +1865,7 @@ export interface components {
             readonly model_number: string;
             readonly sku: string;
             readonly barcode: string;
-            readonly status: components["schemas"]["Status871Enum"];
+            readonly status: components["schemas"]["OptionStatusEnum"];
             readonly product_url: string;
             readonly specifications: unknown;
             /** Format: decimal */
@@ -1890,15 +1908,22 @@ export interface components {
             by_status: {
                 [key: string]: number;
             };
-            by_room: {
-                [key: string]: unknown;
-            }[];
+            by_room: components["schemas"]["DashboardRoom"][];
             recent_audit_events?: {
                 [key: string]: unknown;
             }[];
             upcoming_deliveries?: {
                 [key: string]: unknown;
             }[];
+        };
+        DashboardRoom: {
+            /** Format: uuid */
+            room_id: string | null;
+            room_name: string;
+            count: number;
+            total: number;
+            decided: number;
+            needs_decision: number;
         };
         Decision: {
             /** Format: uuid */
@@ -1988,6 +2013,15 @@ export interface components {
          * @enum {string}
          */
         DimensionUnitEnum: "mm" | "cm" | "m" | "in";
+        /**
+         * @description * `needs_decision` - needs_decision
+         *     * `to_buy` - to_buy
+         *     * `on_the_way` - on_the_way
+         *     * `done` - done
+         *     * `other` - other
+         * @enum {string}
+         */
+        GroupEnum: "needs_decision" | "to_buy" | "on_the_way" | "done" | "other";
         Health: {
             status: string;
         };
@@ -2252,8 +2286,16 @@ export interface components {
             /** Format: date-time */
             readonly updated_at: string;
         };
+        /**
+         * @description * `candidate` - Candidate
+         *     * `shortlisted` - Shortlisted
+         *     * `rejected` - Rejected
+         *     * `approved` - Approved
+         * @enum {string}
+         */
+        OptionStatusEnum: "candidate" | "shortlisted" | "rejected" | "approved";
         OptionStatusTransition: {
-            to: components["schemas"]["To871Enum"];
+            to: components["schemas"]["OptionStatusEnum"];
             /** @default  */
             reason: string;
         };
@@ -2511,6 +2553,21 @@ export interface components {
              */
             previous?: string | null;
             results: components["schemas"]["Requirement"][];
+        };
+        PaginatedRoomItemList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["RoomItem"][];
         };
         PaginatedRoomList: {
             /** @example 123 */
@@ -2784,7 +2841,7 @@ export interface components {
             installation_notes?: string;
             technical_notes?: string;
             internal_notes?: string;
-            readonly status?: components["schemas"]["Status871Enum"];
+            readonly status?: components["schemas"]["OptionStatusEnum"];
             readonly rejection_reason?: string;
             /** Format: uuid */
             readonly preferred_offer?: string | null;
@@ -3049,7 +3106,7 @@ export interface components {
             installation_notes?: string;
             technical_notes?: string;
             internal_notes?: string;
-            readonly status: components["schemas"]["Status871Enum"];
+            readonly status: components["schemas"]["OptionStatusEnum"];
             readonly rejection_reason: string;
             /** Format: uuid */
             readonly preferred_offer: string | null;
@@ -3265,6 +3322,34 @@ export interface components {
             /** Format: date-time */
             readonly updated_at: string;
         };
+        RoomItem: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+            /** Format: uuid */
+            readonly room: string | null;
+            readonly category_name: string;
+            /** Format: decimal */
+            readonly quantity: string;
+            readonly unit: components["schemas"]["UnitEnum"];
+            readonly status: components["schemas"]["StatusBeforePauseEnum"];
+            readonly group: components["schemas"]["GroupEnum"];
+            readonly alternatives: number;
+            readonly chosen: components["schemas"]["RoomItemProduct"][];
+            /** Format: uuid */
+            readonly cover_asset_id: string | null;
+        };
+        RoomItemProduct: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+            /** Format: uuid */
+            readonly supplier_id: string | null;
+            readonly supplier_name: string | null;
+            /** Format: decimal */
+            readonly converted_unit_price: string | null;
+            readonly unpriced: boolean;
+        };
         /**
          * @description * `bedroom` - Bedroom
          *     * `bathroom` - Bathroom
@@ -3364,14 +3449,6 @@ export interface components {
          */
         Status244Enum: "active" | "archived";
         /**
-         * @description * `candidate` - Candidate
-         *     * `shortlisted` - Shortlisted
-         *     * `rejected` - Rejected
-         *     * `approved` - Approved
-         * @enum {string}
-         */
-        Status871Enum: "candidate" | "shortlisted" | "rejected" | "approved";
-        /**
          * @description * `to_research` - To research
          *     * `researching` - Researching
          *     * `options_available` - Options available
@@ -3388,6 +3465,27 @@ export interface components {
          * @enum {string}
          */
         StatusBeforePauseEnum: "to_research" | "researching" | "options_available" | "shortlisted" | "awaiting_decision" | "approved" | "ready_to_purchase" | "ordered" | "partially_delivered" | "delivered" | "installed" | "on_hold" | "cancelled";
+        StoreOffer: {
+            /** Format: uuid */
+            readonly offer_id: string;
+            /** Format: uuid */
+            readonly option_id: string;
+            readonly option_name: string;
+            readonly option_status: components["schemas"]["OptionStatusEnum"];
+            readonly is_preferred: boolean;
+            readonly availability: components["schemas"]["AvailabilityEnum"];
+            readonly lead_time_days: number | null;
+            /** Format: decimal */
+            readonly converted_unit_price: string | null;
+            /** Format: date */
+            readonly captured_on: string | null;
+            readonly unpriced: boolean;
+        };
+        StoreOffers: {
+            readonly supplier: components["schemas"]["SupplierSummary"];
+            readonly branch: components["schemas"]["BranchSummary"] | null;
+            readonly offers: components["schemas"]["StoreOffer"][];
+        };
         Supplier: {
             /** Format: uuid */
             readonly id: string;
@@ -3527,14 +3625,6 @@ export interface components {
          * @enum {string}
          */
         TimelineItemKindEnum: "requirement_status" | "option_status" | "decision" | "comment";
-        /**
-         * @description * `candidate` - Candidate
-         *     * `shortlisted` - Shortlisted
-         *     * `rejected` - Rejected
-         *     * `approved` - Approved
-         * @enum {string}
-         */
-        To871Enum: "candidate" | "shortlisted" | "rejected" | "approved";
         TotpConfirm: {
             code: string;
         };
@@ -5982,6 +6072,7 @@ export interface operations {
                  *     * `cancelled` - Cancelled
                  */
                 status?: "approved" | "awaiting_decision" | "cancelled" | "delivered" | "installed" | "on_hold" | "options_available" | "ordered" | "partially_delivered" | "ready_to_purchase" | "researching" | "shortlisted" | "to_research";
+                unassigned?: boolean;
             };
             header?: never;
             path: {
@@ -6261,6 +6352,36 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Decision"];
+                };
+            };
+        };
+    };
+    projects_room_items_list: {
+        parameters: {
+            query?: {
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                /** @description Items in this room. */
+                room?: string;
+                /** @description Items without a room. */
+                unassigned?: boolean;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedRoomItemList"];
                 };
             };
         };

@@ -413,14 +413,33 @@ describe("AddMenu", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
 
-  it("opens the phone add sheet and navigates to the temporary create destination", async () => {
+  it("adds a room in place from the phone sheet, and opens the camera screen for photos", async () => {
     render(<AddMenu projectId="p1" membership={owner} presentation="sheet" />, {
       wrapper,
     });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
     const dialog = await screen.findByRole("dialog", { name: "Add" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Room" }));
-    expect(pushMock).toHaveBeenCalledWith("/projects/p1/rooms");
+    const roomDialog = await screen.findByRole("dialog", { name: "Add room" });
+    expect(pushMock).not.toHaveBeenCalled();
+    postMock.mockResolvedValueOnce({
+      data: { id: "r9", name: "Attic" },
+      error: undefined,
+      response: { ok: true, status: 201 },
+    });
+    fireEvent.change(within(roomDialog).getByLabelText("Room name"), {
+      target: { value: "Attic" },
+    });
+    fireEvent.click(
+      within(roomDialog).getByRole("button", { name: "Create room" }),
+    );
+    await waitFor(() =>
+      expect(pushMock).toHaveBeenCalledWith("/projects/p1/rooms/r9"),
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Product photo" }));
+    expect(pushMock).toHaveBeenLastCalledWith("/projects/p1/capture");
   });
 
   it("returns focus to the add trigger when the phone sheet closes", async () => {

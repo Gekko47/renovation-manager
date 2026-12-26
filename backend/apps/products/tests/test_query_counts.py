@@ -8,7 +8,8 @@ import pytest
 from apps.products.models import Offer, OfferPrice, ProductOption
 from apps.products.tests.helpers import make_offer, make_option, make_supplier
 from apps.projects.tests.helpers import client_for, make_project, make_user
-from apps.requirements.tests.helpers import make_requirement
+from apps.requirements.models import Requirement
+from apps.requirements.tests.helpers import first_category, make_requirement, make_room
 from apps.suppliers.tests.helpers import make_branch
 from tests.query_helpers import (
     QUERY_ROW_COUNT,
@@ -177,3 +178,62 @@ def test_requirement_comparison_1000_options_query_count_bounded() -> None:
         label="requirement comparison",
     )
     assert len(resp.json()["options"]) == QUERY_ROW_COUNT
+
+
+@pytest.mark.django_db
+def test_room_items_1000_rows_query_count_bounded() -> None:
+    owner = make_user("qc-room-owner@example.com")
+    project = make_project(owner)
+    room = make_room(project)
+    category = first_category(project)
+    supplier = make_supplier(project)
+    items = seed_rows(
+        Requirement,
+        QUERY_ROW_COUNT,
+        lambda i: {
+            "project": project,
+            "room": room,
+            "category": category,
+            "name": f"QC Item {i:04d}",
+            "quantity": Decimal("1"),
+            "status": "approved",
+        },
+    )
+    options = seed_rows(
+        ProductOption,
+        QUERY_ROW_COUNT,
+        lambda i: {
+            "project": project,
+            "requirement": items[i],
+            "name": f"QC Chosen {i:04d}",
+            "status": "approved",
+        },
+    )
+    offers = seed_rows(
+        Offer,
+        QUERY_ROW_COUNT,
+        lambda i: {"project": project, "option": options[i], "supplier": supplier},
+    )
+    for option, offer in zip(options, offers, strict=True):
+        option.preferred_offer = offer
+    ProductOption.objects.bulk_update(options, ["preferred_offer"])
+    seed_rows(
+        OfferPrice,
+        QUERY_ROW_COUNT,
+        lambda i: {
+            "project": project,
+            "offer": offers[i],
+            "amount": Decimal("10.0000"),
+            "currency": "GBP",
+            "tax_basis": "inclusive",
+            "captured_on": date(2026, 1, 1),
+            "created_by": owner,
+        },
+    )
+    assert_paginated_list_bounded(
+        client_for(owner),
+        f"/api/v1/projects/{project.id}/room-items/?room={room.id}",
+        expected_count=QUERY_ROW_COUNT,
+        max_queries=15,
+        label="room items",
+    )

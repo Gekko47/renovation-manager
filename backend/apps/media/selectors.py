@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 
 from apps.media import targets as targets_module
 from apps.media.models import AssetLink, MediaAsset
@@ -33,6 +33,34 @@ def _external_asset_visible(
         ):
             return True
     return False
+
+
+def cover_asset_ids(member: Any, targets: dict[str, list[Any]]) -> dict[tuple[str, Any], Any]:
+    """The picture to show per ``(target_type, target_id)``: the cover, else the first.
+
+    Only ready images this member may open; the query count does not depend on
+    the number of targets.
+    """
+    wanted = Q()
+    for target_type, ids in targets.items():
+        if ids:
+            wanted |= Q(target_type=target_type, target_id__in=ids)
+    if not wanted:
+        return {}
+    links = (
+        AssetLink.objects.filter(wanted, project_id=member.project_id)
+        .filter(
+            asset__in=visible_to(member, MediaAsset).filter(
+                status="ready", content_type__startswith="image/"
+            )
+        )
+        .order_by("-is_cover", "sort_order", "created_at")
+        .values_list("target_type", "target_id", "asset_id")
+    )
+    covers: dict[tuple[str, Any], Any] = {}
+    for target_type, target_id, asset_id in links:
+        covers.setdefault((target_type, target_id), asset_id)
+    return covers
 
 
 def visible_to(member: Any, model: type[Any] | None = None) -> QuerySet[Any]:

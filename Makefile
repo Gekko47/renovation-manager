@@ -168,12 +168,16 @@ e2e-deps:
 build-images:
 	docker build --build-arg APP_VERSION="$${APP_VERSION:-v1.0.0-rc2}" -t renovation-app:ci .
 
+# Integer limits in the schema follow the configured database, so both targets
+# ignore the caller's and always use the settings default, as CI does.
+SCHEMA_ENV := env -u DATABASE_URL -u DJANGO_SETTINGS_MODULE
+
 schema:
-	cd backend && $(UV) run python manage.py spectacular --file openapi.yaml --validate
+	cd backend && $(SCHEMA_ENV) $(UV) run python manage.py spectacular --file openapi.yaml --validate
 	cd frontend && npm run schema
 
 schema-check:
-	cd backend && $(UV) run python manage.py spectacular --file /tmp/openapi.yaml --validate && diff -u openapi.yaml /tmp/openapi.yaml
+	cd backend && $(SCHEMA_ENV) $(UV) run python manage.py spectacular --file /tmp/openapi.yaml --validate && diff -u openapi.yaml /tmp/openapi.yaml
 	cd frontend && npm run schema:check
 
 check-register:

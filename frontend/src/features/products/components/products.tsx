@@ -11,10 +11,12 @@ import {
   type FieldErrors,
 } from "react-hook-form";
 
+import { useSubmit } from "@/components/form-submit";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Sheet } from "@/components/ui/sheet";
 import { CommentThread } from "@/features/comments";
 import {
   ImportFromUrlPanel,
@@ -277,7 +279,7 @@ export function OptionForm({
   const canImportUrl = hasCapability(getMyMembership(project), "catalog.write");
   const createOption = useCreateOption(projectId);
   const updateOption = useUpdateOption(projectId);
-  const [formError, setFormError] = useState<string | null>(null);
+  const { error: formError, submit } = useSubmit("Could not save the alternative.");
   const defaults = optionValuesFrom(initial);
   if (requirementId && !initial) defaults.requirement = requirementId;
   const {
@@ -292,8 +294,7 @@ export function OptionForm({
     defaultValues: defaults,
   });
 
-  async function onSubmit(values: OptionValues) {
-    setFormError(null);
+  function onSubmit(values: OptionValues) {
     const requirement = values.requirement?.trim() ? values.requirement : null;
     const body = {
       name: values.name.trim(),
@@ -336,18 +337,16 @@ export function OptionForm({
       technical_notes: values.technical_notes?.trim() || "",
       internal_notes: values.internal_notes?.trim() || "",
     };
-    try {
+    return submit(async () => {
       if (initial) {
         const saved = await updateOption.mutateAsync({ id: initial.id, body });
         onSaved?.(saved);
-      } else {
-        const saved = await createOption.mutateAsync(body);
-        reset({ ...optionValuesFrom(), requirement: requirementId ?? "" });
-        onSaved?.(saved);
+        return;
       }
-    } catch (err) {
-      setFormError(apiErrorMessage(err, "Could not save the option."));
-    }
+      const saved = await createOption.mutateAsync(body);
+      reset({ ...optionValuesFrom(), requirement: requirementId ?? "" });
+      onSaved?.(saved);
+    });
   }
 
   function onUseImportSuggestion(field: ImportSuggestionField, value: string) {
@@ -543,17 +542,16 @@ export function OptionForm({
 export function RequirementOptionsSection({
   projectId,
   reqId,
-  optionCounts,
 }: {
   projectId: string;
   reqId: string;
-  optionCounts?: Record<string, number>;
 }) {
   const { data: project } = useProject(projectId);
   const membership = getMyMembership(project);
   const canRead = hasCapability(membership, "project.view");
   const canWrite = hasCapability(membership, "catalog.write");
   const [showRejected, setShowRejected] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const { data, isLoading, error } = useOptions(
     projectId,
     {
@@ -567,9 +565,6 @@ export function RequirementOptionsSection({
   if (!project) return <LoadingState label="Loading alternatives…" />;
 
   const items = data?.results ?? [];
-  const counts = optionCounts
-    ? `Candidate: ${optionCounts.candidate ?? 0} · Shortlisted: ${optionCounts.shortlisted ?? 0} · Rejected: ${optionCounts.rejected ?? 0} · Approved: ${optionCounts.approved ?? 0}`
-    : null;
 
   return (
     <section
@@ -577,17 +572,24 @@ export function RequirementOptionsSection({
       className="space-y-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id="requirement-options-heading" className="font-semibold">
-          Alternatives
-        </h3>
-        <Link
-          className="inline-flex min-h-11 items-center underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
-          href={`/projects/${projectId}/requirements/${reqId}/compare`}
+        <h2
+          id="requirement-options-heading"
+          className="text-section-title font-[620] text-ink"
         >
-          Compare alternatives
-        </Link>
+          Alternatives
+        </h2>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            className="inline-flex min-h-11 items-center underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
+            href={`/projects/${projectId}/requirements/${reqId}/compare`}
+          >
+            Compare alternatives
+          </Link>
+          {canWrite ? (
+            <Button onClick={() => setAddOpen(true)}>Add alternative</Button>
+          ) : null}
+        </div>
       </div>
-      {counts ? <p className="text-sm text-neutral-600">{counts}</p> : null}
       <label className="flex min-h-11 items-center gap-2 text-sm">
         <input
           type="checkbox"
@@ -614,10 +616,19 @@ export function RequirementOptionsSection({
         </ul>
       )}
       {canWrite ? (
-        <Card>
-          <h4 className="font-semibold">Add an alternative</h4>
-          <OptionForm projectId={projectId} requirementId={reqId} />
-        </Card>
+        <Sheet
+          open={addOpen}
+          onOpenChange={setAddOpen}
+          title="Add alternative"
+          description="A product you are considering for this item."
+          className="md:w-[min(48rem,calc(100%-2rem))]"
+        >
+          <OptionForm
+            projectId={projectId}
+            requirementId={reqId}
+            onSaved={() => setAddOpen(false)}
+          />
+        </Sheet>
       ) : null}
     </section>
   );

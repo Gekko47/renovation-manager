@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -13,7 +13,7 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
   };
 });
 
-import { RequirementDetail } from "@/features/requirements";
+import { ItemDetail } from "@/features/requirements";
 import { requirementSchema, roomSchema } from "@/features/requirements/schemas";
 import { formatDecimalString, formatMoney } from "@/lib/money";
 
@@ -110,7 +110,8 @@ describe("requirement detail capability gating + transitions + redaction", () =>
 
   it("catalog.write sees transition options from allowed_transitions only", async () => {
     mockApi(["project.view", "catalog.write", "internal.view"], baseRequirement);
-    render(<RequirementDetail projectId="project-1" reqId="req-1" />, { wrapper });
+    render(<ItemDetail projectId="project-1" reqId="req-1" />, { wrapper });
+    fireEvent.click(await screen.findByRole("button", { name: "Change status" }));
     expect(await screen.findByLabelText("Move to status")).toBeTruthy();
     const select = screen.getByLabelText("Move to status") as HTMLSelectElement;
     const options = Array.from(select.options).map((o) => o.value);
@@ -123,10 +124,62 @@ describe("requirement detail capability gating + transitions + redaction", () =>
     delete (externalReq as Record<string, unknown>).internal_notes;
     delete (externalReq as Record<string, unknown>).estimated_unit_cost;
     mockApi(["project.view"], externalReq);
-    render(<RequirementDetail projectId="project-1" reqId="req-1" />, { wrapper });
+    render(<ItemDetail projectId="project-1" reqId="req-1" />, { wrapper });
     expect(await screen.findByText("Worktop")).toBeTruthy();
-    expect(screen.queryByLabelText("Move to status")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Change status" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Item options" })).toBeNull();
     expect(screen.queryByText("secret")).toBeNull();
-    expect(screen.queryByText("Status history")).toBeNull();
+    expect(screen.queryByText("History")).toBeNull();
+    // Visits and history are internal: nothing is requested, not just hidden.
+    const paths = getMock.mock.calls.map((call) => String(call[0]));
+    expect(paths.some((path) => /history|visits/.test(path))).toBe(false);
+  });
+
+  it("groups prices by store and links to the store for internal members only", async () => {
+    const stores = [
+      {
+        supplier: { id: "s1", name: "Tile Depot", website: "", phone: "", email: "" },
+        branch: { id: "b1", name: "North", address: "" },
+        offers: [
+          {
+            offer_id: "of-1",
+            option_id: "opt-1",
+            option_name: "Oak 40mm",
+            option_status: "approved",
+            is_preferred: true,
+            availability: "in_stock",
+            lead_time_days: null,
+            converted_unit_price: "42.0000",
+            captured_on: "2026-01-01",
+            unpriced: false,
+          },
+        ],
+      },
+    ];
+    for (const internal of [true, false]) {
+      mockApi(
+        internal ? ["project.view", "internal.view"] : ["project.view"],
+        baseRequirement,
+      );
+      const base = getMock.getMockImplementation()!;
+      getMock.mockImplementation((path: string) =>
+        String(path ?? "").endsWith("/comparison/")
+          ? Promise.resolve(
+              ok({ project_currency: "EUR", options: [], where_to_buy: stores }),
+            )
+          : base(path),
+      );
+      const view = render(<ItemDetail projectId="project-1" reqId="req-1" />, {
+        wrapper,
+      });
+      const list = await screen.findByRole("list", { name: "Where to buy" });
+      expect(list.textContent).toContain("Tile Depot, North");
+      expect(list.textContent).toContain("42.00 EUR / each");
+      const link = screen.queryByRole("link", { name: "Tile Depot" });
+      expect(link?.getAttribute("href") ?? null).toBe(
+        internal ? "/projects/project-1/suppliers/s1" : null,
+      );
+      view.unmount();
+    }
   });
 });

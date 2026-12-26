@@ -167,7 +167,7 @@ describe("requirements API wrappers", () => {
       requirementsApi.restoreCategory("p1", "c1"),
     );
     await expectRoute("GET", "/api/v1/projects/{project_id}/rooms/", requirementsApi.listRooms("p1", true), (init) =>
-      expect(init.params).toEqual({ path: { project_id: "p1" }, query: { archived: true } }),
+      expect(init.params).toEqual({ path: { project_id: "p1" }, query: { archived: true, limit: 200 } }),
     );
     await expectRoute("GET", "/api/v1/projects/{project_id}/rooms/{id}/", requirementsApi.getRoom("p1", "r1"));
     await expectRoute("POST", "/api/v1/projects/{project_id}/rooms/", requirementsApi.createRoom("p1", {} as never));

@@ -579,7 +579,7 @@ function projectRoutes(fixtures: Fixtures): RouteCase[] {
       path: `/projects/${pid}/rooms`,
       ready: async (page) => {
         await expect(
-          page.getByRole("heading", { name: "Rooms", exact: true }),
+          page.getByRole("heading", { name: fixtures.roomName, exact: true }),
         ).toBeVisible();
       },
     },
@@ -722,7 +722,7 @@ test("phase 15 axe sweep: all authenticated project routes desktop + 360px", asy
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`/projects/${fixtures.projectId}/rooms`);
     await expect(
-      page.getByRole("heading", { name: "Rooms", exact: true }),
+      page.getByRole("heading", { name: fixtures.roomName, exact: true }),
     ).toBeVisible();
 
     await page.getByRole("button", { name: "Account menu" }).click();

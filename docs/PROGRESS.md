@@ -8,8 +8,8 @@ Scope: `docs/plans/completion-plan.md` (ADR 0064). Everything under "Phases" and
 |---|---|---|---|
 | R0 Baseline and tooling | Done | 2026-12-26 | Skills, hooks, review agent, one plan |
 | R1 One-file install | Done | 2026-12-26 | Volumes by default, two required settings, real image address |
-| R2 Rooms, items, quick-add | Next | | Then owner tags `v1.0.0-rc2` |
-| R3 Getting in | | | |
+| R2 Rooms, items, quick-add | Done | 2026-12-26 | Room switcher with items below; then owner tags `v1.0.0-rc2` |
+| R3 Getting in | Next | | |
 | R4 Phone store flow and offline queue | | | |
 | R5 Remaining screens | | | |
 | R6 Accounts and data safety | | | |

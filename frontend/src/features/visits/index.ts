@@ -19,6 +19,7 @@ export {
   type VisitAction,
   type VisitListParams,
 } from "./api";
+export { SeenAt } from "./components/seen-at";
 export { VisitDetail, VisitsList } from "./components/visits";
 export {
   useArchiveVisit,

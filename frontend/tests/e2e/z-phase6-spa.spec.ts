@@ -140,11 +140,12 @@ test("phase 6: deep-link refresh for compare, capture and static child routes", 
     "GET",
     `/api/v1/projects/${project.id}/categories/`,
   );
+  const roomName = `E2E Phase6 Room ${stamp}`;
   const room = await apiRequest<{ id: string }>(
     page,
     "POST",
     `/api/v1/projects/${project.id}/rooms/`,
-    { name: `E2E Phase6 Room ${stamp}`, room_type: "kitchen" },
+    { name: roomName, room_type: "kitchen" },
   );
   const requirement = await apiRequest<{ id: string }>(
     page,
@@ -162,10 +163,12 @@ test("phase 6: deep-link refresh for compare, capture and static child routes", 
 
   // Direct deep link plus refresh: static child under dynamic parent.
   await page.goto(`/projects/${project.id}/rooms`);
-  await expect(page.getByRole("heading", { name: "Rooms", exact: true })).toBeVisible();
+  // `/rooms` opens a room; that room's own link then survives a refresh.
+  await expect(page).toHaveURL(new RegExp(`/rooms/${room.id}/?$`));
+  await expect(page.getByRole("heading", { name: roomName, exact: true })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Rooms", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: project.name, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: roomName, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
 
   // Direct deep link plus refresh: compare route shape.
   await page.goto(

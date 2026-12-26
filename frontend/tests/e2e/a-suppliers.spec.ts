@@ -58,6 +58,7 @@ test("phase 5 journey: create supplier + branch, edit, archive/restore, axe desk
   await expectNoAxeViolations(page);
 
   // Create a supplier.
+  await page.getByRole("button", { name: "Add store" }).click();
   await page.getByLabel("Supplier name").fill(supplierName);
   await page
     .getByLabel("Supplier type", { exact: true })

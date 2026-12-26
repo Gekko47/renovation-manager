@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Added: the rooms screen. Pick a room at the top and everything planned in it is listed below, with status, chosen product, store and unit price. Filter by what needs a decision, what to buy, what is on the way and what is done. `/rooms` reopens the room you used last.
+- Added: items without a room have their own list, where each one can be given a room.
+- Added: "Where to buy" and "Seen at" on the item page.
+- Added: rooms, items and stores can be added from the Add menu without leaving the page. A new project starts by ticking the rooms you are renovating.
+- Changed: forms for new items, alternatives, stores and rooms open in a sheet. Rooms can be reordered and restored under Manage rooms.
+- API: new `GET /projects/{id}/room-items/`; `unassigned` filter on requirements; `where_to_buy` on the comparison; `total`, `decided` and `needs_decision` per room on the dashboard. No database migration.
 - Changed: installing needs only `compose.yaml` and two settings (`PUBLIC_APP_URL`, `POSTGRES_PASSWORD`). Data is kept in Docker volumes by default. **If your `.env` does not set `DATA_LOCATION` and `DB_DATA_LOCATION`, add `./data` and `./postgres` before upgrading, or the app starts empty.**
 - Changed: `DJANGO_ALLOWED_HOSTS` follows `PUBLIC_APP_URL` when it is not set. Wildcards and an unusable URL still stop startup.
 - Fixed: the release image address pointed to a GitHub account that does not exist; it is now `ghcr.io/gekko47/renovation-app`.

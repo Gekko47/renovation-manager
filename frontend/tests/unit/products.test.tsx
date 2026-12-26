@@ -710,7 +710,10 @@ describe("requirement options section and specifications editor", () => {
       screen.getByRole("link", { name: "Compare alternatives" }),
     ).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Add specification" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add alternative" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add specification" }),
+    );
     expect(await screen.findByLabelText("Specification name 1")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Specification name 1"), {
       target: { value: "Length" },
@@ -733,6 +736,9 @@ describe("requirement options section and specifications editor", () => {
     render(<RequirementOptionsSection projectId="project-1" reqId="req-1" />, {
       wrapper,
     });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add alternative" }),
+    );
     expect(await screen.findByLabelText("Alternative name")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Alternative name"), {
       target: { value: "Bad GTIN" },
@@ -755,9 +761,8 @@ describe("requirement options section and specifications editor", () => {
     expect(
       await screen.findByRole("link", { name: "Oak Worktop" }),
     ).toBeTruthy();
-    expect(screen.queryByLabelText("Alternative name")).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "Create alternative" }),
+      screen.queryByRole("button", { name: "Add alternative" }),
     ).toBeNull();
   });
 });
@@ -828,6 +833,9 @@ describe("create alternative while the list is still loading", () => {
     render(
       <RequirementOptionsSection projectId="project-1" reqId="req-1" />,
       { wrapper },
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Add alternative" }),
     );
     fireEvent.change(await screen.findByLabelText("Alternative name"), {
       target: { value: "Oak Worktop" },

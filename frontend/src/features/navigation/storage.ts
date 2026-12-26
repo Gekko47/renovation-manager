@@ -9,6 +9,7 @@ export interface LocalPreferences {
 
 export interface ProjectUiState {
   lastTab?: RememberedTab;
+  lastRoomId?: string;
 }
 
 export function preferencesKey(userId: string): string {
@@ -77,7 +78,30 @@ export function readProjectUiState(
   const raw = parseJson(storage.getItem(projectUiKey(userId, projectId)));
   if (!raw || typeof raw !== "object") return {};
   const value = raw as Record<string, unknown>;
-  return isRememberedTab(value.lastTab) ? { lastTab: value.lastTab } : {};
+  const state: ProjectUiState = {};
+  if (isRememberedTab(value.lastTab)) state.lastTab = value.lastTab;
+  if (typeof value.lastRoomId === "string" && value.lastRoomId) {
+    state.lastRoomId = value.lastRoomId;
+  }
+  return state;
+}
+
+function patchProjectUiState(
+  userId: string | null | undefined,
+  projectId: string | null | undefined,
+  patch: ProjectUiState,
+  storage: Storage | null,
+): void {
+  if (!userId || !projectId || !storage) return;
+  const current = readProjectUiState(userId, projectId, storage);
+  try {
+    storage.setItem(
+      projectUiKey(userId, projectId),
+      JSON.stringify({ ...current, ...patch }),
+    );
+  } catch {
+    // Storage quota/private mode: remembered navigation is non-essential.
+  }
 }
 
 export function writeRememberedTab(
@@ -86,16 +110,16 @@ export function writeRememberedTab(
   tab: RememberedTab,
   storage: Storage | null = safeStorage("local"),
 ): void {
-  if (!userId || !projectId || !storage) return;
-  const current = readProjectUiState(userId, projectId, storage);
-  try {
-    storage.setItem(
-      projectUiKey(userId, projectId),
-      JSON.stringify({ ...current, lastTab: tab }),
-    );
-  } catch {
-    // Storage quota/private mode: remembered tab is non-essential.
-  }
+  patchProjectUiState(userId, projectId, { lastTab: tab }, storage);
+}
+
+export function writeLastRoom(
+  userId: string | null | undefined,
+  projectId: string | null | undefined,
+  roomId: string,
+  storage: Storage | null = safeStorage("local"),
+): void {
+  patchProjectUiState(userId, projectId, { lastRoomId: roomId }, storage);
 }
 
 export function readRememberedTab(
