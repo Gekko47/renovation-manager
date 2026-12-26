@@ -204,7 +204,7 @@ jobs:
       - run: make setup
       # upload-artifact stores a single directory's contents at the artifact
       # root, so download it into security-reports/ for the verifier path.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: security-reports
           path: security-reports
