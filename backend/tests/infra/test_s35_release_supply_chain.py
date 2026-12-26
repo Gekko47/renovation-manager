@@ -106,7 +106,7 @@ def test_s35_release_workflow_pins_checkout_v6_make_wrappers_and_excludes_legacy
     )
     steps = job["steps"]
     uses = [step["uses"] for step in steps if "uses" in step]
-    assert "actions/checkout@v6" in uses
+    assert "actions/checkout@v7" in uses
     assert any(step.get("with", {}).get("version") == "0.13.15" for step in steps)
     assert any(step.get("with", {}).get("node-version") == "24.24.0" for step in steps)
     # CI calls Makefile wrappers only (no direct docker/cosign/trivy/gh commands).
@@ -175,7 +175,7 @@ def test_s35_release_dispatch_is_dry_run_only_and_login_is_wired_before_push() -
         for step in _steps()
         if str(step.get("uses", "")).startswith("actions/upload-artifact@")
     )
-    assert upload["uses"] == "actions/upload-artifact@v4"
+    assert upload["uses"] == "actions/upload-artifact@v7"
     assert upload["if"] == "always()"
     paths = [line.strip() for line in str(upload["with"]["path"]).splitlines() if line.strip()]
     assert paths == [
