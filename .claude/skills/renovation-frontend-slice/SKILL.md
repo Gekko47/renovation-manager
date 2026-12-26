@@ -33,6 +33,18 @@ Plan: §3.4 structure, §10 frontend requirements, §3.2 proxy. Existing pattern
   dialog stating the consequence. Rejected options hidden by default behind a toggle.
 - Show currency + tax basis ("inc. tax"/"ex. tax") and price date/source wherever money appears.
 
+## Design system (UX U0–U2, `docs/UX_GUIDE.md`)
+
+- Build from `src/components/ui/` (`PageHeader`, `ListRow`/`RowGroup`, `StatusChip`,
+  `ChipGroup`, `Combobox`, `Field`, `Sheet`, `Toast`, `EmptyState`). Do not add a native
+  `<dialog>` or `<select multiple>`.
+- Use token classes (`text-ink`, `bg-surface`, `border-line`), never raw palette classes such
+  as `neutral-500`. Remove a file from the `check-ui-tokens` allowlist once it is clean.
+- Status labels and tones come from `src/lib/ui/tone.ts`. Interface words follow the
+  glossary: Renovation item, Alternative, Store, Store visit.
+- `(app)` pages render inside `AppShell`; add destinations only in
+  `features/navigation/nav.config.ts`.
+
 ## Security invariants
 
 - No `dangerouslySetInnerHTML`; all user text rendered as text (S15). User-supplied URLs:
