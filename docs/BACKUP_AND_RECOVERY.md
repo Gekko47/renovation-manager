@@ -17,8 +17,10 @@ A recoverable deployment needs all of the following:
 1. **PostgreSQL database** — `pg_dump -Fc` custom-format dump created by
    `scripts/backup.sh`.
 2. **Media files** — the private media directory (`MEDIA_ROOT`, `/data/media` on the
-   release local-disk bind mount `${DATA_LOCATION:-./data}` at `/data`, or the
-   `${MEDIA_HOST_PATH}` media-bind example). The script writes a manifest
+   release `app-data` volume, in the `DATA_LOCATION` folder, or in the
+   `${MEDIA_HOST_PATH}` media-bind example). In-container backups go to
+   `/data/backups` in that same place, so copy them to another machine:
+   `docker compose cp app:/data/backups/. ./backups-copy`. The script writes a manifest
    of every ready asset and can optionally archive the directory; copying media bytes and
    keeping offsite copies remain the operator's job.
 3. **Configuration and release artifacts** — `.env`/secret-store entries, Compose and

@@ -7,8 +7,8 @@ Scope: `docs/plans/completion-plan.md` (ADR 0064). Everything under "Phases" and
 | Phase | Status | Date | Notes |
 |---|---|---|---|
 | R0 Baseline and tooling | Done | 2026-12-26 | Skills, hooks, review agent, one plan |
-| R1 One-file install | Next | | |
-| R2 Rooms, items, quick-add | | | Then owner tags `v1.0.0-rc2` |
+| R1 One-file install | Done | 2026-12-26 | Volumes by default, two required settings, real image address |
+| R2 Rooms, items, quick-add | Next | | Then owner tags `v1.0.0-rc2` |
 | R3 Getting in | | | |
 | R4 Phone store flow and offline queue | | | |
 | R5 Remaining screens | | | |

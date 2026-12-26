@@ -312,7 +312,7 @@ starting points; never apply them from CI:
   read/write/idle timeouts above gunicorn's 120 s timeout so streaming uploads are not
   buffered/truncated before Django's 413 response and slow requests are bounded end to end.
 - **Media bind-mount example** (`deploy/examples/compose.media-bind.example.yaml`):
-  overrides the combined `app` service's base `${DATA_LOCATION:-./data}` bind mount with a
+  overrides the combined `app` service's base `/data` storage with a
   host bind mount of `${MEDIA_HOST_PATH}` at `/data` using `bind: { create_host_path: false }`.
   Create the host directory yourself and set ownership for uid/gid `10001:10001` (and
   group-readable/writable as appropriate for your backup tooling). The example intentionally
@@ -480,13 +480,14 @@ verify the runtime environment before exposing the service:
   `${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000` (Phase 6 GO, ADR 0048/0049).
   Requires Compose >= 2.24 for `!reset`/`!override` in `compose.traefik.yaml` and
   the dev/e2e overrides.
-- One-time host prep before `docker compose up -d`:
-  `mkdir -p "${DATA_LOCATION:-./data}" "${DB_DATA_LOCATION:-./postgres}"`,
-  `sudo chown -R 10001:10001 "${DATA_LOCATION:-./data}"`,
-  `sudo chown -R 70:70 "${DB_DATA_LOCATION:-./postgres}"`. Bind mounts use
-  `create_host_path: false`; local disk only (no SMB/NFS).
-- Copy `.env.example` (minimal release template) to `.env`; dev uses
-  `.env.dev.example` via `make setup`.
+- Storage is two Docker volumes, `app-data` (`/data`) and `db-data`, and needs no
+  host preparation (ADR 0064). `docker compose down -v` deletes both, backups
+  included. Set `DATA_LOCATION`/`DB_DATA_LOCATION` to use local-disk folders (no
+  SMB/NFS), and prepare them first as shown in the README. Compose creates a
+  missing folder as root, and the stack then fails to start until you `chown` it.
+- Copy `.env.example` to `.env` and set `PUBLIC_APP_URL` and `POSTGRES_PASSWORD`;
+  allowed hosts and trusted origins follow the URL. Dev uses `.env.dev.example`
+  via `make setup`.
 - First boot order: preflight resolves/generates `/data/secrets/secret_key`
   (0600) and creates `/data` layout + media marker -> `manage.py bootstrap`
   (advisory lock, migrations, bootstrap admin with one-time credentials at

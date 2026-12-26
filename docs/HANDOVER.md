@@ -63,7 +63,7 @@ Operator checklist:
   gunicorn's 120 s timeout. It is an example, never applied by the agent.
 - [ ] Set the real host/proxy values in the host's untracked `.env` (never in git):
   `PROXY_HOST`, `PROXY_NETWORK`, `PROXY_ROUTER_NAME`, `PROXY_ENTRYPOINT`,
-  `PROXY_CERT_RESOLVER`, `DJANGO_ALLOWED_HOSTS=<public-host>,app,localhost`,
+  `PROXY_CERT_RESOLVER`,
   `PUBLIC_APP_URL=https://<public-host>`, `TRAEFIK_TRUSTED_PROXY_CIDRS=<proxy-subnet>`.
 - [ ] If using a host media directory, create it and set ownership for container uid/gid
   `10001:10001`, set `MEDIA_HOST_PATH` and apply
@@ -443,9 +443,9 @@ in `docs/PROGRESS.md`.
 
 ## Consolidation Phase 3 operator steps (release `v1.0.0-rc2`)
 
-- Run the documented one-time `mkdir -p` + `chown 10001:10001 "${DATA_LOCATION:-./data}"`
-  and `chown 70:70 "${DB_DATA_LOCATION:-./postgres}"` before the first start;
-  Compose uses `create_host_path: false` and fails clearly if skipped.
+- Storage needs no preparation with the default Docker volumes. Only if you set
+  `DATA_LOCATION`/`DB_DATA_LOCATION`: create the folders and `chown` them to
+  `10001:10001` and `70:70` before the first start.
 - First boot generates `/data/secrets/secret_key` (0600) and one-time bootstrap
   admin credentials at `/data/secrets/bootstrap/admin-credentials.txt`
   (0700/0600). Read them once with `docker compose exec app cat

@@ -20,7 +20,8 @@ decimal arithmetic, and people outside the household see only what the owner exp
 - [Features](#features)
 - [Non-Goals](#non-goals)
 - [Quick Start](#quick-start)
-- [Sample Docker Compose Stack](#sample-docker-compose-stack)
+- [Development Setup](#development-setup)
+- [Docker Compose Stack](#docker-compose-stack)
 - [Usage Examples](#usage-examples)
 - [Architecture](#architecture)
 - [Configuration](#configuration)
@@ -132,6 +133,78 @@ decimal arithmetic, and people outside the household see only what the owner exp
 
 ## Quick Start
 
+You need Docker Engine with the Compose v2 plugin on an amd64 machine. Download
+`compose.yaml` and `.env.example` from the
+[latest release](https://github.com/Gekko47/renovation-manager/releases) into an
+empty folder (the first release with this setup is `v1.0.0-rc2`), then:
+
+```bash
+mv .env.example .env && chmod 600 .env   # set PUBLIC_APP_URL and POSTGRES_PASSWORD
+docker compose up -d --wait
+docker compose exec app cat /data/secrets/bootstrap/admin-credentials.txt
+```
+
+Open your `PUBLIC_APP_URL` and sign in with the printed email and one-time
+password. You then choose your own password, and the file is deleted.
+
+- **With HTTPS (recommended):** point your reverse proxy at `127.0.0.1:8080`.
+  Traefik users can start from
+  [`compose.traefik.example.yaml`](deploy/examples/compose.traefik.example.yaml).
+- **Without HTTPS:** `.env` has ready-made lines for trying it on one computer
+  and for a home network. The phone barcode scanner needs HTTPS.
+
+### Your data
+
+Everything is stored in two Docker volumes, `app-data` (photos, backups, signing
+key) and `db-data` (database). They survive restarts, upgrades and
+`docker compose down`.
+
+> `docker compose down -v` deletes both volumes, **including the backups**.
+
+A backup is made every night. Copy the backups to another machine regularly:
+
+```bash
+docker compose exec app python manage.py backup_bundle   # back up now
+docker compose cp app:/data/backups/. ./backups-copy     # copy them out
+```
+
+To restore, for example on a new machine, start the app once and then replace
+what it holds. `<TS>` is the timestamp in the backup file names. **This overwrites
+the current data:**
+
+```bash
+tar -C ./backups-copy -cf - . | docker compose exec -T app tar -xf - -C /data/backups
+docker compose stop app
+docker compose run --rm app python manage.py restore_bundle /data/backups --timestamp <TS> \
+  --confirm --force --confirm-force --restore-secret --force-secret
+docker compose up -d --wait
+```
+
+Leave out the two `secret` options if you supply your own `DJANGO_SECRET_KEY`. Use
+`tar` as shown: files copied in with `docker compose cp` are not readable by the
+app. More in [Backup and recovery](docs/BACKUP_AND_RECOVERY.md).
+
+To upgrade, set the new `APP_VERSION` in `.env`, then run
+`docker compose pull && docker compose up -d --wait`. The app backs up the
+database before it changes it.
+
+### Use folders instead of volumes
+
+Set `DATA_LOCATION` and `DB_DATA_LOCATION` in `.env` to paths on a local disk
+(not SMB or NFS) and prepare them **before the first start**:
+
+```bash
+mkdir -p ./data ./postgres
+sudo chown -R 10001:10001 ./data
+sudo chown -R 70:70 ./postgres
+```
+
+Compose creates a missing folder itself, but owned by root, and the stack then
+does not start; the `chown` commands fix that. Changing these settings later does
+not move existing data.
+
+## Development Setup
+
 ### Prerequisites
 
 - Docker Engine with the Compose v2 plugin
@@ -228,170 +301,32 @@ make restore-test             # scratch-database restore verification
 
 `make ci` runs lint, typecheck, layers, backend and frontend tests with coverage gates, schema-check, compose-check, check-register, check-production, migrations-check and security. For the consolidated target it is PostgreSQL-backed: start the local test database with `make test-db-up` first; the test settings fail closed (with the exact command/URL) if no PostgreSQL connection is configured.
 
-## Sample Docker Compose Stack
+## Docker Compose Stack
 
-The repository ships a production-shaped [`compose.yaml`](compose.yaml). Below is a
-condensed equivalent for reference, with fictional placeholders. Exactly **one** host port
-is published (the web/app entry point on `app`, loopback default); the database and
-optional importer stay unpublished on the internal network. Phase 5 GO (ADR 0046) uses
-PostgreSQL for the Procrastinate queue and `DatabaseCache`; Phase 6 GO (ADR 0048/0049)
-removed the Node `frontend` service/image and the proxy; Phase 7 GO/GO (ADR 0050) combines
-the Gunicorn web and Procrastinate `default` worker in one non-root fail-together `app`
-runner (`init: true`, `stop_grace_period: 60s`), with the optional importer as the only
-separate worker service.
+[`compose.yaml`](compose.yaml) is the whole install. Exactly **one** host port is
+published, on `app`, and only on this machine by default. The database and the
+optional importer are reachable only inside Docker. Every container runs as a
+non-root user with a read-only file system and no extra privileges.
 
-> Never commit real secrets, hostnames or personal data. Values in `${...}` come from an
-> untracked `.env` (mode `600`); production startup refuses placeholder secrets.
+> Never commit real secrets, hostnames or personal data. Keep `.env` untracked with
+> mode `600`; production startup refuses placeholder secrets.
 
-```yaml
-# compose.yaml (condensed sample — see the repository file for the full hardening)
-x-app-hardening: &app-hardening
-  read_only: true
-  cap_drop: ["ALL"]
-  security_opt: ["no-new-privileges:true"]
-  init: true
-  tmpfs: ["/tmp", "/dev/shm"]
-  pids_limit: 256
-  mem_limit: 512m
-  cpus: "1.0"
-  restart: unless-stopped
-
-x-app-env: &app-env
-  APP_ENV: production
-  DJANGO_SETTINGS_MODULE: config.settings.production
-  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-}
-  DJANGO_SECRET_KEY_FILE: ${DJANGO_SECRET_KEY_FILE:-}
-  DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-app.example.com,app,localhost}
-  PUBLIC_APP_URL: ${PUBLIC_APP_URL:-https://app.example.com}
-  DATABASE_URL: postgres://${POSTGRES_USER:-app}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-app}
-  MEDIA_ROOT: /data/media
-  DATA_DIR: /data
-  FRONTEND_DIST_DIR: /app/frontend-dist
-  TRUSTED_PROXY_CIDRS: ${APP_TRUSTED_PROXY_CIDRS:-}
-  SCAN_BACKEND: ${SCAN_BACKEND:-none}
-  CLAMAV_HOST: ${CLAMAV_HOST:-}
-  CLAMAV_PORT: ${CLAMAV_PORT:-3310}
-  FEATURE_URL_IMPORT: ${FEATURE_URL_IMPORT:-false}
-  URL_IMPORT_MAX_BYTES: ${URL_IMPORT_MAX_BYTES:-2097152}
-  URL_IMPORT_TIMEOUT_SECONDS: ${URL_IMPORT_TIMEOUT_SECONDS:-10}
-
-services:
-  db:
-    image: postgres:17.4-alpine
-    user: "70:70"
-    read_only: true
-    tmpfs: ["/tmp", "/var/run/postgresql"]
-    cap_drop: ["ALL"]
-    security_opt: ["no-new-privileges:true"]
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-app}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: ${POSTGRES_DB:-app}
-    volumes:
-      - type: bind
-        source: ${DB_DATA_LOCATION:-./postgres}
-        target: /var/lib/postgresql/data
-        bind: { create_host_path: false }
-    networks: [private]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-app} -d $${POSTGRES_DB:-app}"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-
-  app:
-    <<: *app-hardening
-    image: ${APP_IMAGE:-ghcr.io/renovation-manager/renovation-app}:${APP_VERSION:-v1.0.0-rc2}
-    user: "10001:10001"
-    mem_limit: 1g
-    stop_grace_period: 60s
-    ports: ["${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000"]
-    environment:
-      <<: *app-env
-      APP_SERVICE_ROLE: app
-      RUN_BOOTSTRAP: "true"
-      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
-      UPLOAD_DECODE_CONCURRENCY: ${UPLOAD_DECODE_CONCURRENCY:-2}
-    volumes:
-      - type: bind
-        source: ${DATA_LOCATION:-./data}
-        target: /data
-        bind: { create_host_path: false }
-    networks: [private]
-    depends_on:
-      db: { condition: service_healthy }
-    healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')\" && python manage.py worker_heartbeat --queue default --max-age 900"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
-    # image CMD: python runner.py -> Gunicorn web + Procrastinate default worker
-
-  importer:
-    <<: *app-hardening
-    image: ${APP_IMAGE:-ghcr.io/renovation-manager/renovation-app}:${APP_VERSION:-v1.0.0-rc2}
-    user: "10001:10001"
-    command: ["python", "manage.py", "worker", "--queue", "imports", "--concurrency", "1", "--name", "importer"]
-    stop_grace_period: 60s
-    environment:
-      <<: *app-env
-      APP_SERVICE_ROLE: importer
-      # S40: importer never receives the main app key; it uses only its own.
-      DJANGO_SECRET_KEY: ""
-      DJANGO_SECRET_KEY_FILE: ""
-      IMPORTER_SECRET_KEY: ${IMPORTER_SECRET_KEY:-}
-      IMPORTER_SECRET_KEY_FILE: ${IMPORTER_SECRET_KEY_FILE:-}
-      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
-    profiles: ["imports"]
-    networks: [private, egress]
-    depends_on:
-      db: { condition: service_healthy }
-      app: { condition: service_healthy }
-    healthcheck:
-      test: ["CMD", "python", "manage.py", "worker_heartbeat", "--queue", "imports", "--max-age", "900"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 20s
-
-networks:
-  private:
-    internal: true
-    ipam:
-      config:
-        - subnet: ${PRIVATE_NETWORK_SUBNET:-172.30.0.0/24}
-  egress:             # non-internal; only the optional importer uses it
-    ipam:
-      config:
-        - subnet: ${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}
-```
-
-### Sample stack
+### Services
 
 | Service | Profile | Role | Network / storage |
 |---|---|---|---|
-| `app` | default | Fail-together non-root runner: Django 5.2 + gunicorn on port 8000 serving the REST API at `/api/v1/` and the exported Next.js static frontend on one origin, plus the Procrastinate `default` worker (concurrency 2) + durable heartbeat; the only published port (loopback default) | `private` (only service eligible for the operator proxy network via the Traefik example); local-disk bind mount at `/data` |
-| `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`); stores business data, Procrastinate queue tables and `renovation_cache` | `private`; local-disk bind mount at `/var/lib/postgresql/data` |
+| `app` | default | Fail-together non-root runner: Django 5.2 + gunicorn on port 8000 serving the REST API at `/api/v1/` and the exported Next.js static frontend on one origin, plus the Procrastinate `default` worker (concurrency 2) + durable heartbeat; the only published port (loopback default) | `private` (only service eligible for the operator proxy network via the Traefik example); `app-data` volume at `/data` |
+| `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`); stores business data, Procrastinate queue tables and `renovation_cache` | `private`; `db-data` volume at `/var/lib/postgresql/data` |
 | `importer` | `imports` | Optional Procrastinate worker for the URL import queue, off by default; separate `IMPORTER_SECRET_KEY`; no `/data` or media mount | `private` + non-internal `egress` (pinned subnet; host `DOCKER-USER` isolation) |
 
 Redis, Celery beat and the separate Node `frontend`/`worker` services are not part of the stack (Phase 5/6/7 GO, ADR 0046/0048/0049/0050). The app healthcheck verifies both canonical readiness and the `default` queue worker heartbeat.
 
-### Adapting the sample
+### Adapting the stack
 
-- **Secrets:** copy [`deploy/examples/env.production.example`](deploy/examples/env.production.example)
-  to a mode-600 `.env` and replace every placeholder. `DJANGO_SECRET_KEY` must be at least 50
-  random characters; `POSTGRES_PASSWORD` must be a distinct strong value; known placeholder
-  strings are rejected at startup. `DJANGO_ALLOWED_HOSTS` must list explicit hosts (no `*`) and
-  `PUBLIC_APP_URL` must use `https://`.
-- **Local storage (local disk only, no SMB/NFS):** run the documented one-time prep
-  `mkdir -p "${DATA_LOCATION:-./data}" "${DB_DATA_LOCATION:-./postgres}"`,
-  `sudo chown -R 10001:10001 "${DATA_LOCATION:-./data}"` and
-  `sudo chown -R 70:70 "${DB_DATA_LOCATION:-./postgres}"`; the bind mounts use
-  `create_host_path: false` and fail closed if the directories are missing. `/data/`
-  and `/postgres/` are gitignored. To place media on a separate host directory, use
+- **Settings:** `.env` needs `PUBLIC_APP_URL` and `POSTGRES_PASSWORD`. Everything else
+  has a default, listed in [`.env.example`](.env.example). Known placeholder keys and
+  wildcard hosts are rejected at startup.
+- **Media on its own disk:** use
   [`deploy/examples/compose.media-bind.example.yaml`](deploy/examples/compose.media-bind.example.yaml)
   (set `MEDIA_HOST_PATH`, create the directory and chown it to `10001:10001`).
 - **Reverse proxy and TLS:** use [`deploy/examples/compose.traefik.example.yaml`](deploy/examples/compose.traefik.example.yaml)
@@ -402,9 +337,7 @@ Redis, Celery beat and the separate Node `frontend`/`worker` services are not pa
   Configure the proxy body limit (`>= UPLOAD_MAX_BYTES`) and timeouts above gunicorn's
   120 s. Keep `ENABLE_HSTS=false` until HTTPS is verified, then set it to `true` and
   restart.
-- **First start bootstrap:** after the one-time directory prep, copy the minimal
-  template (`cp .env.example .env && chmod 600 .env`, edit placeholders) and run
-  `docker compose up -d`. The `app` preflight generates `/data/secrets/secret_key`
+- **First start bootstrap:** the `app` preflight generates `/data/secrets/secret_key`
   (0600) when no key is supplied, creates the `/data` layout and media marker,
   applies migrations (with a verified pre-migration backup when the DB already
   has schema), creates one unique bootstrap admin when zero users exist, writes
@@ -551,7 +484,7 @@ for releases and `make prod-boot`); production placeholders are in
 | `APP_ENV` | `production` | Selects environment behaviour; production enables the fail-closed startup gate |
 | `DJANGO_SETTINGS_MODULE` | `config.settings.production` | Django settings module |
 | `DJANGO_SECRET_KEY` | `<50+ random characters>` | Required production secret; placeholders rejected at startup |
-| `DJANGO_ALLOWED_HOSTS` | `app.example.com,app,localhost` | Explicit allowed hosts; empty or `*` fails startup |
+| `DJANGO_ALLOWED_HOSTS` | empty | Follows `PUBLIC_APP_URL` (plus `app` and `localhost`) when empty; if set, list explicit hosts. `*` fails startup |
 | `PUBLIC_APP_URL` | `https://app.example.com` | Public app/static-frontend origin; must be `https://` in production |
 | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | `app` / `<strong password>` / `app` | Database credentials for the `db` service; Compose builds `DATABASE_URL`. PostgreSQL also holds the Procrastinate queue and `renovation_cache` table (no Redis) |
 | `DATABASE_URL` | `postgres://app:change-me@db:5432/app` | Full database URL for non-Compose/local runs (PostgreSQL only) |
@@ -582,7 +515,7 @@ for releases and `make prod-boot`); production placeholders are in
 | `ALLOW_INSECURE_HTTP` | `false` | Explicit, noisy opt-in for plain HTTP local/LAN/SSH-tunnel mode |
 | `APP_BIND` / `APP_PORT` | `127.0.0.1` / `8080` | Single approved web/app port (loopback default; added in Phase 3A) |
 | `ALLOW_DIRECT_EXPOSURE` | `false` | Explicit opt-in for non-loopback `APP_BIND` (`core.E013`); forces trust-nothing mode |
-| `DATA_LOCATION` / `DB_DATA_LOCATION` | `./data` / `./postgres` | Local-disk bind mount sources; `create_host_path: false`; run the documented one-time `mkdir`/`chown` prep (`10001:10001` / `70:70`); gitignored; no SMB/NFS |
+| `DATA_LOCATION` / `DB_DATA_LOCATION` | empty | Docker volumes `app-data` / `db-data` when empty; otherwise folders on a local disk (no SMB/NFS), prepared as in [Quick Start](#use-folders-instead-of-volumes) |
 | `PRIVATE_NETWORK_SUBNET` / `EGRESS_NETWORK_SUBNET` | `172.30.0.0/24` / `172.31.0.0/24` | Pinned Compose subnets (`private` internal; `egress` non-internal for the optional isolated `importer`); never wildcard |
 | `TRUSTED_PROXY_CIDRS` | empty | Immediate proxy peer CIDRs trusted for forwarded headers; empty = trust none; never wildcard |
 | `APP_SERVICE_ROLE` | set per service | Set by Compose for each service (`app`, `importer`); do not override |
@@ -675,34 +608,6 @@ merged the `default` Procrastinate worker into the `app` fail-together runner
 runner internal grace); the optional `importer` remains the only separate worker
 service and uses its own `IMPORTER_SECRET_KEY[_FILE]` (never the main key; `app`
 never receives the importer key).
-
-### One-time host directory prep (local disk only — no SMB/NFS)
-
-Compose uses bind mounts with `create_host_path: false`; create the directories
-and set the documented ownership before the first start:
-
-```bash
-mkdir -p "${DATA_LOCATION:-./data}" "${DB_DATA_LOCATION:-./postgres}"
-sudo chown -R 10001:10001 "${DATA_LOCATION:-./data}"
-sudo chown -R 70:70 "${DB_DATA_LOCATION:-./postgres}"
-```
-
-`/data/` and `/postgres/` are gitignored. Bootstrap prints this exact command
-and never auto-chowns. Dev/test/e2e overrides use named volumes and need no
-host ownership.
-
-### Release quick start
-
-```bash
-cp .env.example .env        # minimal release template (placeholders only)
-# edit PUBLIC_APP_URL, DJANGO_ALLOWED_HOSTS, CSRF_TRUSTED_ORIGINS,
-# POSTGRES_PASSWORD and the TRUSTED_PROXY_CIDRS values for your host
-docker compose up -d
-curl -fsS "http://127.0.0.1:8080/api/v1/health/ready"
-```
-
-Local development uses `.env.dev.example` (`make setup` copies it to `.env`) and
-the build overlay: `docker compose -f compose.yaml -f compose.build.yaml -f compose.dev.yaml up --build`.
 
 ### Bootstrap admin (unique per deployment — no literal secrets)
 

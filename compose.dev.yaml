@@ -3,8 +3,7 @@
 # Phase 6 (ADR 0048): no Node frontend service or proxy; Django serves the
 # exported static frontend on the single origin (make up builds frontend/.dist
 # first and mounts it read-only at /app/frontend-dist).
-# Dev/test use named volumes for /data and postgres data so local runs need no
-# host chown; the release compose.yaml keeps the operator-owned bind mounts.
+# Dev/test use their own volumes, separate from the release ones.
 services:
   db:
     # Host port 5433: 5432 is commonly taken by a host PostgreSQL (verified on

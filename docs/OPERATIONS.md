@@ -544,8 +544,8 @@ To enable (operator decision after reviewing egress isolation):
  health and never runs bootstrap, and still runs its production checks with its own
  `IMPORTER_SECRET_KEY[_FILE]`. `beat`, `redis` and the separate `worker` service no
  longer exist (Phase 5/7 GO, ADR 0046/0050).
-- Compose storage is local-disk only with `create_host_path: false`; `/data/`
-  and `/postgres/` are gitignored. Verify with `make compose-check`,
+- Compose storage is the Docker volumes `app-data` and `db-data`, or local-disk
+  folders when `DATA_LOCATION`/`DB_DATA_LOCATION` are set (ADR 0064). Verify with `make compose-check`,
   `make test-infra` and `make prod-boot`.
 
 ## Consolidation Phase 7 operations notes (ADR 0050, S39/S40)

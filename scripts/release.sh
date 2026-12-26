@@ -33,7 +33,7 @@ case "$RELEASE_MODE" in
 esac
 
 VERSION="${RELEASE_VERSION:-${GITHUB_REF_NAME:-v1.0.0-rc2}}"
-REGISTRY="${RELEASE_REGISTRY:-ghcr.io/renovation-manager}"
+REGISTRY="${RELEASE_REGISTRY:-ghcr.io/gekko47}"
 REGISTRY_HOST="${REGISTRY%%/*}"
 PLATFORM="${RELEASE_PLATFORM:-linux/amd64}"
 APP_IMAGE="$REGISTRY/renovation-app:$VERSION"

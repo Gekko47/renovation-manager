@@ -1,9 +1,13 @@
+from config.env import env_list, hosts_for_public_url
 from config.settings.base import *  # noqa: F403
 
 # Selecting production settings always enforces production semantics, even if
 # APP_ENV is unset or inherited as another value (S23 fail closed, ADR 0029).
 APP_ENV = "production"
 DEBUG = False
+# Unset hosts follow PUBLIC_APP_URL; without a usable host this stays empty and
+# core.E003 stops startup.
+ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS") or hosts_for_public_url(PUBLIC_APP_URL)  # noqa: F405
 # ADR 0044 (3B.7): insecure HTTP/cookie mode is only ever enabled by the
 # explicit ALLOW_INSECURE_HTTP=true flag (noisy warning in core.E004).
 SESSION_COOKIE_SECURE = not ALLOW_INSECURE_HTTP  # noqa: F405

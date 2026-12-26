@@ -1,8 +1,9 @@
 #!/bin/bash
 # Production-compose boot verification (Phase 3B, ADR 0044).
-# Builds images, prepares isolated temp data/postgres dirs with the documented
-# ownership (10001:10001 / 70:70), starts the release compose.yaml on a loopback
-# port under a unique Compose project name, exercises the generated bootstrap
+# Builds images, starts the release compose.yaml with a minimal .env and Docker
+# volumes on a loopback port under a unique Compose project name, checks the
+# data survives container recreation, then starts it once more on host folders
+# with the documented ownership (10001:10001 / 70:70). Exercises the bootstrap
 # admin + forced password change, the credential-file lifecycle, health
 # endpoints, upload accept/reject, spoof/throttle isolation on the published
 # port and the configured proxy chain, the Traefik overlay configuration and
@@ -18,8 +19,6 @@ ORIGIN="http://127.0.0.1:${PORT}"
 VERSION="v1.0.0-rc2-prodboot"
 REGISTRY="local-prodboot"
 WORKDIR="$(mktemp -d "$ROOT/.prod-boot-XXXXXX")"
-DATA_LOCATION="$WORKDIR/data"
-DB_DATA_LOCATION="$WORKDIR/postgres"
 ENV_FILE="$WORKDIR/prod-boot.env"
 COOKIE_JAR="$WORKDIR/cookies.txt"
 THROTTLE_JAR="$WORKDIR/throttle-cookies.txt"
@@ -46,7 +45,7 @@ cleanup() {
   if [ -n "$EGRESS_NS" ]; then sudo -n ip netns del "$EGRESS_NS" 2>/dev/null || true; fi
   if [ -f "$ENV_FILE" ]; then
     docker compose -p "$COMPOSE_PROJECT_NAME" --env-file "$ENV_FILE" \
-      -f "$ROOT/compose.yaml" down --remove-orphans >/dev/null 2>&1 || true
+      -f "$ROOT/compose.yaml" down -v --remove-orphans >/dev/null 2>&1 || true
   fi
   if [ -d "$WORKDIR" ]; then
     local uid_gid
@@ -88,42 +87,19 @@ chown_dir() {
   fi
 }
 
-mkdir -p "$DATA_LOCATION" "$DB_DATA_LOCATION"
-chown_dir "$DATA_LOCATION" "10001:10001"
-chown_dir "$DB_DATA_LOCATION" "70:70"
-
 log "building images ($VERSION)"
 RELEASE_VERSION="$VERSION" RELEASE_REGISTRY="$REGISTRY" ./scripts/release.sh build >/dev/null
 
 cat > "$ENV_FILE" <<EOF
-APP_VERSION=$VERSION
-APP_ENV=production
 PUBLIC_APP_URL=$ORIGIN
-DJANGO_ALLOWED_HOSTS=127.0.0.1,localhost,app
-CSRF_TRUSTED_ORIGINS=$ORIGIN
-TRUSTED_ORIGINS=$ORIGIN
-ALLOW_INSECURE_HTTP=true
-APP_BIND=127.0.0.1
-APP_PORT=$PORT
-ALLOW_DIRECT_EXPOSURE=false
-APP_TRUSTED_PROXY_CIDRS=
-PROXY_NETWORK=proxy
-PROXY_ROUTER_NAME=renovation-manager
-PROXY_HOST=app.example.invalid
-PROXY_ENTRYPOINT=websecure
-PROXY_CERT_RESOLVER=letsencrypt
-TRAEFIK_TRUSTED_PROXY_CIDRS=172.29.0.0/24
-DATA_LOCATION=$DATA_LOCATION
-DB_DATA_LOCATION=$DB_DATA_LOCATION
-POSTGRES_USER=app
 POSTGRES_PASSWORD=prod-boot-placeholder-password
-POSTGRES_DB=app
+ALLOW_INSECURE_HTTP=true
+APP_VERSION=$VERSION
 APP_IMAGE=$REGISTRY/renovation-app
-SCAN_BACKEND=none
-CLAMAV_HOST=
-ENABLE_HSTS=false
-FEATURE_URL_IMPORT=false
+APP_PORT=$PORT
 EOF
+# Compose prefers the shell over the env file; keep operator values out.
+unset DATA_LOCATION DB_DATA_LOCATION DJANGO_ALLOWED_HOSTS CSRF_TRUSTED_ORIGINS TRUSTED_ORIGINS
 
 compose() {
   docker compose -p "$COMPOSE_PROJECT_NAME" --env-file "$ENV_FILE" -f "$ROOT/compose.yaml" "$@"
@@ -313,6 +289,7 @@ VALID_UPLOAD_STATUS="$(curl -sS -o "$WORKDIR/response.json" -w '%{http_code}' -c
   -F "file=@frontend/tests/e2e/fixtures/capture-photo.png;type=image/png" -F "kind=photo" -F "label=ProdBootPhoto" \
   "$ORIGIN/api/v1/projects/$PROJECT_ID/assets/")"
 [ "$VALID_UPLOAD_STATUS" = "202" ] || { echo "prod-boot: ERROR: valid image upload returned $VALID_UPLOAD_STATUS" >&2; cat "$WORKDIR/response.json" >&2; exit 1; }
+PHOTO_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$WORKDIR/response.json")"
 
 HOSTILE_FILE="$WORKDIR/hostile.png"
 printf '<html><script>alert(1)</script></html>' > "$HOSTILE_FILE"
@@ -326,6 +303,48 @@ case "$HOSTILE_STATUS" in
   *) echo "prod-boot: ERROR: hostile upload returned $HOSTILE_STATUS (expected rejection)" >&2; exit 1 ;;
 esac
 log "valid image accepted (202) and hostile HTML-as-PNG rejected ($HOSTILE_STATUS)"
+
+# --- Data survives new containers (ADR 0064) --------------------------------
+photo_status() {
+  curl -sS -o "$WORKDIR/photo.bin" -w '%{http_code}' -b "$COOKIE_JAR" \
+    "$ORIGIN/api/v1/projects/$PROJECT_ID/assets/$PHOTO_ID/content/"
+}
+wait_for_photo() {
+  local deadline=$((SECONDS + 60))
+  while [ "$SECONDS" -lt "$deadline" ]; do
+    if [ "$(photo_status)" = "200" ] && [ -s "$WORKDIR/photo.bin" ]; then return 0; fi
+    sleep 2
+  done
+  echo "prod-boot: ERROR: uploaded photo is not readable" >&2
+  return 1
+}
+wait_for_photo
+BEFORE_SUM="$(sha256sum < "$WORKDIR/photo.bin")"
+compose down >/dev/null 2>&1
+compose up -d --no-build >/dev/null
+wait_for_url "$ORIGIN/api/v1/health/ready"
+wait_for_photo
+[ "$(sha256sum < "$WORKDIR/photo.bin")" = "$BEFORE_SUM" ] || { echo "prod-boot: ERROR: photo changed after recreation" >&2; exit 1; }
+log "session, project and photo survived removing and recreating the containers"
+
+# The README backup and restore commands, onto an empty installation.
+compose exec -T app python manage.py backup_bundle >/dev/null
+compose cp app:/data/backups/. "$WORKDIR/backups-copy" >/dev/null 2>&1
+BACKUP_TS="$(find "$WORKDIR/backups-copy" -maxdepth 1 -name 'README-*.txt' | sed 's/.*README-\(.*\)\.txt/\1/' | sort | tail -n 1)"
+[ -n "$BACKUP_TS" ] || { echo "prod-boot: ERROR: no backup was copied out" >&2; exit 1; }
+compose down -v >/dev/null 2>&1
+compose up -d --no-build >/dev/null
+wait_for_url "$ORIGIN/api/v1/health/ready"
+[ "$(photo_status)" != "200" ] || { echo "prod-boot: ERROR: photo present before the restore" >&2; exit 1; }
+tar -C "$WORKDIR/backups-copy" -cf - . | compose exec -T app tar -xf - -C /data/backups
+compose stop app >/dev/null 2>&1
+compose run --rm -T app python manage.py restore_bundle /data/backups --timestamp "$BACKUP_TS" \
+  --confirm --force --confirm-force --restore-secret --force-secret
+compose up -d --no-build >/dev/null
+wait_for_url "$ORIGIN/api/v1/health/ready"
+wait_for_photo
+[ "$(sha256sum < "$WORKDIR/photo.bin")" = "$BEFORE_SUM" ] || { echo "prod-boot: ERROR: restored photo differs" >&2; exit 1; }
+log "backup copied out, volumes deleted, backup restored: same photo and session"
 
 # --- Spoof/throttle isolation (plan 3B.9) -----------------------------------
 # Login IP throttle: 30 failed attempts / 15 min per resolved client IP, email
@@ -424,7 +443,8 @@ log "asserting Traefik overlay proxy chain configuration"
 TRAEFIK_CONFIG="$WORKDIR/traefik-config.json"
 # Pin the two values asserted below so an operator shell environment cannot
 # override the env file and make the render differ.
-PROXY_NETWORK=proxy TRAEFIK_TRUSTED_PROXY_CIDRS=172.29.0.0/24 \
+PROXY_NETWORK=proxy PROXY_ROUTER_NAME=renovation-manager PROXY_HOST=app.example.invalid \
+PROXY_ENTRYPOINT=websecure PROXY_CERT_RESOLVER=letsencrypt TRAEFIK_TRUSTED_PROXY_CIDRS=172.29.0.0/24 \
   docker compose -p "$COMPOSE_PROJECT_NAME" --env-file "$ENV_FILE" \
   -f "$ROOT/compose.yaml" -f "$ROOT/compose.traefik.yaml" --profile "*" \
   config --format json > "$TRAEFIK_CONFIG"
@@ -533,5 +553,16 @@ if [ "$E013_RC" -eq 0 ] || ! printf '%s' "$E013_OUT" | grep -q 'core.E013'; then
   exit 1
 fi
 log "negative E013 check passed"
+
+# --- Folder storage (ADR 0064) ----------------------------------------------
+compose down -v >/dev/null 2>&1
+mkdir -p "$WORKDIR/data" "$WORKDIR/postgres"
+chown_dir "$WORKDIR/data" "10001:10001"
+chown_dir "$WORKDIR/postgres" "70:70"
+printf 'DATA_LOCATION=%s\nDB_DATA_LOCATION=%s\n' "$WORKDIR/data" "$WORKDIR/postgres" >> "$ENV_FILE"
+compose up -d --no-build >/dev/null
+wait_for_url "$ORIGIN/api/v1/health/ready"
+[ -d "$WORKDIR/data/media" ] || { echo "prod-boot: ERROR: data folder is not in use" >&2; exit 1; }
+log "folder storage starts with the documented ownership"
 
 log "prod-boot verification PASSED"

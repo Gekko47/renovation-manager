@@ -3,6 +3,7 @@
 import os
 import stat
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -30,6 +31,22 @@ def env_bool(name: str, default: bool = False) -> bool:
 def env_list(name: str, default: str = "") -> list[str]:
     raw = os.environ.get(name, default)
     return [part.strip() for part in raw.split(",") if part.strip()]
+
+
+def hosts_for_public_url(url: str) -> list[str]:
+    """Allowed hosts for one public URL, plus the names Compose uses internally.
+
+    Returns nothing when the URL has no usable host.
+    """
+    try:
+        host = urlsplit(url).hostname
+    except ValueError:
+        host = None
+    if not host:
+        return []
+    if ":" in host:
+        host = f"[{host}]"
+    return list(dict.fromkeys([host, "app", "localhost"]))
 
 
 def read_secret_file(variable: str, path_text: str) -> str:
