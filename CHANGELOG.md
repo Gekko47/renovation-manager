@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Fixed: the first release run stopped after uploading the image, because the build record was labelled with the wrong SLSA version. The next release is `v1.0.0-rc3`; `v1.0.0-rc2` has a tag and an unsigned image but no release (ADR 0065). Release candidates are now marked as pre-releases on GitHub.
+- Fixed: the first release run stopped after uploading the image, because the build record was labelled with the wrong SLSA version. `v1.0.0-rc2` is tagged again on the fixed commit, which replaces the unsigned image from the failed run (ADR 0065). Release candidates are now marked as pre-releases on GitHub.
 - Docs: rewrote the README around installing and using the app, with a complete example `compose.yaml` (kept in step with the release file by a test), an example `compose.override.yaml` and troubleshooting. The full settings table moved to `docs/CONFIGURATION.md`.
 - Added: the rooms screen. Pick a room at the top and everything planned in it is listed below, with status, chosen product, store and unit price. Filter by what needs a decision, what to buy, what is on the way and what is done. `/rooms` reopens the room you used last.
 - Added: items without a room have their own list, where each one can be given a room.

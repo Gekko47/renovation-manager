@@ -16,7 +16,7 @@ export PATH="$ROOT/.tools/security/bin:$ROOT/.tools/node/bin:$ROOT/.tools/bin:$P
 
 PORT="${PROD_BOOT_PORT:-18080}"
 ORIGIN="http://127.0.0.1:${PORT}"
-VERSION="v1.0.0-rc3-prodboot"
+VERSION="v1.0.0-rc2-prodboot"
 REGISTRY="local-prodboot"
 WORKDIR="$(mktemp -d "$ROOT/.prod-boot-XXXXXX")"
 ENV_FILE="$WORKDIR/prod-boot.env"

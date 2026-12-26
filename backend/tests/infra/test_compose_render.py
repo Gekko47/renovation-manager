@@ -595,7 +595,7 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
     for name, image in EXPECTED_IMAGES.items():
         assert base["services"][name]["image"] == image, name
     for name in APP_SERVICES:
-        assert ":${APP_VERSION:-v1.0.0-rc3}" in base["services"][name]["image"], name
+        assert ":${APP_VERSION:-v1.0.0-rc2}" in base["services"][name]["image"], name
         assert "ghcr.io/gekko47/renovation-app" in base["services"][name]["image"], name
     assert base["services"]["app"]["volumes"] == ["${DATA_LOCATION:-app-data}:/data"]
     assert base["services"]["db"]["volumes"] == [
