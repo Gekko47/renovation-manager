@@ -1,33 +1,29 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { AuthCard, authLinkClassName } from "@/components/auth-layout";
+import { FormFooter } from "@/components/form-submit";
+import { Field } from "@/components/ui/field";
+import { PasswordInput } from "@/components/ui/password-input";
+import { LoadingState } from "@/components/ui/states";
 import { api, ApiError, unwrap } from "@/lib/api/client";
+import { newPasswordShape, passwordsMatch } from "@/lib/password";
 
-const schema = z
-  .object({
-    new_password: z.string().min(12, "Use at least 12 characters."),
-    confirm_password: z.string().min(1, "Confirm your new password."),
-  })
-  .refine((v) => v.new_password === v.confirm_password, {
-    message: "Passwords do not match.",
-    path: ["confirm_password"],
-  });
+const schema = z.object(newPasswordShape).refine(...passwordsMatch);
 type FormValues = z.infer<typeof schema>;
 
 function ConfirmForm() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const token = searchParams.get("token") ?? "";
+  // Kept in state: the effect below removes it from the URL straight away.
+  const [token] = useState(() => searchParams.get("token") ?? "");
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const {
@@ -67,48 +63,66 @@ function ConfirmForm() {
     }
   }
 
+  if (done) {
+    return (
+      <AuthCard title="Password changed" help="Sign in with your new password.">
+        <Link className={authLinkClassName} href="/login">
+          Sign in
+        </Link>
+      </AuthCard>
+    );
+  }
+  if (!token) {
+    return (
+      <AuthCard
+        title="Choose a new password"
+        help="This reset link is incomplete. Open the full link from your email, or request a new one."
+      >
+        <Link className={authLinkClassName} href="/reset-password">
+          Request a new link
+        </Link>
+      </AuthCard>
+    );
+  }
   return (
-    <Card>
-      <h1 className="text-xl font-semibold">Choose a new password</h1>
-      {done ? (
-        <p className="mt-3 text-sm">
-          Your password has been changed.{" "}
-          <a className="underline" href="/login">
-            Sign in
-          </a>
-        </p>
-      ) : (
-        <form className="mt-4 space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>
-          <div className="space-y-1">
-            <Label htmlFor="new_password">New password</Label>
-            <Input id="new_password" type="password" autoComplete="new-password" {...register("new_password")} />
-            {errors.new_password ? <p className="text-sm text-red-700">{errors.new_password.message}</p> : null}
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="confirm_password">Confirm new password</Label>
-            <Input id="confirm_password" type="password" autoComplete="new-password" {...register("confirm_password")} />
-            {errors.confirm_password ? <p className="text-sm text-red-700">{errors.confirm_password.message}</p> : null}
-          </div>
-          {error ? (
-            <p role="alert" className="text-sm text-red-700">
-              {error}
-            </p>
-          ) : null}
-          <Button type="submit" className="w-full" disabled={isSubmitting || !token}>
-            Set new password
-          </Button>
-        </form>
-      )}
-    </Card>
+    <AuthCard title="Choose a new password">
+      <form className="space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>
+        <Field
+          id="new_password"
+          label="New password"
+          hint="At least 12 characters."
+          error={errors.new_password?.message}
+        >
+          <PasswordInput
+            autoComplete="new-password"
+            {...register("new_password")}
+          />
+        </Field>
+        <Field
+          id="confirm_password"
+          label="Confirm new password"
+          error={errors.confirm_password?.message}
+        >
+          <PasswordInput
+            autoComplete="new-password"
+            {...register("confirm_password")}
+          />
+        </Field>
+        <FormFooter
+          wide
+          error={error}
+          label="Set new password"
+          pending={isSubmitting}
+        />
+      </form>
+    </AuthCard>
   );
 }
 
 export default function ResetPasswordConfirmPage() {
   return (
-    <div className="mx-auto max-w-md p-4 sm:p-6">
-      <Suspense fallback={<p className="text-sm">Loading…</p>}>
-        <ConfirmForm />
-      </Suspense>
-    </div>
+    <Suspense fallback={<LoadingState />}>
+      <ConfirmForm />
+    </Suspense>
   );
 }

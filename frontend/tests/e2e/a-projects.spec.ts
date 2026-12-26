@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { clickMenuLink, openAccountMenu } from "./navigation";
+import { clickMenuLink, createProject, openAccountMenu } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
 // NOTE: filename sorts before auth.spec.ts on purpose. Playwright runs files
@@ -38,15 +38,11 @@ test("phase 2 journey: create project, invite builder, accept in second context,
   ).toBeVisible();
   await expectNoAxeViolations(page);
 
-  await page.getByLabel("Project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/rooms\/?$/);
+  const projectId = await createProject(page, projectName);
   // The shell names the project; the rooms page starts with its own title.
   await expect(
     page.getByRole("navigation", { name: "Breadcrumb" }).getByText(projectName),
   ).toBeVisible();
-  const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
-  expect(projectId).toHaveLength(36);
 
   // Owner invites a builder from the Members page.
   await clickMenuLink(page, "Members");

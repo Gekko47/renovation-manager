@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { clickMenuLink } from "./navigation";
+import { clickMenuLink, createProject } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
@@ -30,12 +30,7 @@ test("phase 14 journey: URL import suggestions, per-field Use this, no auto-save
 
   await signIn(page);
   await expect(page).toHaveURL(/\/projects/);
-  await page.goto("/projects");
-  await page.getByLabel("Project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/rooms\/?$/);
-  const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
-  expect(projectId).toHaveLength(36);
+  const projectId = await createProject(page, projectName);
 
   await page.goto(`/projects/${projectId}/requirements`);
   await page.getByRole("button", { name: "Add item" }).click();
@@ -243,12 +238,7 @@ test("phase 14: URL import UI is not exposed to external builder", async ({
 
   await signIn(page);
   await expect(page).toHaveURL(/\/projects/);
-  await page.goto("/projects");
-  await page.getByLabel("Project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/rooms\/?$/);
-  const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
-  expect(projectId).toHaveLength(36);
+  const projectId = await createProject(page, projectName);
 
   await page.goto(`/projects/${projectId}/requirements`);
   await page.getByRole("button", { name: "Add item" }).click();

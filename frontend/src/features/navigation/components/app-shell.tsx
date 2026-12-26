@@ -49,6 +49,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
+  const openedProjectId = project && membership ? project.id : null;
+  useEffect(() => {
+    if (openedProjectId) {
+      writePreferences(userId, { lastProjectId: openedProjectId });
+    }
+  }, [openedProjectId, userId]);
+
   useEffect(() => {
     if (!projectId || !membership) return;
     if (isExternalRole(membership.role)) return;

@@ -55,6 +55,12 @@ test("auth journey: sign in, enable MFA, sign out, sign in with MFA, sign out ev
   await page.goto("/account");
   await expect(page.getByText(EMAIL)).toBeVisible();
 
+  // The account header names the user; each tab must pass axe.
+  for (const tab of ["Sessions", "Preferences", "Security"]) {
+    await page.getByRole("tab", { name: tab }).click();
+    const axeTab = await new AxeBuilder({ page }).analyze();
+    expect(axeTab.violations).toEqual([]);
+  }
   const axeAccount = await new AxeBuilder({ page }).analyze();
   expect(axeAccount.violations).toEqual([]);
 
@@ -73,6 +79,7 @@ test("auth journey: sign in, enable MFA, sign out, sign in with MFA, sign out ev
 
   // Sign out and sign back in (MFA step). Scope to the page card because the
   // app shell sidebar also offers Sign out.
+  await page.getByRole("tab", { name: "Sessions" }).click();
   await page
     .locator("#main-content")
     .getByRole("button", { name: "Sign out", exact: true })
@@ -86,7 +93,9 @@ test("auth journey: sign in, enable MFA, sign out, sign in with MFA, sign out ev
 
   // Sign out everywhere (account page).
   await page.goto("/account");
+  await page.getByRole("tab", { name: "Sessions" }).click();
   await page.getByRole("button", { name: "Sign out everywhere" }).click();
+  await page.getByRole("button", { name: "Sign out all devices" }).click();
   await expect(page).toHaveURL(/\/login/);
 });
 

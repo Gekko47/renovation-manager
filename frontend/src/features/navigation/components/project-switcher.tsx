@@ -103,7 +103,7 @@ export function ProjectSwitcher({
         <MenuItem
           onSelect={() => {
             setOpen(false);
-            router.push("/projects");
+            router.push("/projects?new=1");
           }}
         >
           New project

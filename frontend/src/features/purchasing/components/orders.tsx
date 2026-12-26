@@ -228,25 +228,27 @@ function Totals({ order, basisLabel }: { order: PurchaseOrder; basisLabel: strin
     return <p className="text-sm text-neutral-600">Prices are hidden for your role.</p>;
   }
   return (
-    <dl className="space-y-1 text-sm">
-      <div className="flex gap-2">
-        <dt className="text-neutral-600">Subtotal ({basisLabel})</dt>
-        <dd className="font-medium">{formatMoney(order.subtotal)}</dd>
-      </div>
-      <div className="flex gap-2">
-        <dt className="text-neutral-600">Computed total ({basisLabel})</dt>
-        <dd className="font-medium">{formatMoney(order.computed_total)}</dd>
-      </div>
-      <div className="flex gap-2">
-        <dt className="text-neutral-600">Effective total ({basisLabel})</dt>
-        <dd className="font-medium">{formatMoney(order.effective_total)}</dd>
-      </div>
+    <div className="space-y-1 text-sm">
+      <dl className="space-y-1">
+        <div className="flex gap-2">
+          <dt className="text-neutral-600">Subtotal ({basisLabel})</dt>
+          <dd className="font-medium">{formatMoney(order.subtotal)}</dd>
+        </div>
+        <div className="flex gap-2">
+          <dt className="text-neutral-600">Computed total ({basisLabel})</dt>
+          <dd className="font-medium">{formatMoney(order.computed_total)}</dd>
+        </div>
+        <div className="flex gap-2">
+          <dt className="text-neutral-600">Effective total ({basisLabel})</dt>
+          <dd className="font-medium">{formatMoney(order.effective_total)}</dd>
+        </div>
+      </dl>
       {order.foreign_currency_prices > 0 ? (
         <p className="text-amber-800">
           {order.foreign_currency_prices} foreign-currency line(s) excluded from totals.
         </p>
       ) : null}
-    </dl>
+    </div>
   );
 }
 

@@ -9,8 +9,8 @@ Scope: `docs/plans/completion-plan.md` (ADR 0064). Everything under "Phases" and
 | R0 Baseline and tooling | Done | 2026-12-26 | Skills, hooks, review agent, one plan |
 | R1 One-file install | Done | 2026-12-26 | Volumes by default, two required settings, real image address |
 | R2 Rooms, items, quick-add | Done | 2026-12-26 | Room switcher with items below; `v1.0.0-rc2` tagged; the first release run failed, so the owner had it retagged with the fix (ADR 0065) |
-| R3 Getting in | Next | | |
-| R4 Phone store flow and offline queue | | | |
+| R3 Getting in | Done | 2026-12-26 | Auth pages, projects screen, three-step setup, account tabs; reset link fixed. Fixed settings moved into the image (short compose files from the next release) |
+| R4 Phone store flow and offline queue | Next | | |
 | R5 Remaining screens | | | |
 | R6 Accounts and data safety | | | |
 | R7 Read text from photos | | | |

@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
+import { createProject } from "./navigation";
+
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
 const EMAIL = process.env.E2E_EMAIL ?? "e2e@example.com";
 const PASSWORD = process.env.E2E_PASSWORD ?? "e2e-password-12345";
@@ -27,12 +29,7 @@ test("phase 3 journey: seeded categories, room, requirement, transition, history
 
   await signIn(page);
   await expect(page).toHaveURL(/\/projects/);
-  await page.goto("/projects");
-  await page.getByLabel("Project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/rooms\/?$/);
-  const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
-  expect(projectId).toHaveLength(36);
+  const projectId = await createProject(page, projectName);
 
   // Categories seeded from Appendix B (visible in settings).
   await page.goto(`/projects/${projectId}/settings`);

@@ -9,11 +9,11 @@ describe("validateNext", () => {
     expect(validateNext("/projects/123?tab=x")).toBe("/projects/123?tab=x");
   });
   it("rejects external and protocol-relative URLs", () => {
-    expect(validateNext("https://evil.example/phish")).toBe("/projects");
-    expect(validateNext("//evil.example/phish")).toBe("/projects");
-    expect(validateNext("/\\evil.example")).toBe("/projects");
-    expect(validateNext(null)).toBe("/projects");
-    expect(validateNext("")).toBe("/projects");
+    expect(validateNext("https://evil.example/phish")).toBe("/");
+    expect(validateNext("//evil.example/phish")).toBe("/");
+    expect(validateNext("/\\evil.example")).toBe("/");
+    expect(validateNext(null)).toBe("/");
+    expect(validateNext("")).toBe("/");
   });
 });
 

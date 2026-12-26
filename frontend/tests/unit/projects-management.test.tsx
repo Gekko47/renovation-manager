@@ -45,7 +45,6 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
 import {
   AuditEventList,
   ChangeMemberForm,
-  CreateProjectForm,
   InvitationsList,
   InviteForm,
   MembersTable,
@@ -142,98 +141,6 @@ beforeEach(() => {
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
     value: { writeText: vi.fn().mockResolvedValue(undefined) },
-  });
-});
-
-describe("CreateProjectForm", () => {
-  it("sends trimmed writable fields and navigates to the created project", async () => {
-    postMock.mockResolvedValueOnce(ok({ id: "project-9", name: "Kitchen" }));
-    render(<CreateProjectForm />, { wrapper });
-
-    fireEvent.change(screen.getByLabelText("Project name"), {
-      target: { value: "  Kitchen  " },
-    });
-    fireEvent.change(screen.getByLabelText("Description (optional)"), {
-      target: { value: "  New units  " },
-    });
-    fireEvent.change(screen.getByLabelText("Address (optional)"), {
-      target: { value: "  2 Example Road  " },
-    });
-    fireEvent.change(screen.getByLabelText("Currency (optional)"), {
-      target: { value: "eur" },
-    });
-    fireEvent.change(screen.getByLabelText("Price basis"), {
-      target: { value: "inclusive" },
-    });
-    fireEvent.change(screen.getByLabelText("Default tax rate % (optional)"), {
-      target: { value: "23" },
-    });
-    fireEvent.change(screen.getByLabelText("Timezone (optional)"), {
-      target: { value: "  Europe/Dublin  " },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
-
-    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
-    expect(postMock.mock.calls[0]?.[0]).toBe("/api/v1/projects/");
-    expect(postMock.mock.calls[0]?.[1]?.body).toEqual({
-      name: "Kitchen",
-      description: "New units",
-      address: "2 Example Road",
-      currency: "EUR",
-      price_basis: "inclusive",
-      default_tax_rate: "23",
-      timezone: "Europe/Dublin",
-    });
-    await waitFor(() =>
-      expect(pushMock).toHaveBeenCalledWith("/projects/project-9/rooms"),
-    );
-  });
-
-  it("falls back to the project list when the response omits an id", async () => {
-    postMock.mockResolvedValueOnce(ok({}));
-    render(<CreateProjectForm />, { wrapper });
-    fireEvent.change(screen.getByLabelText("Project name"), {
-      target: { value: "Kitchen" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
-    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/projects"));
-  });
-
-  it("validates required fields and shows API field errors", async () => {
-    render(<CreateProjectForm />, { wrapper });
-    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
-    expect(await screen.findByText("Enter a project name.")).toBeTruthy();
-    expect(postMock).not.toHaveBeenCalled();
-
-    postMock.mockResolvedValueOnce(
-      err(400, {
-        error: {
-          code: "validation_error",
-          message: "Invalid",
-          details: { name: ["Name already in use."] },
-          request_id: "r1",
-        },
-      }),
-    );
-    fireEvent.change(screen.getByLabelText("Project name"), {
-      target: { value: "Kitchen" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "Name already in use.",
-    );
-  });
-
-  it("falls back to a generic message for non-API failures", async () => {
-    postMock.mockRejectedValueOnce(new Error("network down"));
-    render(<CreateProjectForm />, { wrapper });
-    fireEvent.change(screen.getByLabelText("Project name"), {
-      target: { value: "Kitchen" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "Could not create the project.",
-    );
   });
 });
 

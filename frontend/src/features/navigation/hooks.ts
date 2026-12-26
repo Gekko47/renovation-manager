@@ -312,11 +312,16 @@ export function projectIdFromPathname(pathname: string | null | undefined): stri
 }
 
 /** Navigate to a project's viewport/capability-aware default landing. */
-export function useOpenProject(userId?: string | null) {
+export function useOpenProject(
+  userId?: string | null,
+  { replace = false }: { replace?: boolean } = {},
+) {
   const router = useRouter();
   const queryClient = useQueryClient();
   return useCallback(
     async (projectId: string): Promise<void> => {
+      const go = (href: string) =>
+        replace ? router.replace(href) : router.push(href);
       let detail = queryClient.getQueryData<ProjectDetail>(
         navigationProjectKeys.detail(projectId),
       );
@@ -328,7 +333,7 @@ export function useOpenProject(userId?: string | null) {
             staleTime: 30_000,
           });
         } catch {
-          router.push(`/projects/${projectId}/rooms`);
+          go(`/projects/${projectId}/rooms`);
           return;
         }
       }
@@ -339,9 +344,9 @@ export function useOpenProject(userId?: string | null) {
         membership: getMyMembership(detail),
         rememberedTab: readRememberedTab(userId, projectId),
       });
-      router.push(target);
+      go(target);
     },
-    [queryClient, router, userId],
+    [queryClient, replace, router, userId],
   );
 }
 

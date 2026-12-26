@@ -11,14 +11,7 @@ export const RAW_COLOR_PATTERN =
 
 // Existing files to migrate in U8. Do not add new files here.
 export const DEFAULT_ALLOWLIST = [
-  "src/app/(app)/account/page.tsx",
   "src/app/(app)/projects/[id]/members/page.tsx",
-  "src/app/(auth)/login/page.tsx",
-  "src/app/(auth)/reset-password/confirm/page.tsx",
-  "src/app/(auth)/reset-password/page.tsx",
-  "src/components/change-password-form.tsx",
-  "src/components/login-form.tsx",
-  "src/components/mfa-form.tsx",
   "src/features/budgets/components/budget.tsx",
   "src/features/comments/components/comments.tsx",
   "src/features/decisions/components/decisions.tsx",
@@ -30,11 +23,8 @@ export const DEFAULT_ALLOWLIST = [
   "src/features/products/components/capture.tsx",
   "src/features/products/components/comparison.tsx",
   "src/features/products/components/products.tsx",
-  "src/features/projects/components/accept-invitation-form.tsx",
   "src/features/projects/components/audit-event-list.tsx",
   "src/features/projects/components/change-member-form.tsx",
-  "src/features/projects/components/confirm-dialog.tsx",
-  "src/features/projects/components/create-project-form.tsx",
   "src/features/projects/components/invite-form.tsx",
   "src/features/projects/components/members-table.tsx",
   "src/features/projects/components/project-settings-form.tsx",

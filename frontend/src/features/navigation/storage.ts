@@ -5,6 +5,9 @@ const UI_PREFIX = "rm:ui:";
 
 export interface LocalPreferences {
   sidebarCollapsed?: boolean;
+  /** Skip the project list when there is only one project. Default on. */
+  openOnlyProject?: boolean;
+  lastProjectId?: string;
 }
 
 export interface ProjectUiState {
@@ -50,6 +53,14 @@ export function readPreferences(
     sidebarCollapsed:
       typeof value.sidebarCollapsed === "boolean"
         ? value.sidebarCollapsed
+        : undefined,
+    openOnlyProject:
+      typeof value.openOnlyProject === "boolean"
+        ? value.openOnlyProject
+        : undefined,
+    lastProjectId:
+      typeof value.lastProjectId === "string" && value.lastProjectId
+        ? value.lastProjectId
         : undefined,
   };
 }

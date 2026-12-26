@@ -26,10 +26,13 @@ export function FormFooter({
   error,
   label,
   pending,
+  wide = false,
 }: {
   error: string | null;
   label: string;
   pending: boolean;
+  /** Full width on every screen, for single-card pages. */
+  wide?: boolean;
 }) {
   return (
     <div className="space-y-3 pt-1">
@@ -38,7 +41,7 @@ export function FormFooter({
           {error}
         </p>
       ) : null}
-      <Button type="submit" disabled={pending} className="w-full sm:w-auto">
+      <Button type="submit" disabled={pending} className={wide ? "w-full" : "w-full sm:w-auto"}>
         {label}
       </Button>
     </div>

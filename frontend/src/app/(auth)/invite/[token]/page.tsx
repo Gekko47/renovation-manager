@@ -1,43 +1,41 @@
 "use client";
 
-import { useRouteParams } from "@/lib/route-params";
+import { AuthCard } from "@/components/auth-layout";
 import { useMe } from "@/components/auth-guard";
+import { ErrorState, LoadingState } from "@/components/ui/states";
 import {
   AcceptInvitationForm,
   apiErrorMessage,
-  ErrorState,
-  LoadingState,
   useInvitationPreview,
 } from "@/features/projects";
+import { useRouteParams } from "@/lib/route-params";
+
+const INVALID = "This invitation link is invalid or has expired.";
 
 export default function InvitePage() {
   const { token } = useRouteParams();
   const { data: preview, isLoading, error } = useInvitationPreview(token);
   const { data: me } = useMe();
 
-  if (!isLoading && preview && !error) {
+  if (preview && !error) {
     return (
-      <div className="mx-auto max-w-xl p-4 sm:p-6">
-        <AcceptInvitationForm token={token} preview={preview} signedInEmail={me?.email ?? null} />
-      </div>
+      <AcceptInvitationForm
+        token={token}
+        preview={preview}
+        signedInEmail={me?.email ?? null}
+      />
     );
   }
   return (
-    <div className="mx-auto max-w-xl p-4 sm:p-6">
-      <h1 className="text-xl font-semibold">Accept invitation</h1>
-      <div className="mt-3">
-        {isLoading ? (
-          <LoadingState label="Loading invitation…" />
-        ) : (
-          <ErrorState
-            message={
-              error
-                ? apiErrorMessage(error, "This invitation link is invalid or has expired.")
-                : "This invitation link is invalid or has expired."
-            }
-          />
-        )}
-      </div>
-    </div>
+    <AuthCard title="Accept invitation">
+      {isLoading ? (
+        <LoadingState label="Loading invitation…" rows={1} />
+      ) : (
+        <ErrorState
+          title="This link does not work"
+          message={`${error ? apiErrorMessage(error, INVALID) : INVALID} Ask the project owner for a new one.`}
+        />
+      )}
+    </AuthCard>
   );
 }
