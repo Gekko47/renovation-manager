@@ -1847,7 +1847,7 @@ export interface components {
             readonly model_number: string;
             readonly sku: string;
             readonly barcode: string;
-            readonly status: components["schemas"]["StatusD52Enum"];
+            readonly status: components["schemas"]["Status871Enum"];
             readonly product_url: string;
             readonly specifications: unknown;
             /** Format: decimal */
@@ -1872,7 +1872,7 @@ export interface components {
             /** Format: decimal */
             readonly amount: string;
             readonly currency: string;
-            readonly tax_basis: components["schemas"]["TaxBasis99eEnum"];
+            readonly tax_basis: components["schemas"]["TaxBasis1a5Enum"];
             /** Format: decimal */
             readonly tax_rate: string;
             /** Format: date */
@@ -2087,7 +2087,7 @@ export interface components {
             quantity: string;
             /** Format: decimal */
             unit_price?: string | null;
-            tax_basis?: (components["schemas"]["TaxBasis1e7Enum"] | components["schemas"]["NullEnum"]) | null;
+            tax_basis?: (components["schemas"]["TaxBasis850Enum"] | components["schemas"]["NullEnum"]) | null;
             /** Format: decimal */
             tax_rate?: string | null;
             /** @default  */
@@ -2236,7 +2236,7 @@ export interface components {
             /** Format: decimal */
             amount: string;
             currency: string;
-            tax_basis?: components["schemas"]["TaxBasis99eEnum"];
+            tax_basis?: components["schemas"]["TaxBasis1a5Enum"];
             /** Format: decimal */
             tax_rate?: string | null;
             /** Format: date */
@@ -2253,7 +2253,7 @@ export interface components {
             readonly updated_at: string;
         };
         OptionStatusTransition: {
-            to: components["schemas"]["ToD52Enum"];
+            to: components["schemas"]["To871Enum"];
             /** @default  */
             reason: string;
         };
@@ -2665,7 +2665,7 @@ export interface components {
             quantity?: string;
             /** Format: decimal */
             unit_price?: string | null;
-            tax_basis?: (components["schemas"]["TaxBasis1e7Enum"] | components["schemas"]["NullEnum"]) | null;
+            tax_basis?: (components["schemas"]["TaxBasis850Enum"] | components["schemas"]["NullEnum"]) | null;
             /** Format: decimal */
             tax_rate?: string | null;
             description?: string;
@@ -2784,7 +2784,7 @@ export interface components {
             installation_notes?: string;
             technical_notes?: string;
             internal_notes?: string;
-            readonly status?: components["schemas"]["StatusD52Enum"];
+            readonly status?: components["schemas"]["Status871Enum"];
             readonly rejection_reason?: string;
             /** Format: uuid */
             readonly preferred_offer?: string | null;
@@ -2916,13 +2916,8 @@ export interface components {
             readonly project?: string;
             name?: string;
             supplier_type?: components["schemas"]["SupplierTypeEnum"];
-            /**
-             * Format: uri
-             * @default
-             */
-            website: string;
+            website?: string;
             phone?: string;
-            /** Format: email */
             email?: string;
             internal_notes?: string;
             /** Format: date-time */
@@ -2944,7 +2939,6 @@ export interface components {
             name?: string;
             address?: string;
             phone?: string;
-            /** Format: email */
             email?: string;
             internal_notes?: string;
             /** Format: date-time */
@@ -3055,7 +3049,7 @@ export interface components {
             installation_notes?: string;
             technical_notes?: string;
             internal_notes?: string;
-            readonly status: components["schemas"]["StatusD52Enum"];
+            readonly status: components["schemas"]["Status871Enum"];
             readonly rejection_reason: string;
             /** Format: uuid */
             readonly preferred_offer: string | null;
@@ -3162,7 +3156,7 @@ export interface components {
             /** Format: decimal */
             readonly unit_price: string;
             readonly currency: string;
-            readonly tax_basis: components["schemas"]["TaxBasis99eEnum"];
+            readonly tax_basis: components["schemas"]["TaxBasis1a5Enum"];
             /** Format: decimal */
             readonly tax_rate: string | null;
             readonly product_snapshot: unknown;
@@ -3370,6 +3364,14 @@ export interface components {
          */
         Status244Enum: "active" | "archived";
         /**
+         * @description * `candidate` - Candidate
+         *     * `shortlisted` - Shortlisted
+         *     * `rejected` - Rejected
+         *     * `approved` - Approved
+         * @enum {string}
+         */
+        Status871Enum: "candidate" | "shortlisted" | "rejected" | "approved";
+        /**
          * @description * `to_research` - To research
          *     * `researching` - Researching
          *     * `options_available` - Options available
@@ -3386,14 +3388,6 @@ export interface components {
          * @enum {string}
          */
         StatusBeforePauseEnum: "to_research" | "researching" | "options_available" | "shortlisted" | "awaiting_decision" | "approved" | "ready_to_purchase" | "ordered" | "partially_delivered" | "delivered" | "installed" | "on_hold" | "cancelled";
-        /**
-         * @description * `candidate` - Candidate
-         *     * `shortlisted` - Shortlisted
-         *     * `rejected` - Rejected
-         *     * `approved` - Approved
-         * @enum {string}
-         */
-        StatusD52Enum: "candidate" | "shortlisted" | "rejected" | "approved";
         Supplier: {
             /** Format: uuid */
             readonly id: string;
@@ -3401,13 +3395,8 @@ export interface components {
             readonly project: string;
             name: string;
             supplier_type?: components["schemas"]["SupplierTypeEnum"];
-            /**
-             * Format: uri
-             * @default
-             */
-            website: string;
+            website?: string;
             phone?: string;
-            /** Format: email */
             email?: string;
             internal_notes?: string;
             /** Format: date-time */
@@ -3429,7 +3418,6 @@ export interface components {
             name: string;
             address?: string;
             phone?: string;
-            /** Format: email */
             email?: string;
             internal_notes?: string;
             /** Format: date-time */
@@ -3497,17 +3485,17 @@ export interface components {
          */
         TargetTypeEnum: "room" | "requirement" | "product_option" | "offer" | "supplier" | "supplier_visit" | "purchase_order";
         /**
-         * @description * `inclusive` - inclusive
-         *     * `exclusive` - exclusive
-         * @enum {string}
-         */
-        TaxBasis1e7Enum: "inclusive" | "exclusive";
-        /**
          * @description * `inclusive` - Inclusive
          *     * `exclusive` - Exclusive
          * @enum {string}
          */
-        TaxBasis99eEnum: "inclusive" | "exclusive";
+        TaxBasis1a5Enum: "inclusive" | "exclusive";
+        /**
+         * @description * `inclusive` - inclusive
+         *     * `exclusive` - exclusive
+         * @enum {string}
+         */
+        TaxBasis850Enum: "inclusive" | "exclusive";
         TimelineItem: {
             kind: components["schemas"]["TimelineItemKindEnum"];
             /** Format: uuid */
@@ -3546,7 +3534,7 @@ export interface components {
          *     * `approved` - Approved
          * @enum {string}
          */
-        ToD52Enum: "candidate" | "shortlisted" | "rejected" | "approved";
+        To871Enum: "candidate" | "shortlisted" | "rejected" | "approved";
         TotpConfirm: {
             code: string;
         };
