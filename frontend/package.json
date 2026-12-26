@@ -50,7 +50,7 @@
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^6.4.0",
     "@vitest/coverage-v8": "5.1.2",
-    "eslint": "^9.36.0",
+    "eslint": "^10.17.0",
     "eslint-config-next": "^16.5.3",
     "jsdom": "^31.3.0",
     "openapi-typescript": "^7.9.0",
