@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Changed: installing needs only `compose.yaml` and two settings (`PUBLIC_APP_URL`, `POSTGRES_PASSWORD`). Data is kept in Docker volumes by default. **If your `.env` does not set `DATA_LOCATION` and `DB_DATA_LOCATION`, add `./data` and `./postgres` before upgrading, or the app starts empty.**
+- Changed: `DJANGO_ALLOWED_HOSTS` follows `PUBLIC_APP_URL` when it is not set. Wildcards and an unusable URL still stop startup.
+- Fixed: the release image address pointed to a GitHub account that does not exist; it is now `ghcr.io/gekko47/renovation-app`.
+- Fixed: `ENABLE_HSTS` in `.env` never reached the app.
 - Project: one completion plan (`docs/plans/completion-plan.md`, ADR 0064) replaces the overlapping plans. Project skills moved to `.claude/skills`, with edit hooks and an access-control review agent.
 - Security: `app` no longer resolves external DNS names. Documented the host firewall rule that blocks its outbound traffic; the `edge` network alone does not.
 - Fixed: the release `compose.yaml` published no reachable port, because `app` was only on an internal network. It now also joins an `edge` network with IP masquerading off (ADR 0063).
