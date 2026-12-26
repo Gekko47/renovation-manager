@@ -27,13 +27,13 @@ LABEL org.opencontainers.image.title="renovation-manager-app" \
       org.opencontainers.image.description="Renovation Manager Django API, workers and static frontend" \
       org.opencontainers.image.version="${APP_VERSION}" \
       org.opencontainers.image.revision="${APP_REVISION}" \
-      org.opencontainers.image.source="https://example.invalid/renovation-manager" \
+      org.opencontainers.image.source="https://github.com/Gekko47/renovation-manager" \
       org.opencontainers.image.licenses="Proprietary"
 # Apply Debian security updates not yet baked into the pinned base tag.
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
-RUN groupadd -r app && useradd -r -g app -u 10001 app
+RUN groupadd -r -g 10001 app && useradd -r -g app -u 10001 app
 
 FROM base AS python-builder
 # Keep the build-tool pin aligned with Makefile/CI (uv 0.13.15, digest-pinned).
@@ -59,6 +59,16 @@ COPY backend/runner.py ./runner.py
 # substitution), rsc/ (client navigation payloads), routes.json manifest.
 COPY --from=frontend-build /frontend/.dist /app/frontend-dist
 ENV PATH="/app/.venv/bin:$PATH" HOME=/tmp FRONTEND_DIST_DIR=/app/frontend-dist
+# A plain `docker run` or a short compose file gets the production app: without
+# these the image would start in development mode. Compose overlays and the
+# importer service override them.
+ENV APP_ENV=production \
+    APP_SERVICE_ROLE=app \
+    DJANGO_SETTINGS_MODULE=config.settings.production \
+    RUN_BOOTSTRAP=true \
+    DATA_DIR=/data \
+    MEDIA_ROOT=/data/media \
+    DB_STATEMENT_TIMEOUT_MS=60000
 # Runtime image must never contain Node/npm or pip tooling.
 RUN chmod +x ./entrypoint.sh \
     && mkdir -p /data/media /data/backups /data/secrets \
@@ -73,8 +83,9 @@ RUN chmod +x ./entrypoint.sh \
        fi
 USER app
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/live')" || exit 1
+# Same check as the `app` service in compose.yaml: web readiness and the worker.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')" && python manage.py worker_heartbeat --queue default --max-age 900
 # S23 (ADR 0029) + ADR 0044/0048/0050: production processes fail closed before
 # exec'ing the command; RUN_BOOTSTRAP=true on app runs preflight + bootstrap
 # once before the combined web/worker runner starts both children.

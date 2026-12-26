@@ -504,7 +504,10 @@ def test_s05_external_redaction_and_price_gating() -> None:
             assert create_resp.status_code == 403, create_resp.content
         else:
             assert price_resp.status_code == 403, price_resp.content
-            assert "120" not in price_resp.content.decode()
+            # The request id is random and can contain "120" by chance.
+            error = price_resp.json()["error"]
+            error.pop("request_id")
+            assert "120" not in str(error)
         # Comparison: price block omitted without prices.view
         comp = ext.get(_comparison_url(project, req.id))
         assert comp.status_code == 200, comp.content
