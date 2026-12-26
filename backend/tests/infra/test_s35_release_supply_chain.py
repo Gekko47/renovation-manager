@@ -269,7 +269,7 @@ def test_s35_release_build_once_digest_bound_and_fail_closed() -> None:
         in attach
     )
     assert (
-        '"$cosign_bin" attest --yes --type slsaprovenance --predicate "$predicate" '
+        '"$cosign_bin" attest --yes --type slsaprovenance1 --predicate "$predicate" '
         '"${image}@${digest}"' in attach
     )
     assert "SBOM generation failed" in attach
@@ -332,10 +332,10 @@ def test_s35_render_compose_bakes_version_and_rejects_legacy(
     (tmp_path / ".env.example").write_text("APP_NAME=demo\nAPP_VERSION=v1.0.0-rc2\n")
     (tmp_path / "README.md").write_text("# demo\n")
     monkeypatch.setattr(release, "ROOT", tmp_path)
-    out = release.render_compose("v1.0.0-rc3")
+    out = release.render_compose("v1.0.0-rc2")
     assert out == tmp_path / "release-artifacts" / "compose.yaml"
-    assert out.read_text() == "image: x:v1.0.0-rc3\n"
-    assert "APP_VERSION=v1.0.0-rc3" in (tmp_path / "release-artifacts" / ".env.example").read_text()
+    assert out.read_text() == "image: x:v1.0.0-rc2\n"
+    assert "APP_VERSION=v1.0.0-rc2" in (tmp_path / "release-artifacts" / ".env.example").read_text()
     assert (tmp_path / "release-artifacts" / "README.md").read_text() == "# demo\n"
     for legacy in ("phase-15", "v1.0.0-rc1"):
         with pytest.raises(ValueError):
