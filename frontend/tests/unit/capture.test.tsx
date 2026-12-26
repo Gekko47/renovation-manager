@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { IDBFactory } from "fake-indexeddb";
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -31,13 +32,186 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
   };
 });
 
-vi.mock("@/features/media", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/features/media")>();
+vi.mock("@/features/media/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/features/media/api")>();
   return { ...actual, uploadAssetXhr: uploadMock };
 });
 
+// jsdom cannot decode images; resizing is covered by the browser journey.
+vi.mock("@/features/capture/photo", () => ({
+  PHOTO_ACCEPT: "image/jpeg",
+  preparePhoto: async (file: File) => file,
+}));
+
+import { ToastProvider } from "@/components/ui/toast";
+import {
+  CaptureForm,
+  CapturePage,
+  CaptureQueueProvider,
+  useCaptureQueue,
+  useSignOutGuard,
+  type CaptureContext,
+} from "@/features/capture";
+import { retryDelay } from "@/features/capture/queue";
+import {
+  addQueued,
+  listQueued,
+  MAX_AGE_MS,
+  MAX_BYTES,
+  MAX_ITEMS,
+  putQueued,
+  QueueFullError,
+  type QueuedCapture,
+} from "@/features/capture/queue-store";
+import { newCaptureId, newProgress } from "@/features/capture/send";
+import { BarcodeField } from "@/features/products";
 import { ApiError } from "@/lib/api/client";
-import { BarcodeField, CaptureFlow } from "@/features/products";
+
+const OPTIONS = "/api/v1/projects/{project_id}/options/";
+const OFFLINE = new TypeError("Failed to fetch");
+const ALL = ["project.view", "catalog.write", "media.upload", "internal.view", "prices.view"];
+
+function ok(data: unknown) {
+  return { data, error: undefined, response: { ok: true, status: 200 } };
+}
+const page = (results: unknown[]) =>
+  ok({ count: results.length, next: null, previous: null, results });
+
+function rejected(status: number, details: Record<string, string[]> = {}) {
+  return new ApiError(status, {
+    code: "error",
+    message: `Refused with ${status}.`,
+    details,
+    request_id: "r",
+  });
+}
+
+let drafts: Record<string, unknown>[];
+/** Path fragment -> errors to throw, one per call. */
+let failures: Record<string, unknown[]>;
+
+function failure(route: string): unknown {
+  const match = Object.keys(failures).find((part) => route.endsWith(part));
+  return match ? failures[match].shift() : undefined;
+}
+
+function setupApi(capabilities = ALL, role = "owner") {
+  drafts = [];
+  failures = {};
+  getMock.mockImplementation(async (route: string) => {
+    if (route === "/api/v1/projects/{id}/")
+      return ok({
+        id: "project-1",
+        name: "House",
+        currency: "EUR",
+        price_basis: "inclusive",
+        my_membership: { id: "m1", role, capabilities },
+      });
+    if (route === OPTIONS) return page(drafts);
+    if (route.endsWith("/rooms/")) return page([{ id: "room-1", name: "Kitchen" }]);
+    if (route.endsWith("/requirements/"))
+      return page([
+        { id: "req-1", name: "Worktop", room: "room-1", status: "researching" },
+        { id: "req-2", name: "Basin", room: null, status: "researching" },
+      ]);
+    if (route.endsWith("/suppliers/")) return page([{ id: "sup-1", name: "Acme Supplies" }]);
+    if (route.endsWith("/visits/{id}/"))
+      return ok({ id: "visit-1", options: ["old-option"], requirements: ["req-1"] });
+    return page([]);
+  });
+  postMock.mockImplementation(async (route: string) => {
+    const error = failure(route);
+    if (error) throw error;
+    if (route === OPTIONS) return ok({ id: "option-1" });
+    if (route.endsWith("/offers/")) return ok({ id: "offer-1" });
+    return ok({ id: "x" });
+  });
+  patchMock.mockImplementation(async (route: string) => {
+    const error = failure(route);
+    if (error) throw error;
+    return ok({ id: "x" });
+  });
+  uploadMock.mockImplementation(async () => {
+    const error = failure("photo");
+    if (error) throw error;
+    return { id: "asset-1" };
+  });
+}
+
+const posts = (ending: string) =>
+  postMock.mock.calls.filter(([route]) => String(route).endsWith(ending));
+const keyOf = (call: unknown[]) =>
+  (call[1] as { headers: Record<string, string> }).headers["Idempotency-Key"];
+
+function wrapper({ children }: { children: ReactNode }) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return (
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <CaptureQueueProvider userId="user-1">{children}</CaptureQueueProvider>
+      </ToastProvider>
+    </QueryClientProvider>
+  );
+}
+
+function showPage(context: CaptureContext = {}) {
+  return render(<CapturePage projectId="project-1" context={context} />, { wrapper });
+}
+
+async function enterName(value = "Oak tap") {
+  fireEvent.change(await screen.findByLabelText("Product name"), { target: { value } });
+}
+
+const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+function queued(overrides: Partial<QueuedCapture> = {}): QueuedCapture {
+  const id = overrides.id ?? newCaptureId();
+  return {
+    id,
+    userId: "user-1",
+    projectId: "project-1",
+    createdAt: Date.now(),
+    attempts: 1,
+    nextAttemptAt: 0,
+    problem: null,
+    capture: {
+      id,
+      projectId: "project-1",
+      visitId: "",
+      photo: null,
+      progress: newProgress(),
+      fields: {
+        name: "Queued tap",
+        description: "",
+        barcode: "",
+        requirementId: "",
+        supplierId: "",
+        amount: "",
+        currency: "EUR",
+        taxBasis: "inclusive",
+        capturedOn: "2026-12-26",
+      },
+    },
+    ...overrides,
+  };
+}
+
+beforeAll(() => {
+  HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined);
+  URL.createObjectURL = vi.fn(() => "blob:preview");
+  URL.revokeObjectURL = vi.fn();
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
+
+beforeEach(() => {
+  globalThis.indexedDB = new IDBFactory();
+  setupApi();
+});
 
 afterEach(() => {
   cleanup();
@@ -47,184 +221,7 @@ afterEach(() => {
   delete (globalThis as unknown as { BarcodeDetector?: unknown }).BarcodeDetector;
 });
 
-beforeAll(() => {
-  HTMLMediaElement.prototype.play = vi.fn().mockResolvedValue(undefined);
-});
-
-function wrapper({ children }: { children: ReactNode }) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-}
-
-function ok(data: unknown) {
-  return { data, error: undefined, response: { ok: true, status: 200 } };
-}
-
-interface DraftRow {
-  id: string;
-  project: string;
-  requirement: string | null;
-  is_draft: boolean;
-  name: string;
-  description: string;
-  barcode: string;
-  status: string;
-  [key: string]: unknown;
-}
-
-let drafts: DraftRow[];
-
-function makeDraft(overrides: Partial<DraftRow> = {}): DraftRow {
-  return {
-    id: "draft-1",
-    project: "project-1",
-    requirement: null,
-    is_draft: true,
-    name: "Oak tap",
-    description: "",
-    barcode: "",
-    status: "candidate",
-    ...overrides,
-  };
-}
-
-function setupApi(
-  capabilities: string[],
-  opts: {
-    role?: string;
-    createError?: unknown;
-    completeErrorOnce?: unknown;
-    suppliersDelay?: Promise<void>;
-  } = {},
-) {
-  drafts = [];
-  let completeAttempts = 0;
-  const role = opts.role ?? "owner";
-  getMock.mockImplementation((path: string) => {
-    const route = String(path ?? "");
-    if (route === "/api/v1/projects/{id}/") {
-      return Promise.resolve(
-        ok({
-          id: "project-1",
-          name: "House",
-          status: "active",
-          currency: "EUR",
-          price_basis: "inclusive",
-          created_at: "2026-01-01T00:00:00Z",
-          updated_at: "2026-01-01T00:00:00Z",
-          my_membership: { id: "m1", role, capabilities },
-        }),
-      );
-    }
-    if (route === "/api/v1/projects/{project_id}/options/") {
-      return Promise.resolve(
-        ok({ count: drafts.length, next: null, previous: null, results: [...drafts] }),
-      );
-    }
-    if (route === "/api/v1/projects/{project_id}/rooms/") {
-      return Promise.resolve(
-        ok({
-          count: 2,
-          next: null,
-          previous: null,
-          results: [
-            { id: "room-1", name: "Kitchen" },
-            { id: "room-2", name: "Bathroom" },
-          ],
-        }),
-      );
-    }
-    if (route === "/api/v1/projects/{project_id}/requirements/") {
-      return Promise.resolve(
-        ok({
-          count: 2,
-          next: null,
-          previous: null,
-          results: [
-            { id: "req-1", name: "Worktop", room: "room-1" },
-            { id: "req-2", name: "Basin", room: "room-2" },
-          ],
-        }),
-      );
-    }
-    if (route === "/api/v1/projects/{project_id}/suppliers/") {
-      return Promise.resolve(opts.suppliersDelay).then(() =>
-        ok({
-          count: 1,
-          next: null,
-          previous: null,
-          results: [{ id: "sup-1", name: "Acme Supplies" }],
-        }),
-      );
-    }
-    return Promise.resolve(ok({ count: 0, next: null, previous: null, results: [] }));
-  });
-
-  postMock.mockImplementation((path: string, init?: { body?: Record<string, unknown> }) => {
-    const route = String(path ?? "");
-    const body = init?.body ?? {};
-    if (route === "/api/v1/projects/{project_id}/options/") {
-      if (opts.createError) return Promise.reject(opts.createError);
-      const created = makeDraft({
-        id: `draft-${drafts.length + 1}`,
-        name: String(body.name ?? ""),
-        description: String(body.description ?? ""),
-        barcode: String(body.barcode ?? ""),
-      });
-      drafts = [created, ...drafts];
-      return Promise.resolve(ok(created));
-    }
-    if (route === "/api/v1/projects/{project_id}/options/{id}/complete/") {
-      completeAttempts += 1;
-      if (opts.completeErrorOnce && completeAttempts === 1) {
-        return Promise.reject(opts.completeErrorOnce);
-      }
-      const id = route.includes("{id}") ? String(body.option_id ?? "") : "";
-      const current = drafts.find((d) => d.id === id) ?? drafts[0];
-      drafts = drafts.filter((d) => d.id !== current?.id);
-      return Promise.resolve(
-        ok({
-          ...(current ?? makeDraft()),
-          is_draft: false,
-          requirement: String(body.requirement ?? ""),
-          status: "candidate",
-        }),
-      );
-    }
-    if (route === "/api/v1/projects/{project_id}/options/{option_id}/offers/") {
-      return Promise.resolve(ok({ id: "offer-1", supplier: body.supplier }));
-    }
-    if (route.includes("/prices/")) {
-      return Promise.resolve(ok({ id: "price-1", ...body }));
-    }
-    return Promise.resolve(ok({}));
-  });
-  patchMock.mockImplementation((_path: string, init?: { body?: Record<string, unknown> }) => {
-    const body = init?.body ?? {};
-    const current = drafts[0] ?? makeDraft();
-    const updated = {
-      ...current,
-      name: String(body.name ?? current.name),
-      description: String(body.description ?? current.description),
-      barcode: String(body.barcode ?? current.barcode),
-    };
-    drafts = drafts.map((d) => (d.id === updated.id ? updated : d));
-    return Promise.resolve(ok(updated));
-  });
-}
-
-async function fillLabel(value = "Oak tap") {
-  const label = await screen.findByLabelText("Label");
-  fireEvent.change(label, { target: { value } });
-  return label;
-}
-
 describe("Phase 13 barcode scanner", () => {
-  beforeEach(() => {
-    setupApi(["project.view", "catalog.write", "media.upload", "internal.view"]);
-    uploadMock.mockResolvedValue({ id: "asset-1" });
-  });
-
   it("native detector is feature-detected, restricted formats, detection fills manual input and stops tracks", async () => {
     const formats: string[][] = [];
     const stop = vi.fn();
@@ -308,273 +305,283 @@ describe("Phase 13 barcode scanner", () => {
     expect(input.value).toBe("96385074");
     expect(screen.queryByText(/Camera permission was denied/)).toBeTruthy();
   });
-
-  it("rejects an invalid GTIN on submit before any API call", async () => {
-    render(<CaptureFlow projectId="project-1" />, { wrapper });
-    await fillLabel();
-    fireEvent.change(screen.getByLabelText("Barcode (optional)"), {
-      target: { value: "5901234123458" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
-    expect(await screen.findByText(/Enter a valid barcode/)).toBeTruthy();
-    const optionPosts = postMock.mock.calls.filter(
-      (call) => String(call[0]) === "/api/v1/projects/{project_id}/options/",
-    );
-    expect(optionPosts).toHaveLength(0);
-  });
 });
 
-describe("Phase 13 capture flow", () => {
-  beforeEach(() => {
-    setupApi(["project.view", "catalog.write", "media.upload", "internal.view"]);
-    uploadMock.mockResolvedValue({ id: "asset-1" });
-  });
-
-  it("applies requirement and supplier query-param prefills once async options load", async () => {
-    let releaseSuppliers: () => void = () => {};
-    const suppliersDelay = new Promise<void>((resolve) => {
-      releaseSuppliers = resolve;
-    });
-    setupApi(["project.view", "catalog.write", "media.upload", "internal.view"], {
-      suppliersDelay,
-    });
-    render(
-      <CaptureFlow
-        projectId="project-1"
-        initialRequirementId="req-2"
-        initialSupplierId="sup-1"
-      />,
-      { wrapper },
-    );
-    await screen.findByText("Capture an alternative");
-    expect(screen.queryByRole("option", { name: "Acme Supplies" })).toBeNull();
-    releaseSuppliers();
-    await waitFor(() => {
-      expect(
-        (screen.getByLabelText("Supplier (optional)") as HTMLSelectElement).value,
-      ).toBe("sup-1");
-    });
-    expect(
-      (screen.getByLabelText("Requirement (optional)") as HTMLSelectElement).value,
-    ).toBe("req-2");
-  });
-
-  it("saves a draft with photo linked to the draft, then resume PATCHes and completes", async () => {
-    render(<CaptureFlow projectId="project-1" />, { wrapper });
-    await fillLabel("Oak tap");
-    fireEvent.change(screen.getByLabelText("Notes (optional)"), {
-      target: { value: "Shiny finish" },
-    });
-    fireEvent.change(screen.getByLabelText("Barcode (optional)"), {
-      target: { value: "5901234123457" },
-    });
-    // Room picker filters the requirement list but is never stored.
-    fireEvent.change(screen.getByLabelText("Room (filters requirements)"), {
-      target: { value: "room-1" },
-    });
-    expect(screen.getByRole("option", { name: "Worktop" })).toBeTruthy();
-    expect(screen.queryByRole("option", { name: "Basin" })).toBeNull();
-
-    const file = new File([new Uint8Array([1, 2, 3])], "photo.png", { type: "image/png" });
-    const fileInput = screen.getByLabelText("Photo (JPEG, PNG or WebP)");
-    fireEvent.change(fileInput, { target: { files: [file] } });
-
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
-    expect(await screen.findByText("Draft saved.")).toBeTruthy();
-    const createCall = postMock.mock.calls.find(
-      (call) => String(call[0]) === "/api/v1/projects/{project_id}/options/",
-    );
-    expect(createCall?.[1]?.body).toMatchObject({
-      name: "Oak tap",
-      description: "Shiny finish",
-      barcode: "5901234123457",
-      is_draft: true,
-    });
-    expect(createCall?.[1]?.body).not.toHaveProperty("requirement");
-    expect(createCall?.[1]?.body).not.toHaveProperty("room_id");
-    expect(uploadMock).toHaveBeenCalledWith(
-      "project-1",
-      file,
-      expect.objectContaining({
-        kind: "photo",
-        label: "Oak tap",
-        link_type: "product_option",
-        link_id: "draft-1",
-      }),
-      expect.any(Function),
-    );
-    const resume = await screen.findByRole("button", { name: "Resume" });
-    expect(screen.getByText("Oak tap")).toBeTruthy();
-
-    // Resume: values prefilled, assign requirement, Save and complete.
-    fireEvent.click(resume);
-    expect((screen.getByLabelText("Label") as HTMLInputElement).value).toBe("Oak tap");
-    fireEvent.change(screen.getByLabelText("Requirement (optional)"), {
-      target: { value: "req-1" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save and complete" }));
-    expect(await screen.findByText("Saved and completed.")).toBeTruthy();
-    const patchCall = patchMock.mock.calls.find((call) =>
-      String(call[0]).includes("/options/{id}/"),
-    );
-    expect(patchCall?.[1]?.body).toMatchObject({
-      name: "Oak tap",
-      description: "Shiny finish",
-      barcode: "5901234123457",
-    });
-    const completeCall = postMock.mock.calls.find((call) =>
-      String(call[0]).includes("/complete/"),
-    );
-    expect(completeCall?.[1]?.body).toEqual({ requirement: "req-1" });
-  });
-
-  it("Save and complete requires a requirement", async () => {
-    render(<CaptureFlow projectId="project-1" />, { wrapper });
-    await fillLabel();
-    fireEvent.click(screen.getByRole("button", { name: "Save and complete" }));
-    expect(
-      await screen.findByText("Choose a requirement to complete, or save as draft."),
-    ).toBeTruthy();
-    expect(postMock).not.toHaveBeenCalled();
-  });
-
-  it("retry preserves File and values and reuses uploadAssetXhr without duplicating the draft", async () => {
-    uploadMock
-      .mockRejectedValueOnce(new Error("Upload failed. Check your connection and try again."))
-      .mockResolvedValueOnce({ id: "asset-1" });
-    render(<CaptureFlow projectId="project-1" />, { wrapper });
-    await fillLabel("Retry me");
-    fireEvent.change(screen.getByLabelText("Notes (optional)"), {
-      target: { value: "Keep these notes" },
-    });
-    const file = new File([new Uint8Array([9])], "retry.png", { type: "image/png" });
-    fireEvent.change(screen.getByLabelText("Photo (JPEG, PNG or WebP)"), {
-      target: { files: [file] },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
-    const retryButton = await screen.findByRole("button", { name: "Retry" });
-    expect((screen.getByLabelText("Label") as HTMLInputElement).value).toBe("Retry me");
-    expect((screen.getByLabelText("Notes (optional)") as HTMLTextAreaElement).value).toBe(
-      "Keep these notes",
-    );
-    expect(screen.getByText(/Selected: retry\.png/)).toBeTruthy();
-    expect(uploadMock).toHaveBeenCalledTimes(1);
-
-    fireEvent.click(retryButton);
-    expect(await screen.findByText("Draft saved.")).toBeTruthy();
-    expect(uploadMock).toHaveBeenCalledTimes(2);
-    expect(uploadMock.mock.calls[1]?.[1]).toBe(file);
-    const createCalls = postMock.mock.calls.filter(
-      (call) => String(call[0]) === "/api/v1/projects/{project_id}/options/",
-    );
-    expect(createCalls).toHaveLength(1);
-  });
-
-  it("retry after a failed completion PATCHes edits made after the failure", async () => {
-    setupApi(["project.view", "catalog.write", "media.upload", "internal.view"], {
-      completeErrorOnce: new Error("complete failed"),
-    });
-    render(<CaptureFlow projectId="project-1" />, { wrapper });
-    await fillLabel("Oak tap");
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
-    expect(await screen.findByText("Draft saved.")).toBeTruthy();
-    const resume = await screen.findByRole("button", { name: "Resume" });
-    fireEvent.click(resume);
-    expect((screen.getByLabelText("Label") as HTMLInputElement).value).toBe("Oak tap");
-
-    fireEvent.change(screen.getByLabelText("Requirement (optional)"), {
-      target: { value: "req-1" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save and complete" }));
-    const retryButton = await screen.findByRole("button", { name: "Retry" });
-
-    fireEvent.change(screen.getByLabelText("Label"), { target: { value: "Edited tap" } });
-    fireEvent.click(retryButton);
-    expect(await screen.findByText("Saved and completed.")).toBeTruthy();
-
-    const patchCalls = patchMock.mock.calls.filter((call) =>
-      String(call[0]).includes("/options/{id}/"),
-    );
-    expect(patchCalls).toHaveLength(2);
-    expect(patchCalls[0]?.[1]?.body).toMatchObject({ name: "Oak tap" });
-    expect(patchCalls[1]?.[1]?.body).toMatchObject({ name: "Edited tap" });
-    const completeCalls = postMock.mock.calls.filter((call) =>
-      String(call[0]).includes("/complete/"),
-    );
-    expect(completeCalls).toHaveLength(2);
-  });
-
-  it("records an optional supplier offer and price using project defaults", async () => {
-    render(<CaptureFlow projectId="project-1" />, { wrapper });
-    await fillLabel("Priced option");
-    await screen.findByRole("option", { name: "Acme Supplies" });
-    fireEvent.change(screen.getByLabelText("Supplier (optional)"), {
-      target: { value: "sup-1" },
-    });
-    fireEvent.change(screen.getByLabelText("Price amount (optional)"), {
+describe("adding a product", () => {
+  it("sends product, photo, store, price and item in order, each with its own key", async () => {
+    showPage({ requirementId: "req-1", supplierId: "sup-1" });
+    await enterName();
+    const photo = new File([new Uint8Array([1])], "p.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("Choose photo"), { target: { files: [photo] } });
+    expect(await screen.findByAltText("Selected photo")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Price (optional)"), {
       target: { value: "120.50" },
     });
-    expect((screen.getByLabelText("Currency (optional)") as HTMLInputElement).value).toBe(
-      "EUR",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
-    expect(await screen.findByText("Draft saved.")).toBeTruthy();
-    const offerCall = postMock.mock.calls.find((call) =>
-      String(call[0]).includes("/offers/"),
-    );
-    expect(offerCall?.[1]?.body).toMatchObject({
-      supplier: "sup-1",
-      availability: "unknown",
+    save();
+    expect(await screen.findByText("Saved Oak tap.")).toBeTruthy();
+
+    expect(postMock.mock.calls.map(([route]) => String(route).split("/").at(-2))).toEqual([
+      "options",
+      "offers",
+      "prices",
+      "complete",
+    ]);
+    expect(posts("/options/")[0][1].body).toEqual({
+      name: "Oak tap",
+      description: "",
+      barcode: "",
+      is_draft: true,
     });
-    const priceCall = postMock.mock.calls.find((call) =>
-      String(call[0]).includes("/prices/"),
-    );
-    expect(priceCall?.[1]?.body).toMatchObject({
+    expect(uploadMock.mock.calls[0][2]).toMatchObject({
+      link_type: "product_option",
+      link_id: "option-1",
+      visibility: "internal",
+    });
+    expect(posts("/prices/")[0][1].body).toMatchObject({
       amount: "120.50",
       currency: "EUR",
       tax_basis: "inclusive",
-      source: "manual",
-      tax_rate: null,
     });
-    expect(String(priceCall?.[1]?.body?.captured_on)).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(posts("/complete/")[0][1].body).toEqual({ requirement: "req-1" });
+    const keys = [...postMock.mock.calls.map(keyOf), uploadMock.mock.calls[0][4]];
+    expect(new Set(keys).size).toBe(5);
+    expect(new Set(keys.map((key) => key.split(":")[0])).size).toBe(1);
+    // Ready for the next one, for the same item and store.
+    expect((screen.getByLabelText("Product name") as HTMLInputElement).value).toBe("");
+    expect(screen.getByLabelText("For which item?").textContent).toContain("Worktop");
+    expect(screen.getByLabelText("Store (optional)").textContent).toContain("Acme Supplies");
   });
 
-  it("shows API field errors from the envelope and directs ambiguous failures to check the draft list", async () => {
-    setupApi(["project.view", "catalog.write", "media.upload", "internal.view"], {
-      createError: new ApiError(400, {
-        code: "validation_error",
-        message: "Validation failed.",
-        details: { name: ["Server says this name is taken."] },
-        request_id: "req-1",
-      }),
-    });
-    render(<CaptureFlow projectId="project-1" />, { wrapper });
-    await fillLabel();
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
-    const matches = await screen.findAllByText("Server says this name is taken.");
-    expect(matches.length).toBeGreaterThan(0);
+  it("only needs a name, and offers to choose the item later", async () => {
+    drafts = [{ id: "draft-1", name: "Mystery tap", description: "Nice", barcode: "" }];
+    showPage();
+    await enterName();
+    save();
+    await screen.findByText("Saved Oak tap.");
+    expect(postMock).toHaveBeenCalledTimes(1);
 
-    cleanup();
-    setupApi(["project.view", "catalog.write", "media.upload", "internal.view"], {
-      createError: new Error("network down"),
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Choose item for Mystery tap" }),
+    );
+    const sheet = await screen.findByRole("dialog", { name: "Mystery tap" });
+    fireEvent.click(await within(sheet).findByLabelText("For which item?"));
+    fireEvent.mouseDown(await screen.findByRole("option", { name: /Worktop/ }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(posts("/complete/")).toHaveLength(1));
+    expect(posts("/complete/")[0][1].params.path.id).toBe("draft-1");
+    expect(patchMock.mock.calls[0][1].body).toMatchObject({ name: "Mystery tap" });
+    expect(posts("/options/")).toHaveLength(1);
+  });
+
+  it("adds the product to its visit without dropping what is there", async () => {
+    render(
+      <CaptureForm
+        projectId="project-1"
+        context={{ visitId: "visit-1", supplierId: "sup-1", visitItemIds: ["req-1"] }}
+      />,
+      { wrapper },
+    );
+    await enterName();
+    expect(screen.queryByLabelText("Store (optional)")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Another item" }));
+    fireEvent.click(screen.getByLabelText("For which item?"));
+    fireEvent.mouseDown(await screen.findByRole("option", { name: /Basin/ }));
+    save();
+    await screen.findByText("Saved Oak tap.");
+    expect(patchMock.mock.calls.at(-1)?.[1].body).toEqual({
+      options: ["old-option", "option-1"],
+      requirements: ["req-1", "req-2"],
     });
-    render(<CaptureFlow projectId="project-1" />, { wrapper });
-    await fillLabel();
-    fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
-    expect(
-      await screen.findByText(/Could not confirm whether this was saved/),
-    ).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Files library" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
+  it("rejects a wrong barcode and a price without a store before sending anything", async () => {
+    showPage();
+    await enterName();
+    fireEvent.change(screen.getByLabelText("Barcode (optional)"), {
+      target: { value: "5901234123450" },
+    });
+    fireEvent.change(screen.getByLabelText("Price (optional)"), { target: { value: "5" } });
+    save();
+    expect(await screen.findByText("Choose the store this price is from.")).toBeTruthy();
+    expect(postMock).not.toHaveBeenCalled();
+  });
+
+  it("shows a server refusal in the form, and a corrected save continues the same product", async () => {
+    failures["/prices/"] = [rejected(400, { amount: ["Too many decimals."] })];
+    showPage({ supplierId: "sup-1" });
+    await enterName();
+    fireEvent.change(screen.getByLabelText("Price (optional)"), { target: { value: "5" } });
+    save();
+    expect(await screen.findByText("Too many decimals.")).toBeTruthy();
+    expect(await listQueued("user-1")).toEqual([]);
+    await enterName("Better tap");
+    save();
+    expect(await screen.findByText("Saved Better tap.")).toBeTruthy();
+    expect(posts("/options/")).toHaveLength(1);
+    expect(posts("/offers/")).toHaveLength(1);
+    expect(posts("/prices/")).toHaveLength(2);
+    expect(keyOf(posts("/prices/")[0])).not.toBe(keyOf(posts("/prices/")[1]));
+    expect(patchMock.mock.calls[0][1].body.name).toBe("Better tap");
+  });
+
+  it("is closed to external members and fires no other request", async () => {
+    setupApi(["project.view"], "builder");
+    showPage();
+    expect(await screen.findByText("Your role cannot add products.")).toBeTruthy();
+    expect(getMock.mock.calls.map(([route]) => route)).toEqual(["/api/v1/projects/{id}/"]);
   });
 });
 
-describe("Phase 13 capability gating", () => {
-  it("external members see the forbidden state and fire no capture queries", async () => {
-    setupApi(["project.view"], { role: "builder" });
-    render(<CaptureFlow projectId="project-1" />, { wrapper });
-    expect(await screen.findByText(/403 — Access denied/)).toBeTruthy();
-    const paths = getMock.mock.calls.map((call) => String(call[0] ?? ""));
-    expect(paths).toEqual(["/api/v1/projects/{id}/"]);
+describe("products waiting on the device", () => {
+  it("keeps a product when the connection fails, then uploads it once with the same key", async () => {
+    failures["/options/"] = [OFFLINE];
+    showPage();
+    await enterName();
+    save();
+    expect(
+      await screen.findByText(
+        "Oak tap is saved on this device. Uploading when connection returns.",
+      ),
+    ).toBeTruthy();
+    expect(await screen.findByText("1 product waiting to upload")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry Oak tap" }));
+    await waitFor(() =>
+      expect(screen.queryByText("1 product waiting to upload")).toBeNull(),
+    );
+    expect(posts("/options/")).toHaveLength(2);
+    expect(keyOf(posts("/options/")[0])).toBe(keyOf(posts("/options/")[1]));
+    expect(await listQueued("user-1")).toEqual([]);
+  });
+
+  it("continues after the last confirmed step when the photo failed", async () => {
+    failures.photo = [new Error("Upload failed.")];
+    showPage();
+    await enterName();
+    const photo = new File([new Uint8Array([1])], "p.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("Choose photo"), { target: { files: [photo] } });
+    await screen.findByAltText("Selected photo");
+    save();
+    fireEvent.click(await screen.findByRole("button", { name: "Retry Oak tap" }));
+    await waitFor(() => expect(uploadMock).toHaveBeenCalledTimes(2));
+    expect(posts("/options/")).toHaveLength(1);
+    expect(uploadMock.mock.calls[0][4]).toBe(uploadMock.mock.calls[1][4]);
+  });
+
+  it("uploads by itself when the app is opened again", async () => {
+    await addQueued(queued());
+    showPage();
+    await waitFor(() => expect(posts("/options/")).toHaveLength(1));
+    await waitFor(async () => expect(await listQueued("user-1")).toEqual([]));
+  });
+
+  it("stops at a refusal and says so instead of repeating it", async () => {
+    failures["/options/"] = [rejected(400)];
+    await addQueued(queued());
+    showPage();
+    expect(await screen.findByText("Refused with 400.")).toBeTruthy();
+    window.dispatchEvent(new Event("online"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(posts("/options/")).toHaveLength(1);
+  });
+
+  it("does not try the next product while the connection is down", async () => {
+    failures["/options/"] = [OFFLINE];
+    await addQueued(queued({ createdAt: Date.now() - 2 }));
+    await addQueued(queued({ createdAt: Date.now() - 1 }));
+    showPage();
+    await screen.findByText("2 products waiting to upload");
+    await waitFor(async () =>
+      expect((await listQueued("user-1"))[0].attempts).toBe(2),
+    );
+    expect(posts("/options/")).toHaveLength(1);
+  });
+
+  it("never shows or sends another user's products", async () => {
+    await addQueued(queued({ userId: "user-2" }));
+    showPage();
+    await screen.findByLabelText("Product name");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText(/waiting to upload/)).toBeNull();
+    expect(postMock).not.toHaveBeenCalled();
+    expect(await listQueued("user-2")).toHaveLength(1);
+  });
+
+  it("asks before it uploads something older than 7 days", async () => {
+    await addQueued(queued({ createdAt: Date.now() - MAX_AGE_MS - 1000 }));
+    showPage();
+    expect(await screen.findByText(/more than 7 days/)).toBeTruthy();
+    expect(postMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry Queued tap" }));
+    await waitFor(() => expect(posts("/options/")).toHaveLength(1));
+  });
+
+  it("discards only after confirmation", async () => {
+    await addQueued(queued({ problem: "Refused." }));
+    showPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Discard Queued tap" }));
+    expect(await listQueued("user-1")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    await waitFor(async () => expect(await listQueued("user-1")).toEqual([]));
+  });
+
+  it("is limited in number and size, and ignores damaged records", async () => {
+    for (let index = 0; index < MAX_ITEMS; index += 1) await addQueued(queued());
+    await expect(addQueued(queued())).rejects.toBeInstanceOf(QueueFullError);
+    // Limits count per project.
+    const big = queued({ projectId: "project-2" });
+    big.capture.photo = { size: MAX_BYTES + 1 } as Blob;
+    await expect(addQueued(big)).rejects.toBeInstanceOf(QueueFullError);
+    await putQueued({ id: "broken", userId: "user-1" } as QueuedCapture);
+    expect(await listQueued("user-1")).toHaveLength(MAX_ITEMS);
+  });
+
+  it("keeps what was entered when the device cannot store it", async () => {
+    globalThis.indexedDB = undefined as unknown as IDBFactory;
+    failures["/options/"] = [OFFLINE];
+    showPage();
+    await enterName();
+    save();
+    expect(await screen.findByText(/^Not saved:/)).toBeTruthy();
+    expect((screen.getByLabelText("Product name") as HTMLInputElement).value).toBe("Oak tap");
+  });
+
+  it("waits longer after each failure, up to five minutes", () => {
+    expect([1, 2, 3, 20].map(retryDelay)).toEqual([5_000, 10_000, 20_000, 300_000]);
+  });
+});
+
+describe("signing out with unsent products", () => {
+  function SignOut({ onAnswer }: { onAnswer: (answer: boolean) => void }) {
+    const { confirmSignOut, signOutDialog } = useSignOutGuard();
+    const { items } = useCaptureQueue();
+    return (
+      <>
+        <p>{items.length} waiting</p>
+        <button onClick={() => void confirmSignOut().then(onAnswer)}>Leave</button>
+        {signOutDialog}
+      </>
+    );
+  }
+
+  it("asks first, and removes them only when confirmed", async () => {
+    await addQueued(queued({ problem: "Refused." }));
+    const onAnswer = vi.fn();
+    render(<SignOut onAnswer={onAnswer} />, { wrapper });
+    await screen.findByText("1 waiting");
+    fireEvent.click(screen.getByText("Leave"));
+    fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(onAnswer).toHaveBeenLastCalledWith(false));
+    expect(await listQueued("user-1")).toHaveLength(1);
+    fireEvent.click(screen.getByText("Leave"));
+    fireEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    await waitFor(() => expect(onAnswer).toHaveBeenLastCalledWith(true));
+    expect(await listQueued("user-1")).toEqual([]);
+  });
+
+  it("does not ask when nothing is waiting", async () => {
+    const onAnswer = vi.fn();
+    render(<SignOut onAnswer={onAnswer} />, { wrapper });
+    fireEvent.click(screen.getByText("Leave"));
+    await waitFor(() => expect(onAnswer).toHaveBeenCalledWith(true));
   });
 });

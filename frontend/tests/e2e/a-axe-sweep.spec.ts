@@ -492,7 +492,7 @@ function projectRoutes(fixtures: Fixtures): RouteCase[] {
       path: `/projects/${pid}/capture`,
       ready: async (page) => {
         await expect(
-          page.getByRole("heading", { name: "Capture an alternative" }),
+          page.getByRole("heading", { name: "Add product" }),
         ).toBeVisible();
       },
     },

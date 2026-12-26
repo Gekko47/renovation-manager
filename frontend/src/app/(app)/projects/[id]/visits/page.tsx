@@ -3,19 +3,19 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
-import { LoadingState } from "@/features/projects";
-import { VisitsList } from "@/features/visits";
+import { LoadingState } from "@/components/ui/states";
+import { StoresHome } from "@/features/visits";
 import { useRouteParams } from "@/lib/route-params";
 
 function VisitsPageInner({ id }: { id: string }) {
-  const searchParams = useSearchParams();
-  return (
-    <VisitsList
-      projectId={id}
-      initialSupplierId={searchParams.get("supplier") ?? undefined}
-      initialOptionId={searchParams.get("option") ?? undefined}
-    />
-  );
+  const query = useSearchParams();
+  const start = {
+    supplierId: query.get("supplier") ?? undefined,
+    requirementId: query.get("requirement") ?? undefined,
+    optionId: query.get("option") ?? undefined,
+  };
+  const wanted = query.has("start") || Object.values(start).some(Boolean);
+  return <StoresHome projectId={id} start={wanted ? start : undefined} />;
 }
 
 export default function VisitsPage() {

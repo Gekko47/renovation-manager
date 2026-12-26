@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useMe } from "@/components/auth-guard";
+import { useSignOutGuard } from "@/features/capture/components/sign-out-guard";
+import { CaptureQueueProvider } from "@/features/capture/queue";
 import { api, unwrap } from "@/lib/api/client";
 import {
   getMyMembership,
@@ -27,8 +29,18 @@ import { AppHeader } from "./app-header";
 import { BottomTabs } from "./bottom-tabs";
 import { SideMenu } from "./side-menu";
 
-/** Persistent app shell: header, side drawer/sidebar, bottom tabs, one <main>. */
+/** Persistent app shell; also uploads products still waiting on this device. */
 export function AppShell({ children }: { children: ReactNode }) {
+  const { data: me } = useMe();
+  return (
+    <CaptureQueueProvider userId={me?.id ?? null}>
+      <Shell>{children}</Shell>
+    </CaptureQueueProvider>
+  );
+}
+
+/** Header, side drawer/sidebar, bottom tabs, one <main>. */
+function Shell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/";
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -63,7 +75,10 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (tab) writeRememberedTab(userId, projectId, tab);
   }, [membership, pathname, projectId, userId]);
 
+  const { confirmSignOut, signOutDialog } = useSignOutGuard();
+
   async function signOut() {
+    if (!(await confirmSignOut())) return;
     try {
       await unwrap(api.POST("/api/v1/auth/logout/"));
     } catch {
@@ -126,6 +141,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           pathname={pathname}
         />
       ) : null}
+      {signOutDialog}
     </div>
   );
 }

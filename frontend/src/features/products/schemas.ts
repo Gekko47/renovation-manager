@@ -233,12 +233,11 @@ export const captureSchema = z
     name: z
       .string()
       .trim()
-      .min(1, "Enter a label.")
-      .max(200, "Label must be 200 characters or fewer."),
+      .min(1, "Enter a product name.")
+      .max(200, "Name must be 200 characters or fewer."),
     description: z.string().optional(),
     barcode: barcodeSchema,
     requirement_id: z.string().optional(),
-    room_id: z.string().optional(),
     supplier_id: z.string().optional(),
     price_amount: optionalCaptureAmount,
     price_currency: z.union([z.literal(""), currencySchema]).optional(),
@@ -248,7 +247,7 @@ export const captureSchema = z
       ctx.addIssue({
         code: "custom",
         path: ["supplier_id"],
-        message: "Choose a supplier to record a price.",
+        message: "Choose the store this price is from.",
       });
     }
     if (values.price_amount && !values.price_currency?.trim()) {

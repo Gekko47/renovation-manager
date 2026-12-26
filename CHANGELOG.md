@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Added: a phone-friendly store flow. "I'm here" at a store, choose what you are looking for, and the product form opens with the item already chosen. Logging a product with a photo and price at a known store takes six taps.
+- Added: products saved without signal stay on the phone (up to 20 per project, for 7 days) and upload once when the connection returns and the app is open. You can retry or discard them, and signing out asks first.
+- Changed: adding a product is one form with "Save" and "Save and add another". Products without an item are listed so you can choose the item later.
+- Changed: the visit page shows what you were looking for, the products seen and the follow-ups. "Shop for this" on an item starts a visit for it.
+- API: optional `Idempotency-Key` when creating products, photos, offers and prices. Keys are kept for 8 days instead of 48 hours. No database migration.
 - Added: new projects are set up in three short steps: name, money and rooms. Currency and time zone are filled in from the browser's time zone, without any outside lookup.
 - Added: the projects screen offers the project you opened last with its progress, shows your role in each project, searches long lists and keeps archived projects apart. With one project, signing in opens it straight away; this can be turned off under Account.
 - Changed: sign-in, two-factor, password reset, invitation and password change share one simple layout, with a show/hide switch for passwords and a separate choice for recovery codes. Invitations explain what the role can do.

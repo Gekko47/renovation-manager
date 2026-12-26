@@ -24,7 +24,9 @@ const { getMock, postMock, patchMock, routerPush } = vi.hoisted(() => ({
   routerPush: vi.fn(),
 }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: routerPush }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: routerPush, replace: vi.fn() }),
+}));
 
 vi.mock("@/lib/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api/client")>();
@@ -34,10 +36,14 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
   };
 });
 
-import { VisitDetail, VisitsList } from "@/features/visits";
-import { visitActionSchema, visitSchema } from "@/features/visits/schemas";
+import { ToastProvider } from "@/components/ui/toast";
+import { StoresHome, VisitSession } from "@/features/visits";
+import { finishVisitSchema, visitActionSchema, visitSchema } from "@/features/visits/schemas";
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  window.sessionStorage.clear();
+});
 
 beforeAll(() => {
   HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
@@ -52,7 +58,11 @@ function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <QueryClientProvider client={client}>
+      <ToastProvider>{children}</ToastProvider>
+    </QueryClientProvider>
+  );
 }
 
 function ok(data: unknown) {
@@ -106,6 +116,7 @@ function mockApi(capabilities: string[]) {
         }),
       );
     }
+    if (route === "/api/v1/auth/me/") return Promise.resolve(ok({ id: "user-1" }));
     if (route.endsWith("/actions/")) {
       return Promise.resolve(
         ok({ count: 1, next: null, previous: null, results: [currentAction] }),
@@ -191,6 +202,15 @@ function mockApi(capabilities: string[]) {
               name: "Kitchen flooring",
               room: "room-1",
               category: "category-1",
+              status: "researching",
+            },
+            {
+              id: "req-2",
+              project: "project-1",
+              name: "Loose lamp",
+              room: null,
+              category: "category-1",
+              status: "researching",
             },
           ],
         }),
@@ -238,162 +258,158 @@ function mockApi(capabilities: string[]) {
   patchMock.mockResolvedValue(ok(baseVisit));
 }
 
-describe("visit zod schemas", () => {
-  it("supplier and visited_on required; action description and due_on required", () => {
-    expect(
-      visitSchema.safeParse({ supplier: "s1", visited_on: "2026-01-15" })
-        .success,
-    ).toBe(true);
-    expect(
-      visitSchema.safeParse({ supplier: "", visited_on: "2026-01-15" }).success,
-    ).toBe(false);
-    expect(
-      visitSchema.safeParse({ supplier: "s1", visited_on: "" }).success,
-    ).toBe(false);
-    expect(
-      visitSchema.safeParse({ supplier: "s1", visited_on: "15/01/2026" })
-        .success,
-    ).toBe(false);
-    expect(
-      visitActionSchema.safeParse({ description: "x", due_on: "2026-02-01" })
-        .success,
-    ).toBe(true);
-    expect(
-      visitActionSchema.safeParse({ description: "", due_on: "2026-02-01" })
-        .success,
-    ).toBe(false);
-    expect(visitActionSchema.safeParse({ description: "x" }).success).toBe(
+describe("visit schemas", () => {
+  it("need a real date, and a follow-up needs a due date", () => {
+    const visit = { branch: "", internal_notes: "", requirements: [] };
+    expect(visitSchema.safeParse({ ...visit, visited_on: "2026-01-15" }).success).toBe(true);
+    expect(visitSchema.safeParse({ ...visit, visited_on: "" }).success).toBe(false);
+    expect(visitSchema.safeParse({ ...visit, visited_on: "15/01/2026" }).success).toBe(false);
+    expect(visitActionSchema.safeParse({ description: "", due_on: "2026-02-01" }).success).toBe(
       false,
     );
+    expect(visitActionSchema.safeParse({ description: "x" }).success).toBe(false);
+    const finish = { internal_notes: "", due_on: "" };
+    expect(finishVisitSchema.safeParse({ ...finish, follow_up: "" }).success).toBe(true);
+    expect(finishVisitSchema.safeParse({ ...finish, follow_up: "Call" }).success).toBe(false);
   });
 });
 
-describe("VisitsList", () => {
+describe("StoresHome", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("renders visits for internal members", async () => {
+  it("lists earlier visits by month and offers known stores", async () => {
     mockApi(["internal.view", "catalog.write"]);
-    render(<VisitsList projectId="project-1" />, { wrapper });
-    expect(await screen.findByText(/Acme Supplies — 2026-01-15/)).toBeTruthy();
-    expect(screen.getByText(/Discussed timber prices/)).toBeTruthy();
+    render(<StoresHome projectId="project-1" />, { wrapper });
+    expect(await screen.findByRole("heading", { name: "January 2026" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Acme Supplies" }).getAttribute("href")).toContain(
+      "/projects/project-1/visits/visit-1",
+    );
+    expect(await screen.findByText("Last visit 15 Jan 2026")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Today" })).toBeNull();
   });
 
   it("shows forbidden state and no visit data without internal.view", async () => {
     mockApi(["project.view"]);
-    render(<VisitsList projectId="project-1" />, { wrapper });
+    render(<StoresHome projectId="project-1" />, { wrapper });
     expect(await screen.findByText(/only visible to internal/)).toBeTruthy();
-    expect(screen.queryByText(/Discussed timber prices/)).toBeNull();
-    // No visit/supplier/option/requirement fetches fire for external members.
     const paths = getMock.mock.calls.map((call) => String(call[0] ?? ""));
-    expect(paths.some((p) => p.includes("/visits"))).toBe(false);
-    expect(paths.some((p) => p.includes("/requirements"))).toBe(false);
-    expect(paths.some((p) => p.includes("/suppliers"))).toBe(false);
-    expect(paths.some((p) => p.includes("/options"))).toBe(false);
+    for (const part of ["/visits", "/requirements", "/suppliers", "/options"])
+      expect(paths.some((path) => path.includes(part))).toBe(false);
   });
 
-  it("prefilled supplier/option from shortcuts are submitted on create", async () => {
+  it("starts a visit at a known store in three taps, with its usual branch", async () => {
     mockApi(["internal.view", "catalog.write"]);
-    render(
-      <VisitsList
-        projectId="project-1"
-        initialSupplierId="supplier-1"
-        initialOptionId="option-1"
-      />,
-      {
-        wrapper,
-      },
+    render(<StoresHome projectId="project-1" />, { wrapper });
+    fireEvent.click(await screen.findByRole("button", { name: "I’m here: Acme Supplies" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Kitchen flooring" }));
+    await waitFor(() =>
+      expect((screen.getByLabelText("Branch") as HTMLSelectElement).value).toBe("branch-1"),
     );
-    // Wait until async option lists have rendered, then submit untouched.
-    await waitFor(() => {
-      expect(
-        (screen.getByLabelText("Alternatives to compare") as HTMLSelectElement)
-          .options.length,
-      ).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Start visit" }));
+    await waitFor(() => expect(routerPush).toHaveBeenCalled());
+    expect(postMock.mock.calls[0][1].body).toMatchObject({
+      supplier: "supplier-1",
+      branch: "branch-1",
+      requirements: ["req-1"],
+      options: [],
     });
-    fireEvent.click(screen.getByRole("button", { name: "Create visit" }));
-    await waitFor(() => expect(postMock).toHaveBeenCalled());
-    const body = postMock.mock.calls.at(-1)?.[1]?.body as Record<
-      string,
-      unknown
-    >;
-    expect(body.supplier).toBe("supplier-1");
-    expect(body.options).toEqual(["option-1"]);
-    expect(routerPush).toHaveBeenCalledWith(
-      "/projects/project-1/visits/visit-1",
-    );
+    expect(postMock.mock.calls[0][1].body.visited_on).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(routerPush).toHaveBeenCalledWith("/projects/project-1/visits/visit-1?add=1");
   });
 
-  it("narrows renovation items and alternatives by the selected room and type", async () => {
+  it("asks for a room only when a chosen item has none", async () => {
     mockApi(["internal.view", "catalog.write"]);
-    render(<VisitsList projectId="project-1" />, { wrapper });
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Start a store visit" }),
-    );
-    await screen.findByRole("dialog");
-    fireEvent.change(screen.getByLabelText("Room"), {
-      target: { value: "room-1" },
+    render(<StoresHome projectId="project-1" />, { wrapper });
+    fireEvent.click(await screen.findByRole("button", { name: "I’m here: Acme Supplies" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Kitchen flooring" }));
+    expect(screen.queryByRole("button", { name: "Choose rooms" })).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Loose lamp" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Choose rooms" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "Kitchen" }));
+    await waitFor(() => expect(patchMock).toHaveBeenCalled());
+    expect(patchMock.mock.calls[0][1]).toMatchObject({
+      params: { path: { id: "req-2" } },
+      body: { room: "room-1" },
     });
-    fireEvent.change(screen.getByLabelText("Renovation type"), {
-      target: { value: "category-1" },
+  });
+
+  it("keeps an unfinished start after a reload, and forgets it when closed", async () => {
+    mockApi(["internal.view", "catalog.write"]);
+    const first = render(<StoresHome projectId="project-1" start={{ optionId: "option-1" }} />, {
+      wrapper,
     });
-    const items = screen.getByLabelText(
-      "Renovation items",
-    ) as HTMLSelectElement;
-    await waitFor(() => expect(items.options.length).toBeGreaterThan(0));
-    expect(
-      Array.from(items.options).map((option) => option.textContent),
-    ).toContain("Kitchen flooring");
-    const alternatives = screen.getByLabelText(
-      "Alternatives to compare",
-    ) as HTMLSelectElement;
-    expect(
-      Array.from(alternatives.options).map((option) => option.textContent),
-    ).toContain("Oak option");
+    fireEvent.click(await screen.findByRole("button", { name: /^Acme Supplies/ }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Kitchen flooring" }));
+    first.unmount();
+    render(<StoresHome projectId="project-1" />, { wrapper });
+    const box = (await screen.findByRole("checkbox", {
+      name: "Kitchen flooring",
+    })) as HTMLInputElement;
+    expect(box.checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(window.sessionStorage.length).toBe(0));
   });
 });
 
-describe("VisitDetail", () => {
+describe("VisitSession", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("renders linked names and completes an action", async () => {
-    mockApi(["internal.view", "catalog.write", "media.upload"]);
-    render(<VisitDetail projectId="project-1" visitId="visit-1" />, {
-      wrapper,
-    });
-    expect(await screen.findByText(/Send revised quote/)).toBeTruthy();
-    expect(screen.getAllByText(/Kitchen flooring/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/Oak option/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Complete action" }));
-    await waitFor(() => {
+  async function open(capabilities = ["internal.view", "catalog.write", "media.upload"]) {
+    mockApi(capabilities);
+    render(<VisitSession projectId="project-1" visitId="visit-1" />, { wrapper });
+    expect(await screen.findByRole("heading", { name: "Acme Supplies" })).toBeTruthy();
+  }
+
+  it("shows items with their room, products and follow-ups", async () => {
+    await open();
+    expect(await screen.findByRole("link", { name: "Kitchen flooring" })).toBeTruthy();
+    expect(await screen.findByText("Kitchen")).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Oak option" })).toBeTruthy();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Mark as done: Send revised quote" }),
+    );
+    await waitFor(() =>
       expect(postMock).toHaveBeenCalledWith(
         "/api/v1/projects/{project_id}/visits/{visit_id}/actions/{id}/complete/",
         expect.anything(),
-      );
-    });
+      ),
+    );
   });
 
-  it("editing a visit preserves branch and requirement/option links", async () => {
-    mockApi(["internal.view", "catalog.write", "media.upload"]);
-    render(<VisitDetail projectId="project-1" visitId="visit-1" />, {
-      wrapper,
+  it("offers no changes to a viewer inside the project", async () => {
+    await open(["internal.view"]);
+    expect(screen.queryByRole("button", { name: "Add product" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Finish visit" })).toBeNull();
+  });
+
+  it("opens the product form with the only item already chosen", async () => {
+    await open();
+    await screen.findByRole("link", { name: "Kitchen flooring" });
+    fireEvent.click(screen.getByRole("button", { name: "Add product" }));
+    const item = (await screen.findByRole("radio", {
+      name: "Kitchen flooring",
+    })) as HTMLInputElement;
+    expect(item.checked).toBe(true);
+  });
+
+  it("finishes with a note and a follow-up one week away", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "Finish visit" }));
+    fireEvent.change(await screen.findByLabelText("Notes (optional)"), {
+      target: { value: "Good range" },
     });
-    expect(await screen.findByText(/Send revised quote/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Edit visit" }));
-    expect(
-      await screen.findByRole("option", { name: "Oak option" }),
-    ).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Internal notes (optional)"), {
-      target: { value: "Updated note" },
+    fireEvent.change(screen.getByLabelText("Anything to follow up? (optional)"), {
+      target: { value: "Ask for a sample" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save visit" }));
-    await waitFor(() => expect(patchMock).toHaveBeenCalled());
-    const body = patchMock.mock.calls.at(-1)?.[1]?.body as Record<
-      string,
-      unknown
-    >;
-    expect(body.branch).toBe("branch-1");
-    expect(body.requirements).toEqual(["req-1"]);
-    expect(body.options).toEqual(["option-1"]);
-    expect(body.internal_notes).toBe("Updated note");
+    const finish = screen.getAllByRole("button", { name: "Finish visit" }).at(-1);
+    fireEvent.click(finish as HTMLElement);
+    await waitFor(() =>
+      expect(routerPush).toHaveBeenCalledWith("/projects/project-1/visits"),
+    );
+    const followUp = postMock.mock.calls[0][1].body as { description: string; due_on: string };
+    expect(followUp.description).toBe("Ask for a sample");
+    expect(new Date(followUp.due_on).getTime()).toBeGreaterThan(Date.now() + 5 * 86_400_000);
+    // Links are untouched: only the note is sent.
+    expect(patchMock.mock.calls[0][1].body).toEqual({ internal_notes: "Good range" });
   });
 });

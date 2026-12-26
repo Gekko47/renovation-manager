@@ -67,7 +67,7 @@ const cases: Expected[] = [
   },
   {
     path: "/projects/p1/capture/",
-    labels: ["Projects", P, "Capture a product"],
+    labels: ["Projects", P, "Add product"],
   },
   {
     path: "/projects/p1/files/",

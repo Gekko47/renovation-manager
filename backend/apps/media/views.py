@@ -14,6 +14,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from apps.accounts.models import User
+from apps.core.idempotency import OPTIONAL_KEY_PARAMETER, execute_with_optional_key
 from apps.core.throttling import TrustedScopedRateThrottle
 from apps.media import selectors, services
 from apps.media.models import AssetLink, MediaAsset
@@ -96,17 +97,21 @@ class MediaAssetViewSet(ProjectScopedViewSet):
             return MediaAsset.objects.none()
         return selectors.visible_to(self.member, MediaAsset)
 
+    @extend_schema(parameters=[OPTIONAL_KEY_PARAMETER])
     def create(self, request: Request, *args: Any, **kwargs: Any) -> Response:
-        serializer = AssetUploadSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        data = dict(serializer.validated_data)
-        if data.get("link_type"):
-            _require_catalog_write(self.member)
-        file_obj = data.pop("file")
-        asset = services.upload_asset(
-            _user(request), self.project, file_obj, data, _request_id(request)
-        )
-        return Response(self.get_serializer(asset).data, status=status.HTTP_202_ACCEPTED)
+        def _do() -> Response:
+            serializer = AssetUploadSerializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            data = dict(serializer.validated_data)
+            if data.get("link_type"):
+                _require_catalog_write(self.member)
+            file_obj = data.pop("file")
+            asset = services.upload_asset(
+                _user(request), self.project, file_obj, data, _request_id(request)
+            )
+            return Response(self.get_serializer(asset).data, status=status.HTTP_202_ACCEPTED)
+
+        return execute_with_optional_key(request, _do)
 
     def partial_update(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         target = self.get_object()

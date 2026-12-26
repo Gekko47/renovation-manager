@@ -1,9 +1,22 @@
 "use client";
 
-import { useRouteParams } from "@/lib/route-params";
-import { VisitDetail } from "@/features/visits";
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
 
-export default function VisitDetailPage() {
+import { LoadingState } from "@/components/ui/states";
+import { VisitSession } from "@/features/visits";
+import { useRouteParams } from "@/lib/route-params";
+
+function VisitPageInner({ id, vid }: { id: string; vid: string }) {
+  const query = useSearchParams();
+  return <VisitSession projectId={id} visitId={vid} addProduct={query.has("add")} />;
+}
+
+export default function VisitPage() {
   const { id, vid } = useRouteParams();
-  return <VisitDetail projectId={id} visitId={vid} />;
+  return (
+    <Suspense fallback={<LoadingState label="Loading visit…" />}>
+      <VisitPageInner id={id} vid={vid} />
+    </Suspense>
+  );
 }

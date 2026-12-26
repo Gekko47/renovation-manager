@@ -187,11 +187,11 @@ test("phase 6: deep-link refresh for compare, capture and static child routes", 
     `/projects/${project.id}/capture/?requirement=${requirement.id}`,
   );
   await expect(
-    page.getByRole("heading", { name: "Capture an alternative" }),
+    page.getByRole("heading", { name: "Add product" }),
   ).toBeVisible();
   await page.reload();
   await expect(
-    page.getByRole("heading", { name: "Capture an alternative" }),
+    page.getByRole("heading", { name: "Add product" }),
   ).toBeVisible();
 });
 

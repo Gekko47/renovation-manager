@@ -65,7 +65,7 @@ export function Combobox({
     return options.filter(
       (option) =>
         option.label.toLowerCase().includes(normalized) ||
-        option.value.toLowerCase().includes(normalized),
+        option.description?.toLowerCase().includes(normalized),
     );
   }, [options, query]);
 

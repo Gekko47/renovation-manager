@@ -24,7 +24,7 @@ async function expectNoAxeViolations(page: Page) {
   expect(results.violations).toEqual([]);
 }
 
-test("phase 7 journey: log visit from supplier page, link requirement+option, action complete, photo, builder denial, axe", async ({
+test("phase 7 journey: start a visit from the store page, survive reload, photo, finish with follow-up, archive, builder denial, axe", async ({
   page,
   browser,
 }) => {
@@ -32,7 +32,6 @@ test("phase 7 journey: log visit from supplier page, link requirement+option, ac
   const projectName = `E2E Phase7 ${stamp}`;
   const supplierName = `E2E Visit Supplier ${stamp}`;
   const reqName = `E2E Visit Req ${stamp}`;
-  const optionName = `E2E Visit Option ${stamp}`;
   const visitNote = `Discussed prices ${stamp}`;
   const actionDescription = `Send quote ${stamp}`;
   const photoLabel = `Visit photo ${stamp}`;
@@ -53,14 +52,8 @@ test("phase 7 journey: log visit from supplier page, link requirement+option, ac
   await page.getByRole("button", { name: "Create supplier" }).click();
   const supplierLink = page.getByRole("link", { name: supplierName });
   await expect(supplierLink).toBeVisible();
-  const supplierHref = await supplierLink.getAttribute("href");
-  const supplierId = supplierHref
-    ? (new URL(supplierHref, "http://localhost").pathname.match(
-        /\/suppliers\/([0-9a-f-]{36})/,
-      )?.[1] ?? "")
-    : "";
 
-  // Requirement + option (needed for linking).
+  // Something to look for.
   await page.goto(`/projects/${projectId}/requirements`);
   await page.getByRole("button", { name: "Add item" }).click();
   await page.getByLabel("Renovation item").fill(reqName);
@@ -72,65 +65,38 @@ test("phase 7 journey: log visit from supplier page, link requirement+option, ac
   await expect(
     page.getByRole("heading", { name: "Alternatives" }),
   ).toBeVisible();
-  const requirementId =
-    page.url().match(/\/requirements\/([0-9a-f-]{36})/)?.[1] ?? "";
-  await page.getByRole("button", { name: "Add alternative" }).click();
-  await page.getByLabel("Alternative name").fill(optionName);
-  await page.getByRole("button", { name: "Create alternative" }).click();
-  await expect(page.getByRole("link", { name: optionName })).toBeVisible();
-
   // Log a visit via the supplier-page shortcut (prefills ?supplier=).
   await page.goto(`/projects/${projectId}/suppliers`);
   await page.getByRole("link", { name: supplierName }).click();
   await expect(page.getByRole("heading", { name: supplierName })).toBeVisible();
   await page.getByRole("link", { name: "Log a visit" }).click();
-  await expect(page).toHaveURL(
-    new RegExp(`/projects/${projectId}/visits/\\?supplier=`),
-  );
+  const sheet = page.getByRole("dialog", { name: "Start a store visit" });
   await expect(
-    page.getByRole("heading", { name: "Store visits" }),
+    sheet.getByRole("heading", { name: `What are you looking for at ${supplierName}?` }),
   ).toBeVisible();
+  await sheet.getByRole("checkbox", { name: reqName }).check({ force: true });
+  await sheet.getByText("Date and branch").click();
+  await sheet.getByLabel("Visited on").fill("2026-01-15");
   await expectNoAxeViolations(page);
 
-  // The supplier is prefilled; link requirement + option and add notes.
-  await page.getByLabel("Visited on").fill("2026-01-15");
-  await page.getByLabel("Internal notes (optional)").fill(visitNote);
-  await page.getByLabel("Renovation items").selectOption({ label: reqName });
-  await page
-    .getByLabel("Alternatives to compare")
-    .selectOption({ label: optionName });
-  await page.getByRole("button", { name: "Create visit" }).click();
+  // A reload keeps what was chosen.
+  await page.reload();
+  await expect(sheet.getByRole("checkbox", { name: reqName })).toBeChecked();
+  await sheet.getByRole("button", { name: "Start visit" }).click();
   await expect(page).toHaveURL(
     new RegExp(`/projects/${projectId}/visits/[0-9a-f-]{36}`),
   );
+  const productForm = page.getByRole("dialog", { name: "Add product" });
+  await expect(productForm.getByRole("radio", { name: reqName })).toBeChecked();
+  await expectNoAxeViolations(page);
+  await productForm.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("heading", { name: supplierName })).toBeVisible();
+  await expect(page.getByText("15 Jan 2026").first()).toBeVisible();
+  await expect(page.getByRole("link", { name: reqName, exact: true })).toBeVisible();
   await expectNoAxeViolations(page);
 
-  // Detail: linked names + notes visible.
-  await expect(page.getByText(visitNote)).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: reqName, exact: true }),
-  ).toBeVisible();
-  await expect(page.getByRole("link", { name: optionName })).toBeVisible();
-  const captureLink = page.getByRole("link", {
-    name: `Capture for ${reqName}`,
-  });
-  await expect(captureLink).toHaveAttribute(
-    "href",
-    `/projects/${projectId}/capture/?requirement=${requirementId}&supplier=${supplierId}`,
-  );
-  await captureLink.click();
-  await expect(
-    page.getByRole("heading", { name: "Capture an alternative" }),
-  ).toBeVisible();
-  await expect(page.getByLabel("Requirement (optional)")).toHaveValue(
-    requirementId,
-  );
-  await expect(page.getByLabel("Supplier (optional)")).toHaveValue(supplierId);
-  await page.goBack();
-  await expect(page.getByText(visitNote)).toBeVisible();
-  await expectNoAxeViolations(page);
-
-  // Photo upload on the visit (supplier_visit media target).
+  // Photo of the store itself.
+  await page.getByRole("heading", { name: "Photos of the store" }).click();
   await page
     .getByLabel("File")
     .setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: PNG });
@@ -142,30 +108,26 @@ test("phase 7 journey: log visit from supplier page, link requirement+option, ac
   ).toBeVisible({ timeout: 15_000 });
   await expectNoAxeViolations(page);
 
-  // Follow-up action: add then complete.
-  await page.getByLabel("Description").fill(actionDescription);
-  await page.getByLabel("Due on").fill("2026-02-01");
-  await page.getByRole("button", { name: "Add action" }).click();
-  await expect(page.getByText(actionDescription)).toBeVisible();
-  await page.getByRole("button", { name: "Complete action" }).click();
-  await expect(page.getByText(/completed/)).toBeVisible();
+  // Finish with a note and a follow-up, then complete the follow-up.
+  await page.getByRole("button", { name: "Finish visit" }).click();
+  const finish = page.getByRole("dialog", { name: "Finish visit" });
+  await finish.getByLabel("Notes (optional)").fill(visitNote);
+  await finish.getByLabel("Anything to follow up? (optional)").fill(actionDescription);
   await expectNoAxeViolations(page);
+  await finish.getByRole("button", { name: "Finish visit" }).click();
+  await expect(page.getByRole("heading", { name: "January 2026" })).toBeVisible();
+  await page.getByRole("link", { name: supplierName }).click();
+  await expect(page.getByText(visitNote)).toBeVisible();
+  await page.getByRole("button", { name: `Mark as done: ${actionDescription}` }).click();
+  await expect(page.getByText(/^Done /)).toBeVisible();
 
   // Archive -> restore round trip on the visit.
-  await page.getByRole("button", { name: "Archive visit" }).click();
+  await page.getByRole("button", { name: "Visit options" }).click();
+  await page.getByRole("menuitem", { name: "Archive visit" }).click();
   const archiveDialog = page.getByRole("dialog");
-  await expect(archiveDialog).toBeVisible();
   await archiveDialog.getByRole("button", { name: "Archive visit" }).click();
-  await expect(
-    page.getByRole("button", { name: "Restore visit" }),
-  ).toBeVisible();
   await page.getByRole("button", { name: "Restore visit" }).click();
-  const restoreDialog = page.getByRole("dialog");
-  await expect(restoreDialog).toBeVisible();
-  await restoreDialog.getByRole("button", { name: "Restore visit" }).click();
-  await expect(
-    page.getByRole("button", { name: "Archive visit" }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add product", exact: true })).toBeVisible();
 
   // Builder denial in a second context (invite pattern from a-suppliers).
   await clickMenuLink(page, "Members");
@@ -215,11 +177,11 @@ test("phase 7 journey: log visit from supplier page, link requirement+option, ac
     page.getByRole("heading", { name: "Store visits" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("link", { name: new RegExp(supplierName) }),
+    page.getByRole("link", { name: supplierName }).first(),
   ).toBeVisible();
   await expectNoAxeViolations(page);
   await page
-    .getByRole("link", { name: new RegExp(supplierName) })
+    .getByRole("link", { name: supplierName })
     .first()
     .click();
   await expect(page.getByText(actionDescription)).toBeVisible();

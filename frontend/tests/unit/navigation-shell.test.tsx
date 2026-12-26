@@ -400,7 +400,7 @@ describe("AddMenu", () => {
     });
     expect(item).toBeTruthy();
     expect(
-      screen.getByRole("menuitem", { name: "Product photo" }),
+      screen.getByRole("menuitem", { name: "Product" }),
     ).toBeTruthy();
     expect(
       screen.getByRole("menuitem", { name: "Renovation item" }),
@@ -438,7 +438,7 @@ describe("AddMenu", () => {
     );
 
     fireEvent.click(await screen.findByRole("button", { name: "Add" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Product photo" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Product" }));
     expect(pushMock).toHaveBeenLastCalledWith("/projects/p1/capture");
   });
 

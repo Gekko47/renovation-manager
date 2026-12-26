@@ -372,7 +372,7 @@ def test_s17_place_replay_and_purge() -> None:
     )
     assert replay.status_code == 200
     assert replay.json()["status"] == "ordered"
-    # Purge removes only >48h keys.
+    # Purge keeps keys for longer than a phone keeps unsent captures (7 days).
     old = IdempotencyKey.objects.create(
         user=owner,
         key="old",
@@ -382,7 +382,10 @@ def test_s17_place_replay_and_purge() -> None:
         response_status=200,
         response_body={},
     )
-    IdempotencyKey.objects.filter(id=old.id).update(created_at=timezone.now() - timedelta(hours=49))
+    IdempotencyKey.objects.filter(id=old.id).update(created_at=timezone.now() - timedelta(days=7))
+    purge_idempotency_keys()
+    assert IdempotencyKey.objects.filter(id=old.id).exists()
+    IdempotencyKey.objects.filter(id=old.id).update(created_at=timezone.now() - timedelta(days=9))
     result = purge_idempotency_keys()
     assert result["deleted"] >= 1
     assert not IdempotencyKey.objects.filter(id=old.id).exists()
