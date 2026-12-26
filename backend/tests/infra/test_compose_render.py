@@ -838,6 +838,23 @@ def test_s22_rendered_bind_helper_accepts_only_false_or_elided(
             _assert_rendered_bind(volume, "fixture")
 
 
+def test_prod_boot_env_names_the_image_it_builds() -> None:
+    """compose.yaml appends :APP_VERSION, so APP_IMAGE must not carry a tag."""
+    script = (ROOT / "scripts" / "prod_boot.sh").read_text(encoding="utf-8")
+    values = dict(
+        re.findall(r'^(APP_IMAGE|APP_VERSION|VERSION|REGISTRY)="?([^"\n]*)', script, re.M)
+    )
+
+    def expand(text: str) -> str:
+        return re.sub(r"\$(VERSION|REGISTRY)", lambda match: values[match.group(1)], text)
+
+    image = _load("compose.yaml")["services"]["app"]["image"]
+    for name in ("APP_IMAGE", "APP_VERSION"):
+        image = re.sub(rf"\$\{{{name}:-[^}}]*\}}", expand(values[name]), image)
+    # release.sh build tags exactly this reference.
+    assert image == f"{values['REGISTRY']}/renovation-app:{values['VERSION']}"
+
+
 def test_s22_ci_integration_clamav_pin_and_required_gate() -> None:
     ci = yaml.safe_load((ROOT / ".github" / "workflows" / "ci.yml").read_text())
     # Optional ClamAV is a clearly separated CI job (ADR 0042), not the

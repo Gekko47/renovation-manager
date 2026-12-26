@@ -2552,3 +2552,11 @@ pass (2169 in one container run without `node`, its 2 node tests rerun with it),
 coverage 90.80% overall / 98% required paths; e2e 32/32 on a clean database.
 Host-published ports timed out on this machine, so backend and e2e ran in
 containers sharing the database/app network rather than through `make`.
+
+## CI prod-boot fix (2026-12-26)
+Run 51941863708 failed with `invalid reference format`: the script set a tagged
+`APP_IMAGE`, and `compose.yaml` appends `:APP_VERSION`. Fixed, with an infra
+test. Also moved the script's credential and secret-mode checks into the
+container: from reading the code, the host user cannot enter the app's `0700`
+secrets directory. `make prod-boot` has not been run past this point (no
+passwordless sudo locally); the next CI run on `main` is the first real check.

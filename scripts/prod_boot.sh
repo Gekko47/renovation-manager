@@ -110,7 +110,7 @@ DB_DATA_LOCATION=$DB_DATA_LOCATION
 POSTGRES_USER=app
 POSTGRES_PASSWORD=prod-boot-placeholder-password
 POSTGRES_DB=app
-APP_IMAGE=$REGISTRY/renovation-app:$VERSION
+APP_IMAGE=$REGISTRY/renovation-app
 SCAN_BACKEND=none
 CLAMAV_HOST=
 ENABLE_HSTS=false
@@ -227,21 +227,25 @@ done
 wait_for_app_healthy "$APP_CID"
 log "worker-child kill exited/restarted the app container; ready again"
 
-CREDENTIALS="$DATA_LOCATION/secrets/bootstrap/admin-credentials.txt"
-if [ ! -f "$CREDENTIALS" ]; then
+# The app creates /data/secrets as 0700 owned by 10001, so the unprivileged host
+# user cannot look inside it: inspect these files from inside the container.
+CREDENTIALS="/data/secrets/bootstrap/admin-credentials.txt"
+if ! compose exec -T app test -f "$CREDENTIALS"; then
   echo "prod-boot: ERROR: generated bootstrap credentials file not found at $CREDENTIALS" >&2
   exit 1
 fi
-file_mode="$(stat -c '%a' "$CREDENTIALS")"
-dir_mode="$(stat -c '%a' "$(dirname "$CREDENTIALS")")"
-key_mode="$(stat -c '%a' "$DATA_LOCATION/secrets/secret_key")"
+file_mode="$(compose exec -T app stat -c '%a' "$CREDENTIALS")"
+dir_mode="$(compose exec -T app stat -c '%a' "$(dirname "$CREDENTIALS")")"
+key_mode="$(compose exec -T app stat -c '%a' /data/secrets/secret_key)"
 [ "$file_mode" = "600" ] || { echo "prod-boot: ERROR: credentials file mode $file_mode != 600" >&2; exit 1; }
 [ "$dir_mode" = "700" ] || { echo "prod-boot: ERROR: credentials dir mode $dir_mode != 700" >&2; exit 1; }
 [ "$key_mode" = "600" ] || { echo "prod-boot: ERROR: generated secret key mode $key_mode != 600" >&2; exit 1; }
 log "generated credentials file (0600/0700) and secret key (0600) present"
 
-ADMIN_EMAIL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["email"])' "$CREDENTIALS")"
-ADMIN_PASSWORD="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["password"])' "$CREDENTIALS")"
+CREDENTIALS_JSON="$(compose exec -T app cat "$CREDENTIALS")"
+ADMIN_EMAIL="$(CREDENTIALS_JSON="$CREDENTIALS_JSON" python3 -c 'import json,os; print(json.loads(os.environ["CREDENTIALS_JSON"])["email"])')"
+ADMIN_PASSWORD="$(CREDENTIALS_JSON="$CREDENTIALS_JSON" python3 -c 'import json,os; print(json.loads(os.environ["CREDENTIALS_JSON"])["password"])')"
+unset CREDENTIALS_JSON
 export ADMIN_EMAIL ADMIN_PASSWORD
 
 csrf_token_for() {
@@ -281,7 +285,7 @@ TOKEN="$(csrf_token)"
 CHANGE_STATUS="$(api_post /api/v1/auth/password/change/ "$CHANGE_BODY")"
 unset ADMIN_PASSWORD
 [ "$CHANGE_STATUS" = "204" ] || { echo "prod-boot: ERROR: password change returned $CHANGE_STATUS" >&2; exit 1; }
-if [ -f "$CREDENTIALS" ]; then
+if ! compose exec -T app test ! -e "$CREDENTIALS"; then
   echo "prod-boot: ERROR: bootstrap credentials file was not consumed after password change" >&2
   exit 1
 fi
