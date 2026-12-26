@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: the production app container could not start: `entrypoint.sh` passed `--noinput` to `manage.py bootstrap`, which does not accept it.
+- Fixed: with an auto-generated secret key, the app healthcheck and `docker compose exec app python manage.py ...` failed with `core.E002`. Settings now read `<DATA_DIR>/secrets/secret_key` when neither `DJANGO_SECRET_KEY` nor `DJANGO_SECRET_KEY_FILE` is set (not for the importer role).
 - Fixed: the CI `prod-boot` job could not start the release stack (`invalid reference format`) because `scripts/prod_boot.sh` put the tag in `APP_IMAGE` while `compose.yaml` appends `APP_VERSION`. The script also now reads the generated credentials and checks secret file modes inside the container, since the host user cannot enter the `0700` directory owned by `10001`.
 - Frontend test tooling: `vitest` and `@vitest/coverage-v8` 5.1.2 (replaces Dependabot #8), clearing the `npm audit` advisories in the 3.x development dependencies; reported line coverage is lower under the new version. Dependabot now ignores TypeScript major updates (#13).
 - Dependencies (Dependabot #2–#7, #9–#12, #14–#16): GitHub Actions checkout v7, setup-node v7, setup-uv v7, upload-artifact v7 and download-artifact v8 (S35 pins updated); django-otp 1.8.1; minor frontend and backend tool updates. #8 (coverage-v8 5) and #13 (TypeScript 7) are not merged: they fail dependency installation in CI.

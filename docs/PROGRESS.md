@@ -2558,5 +2558,9 @@ Run 51941863708 failed with `invalid reference format`: the script set a tagged
 `APP_IMAGE`, and `compose.yaml` appends `:APP_VERSION`. Fixed, with an infra
 test. Also moved the script's credential and secret-mode checks into the
 container: from reading the code, the host user cannot enter the app's `0700`
-secrets directory. `make prod-boot` has not been run past this point (no
-passwordless sudo locally); the next CI run on `main` is the first real check.
+secrets directory. The first CI run on `fix/prod-boot` then reached startup and showed two
+production bugs: `bootstrap --noinput` is rejected by the command, and the
+generated secret key was visible only to the entrypoint's children, so the
+healthcheck failed `core.E002`. Both fixed with tests. A local production-mode
+boot through `entrypoint.sh` passed the script's HTTP, heartbeat, Traefik and
+E013 checks; container inspect and worker-kill restart are only covered by CI.
