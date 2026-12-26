@@ -505,3 +505,30 @@ def test_visit_list_query_count_bounded() -> None:
     # select_related supplier/branch + prefetch requirements/options: a
     # per-row N+1 over 10 rows would breach this bound.
     assert len(ctx.captured_queries) <= 12, len(ctx.captured_queries)
+
+
+@pytest.mark.django_db
+def test_products_and_items_can_be_added_to_and_removed_from_an_existing_visit() -> None:
+    """The phone flow attaches what was captured after the visit was created (ADR 0066)."""
+    owner, project, client = _setup()
+    supplier = make_supplier(project)
+    first = _requirement(project, "Tiles")
+    visit = services.create_visit(
+        owner,
+        project,
+        {"supplier": supplier, "visited_on": "2026-01-15", "requirements": [first]},
+    )
+    url = f"{_visits_url(project)}{visit.id}/"
+    second = _requirement(project, "Taps")
+    draft = ProductOption.objects.create(project=project, name="Captured", is_draft=True)
+    added = patch(
+        client,
+        url,
+        {"requirements": [str(first.id), str(second.id)], "options": [str(draft.id)]},
+    )
+    assert added.status_code == 200, added.content
+    assert set(added.json()["requirements"]) == {str(first.id), str(second.id)}
+    assert added.json()["options"] == [str(draft.id)]
+    removed = patch(client, url, {"options": []})
+    assert removed.json()["options"] == []
+    assert len(removed.json()["requirements"]) == 2

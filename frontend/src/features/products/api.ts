@@ -66,11 +66,21 @@ export async function getOption(projectId: string, id: string): Promise<ProductO
 export type OptionCreateBody = PatchedProductOption;
 export type OfferCreateBody = PatchedOffer;
 
-export async function createOption(projectId: string, body: OptionCreateBody): Promise<ProductOption> {
+/** Sent with writes the phone's upload queue may repeat (ADR 0066). */
+function keyHeader(idempotencyKey?: string) {
+  return idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined;
+}
+
+export async function createOption(
+  projectId: string,
+  body: OptionCreateBody,
+  idempotencyKey?: string,
+): Promise<ProductOption> {
   return unwrap<ProductOption>(
     api.POST("/api/v1/projects/{project_id}/options/", {
       params: { path: { project_id: projectId } },
       body: body as ProductOption,
+      headers: keyHeader(idempotencyKey),
     }),
   );
 }
@@ -88,11 +98,13 @@ export async function completeOption(
   projectId: string,
   id: string,
   body: CompleteOptionBody,
+  idempotencyKey?: string,
 ): Promise<ProductOption> {
   return unwrap<ProductOption>(
     api.POST("/api/v1/projects/{project_id}/options/{id}/complete/", {
       params: { path: { project_id: projectId, id } },
       body,
+      headers: keyHeader(idempotencyKey),
     }),
   );
 }
@@ -151,11 +163,17 @@ export async function getOffer(projectId: string, optionId: string, id: string):
   );
 }
 
-export async function createOffer(projectId: string, optionId: string, body: OfferCreateBody): Promise<Offer> {
+export async function createOffer(
+  projectId: string,
+  optionId: string,
+  body: OfferCreateBody,
+  idempotencyKey?: string,
+): Promise<Offer> {
   return unwrap<Offer>(
     api.POST("/api/v1/projects/{project_id}/options/{option_id}/offers/", {
       params: { path: { project_id: projectId, option_id: optionId } },
       body: body as Offer,
+      headers: keyHeader(idempotencyKey),
     }),
   );
 }
@@ -207,11 +225,13 @@ export async function createOfferPrice(
   optionId: string,
   offerId: string,
   body: OfferPrice,
+  idempotencyKey?: string,
 ): Promise<OfferPrice> {
   return unwrap<OfferPrice>(
     api.POST("/api/v1/projects/{project_id}/options/{option_id}/offers/{offer_id}/prices/", {
       params: { path: { project_id: projectId, option_id: optionId, offer_id: offerId } },
       body,
+      headers: keyHeader(idempotencyKey),
     }),
   );
 }

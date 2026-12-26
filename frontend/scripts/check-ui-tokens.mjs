@@ -19,8 +19,6 @@ export const DEFAULT_ALLOWLIST = [
   "src/features/media/components/asset-uploader.tsx",
   "src/features/media/components/files-library.tsx",
   "src/features/media/components/photo-gallery.tsx",
-  "src/features/products/components/barcode-scanner.tsx",
-  "src/features/products/components/capture.tsx",
   "src/features/products/components/comparison.tsx",
   "src/features/products/components/products.tsx",
   "src/features/projects/components/audit-event-list.tsx",
@@ -34,7 +32,6 @@ export const DEFAULT_ALLOWLIST = [
   "src/features/requirements/components/dashboard-summary.tsx",
   "src/features/schedules/components/schedules.tsx",
   "src/features/suppliers/components/suppliers.tsx",
-  "src/features/visits/components/visits.tsx",
 ];
 
 function walk(dir, files = []) {

@@ -21,7 +21,7 @@ async function expectNoAxeViolations(page: Page) {
   expect(results.violations).toEqual([]);
 }
 
-test("phase 13 journey 7: capture draft -> resume -> complete; builder denied; axe desktop+390px; 360px no h-overflow", async ({
+test("phase 13 journey 7: add product -> choose item later; builder denied; axe desktop+390px; 360px no h-overflow", async ({
   page,
   browser,
 }) => {
@@ -50,55 +50,47 @@ test("phase 13 journey 7: capture draft -> resume -> complete; builder denied; a
   const reqId = page.url().match(/\/requirements\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(reqId).toHaveLength(36);
 
-  // Capture at 390px: photo + label + notes + manual barcode -> draft.
+  // Add a product at 390px without an item, with photo, barcode and notes.
   await page.goto(`/projects/${projectId}/capture`);
-  await expect(
-    page.getByRole("heading", { name: "Capture an alternative" }),
-  ).toBeVisible();
-  await page.getByLabel("Label").fill(label);
-  await page
-    .getByLabel("Notes (optional)")
-    .fill("Captured on the showroom floor");
+  await expect(page.getByRole("heading", { name: "Add product" })).toBeVisible();
+  await page.getByLabel("Product name").fill(label);
+  await page.getByText("Barcode and notes").click();
+  await page.getByLabel("Notes (optional)").fill("Captured on the showroom floor");
   await page.getByLabel("Barcode (optional)").fill("5901234123457");
-  await page
-    .getByLabel("Photo (JPEG, PNG or WebP)")
-    .setInputFiles(FIXTURE_PHOTO);
-  await expect(page.getByText(/Selected: capture-photo\.png/)).toBeVisible();
+  await page.getByLabel("Choose photo").setInputFiles(FIXTURE_PHOTO);
+  await expect(page.getByAltText("Selected photo")).toBeVisible();
   await expectNoAxeViolations(page);
-  await page.getByRole("button", { name: "Save draft" }).click();
-  await expect(page.getByText("Draft saved.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
-  await expect(page.getByText(label)).toBeVisible();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(`Saved ${label}.`)).toBeVisible();
 
-  // Resume, assign the requirement and complete.
-  await page.getByRole("button", { name: "Resume" }).click();
-  await expect(page.getByLabel("Label")).toHaveValue(label);
-  await page
-    .getByLabel("Requirement (optional)")
-    .selectOption({ label: reqName });
-  await page.getByRole("button", { name: "Save and complete" }).click();
-  await expect(page.getByText("Saved and completed.")).toBeVisible();
+  // Choose the item afterwards.
+  await page.getByRole("button", { name: `Choose item for ${label}` }).click();
+  const finish = page.getByRole("dialog", { name: label });
+  await finish.getByRole("button", { name: "For which item?" }).click();
+  await page.getByRole("option", { name: reqName }).click();
+  await expectNoAxeViolations(page);
+  await finish.getByRole("button", { name: "Save", exact: true }).click();
+  // The page behind an open sheet is hidden from roles, so wait for it to close.
+  await expect(finish).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Products without an item" })).toBeHidden();
 
-  // The completed option is visible on the requirement.
+  // The product is visible on the item.
   await page.goto(`/projects/${projectId}/requirements/${reqId}`);
   await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
   await expect(page.getByRole("link", { name: label })).toBeVisible();
   await expectNoAxeViolations(page);
 
-  // Desktop capture: axe clean.
+  // Desktop: axe clean.
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/projects/${projectId}/capture`);
-  await expect(
-    page.getByRole("heading", { name: "Capture an alternative" }),
-  ).toBeVisible();
-  await expect(page.getByText("No drafts yet.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Add product" })).toBeVisible();
   await expectNoAxeViolations(page);
 
   // 360px: no horizontal overflow.
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto(`/projects/${projectId}/capture`);
   await expect(
-    page.getByRole("heading", { name: "Capture an alternative" }),
+    page.getByRole("heading", { name: "Add product" }),
   ).toBeVisible();
   const hasHorizontalOverflow = await page.evaluate(
     () =>
@@ -142,7 +134,7 @@ test("phase 13 journey 7: capture draft -> resume -> complete; builder denied; a
 
   const builderNav = builderPage.getByRole("navigation", { name: "Project" });
   await expect(
-    builderNav.getByRole("link", { name: "Capture a product" }),
+    builderNav.getByRole("link", { name: "Product" }),
   ).toHaveCount(0);
   await expect(
     builderPage
@@ -152,7 +144,7 @@ test("phase 13 journey 7: capture draft -> resume -> complete; builder denied; a
   await builderPage.goto(`/projects/${projectId}/capture`);
   await expect(builderPage.getByText(/403 — Access denied/)).toBeVisible();
   await expect(
-    builderPage.getByText("Capturing products requires catalog write access."),
+    builderPage.getByText("Your role cannot add products."),
   ).toBeVisible();
   await builderContext.close();
 });

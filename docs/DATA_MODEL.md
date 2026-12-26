@@ -111,7 +111,7 @@ Verified field-for-field against `apps/imports/migrations/0001_initial.py` and `
 
 ### core (layer 0)
 
-- **IdempotencyKey:** `user`, `key` (≤ 100 chars), `method`, `path`, `request_hash`, `response_status`, `response_body` (JSON), `created_at`. Unique `(user, key, method, path)`. Purged after 48 hours.
+- **IdempotencyKey:** `user`, `key` (≤ 100 chars), `method`, `path`, `request_hash`, `response_status`, `response_body` (JSON), `created_at`. Unique `(user, key, method, path)`. Purged after 8 days (ADR 0066).
 - **WorkerHeartbeat** (Phase 5, ADR 0046/0047; migration `core/0002_workerheartbeat.py`): `queue` (CharField ≤64, primary key), `last_seen_at` (DateTimeField), `worker_name` (CharField ≤128, blank default). The durable per-queue liveness signal used by `manage.py worker_heartbeat --queue ... --max-age ...`; rows are refreshed only while the Procrastinate worker loop/middleware liveness timestamp is fresh, so a hung loop stops refreshing and the check turns stale/non-zero.
 
 ## 4.3 State machines

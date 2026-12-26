@@ -13,6 +13,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from apps.accounts.models import User
+from apps.core.idempotency import OPTIONAL_KEY_PARAMETER, execute_with_optional_key
 from apps.products import selectors, services
 from apps.products.models import Offer, OfferPrice, ProductOption
 from apps.products.serializers import (
@@ -123,13 +124,17 @@ class ProductOptionViewSet(ProjectScopedViewSet):
                 qs = qs.exclude(status="rejected")
         return _archived_filter(self.request, qs, action_name)
 
+    @extend_schema(parameters=[OPTIONAL_KEY_PARAMETER])
     def create(self, request: Request, *args: Any, **kwargs: Any) -> Response:
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        obj = services.create_option(
-            _user(request), self.project, dict(serializer.validated_data), _request_id(request)
-        )
-        return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+        def _do() -> Response:
+            serializer = self.get_serializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            obj = services.create_option(
+                _user(request), self.project, dict(serializer.validated_data), _request_id(request)
+            )
+            return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+        return execute_with_optional_key(request, _do)
 
     def partial_update(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         target = self.get_object()
@@ -162,22 +167,29 @@ class ProductOptionViewSet(ProjectScopedViewSet):
         )
         return Response(self.get_serializer(obj).data)
 
-    @extend_schema(request=CompleteOptionSerializer, responses={200: ProductOptionSerializer})
+    @extend_schema(
+        parameters=[OPTIONAL_KEY_PARAMETER],
+        request=CompleteOptionSerializer,
+        responses={200: ProductOptionSerializer},
+    )
     @action(detail=True, methods=["post"])
     def complete(self, request: Request, pk: Any = None, **kwargs: Any) -> Response:
-        target = self.get_object()
-        serializer = CompleteOptionSerializer(
-            data=request.data, context=self.get_serializer_context()
-        )
-        serializer.is_valid(raise_exception=True)
-        obj = services.complete_option(
-            _user(request),
-            self.project,
-            target,
-            dict(serializer.validated_data),
-            _request_id(request),
-        )
-        return Response(self.get_serializer(obj).data)
+        def _do() -> Response:
+            target = self.get_object()
+            serializer = CompleteOptionSerializer(
+                data=request.data, context=self.get_serializer_context()
+            )
+            serializer.is_valid(raise_exception=True)
+            obj = services.complete_option(
+                _user(request),
+                self.project,
+                target,
+                dict(serializer.validated_data),
+                _request_id(request),
+            )
+            return Response(self.get_serializer(obj).data)
+
+        return execute_with_optional_key(request, _do)
 
     @extend_schema(request=PreferredOfferSerializer, responses={200: ProductOptionSerializer})
     @action(detail=True, methods=["post"], url_path="preferred-offer")
@@ -258,18 +270,22 @@ class OfferViewSet(ProjectScopedViewSet):
             raise NotFound("Option not found.")
         return super().list(request, *args, **kwargs)
 
+    @extend_schema(parameters=[OPTIONAL_KEY_PARAMETER])
     def create(self, request: Request, *args: Any, **kwargs: Any) -> Response:
-        option = self._option()
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        obj = services.create_offer(
-            _user(request),
-            self.project,
-            option,
-            dict(serializer.validated_data),
-            _request_id(request),
-        )
-        return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+        def _do() -> Response:
+            option = self._option()
+            serializer = self.get_serializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            obj = services.create_offer(
+                _user(request),
+                self.project,
+                option,
+                dict(serializer.validated_data),
+                _request_id(request),
+            )
+            return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+        return execute_with_optional_key(request, _do)
 
     def partial_update(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         option = self._option()
@@ -344,18 +360,22 @@ class OfferPriceViewSet(ProjectScopedViewSet):
             raise NotFound("Offer not found.")
         return super().list(request, *args, **kwargs)
 
+    @extend_schema(parameters=[OPTIONAL_KEY_PARAMETER])
     def create(self, request: Request, *args: Any, **kwargs: Any) -> Response:
-        offer = self._offer()
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        obj = services.add_offer_price(
-            _user(request),
-            self.project,
-            offer,
-            dict(serializer.validated_data),
-            _request_id(request),
-        )
-        return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+        def _do() -> Response:
+            offer = self._offer()
+            serializer = self.get_serializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            obj = services.add_offer_price(
+                _user(request),
+                self.project,
+                offer,
+                dict(serializer.validated_data),
+                _request_id(request),
+            )
+            return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+        return execute_with_optional_key(request, _do)
 
 
 class RequirementComparisonViewSet(ProjectScopedViewSet):

@@ -136,7 +136,7 @@ export function buildBreadcrumbs(
         staticTrail(
           projectId,
           names,
-          title ?? "Capture a product",
+          title ?? "Add product",
           "capture",
         ),
       );

@@ -148,7 +148,7 @@ describe("capability gating", () => {
     });
     expect(owner.map((item) => item.label)).toEqual([
       "Store visit",
-      "Product photo",
+      "Product",
       "Renovation item",
       "Room",
       "Store",
@@ -158,7 +158,7 @@ describe("capability gating", () => {
       capabilities: ["catalog.write"],
     });
     expect(editorWithoutInternal.map((item) => item.label)).toEqual([
-      "Product photo",
+      "Product",
       "Renovation item",
       "Room",
     ]);

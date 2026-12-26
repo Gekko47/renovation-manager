@@ -32,10 +32,14 @@ def health_task(timestamp: int | None = None) -> str:
     periodic_id="purge-idempotency-keys",
 )
 def purge_idempotency_keys(timestamp: int | None = None) -> dict[str, int]:
-    """Delete idempotency keys older than 48h (ids-only, re-runnable)."""
+    """Delete expired idempotency keys (ids-only, re-runnable).
+
+    Phones keep unsent captures for 7 days, so keys must outlive that: a retry
+    after a lost response would otherwise repeat the write (ADR 0066).
+    """
     from apps.core.models import IdempotencyKey
 
-    cutoff = timezone.now() - timedelta(hours=48)
+    cutoff = timezone.now() - timedelta(days=8)
     deleted, _ = IdempotencyKey.objects.filter(created_at__lt=cutoff).delete()
     return {"deleted": deleted}
 

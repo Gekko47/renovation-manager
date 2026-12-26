@@ -4287,7 +4287,10 @@ export interface operations {
     projects_assets_create: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated key. Repeating the same request with the same key returns the first response; a different body returns 409 idempotency_conflict. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 project_id: string;
             };
@@ -5356,7 +5359,10 @@ export interface operations {
     projects_options_create: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated key. Repeating the same request with the same key returns the first response; a different body returns 409 idempotency_conflict. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 project_id: string;
             };
@@ -5424,7 +5430,10 @@ export interface operations {
     projects_options_offers_create: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated key. Repeating the same request with the same key returns the first response; a different body returns 409 idempotency_conflict. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 option_id: string;
                 project_id: string;
@@ -5484,7 +5493,10 @@ export interface operations {
     projects_options_offers_prices_create: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated key. Repeating the same request with the same key returns the first response; a different body returns 409 idempotency_conflict. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 offer_id: string;
                 option_id: string;
@@ -5683,7 +5695,10 @@ export interface operations {
     projects_options_complete_create: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated key. Repeating the same request with the same key returns the first response; a different body returns 409 idempotency_conflict. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 id: string;
                 project_id: string;

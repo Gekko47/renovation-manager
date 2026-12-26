@@ -589,6 +589,12 @@ paths:
     post:
       operationId: projects_assets_create
       parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+        description: Optional client-generated key. Repeating the same request with
+          the same key returns the first response; a different body returns 409 idempotency_conflict.
       - in: path
         name: project_id
         schema:
@@ -2020,6 +2026,12 @@ paths:
     post:
       operationId: projects_options_create
       parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+        description: Optional client-generated key. Repeating the same request with
+          the same key returns the first response; a different body returns 409 idempotency_conflict.
       - in: path
         name: project_id
         schema:
@@ -2131,6 +2143,12 @@ paths:
     post:
       operationId: projects_options_offers_create
       parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+        description: Optional client-generated key. Repeating the same request with
+          the same key returns the first response; a different body returns 409 idempotency_conflict.
       - in: path
         name: option_id
         schema:
@@ -2226,6 +2244,12 @@ paths:
     post:
       operationId: projects_options_offers_prices_create
       parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+        description: Optional client-generated key. Repeating the same request with
+          the same key returns the first response; a different body returns 409 idempotency_conflict.
       - in: path
         name: offer_id
         schema:
@@ -2504,6 +2528,12 @@ paths:
     post:
       operationId: projects_options_complete_create
       parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+        description: Optional client-generated key. Repeating the same request with
+          the same key returns the first response; a different body returns 409 idempotency_conflict.
       - in: path
         name: id
         schema:

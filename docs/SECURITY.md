@@ -93,7 +93,7 @@ Register summary: the final **S01–S45** register is fully mapped to named test
 2xx responses in the same transaction as the write (`request_hash` = SHA-256 of canonical JSON
 body); replay is verbatim (including order placement); same key with a different body → 409
 `idempotency_conflict`; missing/oversized (>100 chars) key → 400; keys are
-per-user/per-method/per-path and purged after 48h by the `purge_idempotency_keys` periodic task,
+per-user/per-method/per-path and purged after 8 days (longer than phones keep unsent captures, ADR 0066) by the `purge_idempotency_keys` periodic task,
 covered by `test_s17_*` in `apps/purchasing/tests/test_purchasing.py`. Phase 9 S05 note
 (review fix 2026-12-15): `GET …/purchase-orders/approved-items/` redacts `PRICE_FIELDS`
 (incl. `unpriced`) for external members lacking `prices.view` via `PurchasingRedactingMixin`

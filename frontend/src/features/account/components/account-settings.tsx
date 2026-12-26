@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { LoadingState } from "@/components/ui/states";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
+import { useSignOutGuard } from "@/features/capture/components/sign-out-guard";
 import { readPreferences, writePreferences } from "@/features/navigation/storage";
 import { ConfirmDialog } from "@/features/projects";
 import { api, queryClient, unwrap } from "@/lib/api/client";
@@ -23,8 +24,11 @@ function Sessions() {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
+  const { confirmSignOut, signOutDialog } = useSignOutGuard();
 
   async function signOut(everywhere: boolean) {
+    setConfirming(false);
+    if (!(await confirmSignOut())) return;
     setPending(true);
     try {
       if (everywhere) {
@@ -71,6 +75,7 @@ function Sessions() {
         onCancel={() => setConfirming(false)}
         onConfirm={() => void signOut(true)}
       />
+      {signOutDialog}
     </Card>
   );
 }

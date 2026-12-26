@@ -122,7 +122,7 @@ test("U2 shell: desktop sidebar, breadcrumbs, aria-current, menus, skip link and
   await expect(addMenu).toBeVisible();
   for (const label of [
     "Store visit",
-    "Product photo",
+    "Product",
     "Renovation item",
     "Room",
     "Store",
@@ -136,15 +136,15 @@ test("U2 shell: desktop sidebar, breadcrumbs, aria-current, menus, skip link and
   await page.keyboard.press("Escape");
   await expect(addMenu).toBeHidden();
 
-  // Temporary U2 destination: Add → Store visit opens the existing route.
+  // Add → Store visit opens the store list with the start sheet ready.
   await page.getByRole("button", { name: "Add", exact: true }).click();
   await page
     .getByRole("menu")
     .getByRole("menuitem", { name: "Store visit", exact: true })
     .click();
-  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/visits/?$`));
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/visits/?\\?start=1$`));
   await expect(
-    page.getByRole("heading", { name: "Store visits" }),
+    page.getByRole("dialog", { name: "Start a store visit" }),
   ).toBeVisible();
   await page.goto(`/projects/${projectId}/rooms`);
   await expect(

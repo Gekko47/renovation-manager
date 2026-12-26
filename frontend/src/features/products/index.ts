@@ -51,7 +51,6 @@ export {
   taxBasisLabel,
 } from "./components/products";
 export { BarcodeField } from "./components/barcode-scanner";
-export { CaptureFlow } from "./components/capture";
 export {
   productKeys,
   useArchiveOffer,

@@ -28,7 +28,8 @@ help text. Code/API names stay unchanged.
 |---|---|---|
 | Renovation item | `Requirement` | Never “requirement” in user-facing copy |
 | Renovation type | `Category` | Seeded defaults; manage under project Settings |
-| Alternative | `ProductOption` | Do not say “option” or “product” for this record |
+| Alternative | `ProductOption` | Do not say “option” |
+| Product | `ProductOption` | Only where something is being logged in a store (“Add product”, “Products seen”). On an item it is an alternative |
 | Store | `Supplier` | Show the store type as a badge; menu name is **Stores** |
 | Branch | `SupplierBranch` | |
 | Store visit | `SupplierVisit` | Menu name is **Store visits** |
@@ -271,7 +272,7 @@ unrelated PII. No key overrides server access/capability checks.
 |---|---|---|
 | Preferences | `localStorage`: `rm:prefs:<userId>` | `openOnlyProject` (default true), sidebar collapsed, last-opened project id; non-sensitive |
 | Per-project UI state | `localStorage`: `rm:ui:<userId>:<projectId>` | remembered tab, last-used room id, visit defaults, Next steps dismissal, last-opened marker; no PII/prices |
-| Visit wizard/session | `sessionStorage`: `rm:visit:<userId>:<projectId>` | Local open-visit session/wizard steps; Finish clears; restores after reload; non-sensitive context/draft state |
+| Visit wizard/session | `sessionStorage`: `rm:visit:<userId>:<projectId>` | The unfinished “Start a store visit” form; cleared when the visit starts. Open visits come from the server (ADR 0066) |
 | Long-form quick-add drafts | `sessionStorage`: `rm:draft:<userId>:<projectId>:<kind>` | Minimal form fields to survive reload; clears on success/discard |
 | Durable pending captures (U5B / ADR 0058) | IndexedDB database `renovation-manager-capture-queue` (versioned) | Per-user/project/device; max **20 items / 100 MB / 7 days**; downscaled upload blob + minimal draft fields/intent + context ids + idempotency key + retry metadata; no tokens/cookies/secrets/OCR text/raw originals; clear on success/discard/sign-out (confirm discard); never replay across users; no service worker/background sync |
 
@@ -325,7 +326,7 @@ review (ADR 0057).
 
 - While queued: “Saved on this device. Uploading when connection returns.”
 - Pending indicator/list accessible from Stores home, visit session and capture;
-  per-item status (`queued`, `uploading`, `needs attention`, `done`, `failed`),
+  per-item status (waiting, uploading, or the reason it needs attention),
   Retry and Discard (with confirmation); sign-out with pending items confirms
   discard and clears the queue.
 - Do not promise full offline mode/background uploads.

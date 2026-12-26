@@ -221,7 +221,7 @@ describe("navigation config", () => {
       }).map((item) => item.label),
     ).toEqual([
       "Store visit",
-      "Product photo",
+      "Product",
       "Renovation item",
       "Room",
       "Store",
@@ -231,7 +231,7 @@ describe("navigation config", () => {
         role: "editor",
         capabilities: ["project.view", "catalog.write"],
       }).map((item) => item.label),
-    ).toEqual(["Product photo", "Renovation item", "Room"]);
+    ).toEqual(["Product", "Renovation item", "Room"]);
   });
 
   it("matches active paths including nested details and exact items", () => {

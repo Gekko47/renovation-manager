@@ -10,8 +10,8 @@ Scope: `docs/plans/completion-plan.md` (ADR 0064). Everything under "Phases" and
 | R1 One-file install | Done | 2026-12-26 | Volumes by default, two required settings, real image address |
 | R2 Rooms, items, quick-add | Done | 2026-12-26 | Room switcher with items below; `v1.0.0-rc2` tagged; the first release run failed, so the owner had it retagged with the fix (ADR 0065) |
 | R3 Getting in | Done | 2026-12-26 | Auth pages, projects screen, three-step setup, account tabs; reset link fixed. Fixed settings moved into the image (short compose files from the next release) |
-| R4 Phone store flow and offline queue | Next | | |
-| R5 Remaining screens | | | |
+| R4 Phone store flow and offline queue | Done | 2026-12-26 | Stores home, three-step visit start, one product form, offline queue, replay-safe writes (ADR 0066). Six taps for a known store, measured in e2e. Not yet tried on a real phone |
+| R5 Remaining screens | Next | | |
 | R6 Accounts and data safety | | | |
 | R7 Read text from photos | | | |
 | R8 Quality and `v1.0.0` | | | |

@@ -3,25 +3,27 @@
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 
-import { CaptureFlow } from "@/features/products";
-import { LoadingState } from "@/features/projects";
+import { LoadingState } from "@/components/ui/states";
+import { CapturePage } from "@/features/capture";
 import { useRouteParams } from "@/lib/route-params";
 
 function CapturePageInner({ id }: { id: string }) {
-  const context = useSearchParams();
+  const query = useSearchParams();
   return (
-    <CaptureFlow
+    <CapturePage
       projectId={id}
-      initialRequirementId={context.get("requirement") ?? undefined}
-      initialSupplierId={context.get("supplier") ?? undefined}
+      context={{
+        requirementId: query.get("requirement") ?? undefined,
+        supplierId: query.get("supplier") ?? undefined,
+      }}
     />
   );
 }
 
-export default function CapturePage() {
+export default function Page() {
   const { id } = useRouteParams();
   return (
-    <Suspense fallback={<LoadingState label="Loading capture…" />}>
+    <Suspense fallback={<LoadingState label="Loading…" />}>
       <CapturePageInner id={id} />
     </Suspense>
   );

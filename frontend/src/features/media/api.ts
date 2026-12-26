@@ -61,6 +61,7 @@ export function uploadAssetXhr(
   file: File,
   fields: UploadFields,
   onProgress?: (percent: number) => void,
+  idempotencyKey?: string,
 ): Promise<MediaAsset> {
   return new Promise((resolve, reject) => {
     const attempt = (token: string | null) => {
@@ -68,6 +69,7 @@ export function uploadAssetXhr(
       xhr.open("POST", `/api/v1/projects/${projectId}/assets/`);
       xhr.withCredentials = true;
       if (token) xhr.setRequestHeader("X-CSRFToken", token);
+      if (idempotencyKey) xhr.setRequestHeader("Idempotency-Key", idempotencyKey);
       xhr.upload.onprogress = (event) => {
         if (event.lengthComputable && onProgress) {
           onProgress(Math.round((event.loaded / event.total) * 100));

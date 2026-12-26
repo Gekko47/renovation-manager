@@ -618,14 +618,11 @@ function buildRoutes(fixtures: Fixtures): {
       path: `/projects/${pid}/capture/`,
       ready: async (page) => {
         await expect(
-          page.getByRole("heading", { name: "Capture an alternative" }),
+          page.getByRole("heading", { name: "Add product" }),
         ).toBeVisible();
-        await expect(page.locator("#capture-requirement")).toContainText(
-          REQUIREMENT_NAME,
-        );
-        await expect(page.locator("#capture-supplier")).toContainText(
-          SUPPLIER_NAME,
-        );
+        await expect(
+          page.getByRole("button", { name: "For which item?" }),
+        ).toBeVisible();
       },
     },
     {

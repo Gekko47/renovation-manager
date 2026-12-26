@@ -171,7 +171,7 @@ export function BarcodeField({
         />
         <Button
           type="button"
-          variant="outline"
+          variant="secondary"
           onClick={() => {
             if (scanning) {
               stopScan();
@@ -183,9 +183,9 @@ export function BarcodeField({
           {scanning ? "Stop scanning" : "Scan barcode"}
         </Button>
       </div>
-      {error ? <p className="text-sm text-red-700">{error}</p> : null}
+      {error ? <p className="text-secondary font-medium text-danger">{error}</p> : null}
       {message ? (
-        <p role="status" className="text-sm text-neutral-700">
+        <p role="status" className="text-secondary text-ink">
           {message}
         </p>
       ) : null}
@@ -194,11 +194,8 @@ export function BarcodeField({
         muted
         playsInline
         aria-hidden="true"
-        className={scanning ? "mt-2 h-40 w-full rounded bg-black object-cover" : "hidden"}
+        className={scanning ? "mt-2 h-40 w-full rounded-field bg-ink object-cover" : "hidden"}
       />
-      <p className="text-xs text-neutral-600">
-        Scanning works only while you tap Scan; you can always edit the barcode by hand.
-      </p>
     </div>
   );
 }

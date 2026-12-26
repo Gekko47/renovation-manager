@@ -239,6 +239,13 @@ function ItemContent({ projectId, item }: { projectId: string; item: Requirement
                   </Button>
                 </MenuTrigger>
                 <MenuContent align="end">
+                  {isInternal ? (
+                    <MenuItem asChild>
+                      <Link href={`/projects/${projectId}/visits?requirement=${item.id}`}>
+                        Shop for this
+                      </Link>
+                    </MenuItem>
+                  ) : null}
                   <MenuItem onSelect={() => setDialog("edit")}>Edit item</MenuItem>
                   <MenuItem onSelect={() => setDialog("archive")}>
                     Archive item
