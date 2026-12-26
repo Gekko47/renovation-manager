@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Docs: the README has a complete example `compose.yaml` to copy, checked against the release file by a test, and steps to build from source. Phase history was removed from it.
 - Added: the rooms screen. Pick a room at the top and everything planned in it is listed below, with status, chosen product, store and unit price. Filter by what needs a decision, what to buy, what is on the way and what is done. `/rooms` reopens the room you used last.
 - Added: items without a room have their own list, where each one can be given a room.
 - Added: "Where to buy" and "Seen at" on the item page.
