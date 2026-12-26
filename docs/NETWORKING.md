@@ -158,6 +158,9 @@ public-IP-only connect-time validation, redirect revalidation, time/size caps,
 
 - `private` (`${PRIVATE_NETWORK_SUBNET:-172.30.0.0/24}`, `internal: true`):
   `db`, `app`, `importer`.
+- `edge` (`${EDGE_NETWORK_SUBNET:-172.28.0.0/24}`, IP masquerading off): `app`
+  only, so the published port works (ADR 0063). It blocks ordinary internet
+  egress but is weaker than `internal: true`. The Traefik overlay drops it.
 - `egress` (`${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}`, pinned subnet,
   non-external, no published ports): `importer` only. `db` and `app` never join
   it.

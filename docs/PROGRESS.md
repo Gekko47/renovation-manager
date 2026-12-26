@@ -2564,3 +2564,8 @@ generated secret key was visible only to the entrypoint's children, so the
 healthcheck failed `core.E002`. Both fixed with tests. A local production-mode
 boot through `entrypoint.sh` passed the script's HTTP, heartbeat, Traefik and
 E013 checks; container inspect and worker-kill restart are only covered by CI.
+
+The next CI run started the app but the published port did not answer: an
+internal-only network publishes nothing. Fixed with the `edge` network (ADR
+0063); S22 and S41 network assertions updated with owner approval. Invitations
+stay inviter-delivered ("Email this link"); opt-in relay email is future work.

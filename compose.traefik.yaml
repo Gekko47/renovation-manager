@@ -13,7 +13,8 @@
 services:
   app:
     ports: !reset []
-    networks:
+    # No published port, so no `edge` network either (ADR 0063).
+    networks: !override
       private: {}
       proxy:
         aliases: ["${PROXY_ROUTER_NAME:-renovation-manager}"]

@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Fixed: the release `compose.yaml` published no reachable port, because `app` was only on an internal network. It now also joins an `edge` network with IP masquerading off (ADR 0063).
+- Added: "Email this link" on a new invitation opens the inviter's own mail program; the app sends nothing.
 - Fixed: the production app container could not start: `entrypoint.sh` passed `--noinput` to `manage.py bootstrap`, which does not accept it.
 - Fixed: with an auto-generated secret key, the app healthcheck and `docker compose exec app python manage.py ...` failed with `core.E002`. Settings now read `<DATA_DIR>/secrets/secret_key` when neither `DJANGO_SECRET_KEY` nor `DJANGO_SECRET_KEY_FILE` is set (not for the importer role).
 - Fixed: the CI `prod-boot` job could not start the release stack (`invalid reference format`) because `scripts/prod_boot.sh` put the tag in `APP_IMAGE` while `compose.yaml` appends `APP_VERSION`. The script also now reads the generated credentials and checks secret file modes inside the container, since the host user cannot enter the `0700` directory owned by `10001`.

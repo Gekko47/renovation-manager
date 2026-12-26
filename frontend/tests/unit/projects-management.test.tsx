@@ -287,6 +287,12 @@ describe("InviteForm", () => {
       name: "Open invitation link",
     });
     expect(openLink.getAttribute("rel")).toBe("noopener noreferrer");
+    const mail = new URL(
+      within(linkBox).getByRole("link", { name: "Email this link" }).getAttribute("href") ?? "",
+    );
+    expect(mail.protocol).toBe("mailto:");
+    expect(decodeURIComponent(mail.pathname)).toBe("builder@example.com");
+    expect(mail.searchParams.get("body")).toContain(`${window.location.origin}/invite/tok-123`);
   });
 
   it("reports a missing token, API errors, and role/flag validation failures", async () => {
