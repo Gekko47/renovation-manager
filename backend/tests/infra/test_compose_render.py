@@ -48,6 +48,11 @@ EXPECTED_IMAGES = {
         "7062a2109c4b51f3c792c7ea01e83ed12ef9a980886e3b3d380a7d2e5f6ce3f5"
     ),
 }
+# Service -> (default volume, mount point).
+STORAGE = {
+    "app": ("app-data", "/data"),
+    "db": ("db-data", "/var/lib/postgresql/data"),
+}
 # Deterministic, fictional placeholders for `docker compose config`.
 _COMPOSE_ENV = {
     "POSTGRES_PASSWORD": "placeholder-password",
@@ -89,22 +94,22 @@ def _load(name: str) -> dict[str, Any]:
 
 
 @contextmanager
-def _compose_env_file() -> Iterator[Path]:
+def _compose_env_file(extra: dict[str, str] | None = None) -> Iterator[Path]:
     # Keep the temp env file inside the workspace: CI's Docker sees normal
     # /tmp, but local host-spawn shims may not see the sandbox's private /tmp.
     with tempfile.TemporaryDirectory(dir=ROOT, prefix=".s22-env-") as tmp:
         path = Path(tmp) / "compose.env"
         path.write_text(
-            "".join(f"{key}={value}\n" for key, value in _COMPOSE_ENV.items()),
+            "".join(f"{key}={value}\n" for key, value in (_COMPOSE_ENV | (extra or {})).items()),
             encoding="utf-8",
         )
         yield path
 
 
-def _render_compose(*files: str) -> dict[str, Any]:
+def _render_compose(*files: str, extra_env: dict[str, str] | None = None) -> dict[str, Any]:
     if shutil.which("docker") is None:
         pytest.skip("docker CLI unavailable locally; raw YAML S22 assertions still ran")
-    with _compose_env_file() as env_file:
+    with _compose_env_file(extra_env) as env_file:
         command = [
             "docker",
             "compose",
@@ -150,7 +155,8 @@ def _volume_targets(service: dict[str, Any]) -> list[str]:
     targets: list[str] = []
     for entry in service.get("volumes") or []:
         if isinstance(entry, str):
-            parts = entry.split(":")
+            # Drop "${NAME:-default}" first: it has a colon of its own.
+            parts = re.sub(r"\$\{[^}]*\}", "", entry).split(":")
             if len(parts) >= 2:
                 targets.append(parts[1])
         elif isinstance(entry, dict) and entry.get("target"):
@@ -489,12 +495,14 @@ def test_s27_env_examples_allow_compose_healthcheck_and_proxy_hosts() -> None:
     assert "frontend" not in services
     assert "worker" not in services
 
+    # Left unset, hosts are the PUBLIC_APP_URL host plus app and localhost
+    # (test_s23_allowed_hosts_follow_public_url_only_when_unset). The commented
+    # example must still show a list that keeps the healthcheck working.
     def _allowed_hosts(path: str) -> set[str]:
         for line in (ROOT / path).read_text().splitlines():
-            if line.startswith("DJANGO_ALLOWED_HOSTS="):
-                value = line.split("=", 1)[1]
-                assert value, path
-                return {host.strip() for host in value.split(",") if host.strip()}
+            assert not line.startswith("DJANGO_ALLOWED_HOSTS="), path
+            if line.startswith("#DJANGO_ALLOWED_HOSTS="):
+                return {host.strip() for host in line.split("=", 1)[1].split(",")}
         raise AssertionError(f"DJANGO_ALLOWED_HOSTS missing from {path}")
 
     for example in (".env.example", "deploy/examples/env.production.example"):
@@ -511,24 +519,20 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
     assert base["networks"]["egress"].get("internal") is not True
     for network in base["networks"].values():
         assert network.get("external") is not True
-    # Release base is image-only with pinned third-party digests and local-disk
-    # long-syntax bind mounts using create_host_path: false (ADR 0044).
+    # Release base is image-only with pinned third-party digests. Storage is a
+    # Docker volume unless the operator names a folder (ADR 0064).
     assert "build" not in base["services"]["app"]
     assert "frontend" not in base["services"]
     for name, image in EXPECTED_IMAGES.items():
         assert base["services"][name]["image"] == image, name
     for name in APP_SERVICES:
         assert ":${APP_VERSION:-v1.0.0-rc2}" in base["services"][name]["image"], name
-    app_volume = base["services"]["app"]["volumes"][0]
-    assert app_volume["type"] == "bind"
-    assert app_volume["source"] == "${DATA_LOCATION:-./data}"
-    assert app_volume["target"] == "/data"
-    assert app_volume["bind"] == {"create_host_path": False}
-    db_volume = base["services"]["db"]["volumes"][0]
-    assert db_volume["type"] == "bind"
-    assert db_volume["source"] == "${DB_DATA_LOCATION:-./postgres}"
-    assert db_volume["target"] == "/var/lib/postgresql/data"
-    assert db_volume["bind"] == {"create_host_path": False}
+        assert "ghcr.io/gekko47/renovation-app" in base["services"][name]["image"], name
+    assert base["services"]["app"]["volumes"] == ["${DATA_LOCATION:-app-data}:/data"]
+    assert base["services"]["db"]["volumes"] == [
+        "${DB_DATA_LOCATION:-db-data}:/var/lib/postgresql/data"
+    ]
+    assert set(base["volumes"]) == {"app-data", "db-data"}
     # .gitignore excludes local data/secret and postgres paths (Phase 3A).
     gitignore = (ROOT / ".gitignore").read_text().splitlines()
     assert "/data/" in gitignore
@@ -663,18 +667,17 @@ def test_s22_compose_config_when_docker_available() -> None:
     assert base["networks"]["private"].get("internal") is True
     for network in base["networks"].values():
         assert network.get("external") is not True
-    # Rendered bind mounts: local disk, create_host_path false (Compose may
-    # elide the false field; never true).
-    for name, target in (("app", "/data"), ("db", "/var/lib/postgresql/data")):
-        volume = next(v for v in services[name]["volumes"] if v.get("target") == target)
-        assert volume.get("type") == "bind", name
-        _assert_rendered_bind(volume, name)
+    for name, (source, target) in STORAGE.items():
+        assert [(v["type"], v["source"], v["target"]) for v in services[name]["volumes"]] == [
+            ("volume", source, target)
+        ], name
+    assert "volumes" not in services["importer"]
     for name in APP_SERVICES:
         env = services[name]["environment"]
         assert env["APP_ENV"] == "production", name
         assert env["APP_SERVICE_ROLE"] == name, name
         assert env["DJANGO_SETTINGS_MODULE"] == "config.settings.production", name
-        assert env["DJANGO_ALLOWED_HOSTS"] == "app", name
+        assert env["DJANGO_ALLOWED_HOSTS"] == "", name
         assert env["MEDIA_ROOT"] == "/data/media", name
         assert env["SCAN_BACKEND"] == "none", name
         assert env["CLAMAV_HOST"] == "", name
@@ -748,10 +751,11 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
         assert env["APP_ENV"] == "test", name
         assert env["DJANGO_SETTINGS_MODULE"] == "config.settings.test", name
         assert env["SCAN_BACKEND"] == "eicar_stub", name
-    # Test override replaces host binds with named volumes.
+    # The test override uses its own volumes, never the release ones.
     for name in ("app",):
         volume = test_only["services"][name]["volumes"][0]
         assert volume.get("type") == "volume", name
+        assert volume.get("source") not in ("app-data", "db-data"), name
 
     e2e = _render_compose("compose.yaml", "compose.test.yaml", "compose.e2e.yaml")
     _assert_no_dangerous_container_settings(e2e["services"])
@@ -814,17 +818,20 @@ def test_s22_compose_overrides_render_when_docker_available() -> None:
     for name in ("importer",):
         for volume in media["services"][name].get("volumes") or []:
             assert volume.get("type") != "bind", f"{name} unexpectedly has bind mount"
-    # Base local-disk bind stays in place for db (/var/lib/postgresql/data) with
-    # create_host_path: false (Phase 3A).
-    for name, target in (("db", "/var/lib/postgresql/data"),):
-        binds = [
-            volume
-            for volume in media["services"][name].get("volumes") or []
-            if volume.get("type") == "bind"
-        ]
-        assert len(binds) == 1, name
-        assert binds[0].get("target") == target, name
-        _assert_rendered_bind(binds[0], name)
+    # The database keeps its volume; only /data moves.
+    assert [v["type"] for v in media["services"]["db"]["volumes"]] == ["volume"]
+
+
+def test_s22_storage_paths_render_as_folders_when_docker_available() -> None:
+    """Naming a folder in .env replaces the volume and changes nothing else."""
+    folders = {"DATA_LOCATION": "/srv/reno/data", "DB_DATA_LOCATION": "/srv/reno/postgres"}
+    rendered = _render_compose("compose.yaml", extra_env=folders)
+    services = rendered["services"]
+    _assert_full_s22_posture(services)
+    for name, source in (("app", "/srv/reno/data"), ("db", "/srv/reno/postgres")):
+        assert [(v["type"], v["source"], v["target"]) for v in services[name]["volumes"]] == [
+            ("bind", source, STORAGE[name][1])
+        ], name
 
 
 @pytest.mark.parametrize(

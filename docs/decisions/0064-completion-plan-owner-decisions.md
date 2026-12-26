@@ -28,5 +28,5 @@ Status: accepted (owner, 2026-12-26)
 
 ## Consequences
 - Project skills move to `.claude/skills`; `.roo/skills` links to them.
-- Until R1 lands, the release still uses host folders and the old image address.
+- R1 also derives the allowed hosts from `PUBLIC_APP_URL` when they are not set.
 - Licence choice stays open until R8.

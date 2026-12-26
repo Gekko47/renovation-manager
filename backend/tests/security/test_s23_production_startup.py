@@ -483,6 +483,37 @@ def test_s23_health_ready_availability_probe_leaks_no_details(
         assert response.json() == {"status": "ok"}
 
 
+@pytest.mark.parametrize(
+    ("hosts", "public_url", "expected"),
+    [
+        (None, "https://home.invalid", ["home.invalid", "app", "localhost"]),
+        ("", "https://home.invalid:8443/x", ["home.invalid", "app", "localhost"]),
+        ("", "https://[fd00::1]:8080", ["[fd00::1]", "app", "localhost"]),
+        ("other.invalid", "https://home.invalid", ["other.invalid"]),
+        ("*", "https://home.invalid", ["*"]),
+        ("", "https://", []),
+        ("", "https://[bad", []),
+    ],
+)
+def test_s23_allowed_hosts_follow_public_url_only_when_unset(
+    tmp_path: Path, hosts: str | None, public_url: str, expected: list[str]
+) -> None:
+    env = _prod_env(tmp_path, DJANGO_ALLOWED_HOSTS=hosts, PUBLIC_APP_URL=public_url)
+    script = (
+        "import json; from django.conf import settings; print(json.dumps(settings.ALLOWED_HOSTS))"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        cwd=BACKEND_DIR,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == expected
+
+
 def test_s23_entrypoint_healthy_production_startup_passes(tmp_path: Path) -> None:
     env = _prod_env(tmp_path)
     result, marker = _run_entrypoint(tmp_path, env)
@@ -508,7 +539,10 @@ def test_s23_entrypoint_healthy_production_startup_passes(tmp_path: Path) -> Non
             "core.E002",
         ),
         ({"DJANGO_ALLOWED_HOSTS": "*"}, True, "core.E003"),
-        ({"DJANGO_ALLOWED_HOSTS": ""}, True, "core.E003"),
+        # Unset hosts follow PUBLIC_APP_URL, so they are only empty or wildcard
+        # when that URL is.
+        ({"DJANGO_ALLOWED_HOSTS": "", "PUBLIC_APP_URL": "https://"}, True, "core.E003"),
+        ({"DJANGO_ALLOWED_HOSTS": "", "PUBLIC_APP_URL": "https://*"}, True, "core.E003"),
         ({"PUBLIC_APP_URL": "http://app.invalid"}, True, "core.E004"),
         ({"CSRF_TRUSTED_ORIGINS": "https://*"}, True, "core.E007"),
         ({"SCAN_BACKEND": "eicar_stub"}, True, "core.E011"),

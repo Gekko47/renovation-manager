@@ -53,7 +53,7 @@ else:
     SECRET_KEY = (
         _resolved_secret_key or "dev-only-change-me-placeholder-not-for-production-0000000000"
     )
-ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,backend")
+ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS") or ["localhost", "127.0.0.1", "backend"]
 PUBLIC_APP_URL = env_str("PUBLIC_APP_URL", "http://localhost:3000")
 # ADR 0044 (3B.7): ALLOW_INSECURE_HTTP is explicit and noisy; TRUSTED_ORIGINS
 # requires a scheme and maps to CSRF_TRUSTED_ORIGINS.
