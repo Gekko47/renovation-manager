@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Dependencies (Dependabot #25–#28): `jsdom` 31.3.0 (needs Node 24.15 or later), `@vitejs/plugin-react` 6.4.0 (moves the test-only `vite` to 8), `@hookform/resolvers` 7.0.26 and `@types/react` 19.3.4. ESLint stays on 9 (#18 held).
 - Dependencies (Dependabot #17, #19–#23): `dj-database-url` 3.2.0, `ruff` 0.17.8, `drf-spectacular` 0.30.0 (regenerated `openapi.yaml` and frontend types: renamed hashed enum names, optional URL/email fields explicitly allow an empty string), `@tanstack/react-query` 5.108.9, `next` 16.5.3 and `lucide-react` 1.96.0. Dependabot now ignores `@types/node` major updates.
 - Frontend test tooling: `vitest` and `@vitest/coverage-v8` 5.1.2 (replaces Dependabot #8), clearing the `npm audit` advisories in the 3.x development dependencies; reported line coverage is lower under the new version. Dependabot now ignores TypeScript major updates (#13).
 - Dependencies (Dependabot #2–#7, #9–#12, #14–#16): GitHub Actions checkout v7, setup-node v7, setup-uv v7, upload-artifact v7 and download-artifact v8 (S35 pins updated); django-otp 1.8.1; minor frontend and backend tool updates. #8 (coverage-v8 5) and #13 (TypeScript 7) are not merged: they fail dependency installation in CI.
