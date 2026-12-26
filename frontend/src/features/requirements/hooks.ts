@@ -15,6 +15,7 @@ import {
   getRoom,
   listCategories,
   listRequirements,
+  listRoomItems,
   listRooms,
   restoreCategory,
   restoreRequirement,
@@ -30,6 +31,7 @@ import {
   type Requirement,
   type RequirementListParams,
   type Room,
+  type RoomItemScope,
   type TransitionBody,
 } from "./api";
 
@@ -38,6 +40,7 @@ export const requirementKeys = {
   categories: (id: string, archived = false) => ["projects", id, "categories", archived] as const,
   rooms: (id: string, archived = false) => ["projects", id, "rooms", archived] as const,
   room: (id: string, roomId: string) => ["projects", id, "rooms", roomId] as const,
+  roomItems: (id: string, scope: RoomItemScope) => ["projects", id, "room-items", scope] as const,
   requirements: (id: string, params: RequirementListParams) => ["projects", id, "requirements", params] as const,
   requirement: (id: string, reqId: string) => ["projects", id, "requirements", reqId] as const,
   history: (id: string, reqId: string) => ["projects", id, "requirements", reqId, "history"] as const,
@@ -59,11 +62,11 @@ export function useCategories(projectId: string, archived = false) {
   });
 }
 
-export function useRooms(projectId: string, archived = false) {
+export function useRooms(projectId: string, archived = false, enabled = true) {
   return useQuery({
     queryKey: requirementKeys.rooms(projectId, archived),
     queryFn: () => listRooms(projectId, archived),
-    enabled: Boolean(projectId),
+    enabled: Boolean(projectId) && enabled,
   });
 }
 
@@ -72,6 +75,14 @@ export function useRoom(projectId: string, roomId: string) {
     queryKey: requirementKeys.room(projectId, roomId),
     queryFn: () => getRoom(projectId, roomId),
     enabled: Boolean(projectId && roomId),
+  });
+}
+
+export function useRoomItems(projectId: string, scope: RoomItemScope) {
+  return useQuery({
+    queryKey: requirementKeys.roomItems(projectId, scope),
+    queryFn: () => listRoomItems(projectId, scope),
+    enabled: Boolean(projectId),
   });
 }
 
@@ -131,6 +142,25 @@ export function useRestoreCategory(projectId: string) {
 export function useCreateRoom(projectId: string) {
   const invalidate = useInvalidate(projectId);
   return useMutation({ mutationFn: (body: Room) => createRoom(projectId, body), onSuccess: invalidate });
+}
+/**
+ * Several rooms at once. Lists refresh only after the last one: `/rooms` leaves
+ * the page as soon as a room exists, which would interrupt the rest.
+ */
+export function useCreateRooms(projectId: string) {
+  const queryClient = useQueryClient();
+  const invalidate = useInvalidate(projectId);
+  return useMutation({
+    mutationFn: async ({ bodies, onCreated }: { bodies: Room[]; onCreated: (body: Room) => void }) => {
+      for (const body of bodies) {
+        await createRoom(projectId, body);
+        onCreated(body);
+      }
+    },
+    onSuccess: invalidate,
+    // Keep the page and its error, but let the next screen load fresh lists.
+    onError: () => queryClient.invalidateQueries({ queryKey: ["projects", projectId], refetchType: "none" }),
+  });
 }
 export function useUpdateRoom(projectId: string) {
   const invalidate = useInvalidate(projectId);

@@ -105,6 +105,7 @@ test("phase 10 journey 4b: allocation -> estimate -> approve priced option -> fo
 
   // Supplier (needed for the priced offer later).
   await page.goto(`/projects/${projectId}/suppliers`);
+  await page.getByRole("button", { name: "Add store" }).click();
   await page.getByLabel("Supplier name").fill(supplierName);
   await page
     .getByLabel("Supplier type", { exact: true })
@@ -114,9 +115,11 @@ test("phase 10 journey 4b: allocation -> estimate -> approve priced option -> fo
 
   // Requirement qty 2 with estimated unit cost 10 -> estimated forecast 20.00.
   await page.goto(`/projects/${projectId}/requirements`);
+  await page.getByRole("button", { name: "Add item" }).click();
   await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
   await page.getByLabel("Quantity").fill("2");
+  await page.getByText("More details").click();
   await page.getByLabel(/Estimated unit cost/).fill("10");
   await page.getByRole("button", { name: "Create item" }).click();
   await expect(page.getByRole("link", { name: reqName })).toBeVisible();
@@ -135,6 +138,7 @@ test("phase 10 journey 4b: allocation -> estimate -> approve priced option -> fo
   // Priced option (15 GBP) -> propose + approve.
   await page.goto(`/projects/${projectId}/requirements`);
   await page.getByRole("link", { name: reqName }).click();
+  await page.getByRole("button", { name: "Add alternative" }).click();
   await page.getByLabel("Alternative name").fill(optionName);
   await page.getByRole("button", { name: "Create alternative" }).click();
   await expect(page.getByRole("link", { name: optionName })).toBeVisible();

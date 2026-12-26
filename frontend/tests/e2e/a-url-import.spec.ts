@@ -38,6 +38,7 @@ test("phase 14 journey: URL import suggestions, per-field Use this, no auto-save
   expect(projectId).toHaveLength(36);
 
   await page.goto(`/projects/${projectId}/requirements`);
+  await page.getByRole("button", { name: "Add item" }).click();
   await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
   await page.getByLabel("Quantity").fill("1");
@@ -46,6 +47,7 @@ test("phase 14 journey: URL import suggestions, per-field Use this, no auto-save
   await page.getByRole("link", { name: reqName }).click();
   await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
 
+  await page.getByRole("button", { name: "Add alternative" }).click();
   await page.getByLabel("Alternative name", { exact: true }).fill(optionName);
   await page
     .getByLabel("Manufacturer (optional)", { exact: true })
@@ -249,6 +251,7 @@ test("phase 14: URL import UI is not exposed to external builder", async ({
   expect(projectId).toHaveLength(36);
 
   await page.goto(`/projects/${projectId}/requirements`);
+  await page.getByRole("button", { name: "Add item" }).click();
   await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
   await page.getByLabel("Quantity").fill("1");
@@ -259,6 +262,7 @@ test("phase 14: URL import UI is not exposed to external builder", async ({
   const reqId = page.url().match(/\/requirements\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(reqId).toHaveLength(36);
 
+  await page.getByRole("button", { name: "Add alternative" }).click();
   await page.getByLabel("Alternative name", { exact: true }).fill(optionName);
   await page.getByRole("button", { name: "Create alternative" }).click();
   await expect(page.getByRole("link", { name: optionName })).toBeVisible();
@@ -325,7 +329,7 @@ test("phase 14: URL import UI is not exposed to external builder", async ({
     builderPage.getByLabel("Product page URL for import"),
   ).toHaveCount(0);
   await expect(
-    builderPage.getByRole("button", { name: "Create alternative" }),
+    builderPage.getByRole("button", { name: "Add alternative" }),
   ).toHaveCount(0);
   await expect(
     builderPage.getByRole("button", { name: "Save alternative" }),

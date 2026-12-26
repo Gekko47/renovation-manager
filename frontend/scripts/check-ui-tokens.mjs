@@ -42,8 +42,6 @@ export const DEFAULT_ALLOWLIST = [
   "src/features/purchasing/components/orders.tsx",
   "src/features/requirements/components/categories-manager.tsx",
   "src/features/requirements/components/dashboard-summary.tsx",
-  "src/features/requirements/components/requirements.tsx",
-  "src/features/requirements/components/rooms.tsx",
   "src/features/schedules/components/schedules.tsx",
   "src/features/suppliers/components/suppliers.tsx",
   "src/features/visits/components/visits.tsx",

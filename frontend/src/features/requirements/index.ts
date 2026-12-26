@@ -11,6 +11,7 @@ export {
   getRoom,
   listCategories,
   listRequirements,
+  listRoomItems,
   listRooms,
   restoreCategory,
   restoreRequirement,
@@ -28,16 +29,17 @@ export {
   type RequirementListParams,
   type RequirementStatusEvent,
   type Room,
+  type RoomItem,
+  type RoomItemScope,
   type TransitionBody,
 } from "./api";
 export { CategoriesManager } from "./components/categories-manager";
 export { DashboardSummary } from "./components/dashboard-summary";
-export {
-  RequirementCreateDialog,
-  RequirementDetail,
-  RequirementsList,
-} from "./components/requirements";
-export { RoomDetail, RoomsList } from "./components/rooms";
+export { ItemDetail } from "./components/item-detail";
+export { ItemSheet } from "./components/item-form";
+export { ItemsList } from "./components/items-list";
+export { RoomSheet } from "./components/room-form";
+export { RoomsHome, RoomWorkspace } from "./components/room-workspace";
 export {
   requirementKeys,
   useArchiveCategory,
@@ -55,6 +57,7 @@ export {
   useRestoreRequirement,
   useRestoreRoom,
   useRoom,
+  useRoomItems,
   useRooms,
   useTransitionRequirement,
   useUpdateCategory,

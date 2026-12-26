@@ -38,12 +38,14 @@ test("phase 11 journey: approve selection -> issue revision -> ready + downloads
 
   // Requirement + option + approved decision (snapshot source).
   await page.goto(`/projects/${projectId}/requirements`);
+  await page.getByRole("button", { name: "Add item" }).click();
   await page.getByLabel("Renovation item").fill(reqName);
   await page.locator("#req-category").selectOption({ index: 1 });
   await page.getByLabel("Quantity").fill("1");
   await page.getByRole("button", { name: "Create item" }).click();
   await expect(page.getByRole("link", { name: reqName })).toBeVisible();
   await page.getByRole("link", { name: reqName }).click();
+  await page.getByRole("button", { name: "Add alternative" }).click();
   await page.getByLabel("Alternative name").fill(optionName);
   await page.getByRole("button", { name: "Create alternative" }).click();
   await expect(page.getByRole("link", { name: optionName })).toBeVisible();

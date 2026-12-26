@@ -17,9 +17,15 @@ export type TimelineItem = components["schemas"]["TimelineItem"];
 export type RequirementStatusEvent = TimelineItem;
 export type TransitionBody = components["schemas"]["Transition"];
 export type Dashboard = components["schemas"]["Dashboard"];
+export type DashboardRoom = components["schemas"]["DashboardRoom"];
+export type RoomItem = components["schemas"]["RoomItem"];
+export type RoomItemGroup = RoomItem["group"];
+/** One room, or the items that have no room yet. */
+export type RoomItemScope = { room: string } | { unassigned: true };
 
 export interface RequirementListParams {
   room?: string;
+  unassigned?: boolean;
   category?: string;
   status?: Requirement["status"];
   priority?: Requirement["priority"];
@@ -80,7 +86,15 @@ export async function restoreCategory(projectId: string, id: string): Promise<Ca
 export async function listRooms(projectId: string, archived = false): Promise<Paginated<Room>> {
   return unwrap<Paginated<Room>>(
     api.GET("/api/v1/projects/{project_id}/rooms/", {
-      params: { path: { project_id: projectId }, query: { archived } },
+      params: { path: { project_id: projectId }, query: { archived, limit: 200 } },
+    }),
+  );
+}
+
+export async function listRoomItems(projectId: string, scope: RoomItemScope): Promise<Paginated<RoomItem>> {
+  return unwrap<Paginated<RoomItem>>(
+    api.GET("/api/v1/projects/{project_id}/room-items/", {
+      params: { path: { project_id: projectId }, query: { ...scope, limit: 200 } },
     }),
   );
 }

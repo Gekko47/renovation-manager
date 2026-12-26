@@ -179,20 +179,20 @@ describe("suppliers directory capability gating + rendering", () => {
     expect(screen.getByLabelText("Search suppliers")).toBeTruthy();
     expect(screen.getByLabelText("Supplier type filter")).toBeTruthy();
     expect(screen.getByLabelText(/Show archived suppliers/)).toBeTruthy();
-    expect(screen.getByLabelText("Supplier name")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Create supplier" })).toBeTruthy();
     const website = screen.getByRole("link", { name: "https://example.com/acme" });
     expect(website.getAttribute("href")).toBe("https://example.com/acme");
     expect(website.getAttribute("rel")).toContain("noopener");
     expect(website.getAttribute("rel")).toContain("noreferrer");
+    fireEvent.click(screen.getByRole("button", { name: "Add store" }));
+    expect(await screen.findByLabelText("Supplier name")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Create supplier" })).toBeTruthy();
   });
 
   it("internal.view without catalog.write hides write actions", async () => {
     mockApi(["project.view", "internal.view"]);
     render(<SuppliersList projectId="project-1" />, { wrapper });
     expect(await screen.findByRole("link", { name: "Acme Supplies" })).toBeTruthy();
-    expect(screen.queryByLabelText("Supplier name")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Create supplier" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add store" })).toBeNull();
   });
 
   it("external member (no internal.view) never sees supplier UI or data", async () => {
@@ -201,7 +201,7 @@ describe("suppliers directory capability gating + rendering", () => {
     expect(await screen.findByText(/only visible to internal/)).toBeTruthy();
     expect(screen.queryByText("Acme Supplies")).toBeNull();
     expect(screen.queryByLabelText("Search suppliers")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Create supplier" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add store" })).toBeNull();
     // L6/M1 regression: no suppliers or assets GET is fired at all.
     const paths = fetchedPaths();
     expect(paths.some((p) => p.includes("/suppliers/"))).toBe(false);
@@ -236,6 +236,7 @@ describe("suppliers directory capability gating + rendering", () => {
       }),
     );
     render(<SuppliersList projectId="project-1" />, { wrapper });
+    fireEvent.click(await screen.findByRole("button", { name: "Add store" }));
     expect(await screen.findByLabelText("Supplier name")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Supplier name"), { target: { value: "Acme" } });
     fireEvent.click(screen.getByRole("button", { name: "Create supplier" }));

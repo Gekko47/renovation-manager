@@ -111,6 +111,22 @@ Option statuses (4 backend values): `candidate` = slate, `shortlisted` =
 blueprint tint, `approved` = sage tint, `rejected` = slate struck through.
 `lib/ui/tone.ts` must map every backend enum value; tests iterate all values.
 
+#### Status groups on the room screen
+
+The server puts every item in one group (`backend/apps/requirements/workflow.py`,
+`STATUS_GROUPS`); the room filters use that value and never re-derive it.
+
+| Group | Statuses |
+|---|---|
+| Needs decision | options available, shortlisted, awaiting decision |
+| To buy | approved, ready to purchase |
+| On the way | ordered, partially delivered |
+| Done | delivered, installed |
+
+Items still being researched or on hold appear under **All** only. Cancelled
+items are hidden and not counted. “4 of 6 decided” counts To buy, On the way and
+Done.
+
 ### 2.3 Room swatches
 
 Swatch is derived from `RoomType` in the client (no backend field; user-chosen
@@ -224,10 +240,19 @@ route-less gallery and `/`); `ProjectShell` was removed. Breadcrumbs use route
 metadata plus TanStack Query cached data only (no fetches). Default landing:
 external builder/viewer → Approved selections; phone internal with
 `internal.view` → Stores/visits unless a valid remembered tab exists; desktop
-→ Rooms; deep links are never overridden. `AddMenu` entries temporarily
-navigate to the existing create destinations until U4/U5/U7 QuickAdd
-pop-ups replace them, and external members get no Add controls. `/` is a
+→ Rooms; deep links are never overridden. External members get no Add
+controls. `/` is a
 client-side auth-aware redirect (`HomeRedirect`; ADR 0061).
+
+**R2 implementation (2026-12-26):** the rooms screens live in
+`frontend/src/features/requirements/components/`. `/rooms` opens the last-used
+room, or the first; `/rooms?unassigned=1` lists items without a room.
+`RoomSwitcher` uses real links with `aria-current`. `RoomSheet`, `ItemSheet`,
+`StoreSheet` and the Add alternative sheet share `useSubmit` and `FormFooter`
+(`frontend/src/components/form-submit.tsx`), so save errors behave the same
+everywhere. The Add menu opens room, item and store sheets in place; store visit
+and product photo still open their own screens until R4.
+`components/ui/disclosure.tsx` holds secondary content such as files and history.
 
 Quick-add anatomy (U4): title verb+noun, optional camera slot only when OCR is
 enabled and upload permission exists, 1–3 required fields, More details
@@ -245,7 +270,7 @@ unrelated PII. No key overrides server access/capability checks.
 | Purpose | Recommended location/key | Contents / rules |
 |---|---|---|
 | Preferences | `localStorage`: `rm:prefs:<userId>` | `openOnlyProject` (default true), sidebar collapsed, default tab/last-opened project id; non-sensitive |
-| Per-project UI state | `localStorage`: `rm:ui:<userId>:<projectId>` | remembered tab/visit defaults, Next steps dismissal, last-opened marker; no PII/prices |
+| Per-project UI state | `localStorage`: `rm:ui:<userId>:<projectId>` | remembered tab, last-used room id, visit defaults, Next steps dismissal, last-opened marker; no PII/prices |
 | Visit wizard/session | `sessionStorage`: `rm:visit:<userId>:<projectId>` | Local open-visit session/wizard steps; Finish clears; restores after reload; non-sensitive context/draft state |
 | First-run wizard | `sessionStorage`: `rm:first-run:<userId>` | Step state and chosen room/work-type chips; clears on completion |
 | Long-form quick-add drafts | `sessionStorage`: `rm:draft:<userId>:<projectId>:<kind>` | Minimal form fields to survive reload; clears on success/discard |
