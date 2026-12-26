@@ -1,7 +1,8 @@
 # Agent rules for Renovation Manager
 
-Source of truth during consolidation: `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md` (owner decisions in `docs/decisions/0041-consolidation-owner-decisions.md`, accepted 2026-12-17). The historical `docs/IMPLEMENTATION_PLAN.md` is retained with a supersession marker; where the consolidation plan and legacy plan conflict, the consolidation plan and ADR 0041 win.
-Resume point: `docs/PROGRESS.md`. Work phase by phase; do not skip ahead.
+Remaining work: `docs/plans/completion-plan.md` (phases R0–R8, decisions in ADR 0064, accepted 2026-12-26). It sets scope and order; one branch and PR per phase.
+Architecture and security rules: `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md` and ADR 0041, as amended by later ADRs. `docs/IMPLEMENTATION_PLAN.md` and the other files in `docs/plans/` are reference only.
+Resume point: `docs/PROGRESS.md`. Project skills are in `.claude/skills/`.
 
 ## Consolidation amendments (ADR 0041)
 - Target is PostgreSQL only. The SQLite local test fallback in ADR 0005 is superseded for consolidation; start the local test database with `make test-db-up`.
@@ -18,7 +19,7 @@ Resume point: `docs/PROGRESS.md`. Work phase by phase; do not skip ahead.
 4. Every endpoint: authenticated, project-scoped, capability declared, external redaction considered.
 5. Tests with the change. Run `make ci` before finishing a task.
 6. Regenerate `backend/openapi.yaml` and frontend types (`make schema`).
-7. Ambiguity: choose the simplest secure option, write an ADR in `docs/decisions/` (next free number **0052** after Phase 8; phase ADRs 0042–0051 exist), continue.
+7. Ambiguity: choose the simplest secure option, write an ADR in `docs/decisions/` (next free number **0065**; check the folder first), continue.
 
 ## Never
 - Disable CSRF, auth, throttling or permission checks; wildcard CORS or hosts.
@@ -26,7 +27,7 @@ Resume point: `docs/PROGRESS.md`. Work phase by phase; do not skip ahead.
 - Publish db, redis or backend/internal service ports; the single approved web/app port (loopback default, ADR 0041 decision 3) is the only exception; never use host network, privileged mode or the Docker socket.
 - Use floats for money; return money as anything but decimal strings.
 - Hard-delete business records; edit audit rows, price history or issued revisions; delete or rewrite backups except the approved in-container automatic retention path (ADR 0041 decision 2; host `scripts/backup.sh` stays non-destructive).
-- Add features that are not in the consolidation plan (note them in `docs/IDEAS.md`).
+- Add features that are not in the completion plan (note them in `docs/IDEAS.md`).
 
 ## Done means
-PostgreSQL-backed `make ci` green (local PostgreSQL via `make test-db-up`), phase tests present, the applicable self-review checklist complete, `docs/PROGRESS.md` and `CHANGELOG.md` updated, Conventional Commit and phase tag per the ADR 0041 tag/branch policy.
+PostgreSQL-backed `make ci` green (local PostgreSQL via `make test-db-up`), phase tests present, the applicable self-review checklist complete, `docs/PROGRESS.md` and `CHANGELOG.md` updated, Conventional Commits, one PR per phase. The owner pushes release tags.

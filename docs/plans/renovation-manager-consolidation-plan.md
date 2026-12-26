@@ -1,5 +1,7 @@
 # Renovation Manager — Consolidation Implementation Plan
 
+> **Reference only (2026-12-26).** The remaining work and its order are in [`completion-plan.md`](completion-plan.md) (ADR 0064). This plan has been built.
+
 Repo: `github.com/Gekko47/renovation-manager`
 Audience: autonomous coding agent
 Written: 2026-12-17
