@@ -450,6 +450,41 @@ def test_s22_readme_compose_example_matches_release_file() -> None:
         assert f'"{key}"' in settings, key
 
 
+def test_s22_image_defaults_match_the_release_app_service() -> None:
+    """A short compose file that omits the fixed values runs the same app."""
+    dockerfile = (ROOT / "Dockerfile").read_text().replace("\\\n", "")
+    baked = dict(
+        pair.split("=", 1)
+        for line in re.findall(r"^ENV (.+)$", dockerfile, re.M)
+        for pair in line.split()
+    )
+    app = _load("compose.yaml")["services"]["app"]
+    for key in (
+        "APP_ENV",
+        "APP_SERVICE_ROLE",
+        "DATA_DIR",
+        "DB_STATEMENT_TIMEOUT_MS",
+        "DJANGO_SETTINGS_MODULE",
+        "MEDIA_ROOT",
+        "RUN_BOOTSTRAP",
+    ):
+        release = re.sub(r"^\$\{\w+:-(.*)\}$", r"\1", app["environment"][key])
+        assert baked[key] == release, key
+
+    health = app["healthcheck"]
+    flags = " ".join(
+        f"--{flag}={health[key]}"
+        for flag, key in (
+            ("interval", "interval"),
+            ("timeout", "timeout"),
+            ("start-period", "start_period"),
+            ("retries", "retries"),
+        )
+    )
+    line = re.sub(r"\s+", " ", next(x for x in dockerfile.splitlines() if "HEALTHCHECK" in x))
+    assert line == f"HEALTHCHECK {flags} CMD {health['test'][1]}"
+
+
 def test_s22_compose_url_import_env_defaults_and_dev_override() -> None:
     compose = _load("compose.yaml")
     services = compose["services"]
