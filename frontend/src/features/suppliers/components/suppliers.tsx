@@ -5,10 +5,12 @@ import Link from "next/link";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 
+import { FormFooter, useSubmit } from "@/components/form-submit";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Sheet } from "@/components/ui/sheet";
 import { AssetUploader, PhotoGallery, useAssetsForTarget } from "@/features/media";
 import {
   ConfirmDialog,
@@ -81,26 +83,26 @@ function SupplierForm({
   projectId,
   initial,
   supplierId,
+  onSaved,
 }: {
   projectId: string;
   initial?: SupplierValues;
   supplierId?: string;
+  onSaved?: (supplier: Supplier) => void;
 }) {
   const createSupplier = useCreateSupplier(projectId);
   const updateSupplier = useUpdateSupplier(projectId);
-  const [formError, setFormError] = useState<string | null>(null);
+  const { error, submit } = useSubmit("Could not save the store.");
   const {
     register,
     handleSubmit,
-    reset,
     formState: { errors, isSubmitting },
   } = useForm<SupplierValues>({
     resolver: zodResolver(supplierSchema),
     defaultValues: initial ?? { name: "", supplier_type: "other", website: "", phone: "", email: "", internal_notes: "" },
   });
 
-  async function onSubmit(values: SupplierValues) {
-    setFormError(null);
+  function onSubmit(values: SupplierValues) {
     const body = {
       name: values.name.trim(),
       supplier_type: values.supplier_type,
@@ -109,16 +111,12 @@ function SupplierForm({
       email: values.email?.trim() || "",
       internal_notes: values.internal_notes?.trim() || "",
     };
-    try {
-      if (supplierId) {
-        await updateSupplier.mutateAsync({ id: supplierId, body });
-      } else {
-        await createSupplier.mutateAsync(body);
-        reset({ name: "", supplier_type: "other", website: "", phone: "", email: "", internal_notes: "" });
-      }
-    } catch (err) {
-      setFormError(apiErrorMessage(err, "Could not save the supplier."));
-    }
+    return submit(async () => {
+      const saved = supplierId
+        ? await updateSupplier.mutateAsync({ id: supplierId, body })
+        : await createSupplier.mutateAsync(body);
+      onSaved?.(saved);
+    });
   }
 
   const suffix = supplierId ? "-edit" : "";
@@ -168,15 +166,39 @@ function SupplierForm({
           {...register("internal_notes")}
         />
       </div>
-      {formError ? (
-        <p role="alert" className="text-sm text-red-700">
-          {formError}
-        </p>
-      ) : null}
-      <Button type="submit" disabled={isSubmitting}>
-        {supplierId ? "Save supplier" : "Create supplier"}
-      </Button>
+      <FormFooter
+        error={error}
+        label={supplierId ? "Save supplier" : "Create supplier"}
+        pending={isSubmitting}
+      />
     </form>
+  );
+}
+
+/** Add a store from the Stores list or the Add menu. */
+export function StoreSheet({
+  projectId,
+  open,
+  onOpenChange,
+  onSaved,
+  onCloseAutoFocus,
+}: {
+  projectId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSaved?: (supplier: Supplier) => void;
+  onCloseAutoFocus?: (event: Event) => void;
+}) {
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange} onCloseAutoFocus={onCloseAutoFocus} title="Add store">
+      <SupplierForm
+        projectId={projectId}
+        onSaved={(saved) => {
+          onOpenChange(false);
+          onSaved?.(saved);
+        }}
+      />
+    </Sheet>
   );
 }
 
@@ -276,6 +298,7 @@ export function SuppliersList({ projectId }: { projectId: string }) {
   const [search, setSearch] = useState("");
   const [supplierType, setSupplierType] = useState("");
   const [showArchived, setShowArchived] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const { data, isLoading, error } = useSuppliers(
     projectId,
     {
@@ -299,7 +322,10 @@ export function SuppliersList({ projectId }: { projectId: string }) {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-semibold">Suppliers</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl font-semibold">Suppliers</h2>
+        {canWrite ? <Button onClick={() => setAddOpen(true)}>Add store</Button> : null}
+      </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="space-y-1">
           <Label htmlFor="supplier-search">Search suppliers</Label>
@@ -328,7 +354,7 @@ export function SuppliersList({ projectId }: { projectId: string }) {
       </label>
 
       {items.length === 0 ? (
-        <EmptyState message="No suppliers match. Create your first supplier below." />
+        <EmptyState message="No suppliers match." />
       ) : (
         <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {items.map((supplier) => (
@@ -357,12 +383,7 @@ export function SuppliersList({ projectId }: { projectId: string }) {
         </ul>
       )}
 
-      {canWrite ? (
-        <Card>
-          <h3 className="font-semibold">Create a supplier</h3>
-          <SupplierForm projectId={projectId} />
-        </Card>
-      ) : null}
+      {canWrite ? <StoreSheet projectId={projectId} open={addOpen} onOpenChange={setAddOpen} /> : null}
     </div>
   );
 }

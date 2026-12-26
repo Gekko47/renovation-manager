@@ -5,6 +5,7 @@ from apps.products.views import (
     OfferViewSet,
     ProductOptionViewSet,
     RequirementComparisonViewSet,
+    RoomItemViewSet,
 )
 
 urlpatterns = [
@@ -72,5 +73,10 @@ urlpatterns = [
         "projects/<uuid:project_id>/requirements/<uuid:pk>/comparison/",
         RequirementComparisonViewSet.as_view({"get": "retrieve"}),
         name="project-requirement-comparison",
+    ),
+    path(
+        "projects/<uuid:project_id>/room-items/",
+        RoomItemViewSet.as_view({"get": "list"}),
+        name="project-room-items",
     ),
 ]

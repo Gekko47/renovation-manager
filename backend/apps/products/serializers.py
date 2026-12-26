@@ -18,7 +18,8 @@ from apps.products.models import (
 )
 from apps.projects.models import PriceBasis
 from apps.projects.scoping import ProjectScopedPrimaryKeyRelatedField
-from apps.requirements.models import Requirement
+from apps.requirements.models import Requirement, RequirementStatus, Unit
+from apps.requirements.workflow import STATUS_GROUPS
 from apps.suppliers.models import Supplier, SupplierBranch
 
 
@@ -342,6 +343,27 @@ class ComparisonOptionSerializer(serializers.Serializer[Any]):
     unpriced = serializers.BooleanField(read_only=True)
 
 
+class StoreOfferSerializer(serializers.Serializer[Any]):
+    offer_id = serializers.UUIDField(read_only=True)
+    option_id = serializers.UUIDField(read_only=True)
+    option_name = serializers.CharField(read_only=True)
+    option_status = serializers.ChoiceField(choices=OptionStatus.choices, read_only=True)
+    is_preferred = serializers.BooleanField(read_only=True)
+    availability = serializers.ChoiceField(choices=Availability.choices, read_only=True)
+    lead_time_days = serializers.IntegerField(read_only=True, allow_null=True)
+    converted_unit_price = serializers.DecimalField(
+        max_digits=12, decimal_places=4, read_only=True, allow_null=True
+    )
+    captured_on = serializers.DateField(read_only=True, allow_null=True)
+    unpriced = serializers.BooleanField(read_only=True)
+
+
+class StoreOffersSerializer(serializers.Serializer[Any]):
+    supplier = SupplierSummarySerializer(read_only=True)
+    branch = BranchSummarySerializer(read_only=True, allow_null=True)
+    offers = StoreOfferSerializer(many=True, read_only=True)
+
+
 class ComparisonSerializer(serializers.Serializer[Any]):
     requirement_id = serializers.UUIDField(read_only=True, source="requirement.id")
     requirement_name = serializers.CharField(read_only=True, source="requirement.name")
@@ -353,6 +375,36 @@ class ComparisonSerializer(serializers.Serializer[Any]):
     price_basis = serializers.ChoiceField(choices=PriceBasis.choices, read_only=True)
     foreign_currency_prices = serializers.IntegerField(read_only=True)
     options = ComparisonOptionSerializer(many=True, read_only=True)
+    where_to_buy = StoreOffersSerializer(many=True, read_only=True)
+
+
+class RoomItemProductSerializer(serializers.Serializer[Any]):
+    id = serializers.UUIDField(read_only=True)
+    name = serializers.CharField(read_only=True)
+    supplier_id = serializers.UUIDField(read_only=True, allow_null=True)
+    supplier_name = serializers.CharField(read_only=True, allow_null=True)
+    converted_unit_price = serializers.DecimalField(
+        max_digits=12, decimal_places=4, read_only=True, allow_null=True
+    )
+    unpriced = serializers.BooleanField(read_only=True)
+
+
+class RoomItemSerializer(serializers.Serializer[Any]):
+    id = serializers.UUIDField(read_only=True, source="requirement.id")
+    name = serializers.CharField(read_only=True, source="requirement.name")
+    room = serializers.UUIDField(read_only=True, allow_null=True, source="requirement.room_id")
+    category_name = serializers.CharField(read_only=True, source="requirement.category.name")
+    quantity = serializers.DecimalField(
+        max_digits=12, decimal_places=3, read_only=True, source="requirement.quantity"
+    )
+    unit = serializers.ChoiceField(choices=Unit.choices, read_only=True, source="requirement.unit")
+    status = serializers.ChoiceField(
+        choices=RequirementStatus.choices, read_only=True, source="requirement.status"
+    )
+    group = serializers.ChoiceField(choices=[*STATUS_GROUPS, "other"], read_only=True)
+    alternatives = serializers.IntegerField(read_only=True)
+    chosen = RoomItemProductSerializer(many=True, read_only=True)
+    cover_asset_id = serializers.UUIDField(read_only=True, allow_null=True)
 
 
 # Re-exported for schema generation convenience.

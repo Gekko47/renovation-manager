@@ -41,6 +41,7 @@ export {
   type TaxBasis,
 } from "./api";
 export { ComparisonView } from "./components/comparison";
+export { WhereToBuy } from "./components/where-to-buy";
 export {
   OptionDetail,
   OptionForm,
