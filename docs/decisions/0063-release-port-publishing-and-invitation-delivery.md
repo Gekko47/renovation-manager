@@ -17,9 +17,15 @@ Status: accepted (owner, 2026-12-26)
   connection and stores no mail credential.
 
 ## Consequences
-- Disabling masquerade stops ordinary internet egress but is weaker than
-  `internal: true`: a host or LAN route back to the `edge` subnet would be
-  answered, and the host itself stays reachable.
+- Disabling masquerade is not an egress block: it only stops replies from
+  returning. One-way packets still leave, and LAN hosts with a route back and
+  the Docker host stay reachable. Docker Desktop and rootless Docker are
+  untested.
+- `app` sets `dns: ["127.0.0.1"]` so lookups cannot carry data out.
+- A real block is an operator `DOCKER-USER` rule (`docs/NETWORKING.md`), which
+  CI exercises against a stand-in outside host.
+- A front proxy with `app` on internal networks only would restore the old
+  isolation; rejected because it adds a service (ADR 0048).
 - With the Traefik overlay, `app` egress depends on the operator's `proxy`
   network, as before.
 - Without SMTP, password resets use `manage.py set_password`.

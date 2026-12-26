@@ -33,9 +33,17 @@ PROJECT_SUFFIX="$(printf '%s' "$PROJECT_SUFFIX" | tr '[:upper:]' '[:lower:]')"
 COMPOSE_PROJECT_NAME="prod-boot-${PROJECT_SUFFIX}"
 export COMPOSE_PROJECT_NAME
 
+EGRESS_NS=""
+EGRESS_RULES=()
 cleanup() {
   local status=$?
   trap - EXIT INT TERM
+  local rule
+  for rule in "${EGRESS_RULES[@]}"; do
+    # shellcheck disable=SC2086
+    sudo -n iptables -D DOCKER-USER $rule 2>/dev/null || true
+  done
+  if [ -n "$EGRESS_NS" ]; then sudo -n ip netns del "$EGRESS_NS" 2>/dev/null || true; fi
   if [ -f "$ENV_FILE" ]; then
     docker compose -p "$COMPOSE_PROJECT_NAME" --env-file "$ENV_FILE" \
       -f "$ROOT/compose.yaml" down --remove-orphans >/dev/null 2>&1 || true
@@ -439,6 +447,78 @@ assert proxy.get("external") is True, proxy
 assert proxy.get("name") == "proxy", proxy
 PY
 log "Traefik overlay clears the published port and pins proxy(172.29.0.0/24)->app chain"
+
+# --- App egress (ADR 0063) ---------------------------------------------------
+# Changes host networking, so CI runners only. A network namespace stands in
+# for an outside host with no route back to the edge subnet.
+if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+  compose exec -T app python - <<'PY'
+import socket
+
+socket.getaddrinfo("db", 5432)
+try:
+    socket.getaddrinfo("github.com", 443)
+except socket.gaierror:
+    pass
+else:
+    raise SystemExit("app resolved an external name")
+PY
+  log "app resolves service names but no external names"
+
+  EGRESS_NS="pbext-$PROJECT_SUFFIX"
+  sudo -n ip netns add "$EGRESS_NS"
+  sudo -n ip link add pbegress0 type veth peer name pbegress1 netns "$EGRESS_NS"
+  sudo -n ip addr add 198.51.100.1/24 dev pbegress0
+  sudo -n ip link set pbegress0 up
+  sudo -n ip netns exec "$EGRESS_NS" ip addr add 198.51.100.2/24 dev pbegress1
+  sudo -n ip netns exec "$EGRESS_NS" ip link set pbegress1 up
+  sudo -n ip netns exec "$EGRESS_NS" ip link set lo up
+  for proto in udp tcp; do
+    sudo -n ip netns exec "$EGRESS_NS" iptables -t raw -A PREROUTING -s 172.28.0.0/24 -p "$proto" --dport 9999
+  done
+  sudo -n ip netns exec "$EGRESS_NS" python3 -m http.server 9999 --bind 198.51.100.2 >/dev/null 2>&1 &
+  # Positive control: the listener answers a peer it has a route to.
+  wait_for_url http://198.51.100.2:9999/
+
+  send_from_app() {
+    compose exec -T app python - <<'PY'
+import socket
+
+socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"probe", ("198.51.100.2", 9999))
+try:
+    socket.create_connection(("198.51.100.2", 9999), timeout=3).close()
+except OSError:
+    pass
+else:
+    raise SystemExit("app completed a TCP connection to an outside host")
+PY
+  }
+  packets() {
+    sudo -n ip netns exec "$EGRESS_NS" iptables -t raw -nvxL PREROUTING | awk -v p="$1" '$0 ~ "172.28.0.0/24" && $0 ~ p" dpt:9999" {print $1}'
+  }
+
+  send_from_app
+  sleep 1
+  UDP_OPEN="$(packets udp)"
+  TCP_OPEN="$(packets tcp)"
+  log "no firewall rule: TCP connect failed; packets that still left: udp=$UDP_OPEN tcp=$TCP_OPEN"
+  [ "$UDP_OPEN" -gt 0 ] || { echo "prod-boot: ERROR: probe never arrived, so the blocked case would prove nothing" >&2; exit 1; }
+
+  # The documented operator rules (docs/NETWORKING.md); -I puts each on top.
+  for rule in "-s 172.28.0.0/24 -j DROP" "-s 172.28.0.0/24 -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"; do
+    # shellcheck disable=SC2086
+    sudo -n iptables -I DOCKER-USER $rule
+    EGRESS_RULES+=("$rule")
+  done
+  send_from_app
+  sleep 1
+  [ "$(packets udp)" = "$UDP_OPEN" ] && [ "$(packets tcp)" = "$TCP_OPEN" ] || {
+    echo "prod-boot: ERROR: packets left the app despite the DOCKER-USER rules" >&2
+    exit 1
+  }
+  curl -fsS "$ORIGIN/api/v1/health/live" >/dev/null
+  log "DOCKER-USER rules stop outbound packets; the published port still answers"
+fi
 
 # Negative E013: non-loopback bind without explicit ALLOW_DIRECT_EXPOSURE must
 # fail the production startup gate (entrypoint refuses before exec).

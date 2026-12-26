@@ -2569,3 +2569,7 @@ The next CI run started the app but the published port did not answer: an
 internal-only network publishes nothing. Fixed with the `edge` network (ADR
 0063); S22 and S41 network assertions updated with owner approval. Invitations
 stay inviter-delivered ("Email this link"); opt-in relay email is future work.
+
+Egress review: the `edge` network alone does not block outbound traffic. Added
+`dns` on `app`, documented `DOCKER-USER` rules and a CI-only probe in
+`prod-boot`.

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Security: `app` no longer resolves external DNS names. Documented the host firewall rule that blocks its outbound traffic; the `edge` network alone does not.
 - Fixed: the release `compose.yaml` published no reachable port, because `app` was only on an internal network. It now also joins an `edge` network with IP masquerading off (ADR 0063).
 - Added: "Email this link" on a new invitation opens the inviter's own mail program; the app sends nothing.
 - Fixed: the production app container could not start: `entrypoint.sh` passed `--noinput` to `manage.py bootstrap`, which does not accept it.

@@ -317,6 +317,7 @@ def test_s22_compose_no_published_ports_and_hardened() -> None:
     assert edge["driver_opts"] == {"com.docker.network.bridge.enable_ip_masquerade": "false"}
     assert services["app"]["networks"] == ["private", "edge"]
     assert services["db"]["networks"] == ["private"]
+    assert services["app"]["dns"] == ["127.0.0.1"]
     # Phase 14 (ADR 0027) + Phase 3A rename + Phase 5 (ADR 0046): importer is
     # profile-gated on the imports queue, joins egress + private, has no /data
     # volume and no ports.

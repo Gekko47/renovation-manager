@@ -163,6 +163,9 @@ services:
     # `edge` exists only so the published port binds: Docker publishes nothing
     # for a container that is solely on an internal network (ADR 0063).
     networks: [private, edge]
+    # External lookups go to the container's own loopback, where nothing
+    # listens, so DNS cannot carry data out. Service names (db) still resolve.
+    dns: ["127.0.0.1"]
     depends_on:
       db: { condition: service_healthy }
     healthcheck:
