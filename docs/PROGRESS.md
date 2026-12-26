@@ -2552,3 +2552,24 @@ pass (2169 in one container run without `node`, its 2 node tests rerun with it),
 coverage 90.80% overall / 98% required paths; e2e 32/32 on a clean database.
 Host-published ports timed out on this machine, so backend and e2e ran in
 containers sharing the database/app network rather than through `make`.
+
+## CI prod-boot fix (2026-12-26)
+Run 51941863708 failed with `invalid reference format`: the script set a tagged
+`APP_IMAGE`, and `compose.yaml` appends `:APP_VERSION`. Fixed, with an infra
+test. Also moved the script's credential and secret-mode checks into the
+container: from reading the code, the host user cannot enter the app's `0700`
+secrets directory. The first CI run on `fix/prod-boot` then reached startup and showed two
+production bugs: `bootstrap --noinput` is rejected by the command, and the
+generated secret key was visible only to the entrypoint's children, so the
+healthcheck failed `core.E002`. Both fixed with tests. A local production-mode
+boot through `entrypoint.sh` passed the script's HTTP, heartbeat, Traefik and
+E013 checks; container inspect and worker-kill restart are only covered by CI.
+
+The next CI run started the app but the published port did not answer: an
+internal-only network publishes nothing. Fixed with the `edge` network (ADR
+0063); S22 and S41 network assertions updated with owner approval. Invitations
+stay inviter-delivered ("Email this link"); opt-in relay email is future work.
+
+Egress review: the `edge` network alone does not block outbound traffic. Added
+`dns` on `app`, documented `DOCKER-USER` rules and a CI-only probe in
+`prod-boot`.

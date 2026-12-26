@@ -33,9 +33,17 @@ PROJECT_SUFFIX="$(printf '%s' "$PROJECT_SUFFIX" | tr '[:upper:]' '[:lower:]')"
 COMPOSE_PROJECT_NAME="prod-boot-${PROJECT_SUFFIX}"
 export COMPOSE_PROJECT_NAME
 
+EGRESS_NS=""
+EGRESS_RULES=()
 cleanup() {
   local status=$?
   trap - EXIT INT TERM
+  local rule
+  for rule in "${EGRESS_RULES[@]}"; do
+    # shellcheck disable=SC2086
+    sudo -n iptables -D DOCKER-USER $rule 2>/dev/null || true
+  done
+  if [ -n "$EGRESS_NS" ]; then sudo -n ip netns del "$EGRESS_NS" 2>/dev/null || true; fi
   if [ -f "$ENV_FILE" ]; then
     docker compose -p "$COMPOSE_PROJECT_NAME" --env-file "$ENV_FILE" \
       -f "$ROOT/compose.yaml" down --remove-orphans >/dev/null 2>&1 || true
@@ -110,7 +118,7 @@ DB_DATA_LOCATION=$DB_DATA_LOCATION
 POSTGRES_USER=app
 POSTGRES_PASSWORD=prod-boot-placeholder-password
 POSTGRES_DB=app
-APP_IMAGE=$REGISTRY/renovation-app:$VERSION
+APP_IMAGE=$REGISTRY/renovation-app
 SCAN_BACKEND=none
 CLAMAV_HOST=
 ENABLE_HSTS=false
@@ -135,8 +143,8 @@ wait_for_url() {
   return 1
 }
 wait_for_url "$ORIGIN/api/v1/health/live"
-curl -fsS "$ORIGIN/api/v1/health/ready" | grep -q '"status":"ok"'
-curl -fsS "$ORIGIN/healthz" | grep -q '"status":"ok"'
+curl -fsS "$ORIGIN/api/v1/health/ready" | grep -Eq '"status": ?"ok"'
+curl -fsS "$ORIGIN/healthz" | grep -Eq '"status": ?"ok"'
 log "health live/ready and /healthz OK on published origin"
 
 # --- Phase 7 runtime hardening + fail-together restart (ADR 0050, S39) ------
@@ -160,7 +168,7 @@ import json
 import sys
 
 with open(sys.argv[1], encoding="utf-8") as handle:
-    data = json.load(handle)
+    data = json.load(handle)[0]  # docker inspect prints a list
 port = sys.argv[2]
 assert data["Config"]["User"] == "10001:10001", data["Config"]["User"]
 host = data["HostConfig"]
@@ -227,21 +235,25 @@ done
 wait_for_app_healthy "$APP_CID"
 log "worker-child kill exited/restarted the app container; ready again"
 
-CREDENTIALS="$DATA_LOCATION/secrets/bootstrap/admin-credentials.txt"
-if [ ! -f "$CREDENTIALS" ]; then
+# The app creates /data/secrets as 0700 owned by 10001, so the unprivileged host
+# user cannot look inside it: inspect these files from inside the container.
+CREDENTIALS="/data/secrets/bootstrap/admin-credentials.txt"
+if ! compose exec -T app test -f "$CREDENTIALS"; then
   echo "prod-boot: ERROR: generated bootstrap credentials file not found at $CREDENTIALS" >&2
   exit 1
 fi
-file_mode="$(stat -c '%a' "$CREDENTIALS")"
-dir_mode="$(stat -c '%a' "$(dirname "$CREDENTIALS")")"
-key_mode="$(stat -c '%a' "$DATA_LOCATION/secrets/secret_key")"
+file_mode="$(compose exec -T app stat -c '%a' "$CREDENTIALS")"
+dir_mode="$(compose exec -T app stat -c '%a' "$(dirname "$CREDENTIALS")")"
+key_mode="$(compose exec -T app stat -c '%a' /data/secrets/secret_key)"
 [ "$file_mode" = "600" ] || { echo "prod-boot: ERROR: credentials file mode $file_mode != 600" >&2; exit 1; }
 [ "$dir_mode" = "700" ] || { echo "prod-boot: ERROR: credentials dir mode $dir_mode != 700" >&2; exit 1; }
 [ "$key_mode" = "600" ] || { echo "prod-boot: ERROR: generated secret key mode $key_mode != 600" >&2; exit 1; }
 log "generated credentials file (0600/0700) and secret key (0600) present"
 
-ADMIN_EMAIL="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["email"])' "$CREDENTIALS")"
-ADMIN_PASSWORD="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["password"])' "$CREDENTIALS")"
+CREDENTIALS_JSON="$(compose exec -T app cat "$CREDENTIALS")"
+ADMIN_EMAIL="$(CREDENTIALS_JSON="$CREDENTIALS_JSON" python3 -c 'import json,os; print(json.loads(os.environ["CREDENTIALS_JSON"])["email"])')"
+ADMIN_PASSWORD="$(CREDENTIALS_JSON="$CREDENTIALS_JSON" python3 -c 'import json,os; print(json.loads(os.environ["CREDENTIALS_JSON"])["password"])')"
+unset CREDENTIALS_JSON
 export ADMIN_EMAIL ADMIN_PASSWORD
 
 csrf_token_for() {
@@ -281,7 +293,7 @@ TOKEN="$(csrf_token)"
 CHANGE_STATUS="$(api_post /api/v1/auth/password/change/ "$CHANGE_BODY")"
 unset ADMIN_PASSWORD
 [ "$CHANGE_STATUS" = "204" ] || { echo "prod-boot: ERROR: password change returned $CHANGE_STATUS" >&2; exit 1; }
-if [ -f "$CREDENTIALS" ]; then
+if ! compose exec -T app test ! -e "$CREDENTIALS"; then
   echo "prod-boot: ERROR: bootstrap credentials file was not consumed after password change" >&2
   exit 1
 fi
@@ -435,6 +447,78 @@ assert proxy.get("external") is True, proxy
 assert proxy.get("name") == "proxy", proxy
 PY
 log "Traefik overlay clears the published port and pins proxy(172.29.0.0/24)->app chain"
+
+# --- App egress (ADR 0063) ---------------------------------------------------
+# Changes host networking, so CI runners only. A network namespace stands in
+# for an outside host with no route back to the edge subnet.
+if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+  compose exec -T app python - <<'PY'
+import socket
+
+socket.getaddrinfo("db", 5432)
+try:
+    socket.getaddrinfo("github.com", 443)
+except socket.gaierror:
+    pass
+else:
+    raise SystemExit("app resolved an external name")
+PY
+  log "app resolves service names but no external names"
+
+  EGRESS_NS="pbext-$PROJECT_SUFFIX"
+  sudo -n ip netns add "$EGRESS_NS"
+  sudo -n ip link add pbegress0 type veth peer name pbegress1 netns "$EGRESS_NS"
+  sudo -n ip addr add 198.51.100.1/24 dev pbegress0
+  sudo -n ip link set pbegress0 up
+  sudo -n ip netns exec "$EGRESS_NS" ip addr add 198.51.100.2/24 dev pbegress1
+  sudo -n ip netns exec "$EGRESS_NS" ip link set pbegress1 up
+  sudo -n ip netns exec "$EGRESS_NS" ip link set lo up
+  for proto in udp tcp; do
+    sudo -n ip netns exec "$EGRESS_NS" iptables -t raw -A PREROUTING -s 172.28.0.0/24 -p "$proto" --dport 9999
+  done
+  sudo -n ip netns exec "$EGRESS_NS" python3 -m http.server 9999 --bind 198.51.100.2 >/dev/null 2>&1 &
+  # Positive control: the listener answers a peer it has a route to.
+  wait_for_url http://198.51.100.2:9999/
+
+  send_from_app() {
+    compose exec -T app python - <<'PY'
+import socket
+
+socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b"probe", ("198.51.100.2", 9999))
+try:
+    socket.create_connection(("198.51.100.2", 9999), timeout=3).close()
+except OSError:
+    pass
+else:
+    raise SystemExit("app completed a TCP connection to an outside host")
+PY
+  }
+  packets() {
+    sudo -n ip netns exec "$EGRESS_NS" iptables -t raw -nvxL PREROUTING | awk -v p="$1" '$0 ~ "172.28.0.0/24" && $0 ~ p" dpt:9999" {print $1}'
+  }
+
+  send_from_app
+  sleep 1
+  UDP_OPEN="$(packets udp)"
+  TCP_OPEN="$(packets tcp)"
+  log "no firewall rule: TCP connect failed; packets that still left: udp=$UDP_OPEN tcp=$TCP_OPEN"
+  [ "$UDP_OPEN" -gt 0 ] || { echo "prod-boot: ERROR: probe never arrived, so the blocked case would prove nothing" >&2; exit 1; }
+
+  # The documented operator rules (docs/NETWORKING.md); -I puts each on top.
+  for rule in "-s 172.28.0.0/24 -j DROP" "-s 172.28.0.0/24 -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"; do
+    # shellcheck disable=SC2086
+    sudo -n iptables -I DOCKER-USER $rule
+    EGRESS_RULES+=("$rule")
+  done
+  send_from_app
+  sleep 1
+  [ "$(packets udp)" = "$UDP_OPEN" ] && [ "$(packets tcp)" = "$TCP_OPEN" ] || {
+    echo "prod-boot: ERROR: packets left the app despite the DOCKER-USER rules" >&2
+    exit 1
+  }
+  curl -fsS "$ORIGIN/api/v1/health/live" >/dev/null
+  log "DOCKER-USER rules stop outbound packets; the published port still answers"
+fi
 
 # Negative E013: non-loopback bind without explicit ALLOW_DIRECT_EXPOSURE must
 # fail the production startup gate (entrypoint refuses before exec).

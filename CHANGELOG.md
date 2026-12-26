@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Security: `app` no longer resolves external DNS names. Documented the host firewall rule that blocks its outbound traffic; the `edge` network alone does not.
+- Fixed: the release `compose.yaml` published no reachable port, because `app` was only on an internal network. It now also joins an `edge` network with IP masquerading off (ADR 0063).
+- Added: "Email this link" on a new invitation opens the inviter's own mail program; the app sends nothing.
+- Fixed: the production app container could not start: `entrypoint.sh` passed `--noinput` to `manage.py bootstrap`, which does not accept it.
+- Fixed: with an auto-generated secret key, the app healthcheck and `docker compose exec app python manage.py ...` failed with `core.E002`. Settings now read `<DATA_DIR>/secrets/secret_key` when neither `DJANGO_SECRET_KEY` nor `DJANGO_SECRET_KEY_FILE` is set (not for the importer role).
+- Fixed: the CI `prod-boot` job could not start the release stack (`invalid reference format`) because `scripts/prod_boot.sh` put the tag in `APP_IMAGE` while `compose.yaml` appends `APP_VERSION`. The script also now reads the generated credentials and checks secret file modes inside the container, since the host user cannot enter the `0700` directory owned by `10001`.
 - Dependencies (Dependabot #25–#28): `jsdom` 31.3.0 (needs Node 24.15 or later), `@vitejs/plugin-react` 6.4.0 (moves the test-only `vite` to 8), `@hookform/resolvers` 7.0.26 and `@types/react` 19.3.4. ESLint stays on 9 (#18 held).
 - Dependencies (Dependabot #17, #19–#23): `dj-database-url` 3.2.0, `ruff` 0.17.8, `drf-spectacular` 0.30.0 (regenerated `openapi.yaml` and frontend types: renamed hashed enum names, optional URL/email fields explicitly allow an empty string), `@tanstack/react-query` 5.108.9, `next` 16.5.3 and `lucide-react` 1.96.0. Dependabot now ignores `@types/node` major updates.
 - Frontend test tooling: `vitest` and `@vitest/coverage-v8` 5.1.2 (replaces Dependabot #8), clearing the `npm audit` advisories in the 3.x development dependencies; reported line coverage is lower under the new version. Dependabot now ignores TypeScript major updates (#13).

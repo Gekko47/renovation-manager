@@ -158,6 +158,9 @@ public-IP-only connect-time validation, redirect revalidation, time/size caps,
 
 - `private` (`${PRIVATE_NETWORK_SUBNET:-172.30.0.0/24}`, `internal: true`):
   `db`, `app`, `importer`.
+- `edge` (`${EDGE_NETWORK_SUBNET:-172.28.0.0/24}`, IP masquerading off): `app`
+  only, so the published port works (ADR 0063). The Traefik overlay drops it.
+  **This network is not an outbound block** (see below).
 - `egress` (`${EGRESS_NETWORK_SUBNET:-172.31.0.0/24}`, pinned subnet,
   non-external, no published ports): `importer` only. `db` and `app` never join
   it.
@@ -168,6 +171,23 @@ public-IP-only connect-time validation, redirect revalidation, time/size caps,
   `IMPORTER_SECRET_KEY[_FILE]`.
 - The `imports` profile stays off unless an operator explicitly enables it
   and sets `FEATURE_URL_IMPORT=true` after reviewing this section.
+
+### Blocking `app` egress
+
+Masquerading off only stops replies from returning: packets still leave the
+host. `app` also sets `dns: ["127.0.0.1"]`, so external names do not resolve.
+To block outbound traffic, add these rules on the Docker host (substitute your
+`EDGE_NETWORK_SUBNET`; `-I` puts each on top, so keep the order), and persist
+them with your distribution's firewall tooling:
+
+```sh
+sudo iptables -I DOCKER-USER -s 172.28.0.0/24 -j DROP
+sudo iptables -I DOCKER-USER -s 172.28.0.0/24 -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+```
+
+They do not cover services on the Docker host itself. An external ClamAV
+(`CLAMAV_HOST`) must be given as an IP address or a service name on a shared
+network, and these rules need an exception for it.
 
 ### Host firewall rules (`DOCKER-USER`)
 

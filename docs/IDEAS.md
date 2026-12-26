@@ -63,3 +63,6 @@ Post-v1 ideas live in plan section 17. Nothing here is implemented in Phase 0.
   post-release verification artifact could capture cosign/Trivy/SBOM evidence
   for an operator dashboard, but no telemetry or third-party service should be
   added to the app.
+
+- **Opt-in SMTP through an operator relay (ADR 0063):** a `compose.smtp.yaml`
+  overlay for automatic invitation and password-reset email. Not built.

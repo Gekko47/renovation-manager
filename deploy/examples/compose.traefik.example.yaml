@@ -7,7 +7,7 @@
 services:
   app:
     ports: !reset []
-    networks:
+    networks: !override
       private: {}
       proxy:
         aliases: ["${PROXY_ROUTER_NAME:-renovation-manager}"]

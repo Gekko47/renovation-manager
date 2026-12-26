@@ -9,11 +9,15 @@ the importer role and test settings keep their existing startup path.
 from __future__ import annotations
 
 import os
+import re
+import shlex
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
+from django.core.management import get_commands, load_command_class
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 ENTRYPOINT = BACKEND_DIR / "entrypoint.sh"
@@ -230,3 +234,42 @@ def test_entrypoint_script_declares_dev_guard_before_exec() -> None:
     assert "is_runner_command()" in script
     assert "python -m apps.core.bootstrap_preflight" in script
     assert 'python "$SCRIPT_DIR/manage.py" migrate --noinput' in script
+
+
+def test_entrypoint_manage_py_calls_parse_with_the_real_commands() -> None:
+    """Stubbed-python tests above cannot catch a flag the command rejects."""
+    script = ENTRYPOINT.read_text(encoding="utf-8")
+    calls = re.findall(r'^\s*python "\$SCRIPT_DIR/manage\.py" (\S+)(.*)$', script, re.M)
+    assert {name for name, _ in calls} == {"bootstrap", "check", "migrate"}
+    for name, args in calls:
+        command = load_command_class(get_commands()[name], name)
+        command.create_parser("manage.py", name).parse_args(shlex.split(args))
+
+
+@pytest.mark.parametrize(
+    ("extra", "expected"),
+    [
+        ({}, "generated-key-value"),
+        ({"DJANGO_SECRET_KEY": "from-env"}, "from-env"),
+        ({"APP_SERVICE_ROLE": "importer", "IMPORTER_SECRET_KEY": "importer-key"}, "importer-key"),
+    ],
+)
+def test_settings_find_the_generated_secret_key_without_the_entrypoint(
+    tmp_path: Path, extra: dict[str, str], expected: str
+) -> None:
+    """Healthchecks and `compose exec` do not inherit the entrypoint's exports."""
+    key_file = tmp_path / "secrets" / "secret_key"
+    key_file.parent.mkdir()
+    key_file.write_text("generated-key-value\n", encoding="utf-8")
+    key_file.chmod(0o600)
+    env = {"PATH": os.environ["PATH"], "DATA_DIR": str(tmp_path), **extra}
+    env["DATABASE_URL"] = os.environ["DATABASE_URL"]
+    result = subprocess.run(
+        [sys.executable, "-c", "from config.settings import base; print(base.SECRET_KEY)"],
+        cwd=BACKEND_DIR,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert result.stdout.strip() == expected

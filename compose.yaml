@@ -160,7 +160,12 @@ services:
         source: ${DATA_LOCATION:-./data}
         target: /data
         bind: { create_host_path: false }
-    networks: [private]
+    # `edge` exists only so the published port binds: Docker publishes nothing
+    # for a container that is solely on an internal network (ADR 0063).
+    networks: [private, edge]
+    # External lookups go to the container's own loopback, where nothing
+    # listens, so DNS cannot carry data out. Service names (db) still resolve.
+    dns: ["127.0.0.1"]
     depends_on:
       db: { condition: service_healthy }
     healthcheck:
@@ -215,6 +220,14 @@ networks:
     ipam:
       config:
         - subnet: ${PRIVATE_NETWORK_SUBNET:-172.30.0.0/24}
+  # App only (ADR 0063). Not internal, so the published port works; no IP
+  # masquerading, so container traffic to the internet gets no route back.
+  edge:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+    ipam:
+      config:
+        - subnet: ${EDGE_NETWORK_SUBNET:-172.28.0.0/24}
   # Non-internal network used only by importer, which is profile-gated
   # (`imports`) and off unless URL import is enabled.
   egress:

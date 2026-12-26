@@ -120,7 +120,7 @@ if [ "$PRODUCTION" = "1" ]; then
                         PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" \
                             python -m apps.core.bootstrap_preflight
                         resolve_generated_key_file
-                        python "$SCRIPT_DIR/manage.py" bootstrap --noinput
+                        python "$SCRIPT_DIR/manage.py" bootstrap
                         ;;
                     *)
                         echo "entrypoint: RUN_BOOTSTRAP ignored for role '$ROLE' (only backend/app run bootstrap)" >&2

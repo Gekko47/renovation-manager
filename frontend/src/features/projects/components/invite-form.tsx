@@ -20,6 +20,7 @@ export function InviteForm({ projectId }: { projectId: string }) {
   const createInvitation = useCreateInvitation(projectId);
   const [formError, setFormError] = useState<string | null>(null);
   const [createdLink, setCreatedLink] = useState<string | null>(null);
+  const [mailHref, setMailHref] = useState("");
   const [copied, setCopied] = useState(false);
 
   const {
@@ -52,6 +53,12 @@ export function InviteForm({ projectId }: { projectId: string }) {
       if (created.invitation_token) {
         const link = `${window.location.origin}/invite/${created.invitation_token}`;
         setCreatedLink(link);
+        // Opens the inviter's own mail program; the app sends nothing (ADR 0063).
+        const subject = "Your Renovation Manager invitation";
+        const text = `You have been invited to a Renovation Manager project.\n\nOpen this link within 7 days to accept:\n${link}`;
+        setMailHref(
+          `mailto:${encodeURIComponent(body.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`,
+        );
       } else {
         setFormError("Invitation created, but no link was returned. Ask the invitee to check their email.");
       }
@@ -133,6 +140,12 @@ export function InviteForm({ projectId }: { projectId: string }) {
             >
               {copied ? "Copied" : "Copy invitation link"}
             </Button>
+            <a
+              className="inline-flex min-h-9 items-center rounded-md border border-neutral-300 bg-white px-3 text-xs font-medium underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
+              href={mailHref}
+            >
+              Email this link
+            </a>
             <a
               className="inline-flex min-h-9 items-center rounded-md border border-neutral-300 bg-white px-3 text-xs font-medium underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
               href={createdLink}

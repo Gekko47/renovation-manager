@@ -13,6 +13,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -38,7 +39,7 @@ EXPECTED_DEPENDENCIES = {
 }
 EXPECTED_NETWORKS = {
     "db": {"private"},
-    "app": {"private"},
+    "app": {"private", "edge"},
     "importer": {"private", "egress"},
 }
 EXPECTED_IMAGES = {
@@ -73,7 +74,8 @@ def _construct_reset(loader: yaml.SafeLoader, node: yaml.Node) -> Any:
 def _construct_override(loader: yaml.SafeLoader, node: yaml.Node) -> Any:
     if isinstance(node, yaml.SequenceNode):
         return loader.construct_sequence(node)
-    return {}
+    assert isinstance(node, yaml.MappingNode)
+    return loader.construct_mapping(node, deep=True)
 
 
 _ComposeLoader.add_constructor("!reset", _construct_reset)
@@ -309,6 +311,13 @@ def test_s22_compose_no_published_ports_and_hardened() -> None:
     networks = compose["networks"]
     assert networks["private"].get("internal") is True
     assert not (networks.get("egress") or {}).get("internal", False)
+    # ADR 0063: a published port needs a non-internal network; no masquerading.
+    edge = networks["edge"]
+    assert edge.get("internal") is not True
+    assert edge["driver_opts"] == {"com.docker.network.bridge.enable_ip_masquerade": "false"}
+    assert services["app"]["networks"] == ["private", "edge"]
+    assert services["db"]["networks"] == ["private"]
+    assert services["app"]["dns"] == ["127.0.0.1"]
     # Phase 14 (ADR 0027) + Phase 3A rename + Phase 5 (ADR 0046): importer is
     # profile-gated on the imports queue, joins egress + private, has no /data
     # volume and no ports.
@@ -497,7 +506,7 @@ def test_s27_env_examples_allow_compose_healthcheck_and_proxy_hosts() -> None:
 
 def test_s22_compose_overrides_examples_and_dockerignore() -> None:
     base = _load("compose.yaml")
-    assert set(base["networks"]) == {"private", "egress"}
+    assert set(base["networks"]) == {"private", "egress", "edge"}
     assert base["networks"]["private"].get("internal") is True
     assert base["networks"]["egress"].get("internal") is not True
     for network in base["networks"].values():
@@ -650,7 +659,7 @@ def test_s22_compose_config_when_docker_available() -> None:
     base = _render_compose("compose.yaml")
     services = base["services"]
     _assert_full_s22_posture(services)
-    assert set(base["networks"]) == {"private", "egress"}
+    assert set(base["networks"]) == {"private", "egress", "edge"}
     assert base["networks"]["private"].get("internal") is True
     for network in base["networks"].values():
         assert network.get("external") is not True
@@ -836,6 +845,39 @@ def test_s22_rendered_bind_helper_accepts_only_false_or_elided(
     else:
         with pytest.raises(AssertionError):
             _assert_rendered_bind(volume, "fixture")
+
+
+def test_prod_boot_env_names_the_image_it_builds() -> None:
+    """compose.yaml appends :APP_VERSION, so APP_IMAGE must not carry a tag."""
+    script = (ROOT / "scripts" / "prod_boot.sh").read_text(encoding="utf-8")
+    values = dict(
+        re.findall(r'^(APP_IMAGE|APP_VERSION|VERSION|REGISTRY)="?([^"\n]*)', script, re.M)
+    )
+
+    def expand(text: str) -> str:
+        return re.sub(r"\$(VERSION|REGISTRY)", lambda match: values[match.group(1)], text)
+
+    image = _load("compose.yaml")["services"]["app"]["image"]
+    for name in ("APP_IMAGE", "APP_VERSION"):
+        image = re.sub(rf"\$\{{{name}:-[^}}]*\}}", expand(values[name]), image)
+    # release.sh build tags exactly this reference.
+    assert image == f"{values['REGISTRY']}/renovation-app:{values['VERSION']}"
+
+
+def test_prod_boot_inspect_check_reads_docker_inspect_output(tmp_path: Path) -> None:
+    """`docker inspect` prints a list, even for one container."""
+    script = (ROOT / "scripts" / "prod_boot.sh").read_text(encoding="utf-8")
+    check = script.split('python3 - "$APP_INSPECT" "$PORT" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
+    host = {
+        "ReadonlyRootfs": True,
+        "CapDrop": ["ALL"],
+        "Init": True,
+        "SecurityOpt": ["no-new-privileges:true"],
+        "PortBindings": {"8000/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18080"}]},
+    }
+    inspect = tmp_path / "inspect.json"
+    inspect.write_text(json.dumps([{"Config": {"User": "10001:10001"}, "HostConfig": host}]))
+    subprocess.run([sys.executable, "-c", check, str(inspect), "18080"], check=True)
 
 
 def test_s22_ci_integration_clamav_pin_and_required_gate() -> None:

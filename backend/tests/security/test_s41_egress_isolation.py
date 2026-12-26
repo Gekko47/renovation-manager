@@ -191,7 +191,7 @@ def test_s41_compose_egress_network_is_internal_with_documented_subnet_and_no_pu
 
     # Only the profile-gated importer joins egress; db and app stay private.
     assert services["db"]["networks"] == ["private"]
-    assert services["app"]["networks"] == ["private"]
+    assert services["app"]["networks"] == ["private", "edge"]
     assert services["importer"]["networks"] == ["private", "egress"]
     assert "egress" not in (services["db"].get("networks") or [])
     assert "egress" not in (services["app"].get("networks") or [])

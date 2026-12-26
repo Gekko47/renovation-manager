@@ -18,6 +18,8 @@ services:
     # Combined web + worker runner (ADR 0050) on http://localhost:3000 served
     # by Django (single origin).
     ports: !override ["127.0.0.1:3000:8000"]
+    # `private` is not internal here (below), so dev needs no `edge` (ADR 0063).
+    networks: !override [private]
     environment:
       APP_ENV: development
       DJANGO_SETTINGS_MODULE: config.settings.development

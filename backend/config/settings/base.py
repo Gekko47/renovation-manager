@@ -6,7 +6,14 @@ from pathlib import Path
 import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 
-from config.env import env_bool, env_int, env_list, env_str, resolve_secret
+from config.env import (
+    env_bool,
+    env_int,
+    env_list,
+    env_str,
+    read_secret_file,
+    resolve_secret,
+)
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
@@ -38,6 +45,11 @@ if _is_importer_role:
 else:
     IMPORTER_SECRET_KEY = ""
     _resolved_secret_key = resolve_secret("DJANGO_SECRET_KEY", "DJANGO_SECRET_KEY_FILE")
+    # The entrypoint exports the generated key file only to its own children, so
+    # healthchecks and `docker compose exec` must find it here (ADR 0044).
+    _generated_key = Path(env_str("DATA_DIR", "/data")) / "secrets" / "secret_key"
+    if not _resolved_secret_key and _generated_key.is_file():
+        _resolved_secret_key = read_secret_file("DJANGO_SECRET_KEY_FILE", str(_generated_key))
     SECRET_KEY = (
         _resolved_secret_key or "dev-only-change-me-placeholder-not-for-production-0000000000"
     )
