@@ -1,7 +1,20 @@
 # Progress
 
-Resume point: read this file + `AGENTS.md`, continue from first unfinished phase. Source of truth during consolidation: `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md` (the historical `docs/IMPLEMENTATION_PLAN.md` is retained with a supersession marker).
-Consolidation (ADR 0041, 2026-12-17): source of truth during consolidation is `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md`; the legacy plan carries a supersession marker. The Phase 0 task list, status and pending items are in the `Consolidation Phase 0` section at the end of this file.
+Resume point: read `AGENTS.md`, then continue from the first unfinished phase below.
+Scope: `docs/plans/completion-plan.md` (ADR 0064). Everything under "Phases" and later is history.
+
+## Completion plan
+| Phase | Status | Date | Notes |
+|---|---|---|---|
+| R0 Baseline and tooling | Done | 2026-12-26 | Skills, hooks, review agent, one plan |
+| R1 One-file install | Next | | |
+| R2 Rooms, items, quick-add | | | Then owner tags `v1.0.0-rc2` |
+| R3 Getting in | | | |
+| R4 Phone store flow and offline queue | | | |
+| R5 Remaining screens | | | |
+| R6 Accounts and data safety | | | |
+| R7 Read text from photos | | | |
+| R8 Quality and `v1.0.0` | | | |
 
 ## Tool versions (preflight, 2026-12-13)
 - git 2.56.1; GNU Make 4.4.1; curl 8.23.0

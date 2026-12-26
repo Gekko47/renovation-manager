@@ -1,5 +1,7 @@
 # Renovation Manager — UX and Visual Revision Plan
 
+> **Reference only (2026-12-26).** The remaining work and its order are in [`completion-plan.md`](completion-plan.md) (ADR 0064). Its design direction still applies; the room screens follow the completion plan.
+
 Repo: `github.com/Gekko47/renovation-manager` (frontend: Next.js 16, React 19, Tailwind 4, TanStack Query)
 Audience: autonomous coding agent, with the owner as reviewer
 Written: 2026-12-17

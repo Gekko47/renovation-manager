@@ -10,12 +10,11 @@ Phase loop (§0.3, §15 gate): (1) write phase task list into docs/PROGRESS.md;
 permission declarations → backend tests → make schema → UI → frontend tests →
 e2e → docs; (3) run make ci, fix until green — never done because UI looks
 right; (4) §0.6 checklist, update docs/PROGRESS.md + CHANGELOG.md;
-(5) Conventional Commit on main, tag phase-N per the tag policy; (6) only then next phase.
+(5) Conventional Commits on a phase branch, then a PR; the owner pushes tags; (6) only then next phase.
 Do not skip phases; ideas go to docs/IDEAS.md.
-Current state (verify in PROGRESS.md): Phase 0/1 done and tagged. Phase 2
-blocked until a GitHub CI run is observed green — do not start Phase 2 on
-red/unobserved main; diagnose CI from real log (gh run view N --log-failed),
-never weaken a test to pass, never claim unverified green.
+Current work: `docs/plans/completion-plan.md` (phases R0–R8, ADR 0064), one branch and PR
+per phase. Diagnose red CI from the real log (gh run view N --log-failed), never weaken a
+test to pass, never claim unverified green.
 Ambiguity/blockers/deps (§0.4): simplest secure option (security → correctness
 → simplicity → convenience) + short ADR in docs/decisions/NNNN-title.md,
 continue; library reality beats plan assumptions (follow library, keep intent,

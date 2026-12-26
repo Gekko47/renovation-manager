@@ -1,5 +1,7 @@
 # Renovation Manager — Decision Log
 
+> **Reference only (2026-12-26).** The remaining work and its order are in [`completion-plan.md`](completion-plan.md) (ADR 0064). Blank answers in sections E–H take the recommended default unless a later ADR decided otherwise.
+
 Written: 2026-12-17
 Covers: the consolidation plan, the UX and visual revision plan, and the security and operations review
 Purpose: one list of every decision the owner still has to make, split into the **current build** and **future extensions**, with a recommended default for each so work can continue if a question is not answered.

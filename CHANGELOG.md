@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Project: one completion plan (`docs/plans/completion-plan.md`, ADR 0064) replaces the overlapping plans. Project skills moved to `.claude/skills`, with edit hooks and an access-control review agent.
 - Security: `app` no longer resolves external DNS names. Documented the host firewall rule that blocks its outbound traffic; the `edge` network alone does not.
 - Fixed: the release `compose.yaml` published no reachable port, because `app` was only on an internal network. It now also joins an `edge` network with IP masquerading off (ADR 0063).
 - Added: "Email this link" on a new invitation opens the inviter's own mail program; the app sends nothing.

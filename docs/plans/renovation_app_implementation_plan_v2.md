@@ -1,5 +1,7 @@
 # Renovation Manager — Implementation Plan (Agent Edition)
 
+> **Reference only (2026-12-26).** The remaining work and its order are in [`completion-plan.md`](completion-plan.md) (ADR 0064). This plan has been built.
+
 **Document version:** 2.0
 **Purpose:** The single source of truth for an autonomous coding agent to build version 1 of Renovation Manager, from an empty repository to a release candidate, without human intervention.
 **How to read it:** Section 0 first. Then sections 1–14 are reference material that phases link to. Section 15 holds the phases. Section 16 is the definition of done.

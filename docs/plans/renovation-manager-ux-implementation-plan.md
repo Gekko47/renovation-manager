@@ -1,5 +1,7 @@
 # Renovation Manager — UX Revision Implementation Plan
 
+> **Reference only (2026-12-26).** The remaining work and its order are in [`completion-plan.md`](completion-plan.md) (ADR 0064). Phases U0–U2 are built. The detail for later phases still applies where the completion plan does not change it.
+
 Status: owner decisions applied (2026-12-19) — no application code, tests,
 configuration, migrations, OpenAPI schema, package files or existing repo docs
 were modified by this planning task. Markdown plan/ADR/U0 guide artifacts were

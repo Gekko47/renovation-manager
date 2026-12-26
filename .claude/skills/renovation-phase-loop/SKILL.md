@@ -1,36 +1,31 @@
 ---
 name: renovation-phase-loop
-description: Run one Renovation Manager implementation phase end-to-end (Phases 2-15) per docs/IMPLEMENTATION_PLAN.md §0.3/§15 — read the phase, vertical slice, make ci gate, §0.6 checklist, PROGRESS/CHANGELOG, tag phase-N. Use at the start of every phase, when resuming work, or when deciding which skill/mode to use next.
+description: Run one Renovation Manager completion phase (R0-R8) end-to-end per docs/plans/completion-plan.md — read the phase, vertical slice, make ci gate, self-review checklist, PROGRESS/CHANGELOG, PR. Use at the start of every phase, when resuming work, or when deciding which project skill to use next.
 ---
 
 # Renovation Manager — phase loop
 
-Source of truth: `docs/IMPLEMENTATION_PLAN.md`. Resume point: `docs/PROGRESS.md`.
-Read `AGENTS.md` first. Work phase by phase; never skip ahead.
+What is left to build: `docs/plans/completion-plan.md` (decisions: ADR 0064).
+Resume point: `docs/PROGRESS.md`. Read `AGENTS.md` first.
 
-## Current state (verify in PROGRESS.md before acting)
+Section numbers (§) in these skills refer to the historical `docs/IMPLEMENTATION_PLAN.md`.
+Its domain rules still apply unless a later ADR changed them.
 
-- Phase 0 (foundation) and Phase 1 (accounts/auth) are done and tagged `phase-0`/`phase-1`.
-- Phase 2 is blocked until a GitHub CI run is **observed** green (ADRs 0008–0014).
-  Do not start Phase 2 on red/unobserved main; diagnose CI from the real log first
-  (see `renovation-hardening-release` → `references/ci-lessons.md`).
+## Procedure
 
-## Procedure (plan §0.3)
-
-1. Read the phase section in §15 and every section it references (§§3–14 as linked).
+1. Read the phase in the completion plan, plus any UX plan section or ADR it names.
    Check existing code and tests before writing anything.
-2. Write the phase task list into `docs/PROGRESS.md`. Pick skills/modes from
-   [references/phase-map.md](references/phase-map.md).
+2. Branch from `main`. Write a short task list with `superpowers:writing-plans`.
 3. Implement a vertical slice in this order: models/migrations → services →
    serializers/views → permission declarations → backend tests → `make schema` →
    UI → frontend tests → e2e → documentation.
-4. Run `make ci` (and `make e2e` for user-visible changes). Fix until green.
+4. Run `make ci`, and `make e2e` for user-visible changes. Fix until green.
    Never weaken a test, gate, or security check to pass.
-5. Complete the §0.6 self-review checklist (below). Update `docs/PROGRESS.md`
-   and `CHANGELOG.md`. Commit (Conventional Commits, `main`), tag `phase-N`.
-6. Start phase N+1 only when the gate passes.
+5. Complete the checklist below. For endpoint changes, run the `access-control-reviewer`
+   agent. Add brief entries to `docs/PROGRESS.md` and `CHANGELOG.md`.
+6. Open one PR per phase. Do not tag: the owner pushes release tags.
 
-## §0.6 self-review checklist (every phase)
+## Self-review checklist (every phase)
 
 - [ ] Every new endpoint authenticated, project-scoped, capability declared (§5.3)
 - [ ] Every serializer FK project-scoped; cross-project references rejected by test
@@ -53,5 +48,5 @@ Read `AGENTS.md` first. Work phase by phase; never skip ahead.
 
 ## Navigation
 
-- Phase-by-phase apps, tests, skills and best modes: [references/phase-map.md](references/phase-map.md)
+- How phases 2–15 were built, with their register ids (historical): [references/phase-map.md](references/phase-map.md)
 - Validate these skills after editing: `python3 scripts/check_skills.py` (from this skill dir)

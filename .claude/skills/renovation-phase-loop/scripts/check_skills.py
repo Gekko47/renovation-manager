@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""Validate project skills under .roo/skills: frontmatter name/description,
+"""Validate project skills under .claude/skills: frontmatter name/description,
 name == directory, and relative markdown links resolve. Stdlib only."""
 import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]  # .roo/skills/<skill>/scripts -> repo root is parents[3]? adjust below
-# parents: [0]=scripts [1]=<skill> [2]=skills [3]=.roo [4]=repo root
+# parents: [0]=scripts [1]=<skill> [2]=skills [3]=.claude [4]=repo root
 ROOT = Path(__file__).resolve().parents[4]
-SKILLS = ROOT / ".roo" / "skills"
+SKILLS = ROOT / ".claude" / "skills"
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 
