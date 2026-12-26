@@ -191,6 +191,14 @@ describe("OrderDetail price redaction", () => {
     expect(screen.getAllByText("20.00").length).toBeGreaterThan(0);
   });
 
+  it("keeps the foreign-currency note outside the totals list", async () => {
+    mockApi(["orders.view", "prices.view"], { ...baseOrder, foreign_currency_prices: 1 });
+    render(<OrderDetail projectId="project-1" orderId="order-1" />, { wrapper });
+    const note = await screen.findByText(/1 foreign-currency line\(s\) excluded/);
+    // A <dl> may only hold term/description groups (axe: definition-list).
+    expect(note.closest("dl")).toBeNull();
+  });
+
   it("shows prices-hidden notice when totals are stripped", async () => {
     const redacted = { ...baseOrder } as Record<string, unknown>;
     delete redacted.computed_total;

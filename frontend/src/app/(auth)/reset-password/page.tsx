@@ -1,17 +1,20 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import Link from "next/link";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { AuthCard, authLinkClassName } from "@/components/auth-layout";
+import { FormFooter } from "@/components/form-submit";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { api, ApiError, unwrap } from "@/lib/api/client";
 
-const schema = z.object({ email: z.string().email("Enter a valid email address.") });
+const schema = z.object({
+  email: z.string().email("Enter a valid email address."),
+});
 type FormValues = z.infer<typeof schema>;
 
 export default function ResetPasswordPage() {
@@ -26,7 +29,9 @@ export default function ResetPasswordPage() {
   async function onSubmit(values: FormValues) {
     setError(null);
     try {
-      await unwrap(api.POST("/api/v1/auth/password/reset/request/", { body: values }));
+      await unwrap(
+        api.POST("/api/v1/auth/password/reset/request/", { body: values }),
+      );
       setDone(true);
     } catch (err) {
       if (err instanceof ApiError && err.status === 429) {
@@ -39,36 +44,40 @@ export default function ResetPasswordPage() {
   }
 
   return (
-    <div className="mx-auto max-w-md p-4 sm:p-6">
-      <Card>
-        <h1 className="text-xl font-semibold">Reset your password</h1>
-        {done ? (
-          <p className="mt-3 text-sm">
-            If an account exists for that email, a reset link may be sent. Check your inbox and spam folder.
-          </p>
-        ) : (
-          <form className="mt-4 space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>
-            <div className="space-y-1">
-              <Label htmlFor="email">Email</Label>
-              <Input id="email" type="email" autoComplete="email" {...register("email")} />
-              {errors.email ? <p className="text-sm text-red-700">{errors.email.message}</p> : null}
-            </div>
-            {error ? (
-              <p role="alert" className="text-sm text-red-700">
-                {error}
-              </p>
-            ) : null}
-            <Button type="submit" className="w-full" disabled={isSubmitting}>
-              Request reset link
-            </Button>
-          </form>
-        )}
-        <p className="mt-4 text-sm">
-          <a className="underline" href="/login">
-            Back to sign in
-          </a>
+    <AuthCard
+      title="Reset your password"
+      help={
+        done
+          ? undefined
+          : "Enter your email address and we will try to send you a link."
+      }
+    >
+      {done ? (
+        <p role="status" className="text-body text-ink">
+          If an account exists for that email, a reset link may be sent. Check
+          your inbox and spam folder. If nothing arrives, ask the person who
+          runs this app to set a new password for you.
         </p>
-      </Card>
-    </div>
+      ) : (
+        <form
+          className="space-y-4"
+          onSubmit={handleSubmit(onSubmit)}
+          noValidate
+        >
+          <Field id="email" label="Email" error={errors.email?.message}>
+            <Input type="email" autoComplete="email" {...register("email")} />
+          </Field>
+          <FormFooter
+            wide
+            error={error}
+            label="Request reset link"
+            pending={isSubmitting}
+          />
+        </form>
+      )}
+      <Link className={`${authLinkClassName} mt-3`} href="/login">
+        Back to sign in
+      </Link>
+    </AuthCard>
   );
 }

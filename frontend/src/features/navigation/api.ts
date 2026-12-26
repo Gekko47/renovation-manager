@@ -6,6 +6,7 @@ export type ProjectDetail = components["schemas"]["ProjectDetail"];
 export interface ProjectSummary {
   id: string;
   name: string;
+  status?: string;
 }
 
 export interface ProjectListResponse {

@@ -39,6 +39,7 @@ export { ItemDetail } from "./components/item-detail";
 export { ItemSheet } from "./components/item-form";
 export { ItemsList } from "./components/items-list";
 export { RoomSheet } from "./components/room-form";
+export { RoomStarter } from "./components/room-starter";
 export { RoomsHome, RoomWorkspace } from "./components/room-workspace";
 export {
   requirementKeys,

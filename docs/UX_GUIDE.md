@@ -269,10 +269,9 @@ unrelated PII. No key overrides server access/capability checks.
 
 | Purpose | Recommended location/key | Contents / rules |
 |---|---|---|
-| Preferences | `localStorage`: `rm:prefs:<userId>` | `openOnlyProject` (default true), sidebar collapsed, default tab/last-opened project id; non-sensitive |
+| Preferences | `localStorage`: `rm:prefs:<userId>` | `openOnlyProject` (default true), sidebar collapsed, last-opened project id; non-sensitive |
 | Per-project UI state | `localStorage`: `rm:ui:<userId>:<projectId>` | remembered tab, last-used room id, visit defaults, Next steps dismissal, last-opened marker; no PII/prices |
 | Visit wizard/session | `sessionStorage`: `rm:visit:<userId>:<projectId>` | Local open-visit session/wizard steps; Finish clears; restores after reload; non-sensitive context/draft state |
-| First-run wizard | `sessionStorage`: `rm:first-run:<userId>` | Step state and chosen room/work-type chips; clears on completion |
 | Long-form quick-add drafts | `sessionStorage`: `rm:draft:<userId>:<projectId>:<kind>` | Minimal form fields to survive reload; clears on success/discard |
 | Durable pending captures (U5B / ADR 0058) | IndexedDB database `renovation-manager-capture-queue` (versioned) | Per-user/project/device; max **20 items / 100 MB / 7 days**; downscaled upload blob + minimal draft fields/intent + context ids + idempotency key + retry metadata; no tokens/cookies/secrets/OCR text/raw originals; clear on success/discard/sign-out (confirm discard); never replay across users; no service worker/background sync |
 

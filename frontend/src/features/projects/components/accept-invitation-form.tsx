@@ -1,20 +1,31 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { AuthCard, authLinkClassName } from "@/components/auth-layout";
+import { FormFooter } from "@/components/form-submit";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import { defaultProjectLanding } from "@/features/navigation";
 import { ApiError } from "@/lib/api/client";
 
 import { apiErrorMessage, type InvitationPreview } from "../api";
 import { useAcceptInvitation } from "../hooks";
 import { acceptNewAccountSchema, type AcceptNewAccountValues } from "../schemas";
+
+/** What the invited person will be able to do, in one sentence. */
+const ROLE_HELP: Record<string, string> = {
+  owner: "As an owner you can do everything, including managing members.",
+  editor: "As an editor you can add and change rooms, items and stores.",
+  builder:
+    "As a builder you see the approved selections and what is shared with you, and you can comment.",
+  viewer: "As a viewer you see the approved selections and what is shared with you.",
+};
 
 interface AcceptInvitationFormProps {
   token: string;
@@ -69,82 +80,96 @@ export function AcceptInvitationForm({ token, preview, signedInEmail = null }: A
     }
   }
 
-  return (
-    <Card className="mx-auto w-full max-w-md">
-      <h1 className="text-xl font-semibold">Accept invitation</h1>
-      {preview ? (
-        <div className="mt-2 space-y-1 text-sm text-neutral-700">
-          <p>
-            You have been invited to join <span className="font-medium text-neutral-900">{preview.project_name}</span>{" "}
-            as <span className="font-medium text-neutral-900">{preview.role}</span>.
-          </p>
-          <p>
-            Invited email: <span className="font-medium text-neutral-900">{preview.masked_email}</span>
-          </p>
-          <p>Expires: {new Date(preview.expires_at).toLocaleString()}</p>
-        </div>
-      ) : null}
+  const pending = isSubmitting || acceptInvitation.isPending;
 
-      {isSignedIn ? (
-        <div className="mt-4 space-y-3">
-          <p className="text-sm text-neutral-700">
-            You are signed in as <span className="font-medium">{signedInEmail}</span>. If this is the invited email
-            address, you can accept this invitation now.
+  return (
+    <AuthCard
+      title="Accept invitation"
+      help={
+        preview ? (
+          <>
+            Join{" "}
+            <strong className="font-semibold text-ink">
+              {preview.project_name}
+            </strong>
+            . {ROLE_HELP[preview.role]}
+          </>
+        ) : undefined
+      }
+    >
+      <div className="space-y-4">
+        {preview ? (
+          <p className="text-secondary text-slate">
+            Sent to {preview.masked_email}. Valid until{" "}
+            {new Date(preview.expires_at).toLocaleDateString(undefined, {
+              dateStyle: "long",
+            })}
+            .
           </p>
+        ) : null}
+        {isSignedIn ? (
           <form
             noValidate
+            className="space-y-4"
             onSubmit={(event) => {
               event.preventDefault();
               void accept({ display_name: "", password: "" });
             }}
           >
-            <Button type="submit" className="w-full" disabled={isSubmitting || acceptInvitation.isPending}>
-              Accept invitation
-            </Button>
+            <p className="text-body text-ink">
+              You are signed in as{" "}
+              <strong className="font-semibold">{signedInEmail}</strong>. You
+              can accept if this is the invited email address.
+            </p>
+            <FormFooter
+              wide
+              error={formError}
+              label="Accept invitation"
+              pending={pending}
+            />
           </form>
-        </div>
-      ) : (
-        <form
-          className="mt-4 space-y-4"
-          noValidate
-          onSubmit={handleSubmit(async (values) => {
-            await accept(values);
-          })}
-        >
-          <p className="text-sm text-neutral-700">
-            Create your account to accept this invitation. Use the invited email address when you sign in afterwards.
-          </p>
-          <div className="space-y-1">
-            <Label htmlFor="accept-display-name">Display name</Label>
-            <Input id="accept-display-name" autoComplete="name" {...register("display_name")} />
-            {errors.display_name ? <p className="text-sm text-red-700">{errors.display_name.message}</p> : null}
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="accept-password">Password</Label>
-            <Input id="accept-password" type="password" autoComplete="new-password" {...register("password")} />
-            {errors.password ? <p className="text-sm text-red-700">{errors.password.message}</p> : null}
-          </div>
-          <Button type="submit" className="w-full" disabled={isSubmitting || acceptInvitation.isPending}>
-            Accept invitation and create account
-          </Button>
-        </form>
-      )}
-
-      {formError ? (
-        <p role="alert" className="mt-3 text-sm text-red-700">
-          {formError}
-        </p>
-      ) : null}
-      {needsLogin ? (
-        <p className="mt-2 text-sm">
-          <a
-            className="underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
+        ) : (
+          <form
+            className="space-y-4"
+            noValidate
+            onSubmit={handleSubmit(accept)}
+          >
+            <Field
+              id="accept-display-name"
+              label="Display name"
+              hint="How others in the project see you."
+              error={errors.display_name?.message}
+            >
+              <Input autoComplete="name" {...register("display_name")} />
+            </Field>
+            <Field
+              id="accept-password"
+              label="Password"
+              hint="At least 12 characters. You sign in with it next."
+              error={errors.password?.message}
+            >
+              <PasswordInput
+                autoComplete="new-password"
+                {...register("password")}
+              />
+            </Field>
+            <FormFooter
+              wide
+              error={formError}
+              label="Accept invitation and create account"
+              pending={pending}
+            />
+          </form>
+        )}
+        {needsLogin ? (
+          <Link
+            className={authLinkClassName}
             href={`/login?next=${encodeURIComponent(`/invite/${token}`)}`}
           >
             Sign in first, then return to this invitation
-          </a>
-        </p>
-      ) : null}
-    </Card>
+          </Link>
+        ) : null}
+      </div>
+    </AuthCard>
   );
 }

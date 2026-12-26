@@ -6,8 +6,16 @@ from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from apps.projects import capabilities as caps_module
-from apps.projects.models import Invitation, Membership, Project
+from apps.projects.models import Invitation, Membership, Project, Role
 from apps.projects.visibility import FLAG_FIELDS, INTERNAL_ONLY_FIELDS, PRICE_FIELDS
+
+
+def _own_membership(context: dict[str, Any], project_id: Any) -> Any:
+    """The caller's membership of `project_id`: detail member, else the list map."""
+    member = context.get("member")
+    if member is not None and getattr(member, "project_id", None) == project_id:
+        return member
+    return (context.get("membership_map") or {}).get(project_id)
 
 
 class RedactingMixin:
@@ -17,11 +25,7 @@ class RedactingMixin:
 
     def to_representation(self, instance: Any) -> dict[str, Any]:
         data: dict[str, Any] = super().to_representation(instance)  # type: ignore[misc]
-        member = self.context.get("member")
-        instance_id = getattr(instance, "id", None)
-        if member is None or getattr(member, "project_id", None) != instance_id:
-            membership_map = self.context.get("membership_map") or {}
-            member = membership_map.get(instance_id)
+        member = _own_membership(self.context, getattr(instance, "id", None))
         if member is None:
             # Safe default (list path): never assume internal when unresolved.
             data.pop("default_tax_rate", None)
@@ -54,6 +58,14 @@ class MyMembershipSerializer(serializers.Serializer[Any]):
 
 
 class ProjectSerializer(RedactingMixin, serializers.ModelSerializer[Any]):
+    # Display only (role badge); access is decided by capabilities, never by this.
+    my_role = serializers.SerializerMethodField()
+
+    @extend_schema_field(serializers.ChoiceField(choices=Role.choices, allow_null=True))
+    def get_my_role(self, obj: Any) -> str | None:
+        member = _own_membership(self.context, obj.id)
+        return None if member is None else str(member.role)
+
     class Meta:
         model = Project
         fields = [
@@ -66,6 +78,7 @@ class ProjectSerializer(RedactingMixin, serializers.ModelSerializer[Any]):
             "default_tax_rate",
             "timezone",
             "status",
+            "my_role",
             "created_by",
             "created_at",
             "updated_at",

@@ -6,10 +6,11 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
+import { AuthCard } from "@/components/auth-layout";
+import { FormFooter } from "@/components/form-submit";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   api,
   ApiError,
@@ -29,9 +30,12 @@ export function MfaForm() {
   const searchParams = useSearchParams();
   const next = validateNext(searchParams.get("next"));
   const [formError, setFormError] = useState<string | null>(null);
+  // The server takes either kind of code in the same field; only the hints differ.
+  const [recovery, setRecovery] = useState(false);
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors, isSubmitting },
   } = useForm<FormValues>({ resolver: zodResolver(schema) });
 
@@ -49,41 +53,53 @@ export function MfaForm() {
       }
       router.push(next);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 429) {
-        setFormError("Too many attempts. Please sign in again.");
-      } else {
-        setFormError("Invalid or expired code. Please try again.");
-      }
+      setFormError(
+        err instanceof ApiError && err.status === 429
+          ? "Too many attempts. Please sign in again."
+          : "Invalid or expired code. Please try again.",
+      );
     }
   }
 
   return (
-    <Card className="mx-auto w-full max-w-sm">
-      <h1 className="text-xl font-semibold">Two-factor verification</h1>
-      <p className="mt-2 text-sm text-neutral-600">
-        Enter a code from your authenticator app, or one of your recovery codes.
-      </p>
+    <AuthCard
+      title="Two-factor verification"
+      help={
+        recovery
+          ? "Enter one of the recovery codes you saved. Each code works once."
+          : "Enter the 6-digit code from your authenticator app."
+      }
+    >
       <form
-        className="mt-4 space-y-4"
+        className="space-y-4"
         onSubmit={handleSubmit(onSubmit)}
         noValidate
       >
-        <div className="space-y-1">
-          <Label htmlFor="code">Code</Label>
-          <Input id="code" autoComplete="one-time-code" {...register("code")} />
-          {errors.code ? (
-            <p className="text-sm text-red-700">{errors.code.message}</p>
-          ) : null}
-        </div>
-        {formError ? (
-          <p role="alert" className="text-sm text-red-700">
-            {formError}
-          </p>
-        ) : null}
-        <Button type="submit" className="w-full" disabled={isSubmitting}>
-          Verify
-        </Button>
+        <Field
+          id="code"
+          label={recovery ? "Recovery code" : "Code"}
+          error={errors.code?.message}
+        >
+          <Input
+            key={recovery ? "recovery" : "app"}
+            autoComplete={recovery ? "off" : "one-time-code"}
+            inputMode={recovery ? "text" : "numeric"}
+            {...register("code")}
+          />
+        </Field>
+        <FormFooter wide error={formError} label="Verify" pending={isSubmitting} />
       </form>
-    </Card>
+      <Button
+        variant="ghost"
+        className="mt-3 w-full"
+        onClick={() => {
+          setRecovery((value) => !value);
+          setFormError(null);
+          reset({ code: "" });
+        }}
+      >
+        {recovery ? "Use your authenticator app" : "Use a recovery code"}
+      </Button>
+    </AuthCard>
   );
 }

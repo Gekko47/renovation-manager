@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- Added: new projects are set up in three short steps: name, money and rooms. Currency and time zone are filled in from the browser's time zone, without any outside lookup.
+- Added: the projects screen offers the project you opened last with its progress, shows your role in each project, searches long lists and keeps archived projects apart. With one project, signing in opens it straight away; this can be turned off under Account.
+- Changed: sign-in, two-factor, password reset, invitation and password change share one simple layout, with a show/hide switch for passwords and a separate choice for recovery codes. Invitations explain what the role can do.
+- Changed: the account page has Security, Sessions and Preferences tabs. "Sign out everywhere" asks first.
+- Fixed: the password reset link could not be used. The page removed the token from the address bar and then no longer had it, so "Set new password" stayed disabled.
+- Fixed: the note about foreign-currency lines on an order is no longer inside the totals list, which screen readers could misread.
+- API: `my_role` on projects. No database migration.
 - Changed: the image now contains its fixed settings and the full health check, so a compose file no longer has to repeat them. Without settings it starts in production mode, not development mode. Applies from the release after `v1.0.0-rc2`.
 - Fixed: the first release run stopped after uploading the image, because the build record was labelled with the wrong SLSA version. `v1.0.0-rc2` is tagged again on the fixed commit, which replaces the unsigned image from the failed run (ADR 0065). Release candidates are now marked as pre-releases on GitHub.
 - Docs: rewrote the README around installing and using the app, with a complete example `compose.yaml` (kept in step with the release file by a test), an example `compose.override.yaml` and troubleshooting. The full settings table moved to `docs/CONFIGURATION.md`.

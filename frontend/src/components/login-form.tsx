@@ -1,15 +1,17 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
-import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { AuthCard, authLinkClassName } from "@/components/auth-layout";
+import { FormFooter } from "@/components/form-submit";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import {
   api,
   ApiError,
@@ -56,63 +58,35 @@ export function LoginForm() {
       }
       router.push(next);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 429) {
-        setFormError("Too many attempts. Please try again later.");
-      } else {
-        setFormError("Invalid email or password.");
-      }
+      setFormError(
+        err instanceof ApiError && err.status === 429
+          ? "Too many attempts. Please try again later."
+          : "Invalid email or password.",
+      );
     }
   }
 
   return (
-    <Card className="mx-auto w-full max-w-sm">
-      <h2 className="text-2xl font-medium">Sign in</h2>
-      <p className="mt-2 text-sm text-neutral-600">
-        Use your project account to continue
-      </p>
+    <AuthCard title="Sign in" help="Use the account you were invited with.">
       <form
-        className="mt-6 space-y-4"
+        className="space-y-4"
         onSubmit={handleSubmit(onSubmit)}
         noValidate
       >
-        <div className="space-y-1">
-          <Label htmlFor="email">Email</Label>
-          <Input
-            id="email"
-            type="email"
-            autoComplete="email"
-            {...register("email")}
-          />
-          {errors.email ? (
-            <p className="text-sm text-red-700">{errors.email.message}</p>
-          ) : null}
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="password">Password</Label>
-          <Input
-            id="password"
-            type="password"
+        <Field id="email" label="Email" error={errors.email?.message}>
+          <Input type="email" autoComplete="email" {...register("email")} />
+        </Field>
+        <Field id="password" label="Password" error={errors.password?.message}>
+          <PasswordInput
             autoComplete="current-password"
             {...register("password")}
           />
-          {errors.password ? (
-            <p className="text-sm text-red-700">{errors.password.message}</p>
-          ) : null}
-        </div>
-        {formError ? (
-          <p role="alert" className="text-sm text-red-700">
-            {formError}
-          </p>
-        ) : null}
-        <Button type="submit" className="w-full" disabled={isSubmitting}>
-          Sign in
-        </Button>
+        </Field>
+        <FormFooter wide error={formError} label="Sign in" pending={isSubmitting} />
       </form>
-      <p className="mt-4 text-sm">
-        <a className="underline" href="/reset-password">
-          Forgot your password?
-        </a>
-      </p>
-    </Card>
+      <Link className={`${authLinkClassName} mt-3`} href="/reset-password">
+        Forgot your password?
+      </Link>
+    </AuthCard>
   );
 }

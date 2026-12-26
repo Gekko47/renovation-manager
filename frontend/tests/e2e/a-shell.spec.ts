@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { openAccountMenu, openProjectSwitcher } from "./navigation";
+import { createProject, openAccountMenu, openProjectSwitcher } from "./navigation";
 
 // U2 shell/navigation/breadcrumbs/default landing. Filename sorts before
 // auth.spec.ts (which enables MFA on the seeded user).
@@ -97,11 +97,7 @@ test("U2 shell: desktop sidebar, breadcrumbs, aria-current, menus, skip link and
 
   // Create a project: desktop owner lands on Rooms.
   const projectName = `E2E Shell Project ${Date.now()}`;
-  await page.getByLabel("Project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/rooms\/?$/);
-  const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
-  expect(projectId).toHaveLength(36);
+  const projectId = await createProject(page, projectName);
   await expect(
     page.getByRole("heading", { name: "Rooms", exact: true }),
   ).toBeVisible();
@@ -212,14 +208,12 @@ test("U2 shell: phone drawer keyboard/focus, bottom tabs, default landing, remem
   try {
     await signIn(page);
 
-    // Phone internal member creating a project lands on Stores (/visits).
     const projectName = `E2E Phone Shell ${Date.now()}`;
-    await page.getByLabel("Project name").fill(projectName);
-    await page.getByRole("button", { name: "Create project" }).click();
-    await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/visits\/?$/);
-    const projectId =
-      page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
-    expect(projectId).toHaveLength(36);
+    const projectId = await createProject(page, projectName);
+    await page
+      .getByRole("navigation", { name: "Bottom navigation" })
+      .getByRole("link", { name: "Stores", exact: true })
+      .click();
     await expect(
       page.getByRole("heading", { name: "Store visits" }),
     ).toBeVisible();

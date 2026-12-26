@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { clickMenuLink } from "./navigation";
+import { clickMenuLink, createProject } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
 // Journey 6 (plan §13): issue a revision, invite a builder, builder accepts
@@ -36,12 +36,7 @@ test("phase 12 journey 6: shared revision, builder portal, revoke denies; axe de
 
   await signIn(page);
   await expect(page).toHaveURL(/\/projects/);
-  await page.goto("/projects");
-  await page.getByLabel("Project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/rooms\/?$/);
-  const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
-  expect(projectId).toHaveLength(36);
+  const projectId = await createProject(page, projectName);
 
   // Approved requirement + option (shared content) and a candidate
   // requirement that must stay invisible to the builder.

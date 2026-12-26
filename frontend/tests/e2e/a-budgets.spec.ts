@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { clickMenuLink } from "./navigation";
+import { clickMenuLink, createProject } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
@@ -96,12 +96,7 @@ test("phase 10 journey 4b: allocation -> estimate -> approve priced option -> fo
 
   await signIn(page);
   await expect(page).toHaveURL(/\/projects/);
-  await page.goto("/projects");
-  await page.getByLabel("Project name").fill(projectName);
-  await page.getByRole("button", { name: "Create project" }).click();
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/rooms\/?$/);
-  const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
-  expect(projectId).toHaveLength(36);
+  const projectId = await createProject(page, projectName);
 
   // Supplier (needed for the priced offer later).
   await page.goto(`/projects/${projectId}/suppliers`);

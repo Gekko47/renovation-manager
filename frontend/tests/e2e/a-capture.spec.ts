@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { clickMenuLink } from "./navigation";
+import { clickMenuLink, createProject } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
 // Journey 7 (plan §13 / §10.3): mobile draft capture, resume, complete, builder
@@ -35,14 +35,7 @@ test("phase 13 journey 7: capture draft -> resume -> complete; builder denied; a
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await expect(page).toHaveURL(/\/projects/);
-  await page.goto("/projects");
-  await page.getByLabel("Project name").fill(projectName);
-  await page.getByLabel("Currency (optional)").fill("EUR");
-  await page.getByRole("button", { name: "Create project" }).click();
-  // U2 default landing: phone internal members land on Stores (`/visits`).
-  await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/visits\/?$/);
-  const projectId = page.url().match(/\/projects\/([0-9a-f-]{36})/)?.[1] ?? "";
-  expect(projectId).toHaveLength(36);
+  const projectId = await createProject(page, projectName, { currency: "EUR" });
 
   // Requirement to complete the captured option onto.
   await page.goto(`/projects/${projectId}/requirements`);

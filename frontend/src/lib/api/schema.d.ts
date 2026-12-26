@@ -2231,6 +2231,14 @@ export interface components {
             readonly expires_at: string;
             readonly capabilities: string[];
         };
+        /**
+         * @description * `owner` - Owner
+         *     * `editor` - Editor
+         *     * `builder` - Builder
+         *     * `viewer` - Viewer
+         * @enum {string}
+         */
+        MyRoleEnum: "owner" | "editor" | "builder" | "viewer";
         /** @enum {unknown} */
         NullEnum: null;
         Offer: {
@@ -2868,6 +2876,7 @@ export interface components {
             default_tax_rate?: string;
             timezone?: string;
             readonly status?: components["schemas"]["Status244Enum"];
+            readonly my_role?: (components["schemas"]["MyRoleEnum"] | components["schemas"]["NullEnum"]) | null;
             /** Format: uuid */
             readonly created_by?: string;
             /** Format: date-time */
@@ -3133,6 +3142,7 @@ export interface components {
             default_tax_rate?: string;
             timezone?: string;
             readonly status: components["schemas"]["Status244Enum"];
+            readonly my_role: (components["schemas"]["MyRoleEnum"] | components["schemas"]["NullEnum"]) | null;
             /** Format: uuid */
             readonly created_by: string;
             /** Format: date-time */
@@ -3153,6 +3163,7 @@ export interface components {
             default_tax_rate?: string;
             timezone?: string;
             readonly status: components["schemas"]["Status244Enum"];
+            readonly my_role: (components["schemas"]["MyRoleEnum"] | components["schemas"]["NullEnum"]) | null;
             /** Format: uuid */
             readonly created_by: string;
             /** Format: date-time */

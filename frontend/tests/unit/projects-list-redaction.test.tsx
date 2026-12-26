@@ -8,6 +8,7 @@ const { getMock } = vi.hoisted(() => ({ getMock: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   usePathname: () => "/projects",
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("@/lib/api/client", async (importOriginal) => {
@@ -18,7 +19,7 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
   };
 });
 
-import { ProjectsList } from "@/features/projects";
+import { ProjectsHome } from "@/features/start";
 
 afterEach(() => cleanup());
 
@@ -41,9 +42,8 @@ function mockList(results: unknown[]) {
 // test_s05_project_list_redacts_external in
 // backend/tests/security/test_s05_response_redaction.py. The list UI must
 // additionally never surface those fields, even if a payload contains them:
-// ProjectsList renders only name, status, currency, price-basis label and
-// description (the list payload carries no role/my_membership).
-describe("ProjectsList S05 redaction", () => {
+// ProjectsHome renders only name, description (or address) and the caller's role.
+describe("ProjectsHome S05 redaction", () => {
   beforeEach(() => {
     getMock.mockReset();
   });
@@ -60,18 +60,17 @@ describe("ProjectsList S05 redaction", () => {
         price_basis: "inclusive",
         timezone: "Europe/Dublin",
         status: "active",
+        my_role: "builder",
         created_at: "2026-01-01T00:00:00Z",
         updated_at: "2026-01-01T00:00:00Z",
       },
     ]);
 
-    const { container } = render(<ProjectsList />, { wrapper });
+    const { container } = render(<ProjectsHome />, { wrapper });
 
     expect(await screen.findByText("External view project")).toBeTruthy();
     expect(screen.getByText("Shared with builders")).toBeTruthy();
-    expect(screen.getByText("EUR")).toBeTruthy();
-    expect(screen.getByText("active")).toBeTruthy();
-    expect(screen.getByText("inc. tax")).toBeTruthy();
+    expect(screen.getByText("Builder")).toBeTruthy();
 
     const text = container.textContent ?? "";
     expect(text).not.toContain("default_tax_rate");
@@ -100,11 +99,10 @@ describe("ProjectsList S05 redaction", () => {
       },
     ]);
 
-    const { container } = render(<ProjectsList />, { wrapper });
+    const { container } = render(<ProjectsHome />, { wrapper });
 
     expect(await screen.findByText("Owner view project")).toBeTruthy();
     expect(screen.getByText("Full payload")).toBeTruthy();
-    expect(screen.getByText("ex. tax")).toBeTruthy();
 
     const text = container.textContent ?? "";
     expect(text).not.toContain(taxRateSentinel);

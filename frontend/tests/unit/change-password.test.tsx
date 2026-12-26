@@ -115,7 +115,7 @@ describe("forced password change", () => {
         new_password: "Quiet-Harbour-Granite-7821",
       },
     });
-    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/projects"));
+    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/"));
     expect(invalidateMock).toHaveBeenCalledWith({ queryKey: ["me"] });
   });
 

@@ -1,5 +1,8 @@
-/** Validate a post-login return URL: same-origin relative only (ADR 0007). */
-export function validateNext(raw: string | null | undefined, fallback = "/projects"): string {
+/**
+ * Validate a post-login return URL: same-origin relative only (ADR 0007).
+ * The fallback `/` opens your only project, or the project list.
+ */
+export function validateNext(raw: string | null | undefined, fallback = "/"): string {
   if (!raw) return fallback;
   if (!raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) return fallback;
   try {

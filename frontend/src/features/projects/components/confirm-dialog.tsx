@@ -44,7 +44,7 @@ export function ConfirmDialog({
       ref={ref}
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
-      className="w-[calc(100%-2rem)] max-w-md rounded-lg border border-neutral-200 bg-white p-5 shadow-lg backdrop:bg-black/40"
+      className="w-[calc(100%-2rem)] max-w-md rounded-card border border-line bg-surface p-5 text-ink shadow-sheet backdrop:bg-ink/40 m-auto"
       onCancel={(event) => {
         event.preventDefault();
         onCancel();
@@ -53,14 +53,14 @@ export function ConfirmDialog({
         if (open) onCancel();
       }}
     >
-      <h2 id={titleId} className="text-lg font-semibold">
+      <h2 id={titleId} className="text-section-title font-[620]">
         {title}
       </h2>
-      <p id={descriptionId} className="mt-2 text-sm text-neutral-700">
+      <p id={descriptionId} className="mt-2 text-body text-slate">
         {description}
       </p>
       <div className="mt-4 flex flex-wrap justify-end gap-2">
-        <Button variant="outline" onClick={onCancel} disabled={pending}>
+        <Button variant="secondary" onClick={onCancel} disabled={pending}>
           Cancel
         </Button>
         <Button variant="destructive" onClick={onConfirm} disabled={pending}>
