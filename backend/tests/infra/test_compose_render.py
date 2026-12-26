@@ -13,6 +13,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -860,6 +861,22 @@ def test_prod_boot_env_names_the_image_it_builds() -> None:
         image = re.sub(rf"\$\{{{name}:-[^}}]*\}}", expand(values[name]), image)
     # release.sh build tags exactly this reference.
     assert image == f"{values['REGISTRY']}/renovation-app:{values['VERSION']}"
+
+
+def test_prod_boot_inspect_check_reads_docker_inspect_output(tmp_path: Path) -> None:
+    """`docker inspect` prints a list, even for one container."""
+    script = (ROOT / "scripts" / "prod_boot.sh").read_text(encoding="utf-8")
+    check = script.split('python3 - "$APP_INSPECT" "$PORT" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
+    host = {
+        "ReadonlyRootfs": True,
+        "CapDrop": ["ALL"],
+        "Init": True,
+        "SecurityOpt": ["no-new-privileges:true"],
+        "PortBindings": {"8000/tcp": [{"HostIp": "127.0.0.1", "HostPort": "18080"}]},
+    }
+    inspect = tmp_path / "inspect.json"
+    inspect.write_text(json.dumps([{"Config": {"User": "10001:10001"}, "HostConfig": host}]))
+    subprocess.run([sys.executable, "-c", check, str(inspect), "18080"], check=True)
 
 
 def test_s22_ci_integration_clamav_pin_and_required_gate() -> None:

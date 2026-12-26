@@ -160,7 +160,7 @@ import json
 import sys
 
 with open(sys.argv[1], encoding="utf-8") as handle:
-    data = json.load(handle)
+    data = json.load(handle)[0]  # docker inspect prints a list
 port = sys.argv[2]
 assert data["Config"]["User"] == "10001:10001", data["Config"]["User"]
 host = data["HostConfig"]
