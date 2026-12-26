@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Frontend test tooling: `vitest` and `@vitest/coverage-v8` 5.1.2 (replaces Dependabot #8), clearing the `npm audit` advisories in the 3.x development dependencies; reported line coverage is lower under the new version. Dependabot now ignores TypeScript major updates (#13).
 - Dependencies (Dependabot #2–#7, #9–#12, #14–#16): GitHub Actions checkout v7, setup-node v7, setup-uv v7, upload-artifact v7 and download-artifact v8 (S35 pins updated); django-otp 1.8.1; minor frontend and backend tool updates. #8 (coverage-v8 5) and #13 (TypeScript 7) are not merged: they fail dependency installation in CI.
 - Fixed: a newly added alternative (also requirement or decision changes) could be missing from the list if it was saved while the list was still loading (the intermittent CI `e2e` failure).
 - CI e2e: Playwright failures are reported as GitHub annotations, and the e2e health-wait `curl` has a 5 s timeout.
