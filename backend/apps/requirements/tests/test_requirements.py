@@ -698,15 +698,19 @@ def test_an_item_sent_twice_with_the_same_key_is_made_once() -> None:
     project = make_project(owner)
     room = make_room(project)
     category = Category.objects.filter(project=project, kind="flooring").get()
-    body = {"room": str(room.id), "category": str(category.id)}
+    body = {"room": str(room.id), "category": str(category.id), "quantity": "1"}
     client = client_for(owner)
     url = f"/api/v1/projects/{project.id}/requirements/"
     first, again = (
         client.post(
-            url, body, content_type="application/json", headers={"Idempotency-Key": "c:item"}
+            url,
+            body,
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token(client),
+            HTTP_IDEMPOTENCY_KEY="c:item",
         )
         for _ in range(2)
     )
-    assert (first.status_code, again.status_code) == (201, 201)
+    assert (first.status_code, again.status_code) == (201, 201), first.content
     assert first.json()["id"] == again.json()["id"]
     assert Requirement.objects.filter(project=project).count() == 1
