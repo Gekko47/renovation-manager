@@ -13,6 +13,7 @@ from rest_framework.exceptions import ValidationError
 from apps.accounts.models import User
 from apps.audit import events as audit_events
 from apps.audit import services as audit_services
+from apps.core.edit_version import ensure_unchanged
 from apps.products import workflow
 from apps.products.models import (
     Availability,
@@ -342,7 +343,12 @@ def create_option(
 
 @transaction.atomic
 def update_option(
-    actor: User, project: Project, target: ProductOption, data: dict[str, Any], request_id: str = ""
+    actor: User,
+    project: Project,
+    target: ProductOption,
+    data: dict[str, Any],
+    request_id: str = "",
+    if_match: str | None = None,
 ) -> ProductOption:
     _ensure_project_not_archived(project)
     target = _lock_option(target)
@@ -350,6 +356,7 @@ def update_option(
         raise ValidationError({"project": ["Option belongs to another project."]})
     if target.is_archived:
         raise Conflict("Option is archived.")
+    ensure_unchanged(if_match, target)
     # Draft completion is the dedicated Phase 13 complete endpoint (ADR 0026
     # BLOCKER-1): PATCH must not complete a draft, nor draft a non-draft.
     if target.is_draft:

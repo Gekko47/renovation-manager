@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- Added: owners can download a whole project as one zip with spreadsheets and photos, under Project settings. The file stays available for 7 days.
+- Added: when two people edit the same item or alternative, the second one is told and chooses which version to keep. Before, the last save silently won.
+- Added: an owner can require two-factor authentication from a member. The operator can require it from everyone who can create projects with `REQUIRE_ADMIN_MFA=true`.
+- Added: people who can create projects see a warning when less than 5 GB is left for photos.
+- Changed: **archiving a project now closes it for builders and viewers.** Restoring gives their access back.
+- Changed: repeated wrong passwords lock the sign-in for 1, then 5, then 15 minutes. A password reset or `manage.py unlock_account <email>` ends it.
+- Changed: new passwords have 12 to 30 characters and may not be on a bundled list of leaked passwords. Existing passwords keep working.
+- Changed: builders and viewers sign in again after 14 days instead of 30.
+- Changed: new photos are stored at no more than 2,048 pixels on the longest side. Existing photos are not changed.
+- API: `exports/` on projects; `ETag` and optional `If-Match` on items and alternatives (412 `edit_conflict`); `require_mfa` on members and invitations; `mfa_setup_required` and `low_storage` on `auth/me/`; error code `mfa_setup_required` (403). Three additive migrations.
 - Changed: the remaining screens follow the rooms layout: overview, stores, alternatives, compare, decisions, orders, schedules, budget, files, members, settings and the audit log. Lists show what matters first; forms open in a sheet; less common actions sit in one menu.
 - Changed: choosing a product for an item is one step when you may approve decisions. Others propose it, as before.
 - Changed: a store page lists the products you saw or priced there, room by room.

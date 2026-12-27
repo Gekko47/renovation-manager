@@ -4,7 +4,7 @@ from typing import Any
 
 from rest_framework import serializers
 
-from apps.exports.models import ScheduleRevision
+from apps.exports.models import ProjectExport, ScheduleRevision
 from apps.projects.scoping import ProjectScopedPrimaryKeyRelatedField
 from apps.projects.visibility import INTERNAL_ONLY_FIELDS
 
@@ -56,3 +56,21 @@ class ScheduleRevisionCreateSerializer(serializers.Serializer[Any]):
     scope_filter = serializers.JSONField(required=False)
     include_prices = serializers.BooleanField(required=False, default=False)
     shared_with_external = serializers.BooleanField(required=False, default=False)
+
+
+class ProjectExportSerializer(serializers.ModelSerializer[Any]):
+    requested_by_name = serializers.CharField(source="requested_by.display_name", read_only=True)
+
+    class Meta:
+        model = ProjectExport
+        fields = [
+            "id",
+            "status",
+            "error_code",
+            "size_bytes",
+            "requested_by_name",
+            "created_at",
+            "ready_at",
+            "expires_at",
+        ]
+        read_only_fields = fields

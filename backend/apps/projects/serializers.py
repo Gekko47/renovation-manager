@@ -114,7 +114,7 @@ class MembershipSerializer(serializers.ModelSerializer[Any]):
             instance, "project_id", None
         )
         if not resolved or getattr(member, "is_external", False):
-            for field in ("user", "user_email", "display_name"):
+            for field in ("user", "user_email", "display_name", "require_mfa"):
                 data.pop(field, None)
         return data
 
@@ -131,6 +131,7 @@ class MembershipSerializer(serializers.ModelSerializer[Any]):
             "can_view_prices",
             "can_view_budget",
             "can_view_orders",
+            "require_mfa",
             "expires_at",
             "revoked_at",
             "created_at",
@@ -150,6 +151,7 @@ class InvitationSerializer(serializers.ModelSerializer[Any]):
             "can_view_prices",
             "can_view_budget",
             "can_view_orders",
+            "require_mfa",
             "membership_expires_at",
             "expires_at",
             "accepted_at",
@@ -185,6 +187,7 @@ class InvitationCreateSerializer(InvitationSerializer):
 class InvitationPreviewSerializer(serializers.Serializer[Any]):
     project_name = serializers.CharField(read_only=True)
     role = serializers.CharField(read_only=True)
+    require_mfa = serializers.BooleanField(read_only=True)
     masked_email = serializers.CharField(read_only=True)
     expires_at = serializers.DateTimeField(read_only=True)
 

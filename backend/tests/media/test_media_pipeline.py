@@ -328,7 +328,7 @@ def test_m2_external_cannot_see_assets_of_archived_project(tmp_path: Any) -> Non
         project.save(update_fields=["status"])
         assert builder_client.get(asset_url(project.id, shared_id)).status_code == 404
         assert builder_client.get(asset_url(project.id, shared_id) + "content/").status_code == 404
-        assert builder_client.get(assets_url(project.id)).json()["count"] == 0
+        assert builder_client.get(assets_url(project.id)).status_code == 404
         # Internal owner still retrieves and downloads per scoping.
         assert client.get(asset_url(project.id, shared_id)).status_code == 200
         assert client.get(asset_url(project.id, shared_id) + "content/").status_code == 200

@@ -22,6 +22,7 @@ to `.env`. Never commit `.env`, real secrets, real hostnames or real personal da
 | `WORKER_HEARTBEAT_INTERVAL_SECONDS` / `WORKER_HEARTBEAT_MAX_AGE_SECONDS` | `30` / `900` | Durable worker heartbeat update interval and healthcheck freshness limit (Phase 5) |
 | `MEDIA_ROOT` | `/data/media` | Private media directory (mounted volume) |
 | `MEDIA_MIN_FREE_MB` | `1024` | Minimum free media space checked at startup and by `storage_check` |
+| `MEDIA_LOW_SPACE_MB` | `5120` | Below this, people who can create projects see a storage warning |
 | `UPLOAD_MAX_BYTES` / `UPLOAD_MAX_PIXELS` | `26214400` / `50000000` | Per-file size and image pixel limits |
 | `ALLOWED_UPLOAD_TYPES` | `image/jpeg,image/png,image/webp` | Narrow-only image type allowlist (magic-byte verified) |
 | `UPLOAD_DECODE_MEMORY_MB` / `UPLOAD_DECODE_CPU_SECONDS` / `UPLOAD_DECODE_WALL_TIMEOUT_SECONDS` / `UPLOAD_DECODE_CONCURRENCY` | `768` / `20` / `30` / `2` | Sandboxed decode/re-encode resource limits and concurrency cap |
@@ -32,6 +33,8 @@ to `.env`. Never commit `.env`, real secrets, real hostnames or real personal da
 | `EMAIL_HOST` / `EMAIL_PORT` / `EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` / `EMAIL_USE_TLS` / `DEFAULT_FROM_EMAIL` | `smtp.example.com` / `587` / `mailer@example.com` / `<password>` / `true` / `noreply@example.com` | Optional SMTP for password-reset email; disabled when unset |
 | `DEFAULT_CURRENCY` / `DEFAULT_TIME_ZONE` / `DEFAULT_LOCALE` | `GBP` / `Europe/London` / `en-GB` | Project defaults |
 | `SESSION_IDLE_SECONDS` / `SESSION_ABSOLUTE_SECONDS` | `43200` / `2592000` | Session idle and absolute expiry |
+| `SESSION_EXTERNAL_ABSOLUTE_SECONDS` | `1209600` | Absolute session expiry (14 days) for people who are only builders or viewers |
+| `REQUIRE_ADMIN_MFA` | `false` | Accounts that can create projects must set up two-factor authentication before they can use the app |
 | `SECURITY_EVENT_RETENTION_DAYS` | `180` | Security event retention |
 | `LOG_LEVEL` | `INFO` | Structured JSON log level |
 | `ENABLE_HSTS` | `false` | Set `true` only after HTTPS and redirects are verified |

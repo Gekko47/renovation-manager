@@ -39,6 +39,7 @@ export interface AccessBody {
   can_view_prices: boolean;
   can_view_budget: boolean;
   can_view_orders: boolean;
+  require_mfa: boolean;
   expires_at: string | null;
 }
 
@@ -71,6 +72,7 @@ export function MemberAccessForm({
       can_view_prices: member?.can_view_prices ?? false,
       can_view_budget: member?.can_view_budget ?? false,
       can_view_orders: member?.can_view_orders ?? false,
+      require_mfa: member?.require_mfa ?? false,
     },
   });
   // eslint-disable-next-line react-hooks/incompatible-library -- react-hook-form
@@ -107,6 +109,7 @@ export function MemberAccessForm({
           can_view_prices: values.can_view_prices ?? false,
           can_view_budget: values.can_view_budget ?? false,
           can_view_orders: values.can_view_orders ?? false,
+          require_mfa: values.require_mfa ?? false,
           expires_at: expiresAt(),
         },
         values.email?.trim() ?? "",
@@ -145,6 +148,19 @@ export function MemberAccessForm({
           ))}
         </fieldset>
       ) : null}
+      <label className="flex min-h-11 items-start gap-2 text-secondary text-ink">
+        <input
+          type="checkbox"
+          className="mt-0.5 h-5 w-5 shrink-0 accent-blueprint"
+          {...register("require_mfa")}
+        />
+        <span>
+          Must use two-factor authentication
+          <span className="block text-slate">
+            This project stays closed to them until they set it up.
+          </span>
+        </span>
+      </label>
       <ChipGroup
         label="Access ends"
         options={[

@@ -97,6 +97,7 @@ class User(TimestampedModel, AbstractBaseUser):
 class SecurityEventType(models.TextChoices):
     LOGIN_SUCCESS = "login_success", "Login success"
     LOGIN_FAILURE = "login_failure", "Login failure"
+    LOGIN_LOCKED = "login_locked", "Login locked"
     LOGOUT = "logout", "Logout"
     MFA_ENABLED = "mfa_enabled", "MFA enabled"
     MFA_DISABLED = "mfa_disabled", "MFA disabled"

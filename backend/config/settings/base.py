@@ -229,6 +229,8 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_ROOT = env_str("MEDIA_ROOT", str(BASE_DIR / "media"))
 MEDIA_URL = "/media/"
 MEDIA_MIN_FREE_MB = env_int("MEDIA_MIN_FREE_MB", 1024)
+# Admins see a warning in the app below this, well before the hard minimum.
+MEDIA_LOW_SPACE_MB = env_int("MEDIA_LOW_SPACE_MB", 5120)
 # Phase 6A/6B (ADR 0048): Django serves the exported Next.js frontend on the
 # single origin. The build pipeline separates static assets (WhiteNoise),
 # placeholder HTML templates (per-response nonce substitution), RSC payloads
@@ -283,6 +285,10 @@ CLAMAV_PORT = env_int("CLAMAV_PORT", 3310)
 
 SESSION_IDLE_SECONDS = env_int("SESSION_IDLE_SECONDS", 43200)
 SESSION_ABSOLUTE_SECONDS = env_int("SESSION_ABSOLUTE_SECONDS", 2592000)
+# Accounts that are only a builder or viewer sign in again after 14 days (ADR 0067).
+SESSION_EXTERNAL_ABSOLUTE_SECONDS = env_int("SESSION_EXTERNAL_ABSOLUTE_SECONDS", 1209600)
+# Accounts that can create projects must use two-factor authentication (ADR 0059 C1).
+REQUIRE_ADMIN_MFA = env_bool("REQUIRE_ADMIN_MFA", False)
 SECURITY_EVENT_RETENTION_DAYS = env_int("SECURITY_EVENT_RETENTION_DAYS", 180)
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
@@ -320,7 +326,9 @@ AUTH_PASSWORD_VALIDATORS = [
         "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
         "OPTIONS": {"min_length": 12},
     },
+    {"NAME": "apps.accounts.validators.MaximumLengthValidator", "OPTIONS": {"max_length": 30}},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "apps.accounts.validators.BreachedPasswordValidator"},
     {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
 

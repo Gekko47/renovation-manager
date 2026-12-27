@@ -274,6 +274,10 @@ toast with View, error mapping, failure preserves values/sheet, close+invalidate
 on success, focus return; autofocus only on desktop. Drafts for long forms use
 `sessionStorage`.
 
+**Edit conflicts (R6, ADR 0067):** `useSubmit` takes a `loadLatest` function for forms that edit a
+shared record. When someone else saved first, `FormFooter` replaces the save button with "Show their
+version" and "Save mine anyway". Nothing is merged automatically.
+
 ## 5. Local storage, preferences and durable queue keys
 
 All keys are non-sensitive, namespaced by user/project/device and parsed

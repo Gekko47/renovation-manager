@@ -47,7 +47,8 @@ from apps.core.bootstrap_preflight import (
 from config.env import read_secret_file
 
 ADVISORY_LOCK_KEY = 0x52454E4F  # "RENO"
-GENERATED_PASSWORD_BYTES = 32
+# 176 random bits in exactly 30 characters, the longest password allowed.
+GENERATED_PASSWORD_BYTES = 22
 
 
 def _wait_for_db() -> None:

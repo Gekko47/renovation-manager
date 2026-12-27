@@ -13,6 +13,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from apps.accounts.models import User
+from apps.core.edit_version import IF_MATCH_PARAMETER, etag_for
 from apps.core.idempotency import OPTIONAL_KEY_PARAMETER, execute_with_optional_key
 from apps.products import selectors, services
 from apps.products.models import Offer, OfferPrice, ProductOption
@@ -136,6 +137,11 @@ class ProductOptionViewSet(ProjectScopedViewSet):
 
         return execute_with_optional_key(request, _do)
 
+    def retrieve(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        obj = self.get_object()
+        return Response(self.get_serializer(obj).data, headers={"ETag": etag_for(obj.updated_at)})
+
+    @extend_schema(parameters=[IF_MATCH_PARAMETER])
     def partial_update(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         target = self.get_object()
         serializer = self.get_serializer(target, data=request.data, partial=True)
@@ -146,8 +152,9 @@ class ProductOptionViewSet(ProjectScopedViewSet):
             target,
             dict(serializer.validated_data),
             _request_id(request),
+            request.headers.get("If-Match"),
         )
-        return Response(self.get_serializer(obj).data)
+        return Response(self.get_serializer(obj).data, headers={"ETag": etag_for(obj.updated_at)})
 
     @extend_schema(
         request=OptionStatusTransitionSerializer, responses={200: ProductOptionSerializer}

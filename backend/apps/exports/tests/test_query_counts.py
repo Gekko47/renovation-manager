@@ -5,7 +5,7 @@ from decimal import Decimal
 import pytest
 from django.utils import timezone
 
-from apps.exports.models import ScheduleRevision
+from apps.exports.models import ProjectExport, ScheduleRevision
 from apps.products.models import ProductOption
 from apps.projects.tests.helpers import client_for, make_project, make_user
 from apps.requirements.models import Requirement, Room
@@ -127,3 +127,21 @@ def test_report_comparison_csv_1000_rows_query_count_bounded() -> None:
     )
     body = b"".join(resp.streaming_content)
     assert len(body.splitlines()) == QUERY_ROW_COUNT + 1
+
+
+@pytest.mark.django_db
+def test_list_project_exports_1000_rows_query_count_bounded() -> None:
+    owner = make_user("qc-exports-owner@example.com")
+    project = make_project(owner)
+    seed_rows(
+        ProjectExport,
+        QUERY_ROW_COUNT,
+        lambda i: {"project": project, "requested_by": owner, "status": "expired"},
+    )
+    assert_paginated_list_bounded(
+        client_for(owner),
+        f"/api/v1/projects/{project.id}/exports/",
+        expected_count=QUERY_ROW_COUNT,
+        max_queries=15,
+        label="project exports list",
+    )

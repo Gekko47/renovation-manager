@@ -19,3 +19,12 @@ TRANSITIONS: dict[str, tuple[str, ...]] = {
     RevisionStatus.READY: (),
     RevisionStatus.FAILED: (),
 }
+
+
+class ExportStatus(models.TextChoices):
+    """A full project export: generating -> ready|failed, ready -> expired."""
+
+    GENERATING = "generating", "Generating"
+    READY = "ready", "Ready"
+    FAILED = "failed", "Failed"
+    EXPIRED = "expired", "Expired"

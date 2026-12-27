@@ -18,6 +18,7 @@ from django.contrib.auth import authenticate, update_session_auth_hash
 from django.contrib.auth import login as auth_login
 from django.contrib.auth.password_validation import validate_password
 from django.core.cache import cache
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.utils import timezone
 from django_otp import login as otp_login
@@ -25,6 +26,7 @@ from django_otp.plugins.otp_static.models import StaticDevice, StaticToken
 from django_otp.plugins.otp_totp.models import TOTPDevice
 from rest_framework.exceptions import AuthenticationFailed, Throttled, ValidationError
 
+from apps.accounts import lockout
 from apps.accounts.models import (
     PasswordResetToken,
     SecurityEvent,
@@ -32,6 +34,7 @@ from apps.accounts.models import (
     User,
     normalize_email,
 )
+from apps.core.disk_space import storage_warning
 from apps.core.tasking import enqueue_after_commit
 from apps.core.tokens import (
     RESET_TOKEN_PURPOSE,
@@ -176,14 +179,54 @@ def clear_throttle(scope: str, identifier: str) -> None:
         logger.warning("security throttle clear failed")
 
 
-def _reserve_login_throttles(email_norm: str, ip: str) -> None:
-    reserve_throttle("login_email", email_norm, 10, 15 * 60)
+def _reserve_login_attempt(email_norm: str, ip: str) -> int:
+    """Take one sign-in attempt or raise 429; returns its number (ADR 0067)."""
     reserve_throttle("login_ip", ip, 30, 15 * 60)
+    lock_key = _throttle_key(lockout.LOCK_SCOPE, email_norm)
+    longest_lock = lockout.LOCK_STEPS[0][1]
+    try:
+        if cache.get(lock_key) is not None:
+            raise Throttled(wait=_cache_retry_after(lock_key, longest_lock))
+        attempt = _atomic_increment(
+            _throttle_key(lockout.FAILURES_SCOPE, email_norm), lockout.FAILURE_WINDOW_SECONDS
+        )
+        seconds = lockout.lock_seconds(attempt)
+        # Locked before the password is checked; a correct password unlocks.
+        if seconds and not cache.add(lock_key, 1, timeout=seconds):
+            raise Throttled(wait=_cache_retry_after(lock_key, seconds))
+    except Throttled:
+        raise
+    except Exception:
+        logger.warning("security throttle backend unavailable for sign-in lockout")
+        raise Throttled(wait=longest_lock) from None
+    return attempt
 
 
-def _clear_login_throttles(email_norm: str, ip: str) -> None:
-    clear_throttle("login_ip", ip)
-    clear_throttle("login_email", email_norm)
+def clear_login_lock(email: str) -> None:
+    """Forget failed sign-ins for an address (sign-in, reset, operator unlock)."""
+    email_norm = normalize_email(email)
+    clear_throttle(lockout.LOCK_SCOPE, email_norm)
+    clear_throttle(lockout.FAILURES_SCOPE, email_norm)
+
+
+def _note_failed_login(user: User | None, email_norm: str, attempt: int, request_id: str) -> None:
+    record_event(
+        user, SecurityEventType.LOGIN_FAILURE, email_for_hash=email_norm, request_id=request_id
+    )
+    if attempt < lockout.NOTICE_AT_FAILURES:
+        return
+    record_event(
+        user, SecurityEventType.LOGIN_LOCKED, email_for_hash=email_norm, request_id=request_id
+    )
+    if (
+        attempt == lockout.NOTICE_AT_FAILURES
+        and user is not None
+        and user.is_active
+        and email_configured()
+    ):
+        from apps.accounts.tasks import send_lockout_notice
+
+        enqueue_after_commit(send_lockout_notice, str(user.id))
 
 
 # ---------------------------------------------------------------------------
@@ -199,6 +242,15 @@ def has_confirmed_mfa(user: User) -> bool:
     return confirmed_totp_device(user) is not None
 
 
+def admin_mfa_missing(user: User) -> bool:
+    """``REQUIRE_ADMIN_MFA`` is on and this admin account has not set it up."""
+    return bool(
+        getattr(settings, "REQUIRE_ADMIN_MFA", False)
+        and user.can_create_projects
+        and not has_confirmed_mfa(user)
+    )
+
+
 def me_payload(user: User) -> dict[str, Any]:
     return {
         "id": str(user.id),
@@ -207,6 +259,8 @@ def me_payload(user: User) -> dict[str, Any]:
         "can_create_projects": bool(user.can_create_projects),
         "mfa_enabled": has_confirmed_mfa(user),
         "must_change_password": bool(user.must_change_password),
+        "mfa_setup_required": admin_mfa_missing(user),
+        "low_storage": storage_warning() if user.can_create_projects else None,
         "features": {},
     }
 
@@ -234,7 +288,7 @@ def _complete_login(request: Any, user: User, device: Any = None) -> None:
 def attempt_login(request: Any, email: str, password: str) -> dict[str, Any]:
     email_norm = normalize_email(email or "")
     ip = get_client_ip(request)
-    _reserve_login_throttles(email_norm, ip)
+    attempt = _reserve_login_attempt(email_norm, ip)
 
     user = authenticate(request, username=email_norm, password=password)
     # Lookup for event attribution (authenticate returns None for inactive too).
@@ -246,15 +300,11 @@ def attempt_login(request: Any, email: str, password: str) -> dict[str, Any]:
             known_user = None
 
     if user is None or not user.is_active or user.anonymised_at is not None:
-        record_event(
-            known_user,
-            SecurityEventType.LOGIN_FAILURE,
-            email_for_hash=email_norm,
-            request_id=request_id_of(request),
-        )
+        _note_failed_login(known_user, email_norm, attempt, request_id_of(request))
         raise AuthenticationFailed(GENERIC_LOGIN_ERROR)
 
-    _clear_login_throttles(email_norm, ip)
+    clear_throttle("login_ip", ip)
+    clear_login_lock(email_norm)
     device = confirmed_totp_device(user)
     if device is not None:
         # Pending marker WITHOUT authenticating; rotate key (flush anon session).
@@ -373,9 +423,8 @@ def logout_user(request: Any) -> None:
 def _validate_new_password(new_password: str, user: User | None) -> None:
     try:
         validate_password(new_password, user=user)
-    except Exception as exc:  # Django ValidationError with messages list
-        messages = list(getattr(exc, "messages", [str(exc)]))
-        raise ValidationError({"new_password": messages}) from exc
+    except DjangoValidationError as exc:
+        raise ValidationError({"new_password": list(exc.messages)}) from exc
 
 
 def consume_bootstrap_credentials(user_email: str) -> bool:
@@ -677,6 +726,8 @@ def confirm_password_reset(request: Any, plain_token: str, new_password: str) ->
             email_for_hash=locked.email,
             request_id=request_id_of(request),
         )
+        # The mailbox owner proved who they are: a reset also ends a lockout.
+        transaction.on_commit(lambda: clear_login_lock(locked.email))
 
 
 # ---------------------------------------------------------------------------

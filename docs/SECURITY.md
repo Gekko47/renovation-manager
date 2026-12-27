@@ -901,3 +901,16 @@ Limitations and follow-ups recorded honestly:
   `phase-15` (`deda1b1`) and `v1.0.0-rc1` (`12e0902`) remain untouched. Observed
   local gates and unobserved host/CI items are recorded in `docs/PROGRESS.md` and
   `docs/BLOCKERS.md`; never claim unobserved CI/host verification.
+
+## Accounts and data safety notes (ADR 0067)
+
+- **Sign-in:** the lock per address is taken before the password is checked and fails closed. It
+  treats unknown addresses the same. Tests: `tests/security/test_account_security.py`.
+- **Accepted risk:** someone who knows an address can keep its sign-in locked. See ADR 0067.
+- **Leaked passwords:** checked offline against a bundled list with a pinned SHA-256
+  (`accounts.E001` stops a production start when it does not match).
+- **Export:** needs `project.manage`. Text cells go through the same formula protection as other
+  CSV files. The file is served like other private files, never from a public path.
+- **Archive and required two-factor** are enforced where project access is decided
+  (`apps/projects/scoping.py`), so they cover every project route. Tests:
+  `apps/projects/tests/test_access_rules.py`.

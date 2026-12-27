@@ -5,11 +5,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   acceptInvitation,
   archiveProject,
+  createExport,
   createInvitation,
   createProject,
   getInvitationPreview,
   getProject,
   listAuditEvents,
+  listExports,
   listInvitations,
   listMembers,
   listProjects,
@@ -30,6 +32,7 @@ export const projectKeys = {
   detail: (id: string) => ["projects", id] as const,
   members: (id: string) => ["projects", id, "members"] as const,
   invitations: (id: string) => ["projects", id, "invitations"] as const,
+  exports: (id: string) => ["projects", id, "exports"] as const,
   audit: (id: string) => ["projects", id, "audit-events"] as const,
   invitationPreview: (token: string) => ["invitations", token] as const,
 };
@@ -67,6 +70,23 @@ export function useAuditEvents(projectId: string, enabled = true) {
     queryKey: projectKeys.audit(projectId),
     queryFn: () => listAuditEvents(projectId),
     enabled: Boolean(projectId) && enabled,
+  });
+}
+
+/** The newest export; asks again every few seconds while one is being made. */
+export function useLatestExport(projectId: string) {
+  return useQuery({
+    queryKey: projectKeys.exports(projectId),
+    queryFn: async () => (await listExports(projectId)).results[0] ?? null,
+    refetchInterval: (query) => (query.state.data?.status === "generating" ? 3000 : false),
+  });
+}
+
+export function useCreateExport(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => createExport(projectId),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: projectKeys.exports(projectId) }),
   });
 }
 

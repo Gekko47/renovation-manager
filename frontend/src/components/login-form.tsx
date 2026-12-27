@@ -60,7 +60,7 @@ export function LoginForm() {
     } catch (err) {
       setFormError(
         err instanceof ApiError && err.status === 429
-          ? "Too many attempts. Please try again later."
+          ? "Too many wrong passwords. Wait up to 15 minutes, or reset your password."
           : "Invalid email or password.",
       );
     }
@@ -68,11 +68,7 @@ export function LoginForm() {
 
   return (
     <AuthCard title="Sign in" help="Use the account you were invited with.">
-      <form
-        className="space-y-4"
-        onSubmit={handleSubmit(onSubmit)}
-        noValidate
-      >
+      <form className="space-y-4" onSubmit={handleSubmit(onSubmit)} noValidate>
         <Field id="email" label="Email" error={errors.email?.message}>
           <Input type="email" autoComplete="email" {...register("email")} />
         </Field>
@@ -82,7 +78,12 @@ export function LoginForm() {
             {...register("password")}
           />
         </Field>
-        <FormFooter wide error={formError} label="Sign in" pending={isSubmitting} />
+        <FormFooter
+          wide
+          error={formError}
+          label="Sign in"
+          pending={isSubmitting}
+        />
       </form>
       <Link className={`${authLinkClassName} mt-3`} href="/reset-password">
         Forgot your password?

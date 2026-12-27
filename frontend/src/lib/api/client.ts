@@ -138,6 +138,11 @@ export async function unwrap<T>(
   return data as T;
 }
 
+/** `If-Match` for a record as it was loaded; none means "overwrite" (ADR 0067). */
+export function ifMatch(updatedAt: string | undefined): { "If-Match"?: string } {
+  return updatedAt ? { "If-Match": `"${updatedAt}"` } : {};
+}
+
 export async function fetchCsrf(): Promise<void> {
   await api.GET("/api/v1/auth/csrf/");
 }

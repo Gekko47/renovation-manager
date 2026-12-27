@@ -102,6 +102,8 @@ class Membership(ProjectOwnedModel):
     can_view_prices = models.BooleanField(default=False)
     can_view_budget = models.BooleanField(default=False)
     can_view_orders = models.BooleanField(default=False)
+    # This project stays closed to the member until two-factor authentication is set up.
+    require_mfa = models.BooleanField(default=False)
     expires_at = models.DateTimeField(null=True, blank=True)
     expired_noted_at = models.DateTimeField(null=True, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)
@@ -151,6 +153,7 @@ class Invitation(ProjectOwnedModel):
     can_view_prices = models.BooleanField(default=False)
     can_view_budget = models.BooleanField(default=False)
     can_view_orders = models.BooleanField(default=False)
+    require_mfa = models.BooleanField(default=False)
     membership_expires_at = models.DateTimeField(null=True, blank=True)
     token_hash = models.CharField(max_length=64, unique=True, db_index=True)
     # ADR 0046: non-secret nonce used to re-derive the link token in the worker;

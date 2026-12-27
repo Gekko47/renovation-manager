@@ -24,6 +24,8 @@ from collections.abc import Callable
 from django.conf import settings
 from django.http import HttpRequest, HttpResponse, JsonResponse
 
+from apps.accounts.services import admin_mfa_missing
+from apps.accounts.session_policy import is_external_only
 from apps.core.middleware import is_public_health_path, resolve_request_id
 
 # Exact (method, path) pairs allowed while a password change is required.
@@ -45,6 +47,13 @@ _ALLOWED_PASSWORD_CHANGE_REQUESTS: frozenset[tuple[str, str]] = frozenset(
         ("GET", "/api/v1/health/ready/"),
         ("GET", "/api/v1/health/live"),
         ("GET", "/api/v1/health/ready"),
+    }
+)
+# Additionally allowed while two-factor authentication must be set up (ADR 0067).
+_MFA_SETUP_REQUESTS: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("POST", "/api/v1/auth/mfa/totp/setup/"),
+        ("POST", "/api/v1/auth/mfa/totp/confirm/"),
     }
 )
 _INVITE_PREVIEW_PATH_RE = re.compile(r"^/api/v1/invitations/[^/]+/$")
@@ -79,6 +88,7 @@ class SessionTimeoutMiddleware:
             epoch = session.get("session_epoch")
             idle_limit = int(getattr(settings, "SESSION_IDLE_SECONDS", 43200))
             absolute_limit = int(getattr(settings, "SESSION_ABSOLUTE_SECONDS", 2592000))
+            external_limit = int(getattr(settings, "SESSION_EXTERNAL_ABSOLUTE_SECONDS", 1209600))
 
             invalid = False
             if (
@@ -96,6 +106,9 @@ class SessionTimeoutMiddleware:
             elif int(epoch) != int(getattr(user, "session_epoch", 0)):
                 invalid = True
             elif now - int(login_at) > absolute_limit:
+                invalid = True
+            elif now - int(login_at) > external_limit and is_external_only(user):
+                # The membership lookup only runs for sessions past the guest limit.
                 invalid = True
             elif now - int(last_activity) > idle_limit:
                 invalid = True
@@ -125,11 +138,13 @@ class SessionTimeoutMiddleware:
 
 
 class PasswordChangeRequiredMiddleware:
-    """Restrict a bootstrap admin until the forced first password change.
+    """Restrict an account until a required sign-in step is done.
 
     Runs after session/auth. While ``must_change_password`` is true, every API
     route returns 403 ``password_change_required`` except the allow-listed
     auth/change/logout/public endpoints; no project/media/audit data is served.
+    With ``REQUIRE_ADMIN_MFA`` on, an admin account without two-factor authentication gets
+    403 ``mfa_setup_required`` in the same way until it is set up (ADR 0067).
     """
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
@@ -140,26 +155,32 @@ class PasswordChangeRequiredMiddleware:
             return self.get_response(request)
         user = getattr(request, "user", None)
         if (
-            user is not None
-            and getattr(user, "is_authenticated", False)
-            and getattr(user, "must_change_password", False)
-            and request.path.startswith("/api/")
-            and not _password_change_allowed((request.method or "").upper(), request.path)
+            user is None
+            or not getattr(user, "is_authenticated", False)
+            or not request.path.startswith("/api/")
         ):
-            # RequestIdMiddleware runs after this middleware, so a
-            # short-circuited response must resolve the validated id here.
-            request_id = resolve_request_id(request.headers.get("X-Request-ID"))
-            response = JsonResponse(
-                {
-                    "error": {
-                        "code": "password_change_required",
-                        "message": "Password change required before continuing.",
-                        "details": {},
-                        "request_id": request_id,
-                    }
-                },
-                status=403,
+            return self.get_response(request)
+        method = (request.method or "").upper()
+        if _password_change_allowed(method, request.path):
+            return self.get_response(request)
+        if getattr(user, "must_change_password", False):
+            return _restricted(
+                request, "password_change_required", "Password change required before continuing."
             )
-            response["X-Request-ID"] = request_id
-            return response
+        if (method, request.path) not in _MFA_SETUP_REQUESTS and admin_mfa_missing(user):
+            return _restricted(
+                request, "mfa_setup_required", "Set up two-factor authentication before continuing."
+            )
         return self.get_response(request)
+
+
+def _restricted(request: HttpRequest, code: str, message: str) -> JsonResponse:
+    # RequestIdMiddleware runs after this middleware, so a short-circuited
+    # response must resolve the validated id here.
+    request_id = resolve_request_id(request.headers.get("X-Request-ID"))
+    response = JsonResponse(
+        {"error": {"code": code, "message": message, "details": {}, "request_id": request_id}},
+        status=403,
+    )
+    response["X-Request-ID"] = request_id
+    return response

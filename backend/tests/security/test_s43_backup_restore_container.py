@@ -7,6 +7,7 @@ import io
 import json
 import os
 import stat
+import tarfile
 from pathlib import Path
 from typing import Any
 
@@ -53,6 +54,20 @@ def _add_ready_asset(media_root: Path, payload: bytes) -> None:
         size_bytes=len(payload),
         sha256=sha256_bytes(payload),
     )
+
+
+@pytest.mark.django_db
+def test_s43_media_archive_leaves_project_exports_out(tmp_path: Path) -> None:
+    env = make_phase4_env(tmp_path)
+    _add_ready_asset(env.media_root, b"fictional-png-image-bytes")
+    (env.media_root / "exports").mkdir()
+    (env.media_root / "exports" / "big.zip").write_bytes(b"copy")
+    with override_settings(**env.settings):
+        backup.create_backup_bundle(TS, pre_migration=False)
+    with tarfile.open(env.backup_dir / f"media-{TS}.tar") as archive:
+        names = archive.getnames()
+    assert any(name.startswith("assets/") for name in names)
+    assert not any(name.startswith("exports") for name in names)
 
 
 @pytest.mark.django_db

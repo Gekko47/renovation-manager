@@ -16,6 +16,10 @@ class MfaRequiredSerializer(serializers.Serializer[Any]):
     mfa_required = serializers.BooleanField()
 
 
+class LowStorageSerializer(serializers.Serializer[Any]):
+    free_bytes = serializers.IntegerField(read_only=True)
+
+
 class MeSerializer(serializers.Serializer[Any]):
     id = serializers.UUIDField()
     email = serializers.EmailField()
@@ -23,6 +27,10 @@ class MeSerializer(serializers.Serializer[Any]):
     can_create_projects = serializers.BooleanField()
     mfa_enabled = serializers.BooleanField()
     must_change_password = serializers.BooleanField(read_only=True)
+    # True while the server requires two-factor authentication and it is not set up yet.
+    mfa_setup_required = serializers.BooleanField(read_only=True)
+    # Only for accounts that can create projects, and only when space is low.
+    low_storage = LowStorageSerializer(read_only=True, allow_null=True)
     features = serializers.DictField(child=serializers.BooleanField(), allow_empty=True)
 
 

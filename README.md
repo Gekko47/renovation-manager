@@ -230,6 +230,8 @@ docker compose exec app cat /data/secrets/bootstrap/admin-credentials.txt
 4. Compare them, then propose and approve one. The room now shows it under **To buy**.
 5. Under **Members**, invite your partner or builder. The app gives you a link to send them,
    and they choose their own password.
+6. When you are finished, download everything as one zip file and archive the project under
+   **Project settings**. Builders and viewers can no longer open an archived project.
 
 ## Look after your data
 
@@ -344,6 +346,7 @@ Start with `docker compose ps` and `docker compose logs app`.
 | Permission errors with your own folders | Run the `chown` commands [above](#use-folders-instead-of-volumes) |
 | A network address clash on start | Set `PRIVATE_NETWORK_SUBNET` or `EDGE_NETWORK_SUBNET` in `.env` to a free range |
 | The app is empty after moving `compose.yaml` | Docker names volumes after the folder. Move it back, or [restore a backup](#restore) |
+| Signing in says there were too many wrong passwords | Wait up to 15 minutes, or `docker compose exec app python manage.py unlock_account person@example.com` |
 | Someone forgot their password | `docker compose exec app python manage.py set_password person@example.com` |
 
 More in the [operations guide](docs/OPERATIONS.md).

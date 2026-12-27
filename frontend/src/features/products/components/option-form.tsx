@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Trash2 } from "lucide-react";
+import { useState } from "react";
 import {
   useFieldArray,
   useForm,
@@ -19,7 +20,7 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ImportFromUrlPanel } from "@/features/imports";
 
-import type { ProductOption } from "../api";
+import { getOption, type ProductOption } from "../api";
 import { useCreateOption, useUpdateOption } from "../hooks";
 import { asSpecifications } from "../labels";
 import {
@@ -112,10 +113,7 @@ export function SpecificationsEditor({
             label={`${label} ${index + 1}`}
             error={problems?.[key]?.message}
           >
-            <Input
-              maxLength={200}
-              {...control.register(`specifications.${index}.${key}`)}
-            />
+            <Input maxLength={200} {...control.register(`specifications.${index}.${key}`)} />
           </Field>
         );
         return (
@@ -198,11 +196,13 @@ export function OptionForm({
 }) {
   const createOption = useCreateOption(projectId);
   const updateOption = useUpdateOption(projectId);
-  const { error, submit } = useSubmit("Could not save the alternative.");
+  // The version these fields came from; the product may refresh behind the form.
+  const [version, setVersion] = useState(initial?.updated_at);
   const {
     register,
     handleSubmit,
     control,
+    reset,
     setValue,
     formState: { errors, isSubmitting },
   } = useForm<OptionValues>({
@@ -210,13 +210,27 @@ export function OptionForm({
     defaultValues: valuesFrom(initial),
   });
 
+  const { error, submit, conflict } = useSubmit(
+    "Could not save the alternative.",
+    async () => {
+      if (!initial) return;
+      const latest = await getOption(projectId, initial.id);
+      reset(valuesFrom(latest));
+      setVersion(latest.updated_at);
+    },
+  );
+
   const save = (values: OptionValues) =>
-    submit(async () => {
+    submit(async (overwrite) => {
       const body = bodyFrom(values);
       // The item is only set when adding: moving a draft product to an item
       // has its own step, so an edit leaves it alone.
       const saved = initial
-        ? await updateOption.mutateAsync({ id: initial.id, body })
+        ? await updateOption.mutateAsync({
+            id: initial.id,
+            body,
+            version: overwrite ? undefined : version,
+          })
         : await createOption.mutateAsync({
             ...body,
             requirement: requirementId ?? null,
@@ -225,8 +239,7 @@ export function OptionForm({
       onSaved?.(saved);
     });
 
-  const has = (names: FieldPath<OptionValues>[]) =>
-    names.some((name) => name in errors);
+  const has = (names: FieldPath<OptionValues>[]) => names.some((name) => name in errors);
   const input = (name: TextField, maxLength = 200) => (
     <Field key={name} id={`option-${name}`} label={LABELS[name]} error={errors[name]?.message}>
       <Input maxLength={maxLength} {...register(name)} />
@@ -299,6 +312,7 @@ export function OptionForm({
         </FormDetails>
         <FormFooter
           error={error}
+          conflict={conflict}
           label={initial ? "Save changes" : "Add alternative"}
           pending={isSubmitting}
         />

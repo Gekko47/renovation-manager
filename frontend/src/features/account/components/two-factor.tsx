@@ -86,7 +86,9 @@ function SetupForm({ onCodes }: { onCodes: (codes: string[]) => void }) {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<z.infer<typeof codeSchema>>({ resolver: zodResolver(codeSchema) });
+  } = useForm<z.infer<typeof codeSchema>>({
+    resolver: zodResolver(codeSchema),
+  });
 
   if (!setup) {
     return (
@@ -189,7 +191,9 @@ function PasswordCodeSheet({
     handleSubmit,
     reset,
     formState: { errors, isSubmitting },
-  } = useForm<PasswordCodeValues>({ resolver: zodResolver(passwordCodeSchema) });
+  } = useForm<PasswordCodeValues>({
+    resolver: zodResolver(passwordCodeSchema),
+  });
   return (
     <Sheet
       open={open}
@@ -211,7 +215,11 @@ function PasswordCodeSheet({
           }),
         )}
       >
-        <Field id="mfa_password" label="Password" error={errors.password?.message}>
+        <Field
+          id="mfa_password"
+          label="Password"
+          error={errors.password?.message}
+        >
           <PasswordInput
             autoComplete="current-password"
             {...register("password")}
@@ -234,7 +242,14 @@ function PasswordCodeSheet({
   );
 }
 
-export function TwoFactorCard({ enabled }: { enabled: boolean }) {
+export function TwoFactorCard({
+  enabled,
+  onSetupDone,
+}: {
+  enabled: boolean;
+  /** Called when the person has seen their recovery codes. */
+  onSetupDone?: () => void;
+}) {
   const { showToast } = useToast();
   const [codes, setCodes] = useState<string[] | null>(null);
   const [dialog, setDialog] = useState<"codes" | "disable" | null>(null);
@@ -256,7 +271,13 @@ export function TwoFactorCard({ enabled }: { enabled: boolean }) {
         Signing in also asks for a code from an app on your phone.
       </p>
       {codes ? (
-        <RecoveryCodes codes={codes} onDone={() => setCodes(null)} />
+        <RecoveryCodes
+          codes={codes}
+          onDone={() => {
+            setCodes(null);
+            onSetupDone?.();
+          }}
+        />
       ) : enabled ? (
         <div className="mt-4 flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => setDialog("codes")}>

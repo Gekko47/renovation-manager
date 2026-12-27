@@ -173,6 +173,8 @@ def test_login_success_me_payload_exact(user: User) -> None:
         "can_create_projects",
         "mfa_enabled",
         "must_change_password",
+        "mfa_setup_required",
+        "low_storage",
         "features",
     }
     assert body["email"] == "alice@example.com"
@@ -412,7 +414,8 @@ def test_s08_login_throttle_parity_known_unknown(user: User) -> None:
     for email in ["alice@example.com", "ghost@example.com"]:
         cache.clear()
         client = csrf_client()
-        for _ in range(10):
+        # Five wrong passwords, then a one-minute lock (ADR 0067).
+        for _ in range(5):
             r = login(client, email, "wrong-password-123")
             assert r.status_code == 401
         r = login(client, email, PASSWORD if email.startswith("alice") else "whatever-123456")

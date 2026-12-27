@@ -10,7 +10,12 @@ import { ApiError } from "@/lib/api/client";
 
 import { apiErrorMessage } from "../api";
 import { useProject } from "../hooks";
-import { ErrorState, LoadingState, NotFoundState } from "./states";
+import {
+  ErrorState,
+  LoadingState,
+  MfaNeededState,
+  NotFoundState,
+} from "./states";
 
 /**
  * Project route-group layout (U2-T1): runs `useProject` once per project,
@@ -24,6 +29,9 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
 
   if (isLoading) return <LoadingState label="Loading project…" />;
   if (error) {
+    if (error instanceof ApiError && error.code === "mfa_setup_required") {
+      return <MfaNeededState />;
+    }
     if (
       error instanceof ApiError &&
       (error.status === 404 || error.status === 403)
@@ -45,9 +53,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   return (
     <div className="space-y-4">
       <div className="space-y-1 empty:hidden">
-        {isExternal ? (
-          <Badge variant="blueprint">Shared with you</Badge>
-        ) : null}
+        {isExternal ? <Badge variant="blueprint">Shared with you</Badge> : null}
         {isArchived ? (
           <p
             role="status"

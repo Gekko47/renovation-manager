@@ -1,4 +1,4 @@
-import { api, unwrap } from "@/lib/api/client";
+import { api, ifMatch, unwrap } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 import { apiErrorMessage, hasCapability, type Paginated } from "../projects/api";
@@ -39,7 +39,9 @@ export interface RequirementListParams {
 export async function getDashboard(projectId: string): Promise<Dashboard> {
   // Backend returns a plain object; schema types the list action as paginated.
   const data = await unwrap<unknown>(
-    api.GET("/api/v1/projects/{project_id}/dashboard/", { params: { path: { project_id: projectId } } }) as unknown as Promise<{
+    api.GET("/api/v1/projects/{project_id}/dashboard/", {
+      params: { path: { project_id: projectId } },
+    }) as unknown as Promise<{
       data?: unknown;
       error?: unknown;
       response: Response;
@@ -58,7 +60,10 @@ export async function listCategories(projectId: string, archived = false): Promi
 
 export async function createCategory(projectId: string, body: Category): Promise<Category> {
   return unwrap<Category>(
-    api.POST("/api/v1/projects/{project_id}/categories/", { params: { path: { project_id: projectId } }, body }),
+    api.POST("/api/v1/projects/{project_id}/categories/", {
+      params: { path: { project_id: projectId } },
+      body,
+    }),
   );
 }
 
@@ -73,13 +78,17 @@ export async function updateCategory(projectId: string, id: string, body: Patche
 
 export async function archiveCategory(projectId: string, id: string): Promise<Category> {
   return unwrap<Category>(
-    api.POST("/api/v1/projects/{project_id}/categories/{id}/archive/", { params: { path: { project_id: projectId, id } } }),
+    api.POST("/api/v1/projects/{project_id}/categories/{id}/archive/", {
+      params: { path: { project_id: projectId, id } },
+    }),
   );
 }
 
 export async function restoreCategory(projectId: string, id: string): Promise<Category> {
   return unwrap<Category>(
-    api.POST("/api/v1/projects/{project_id}/categories/{id}/restore/", { params: { path: { project_id: projectId, id } } }),
+    api.POST("/api/v1/projects/{project_id}/categories/{id}/restore/", {
+      params: { path: { project_id: projectId, id } },
+    }),
   );
 }
 
@@ -101,13 +110,18 @@ export async function listRoomItems(projectId: string, scope: RoomItemScope): Pr
 
 export async function getRoom(projectId: string, id: string): Promise<Room> {
   return unwrap<Room>(
-    api.GET("/api/v1/projects/{project_id}/rooms/{id}/", { params: { path: { project_id: projectId, id } } }),
+    api.GET("/api/v1/projects/{project_id}/rooms/{id}/", {
+      params: { path: { project_id: projectId, id } },
+    }),
   );
 }
 
 export async function createRoom(projectId: string, body: Room): Promise<Room> {
   return unwrap<Room>(
-    api.POST("/api/v1/projects/{project_id}/rooms/", { params: { path: { project_id: projectId } }, body }),
+    api.POST("/api/v1/projects/{project_id}/rooms/", {
+      params: { path: { project_id: projectId } },
+      body,
+    }),
   );
 }
 
@@ -122,17 +136,24 @@ export async function updateRoom(projectId: string, id: string, body: PatchedRoo
 
 export async function archiveRoom(projectId: string, id: string): Promise<Room> {
   return unwrap<Room>(
-    api.POST("/api/v1/projects/{project_id}/rooms/{id}/archive/", { params: { path: { project_id: projectId, id } } }),
+    api.POST("/api/v1/projects/{project_id}/rooms/{id}/archive/", {
+      params: { path: { project_id: projectId, id } },
+    }),
   );
 }
 
 export async function restoreRoom(projectId: string, id: string): Promise<Room> {
   return unwrap<Room>(
-    api.POST("/api/v1/projects/{project_id}/rooms/{id}/restore/", { params: { path: { project_id: projectId, id } } }),
+    api.POST("/api/v1/projects/{project_id}/rooms/{id}/restore/", {
+      params: { path: { project_id: projectId, id } },
+    }),
   );
 }
 
-export async function listRequirements(projectId: string, params: RequirementListParams = {}): Promise<Paginated<Requirement>> {
+export async function listRequirements(
+  projectId: string,
+  params: RequirementListParams = {},
+): Promise<Paginated<Requirement>> {
   return unwrap<Paginated<Requirement>>(
     api.GET("/api/v1/projects/{project_id}/requirements/", {
       params: { path: { project_id: projectId }, query: params },
@@ -142,20 +163,31 @@ export async function listRequirements(projectId: string, params: RequirementLis
 
 export async function getRequirement(projectId: string, id: string): Promise<Requirement> {
   return unwrap<Requirement>(
-    api.GET("/api/v1/projects/{project_id}/requirements/{id}/", { params: { path: { project_id: projectId, id } } }),
+    api.GET("/api/v1/projects/{project_id}/requirements/{id}/", {
+      params: { path: { project_id: projectId, id } },
+    }),
   );
 }
 
 export async function createRequirement(projectId: string, body: Requirement): Promise<Requirement> {
   return unwrap<Requirement>(
-    api.POST("/api/v1/projects/{project_id}/requirements/", { params: { path: { project_id: projectId } }, body }),
+    api.POST("/api/v1/projects/{project_id}/requirements/", {
+      params: { path: { project_id: projectId } },
+      body,
+    }),
   );
 }
 
-export async function updateRequirement(projectId: string, id: string, body: PatchedRequirement): Promise<Requirement> {
+export async function updateRequirement(
+  projectId: string,
+  id: string,
+  body: PatchedRequirement,
+  /** `updated_at` of the version that was edited; the save fails if it changed since. */
+  version?: string,
+): Promise<Requirement> {
   return unwrap<Requirement>(
     api.PATCH("/api/v1/projects/{project_id}/requirements/{id}/", {
-      params: { path: { project_id: projectId, id } },
+      params: { path: { project_id: projectId, id }, header: ifMatch(version) },
       body,
     }),
   );
@@ -163,13 +195,17 @@ export async function updateRequirement(projectId: string, id: string, body: Pat
 
 export async function archiveRequirement(projectId: string, id: string): Promise<Requirement> {
   return unwrap<Requirement>(
-    api.POST("/api/v1/projects/{project_id}/requirements/{id}/archive/", { params: { path: { project_id: projectId, id } } }),
+    api.POST("/api/v1/projects/{project_id}/requirements/{id}/archive/", {
+      params: { path: { project_id: projectId, id } },
+    }),
   );
 }
 
 export async function restoreRequirement(projectId: string, id: string): Promise<Requirement> {
   return unwrap<Requirement>(
-    api.POST("/api/v1/projects/{project_id}/requirements/{id}/restore/", { params: { path: { project_id: projectId, id } } }),
+    api.POST("/api/v1/projects/{project_id}/requirements/{id}/restore/", {
+      params: { path: { project_id: projectId, id } },
+    }),
   );
 }
 
@@ -184,7 +220,9 @@ export async function transitionRequirement(projectId: string, id: string, body:
 
 export async function getRequirementHistory(projectId: string, id: string): Promise<TimelineItem[]> {
   const data = await unwrap<unknown>(
-    api.GET("/api/v1/projects/{project_id}/requirements/{id}/history/", { params: { path: { project_id: projectId, id } } }) as unknown as Promise<{
+    api.GET("/api/v1/projects/{project_id}/requirements/{id}/history/", {
+      params: { path: { project_id: projectId, id } },
+    }) as unknown as Promise<{
       data?: unknown;
       error?: unknown;
       response: Response;

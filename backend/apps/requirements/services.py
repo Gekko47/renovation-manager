@@ -10,6 +10,7 @@ from rest_framework.exceptions import ValidationError
 from apps.accounts.models import User
 from apps.audit import events as audit_events
 from apps.audit import services as audit_services
+from apps.core.edit_version import ensure_unchanged
 from apps.projects.models import Project
 from apps.projects.services import Conflict
 from apps.requirements import workflow
@@ -305,13 +306,20 @@ def create_requirement(
 
 @transaction.atomic
 def update_requirement(
-    actor: User, project: Project, target: Requirement, data: dict[str, Any], request_id: str = ""
+    actor: User,
+    project: Project,
+    target: Requirement,
+    data: dict[str, Any],
+    request_id: str = "",
+    if_match: str | None = None,
 ) -> Requirement:
     _ensure_project_not_archived(project)
+    target = Requirement.objects.select_for_update().get(id=target.id)
     if target.project_id != project.id:
         raise ValidationError({"project": ["Requirement belongs to another project."]})
     if target.is_archived:
         raise Conflict("Requirement is archived.")
+    ensure_unchanged(if_match, target)
     veto = workflow.requirement_update_veto(target, data)
     if veto:
         raise ValidationError({"allow_multiple_selections": [veto]})

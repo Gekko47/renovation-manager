@@ -13,7 +13,11 @@ import { Field } from "@/components/ui/field";
 import { PasswordInput } from "@/components/ui/password-input";
 import { LoadingState } from "@/components/ui/states";
 import { api, ApiError, unwrap } from "@/lib/api/client";
-import { newPasswordShape, passwordsMatch } from "@/lib/password";
+import {
+  PASSWORD_HINT,
+  newPasswordShape,
+  passwordsMatch,
+} from "@/lib/password";
 
 const schema = z.object(newPasswordShape).refine(...passwordsMatch);
 type FormValues = z.infer<typeof schema>;
@@ -56,9 +60,14 @@ function ConfirmForm() {
       if (err instanceof ApiError && err.status === 429) {
         setError("Too many attempts. Please try again later.");
       } else if (err instanceof ApiError && err.details.new_password) {
-        setError(err.details.new_password[0] ?? "Password does not meet the requirements.");
+        setError(
+          err.details.new_password[0] ??
+            "Password does not meet the requirements.",
+        );
       } else {
-        setError("This reset link is invalid or has expired. Please request a new one.");
+        setError(
+          "This reset link is invalid or has expired. Please request a new one.",
+        );
       }
     }
   }
@@ -90,7 +99,7 @@ function ConfirmForm() {
         <Field
           id="new_password"
           label="New password"
-          hint="At least 12 characters."
+          hint={PASSWORD_HINT}
           error={errors.new_password?.message}
         >
           <PasswordInput

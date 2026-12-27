@@ -717,6 +717,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/exports/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Everything in a project as one zip file, for owners only (ADR 0067). */
+        get: operations["projects_exports_list"];
+        put?: never;
+        /** @description Everything in a project as one zip file, for owners only (ADR 0067). */
+        post: operations["projects_exports_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/imports/": {
         parameters: {
             query?: never;
@@ -2105,6 +2123,7 @@ export interface components {
             can_view_prices?: boolean;
             can_view_budget?: boolean;
             can_view_orders?: boolean;
+            require_mfa?: boolean;
             /** Format: date-time */
             membership_expires_at?: string | null;
             /** Format: date-time */
@@ -2130,6 +2149,7 @@ export interface components {
             can_view_prices?: boolean;
             can_view_budget?: boolean;
             can_view_orders?: boolean;
+            require_mfa?: boolean;
             /** Format: date-time */
             membership_expires_at?: string | null;
             /** Format: date-time */
@@ -2147,6 +2167,7 @@ export interface components {
         InvitationPreview: {
             readonly project_name: string;
             readonly role: string;
+            readonly require_mfa: boolean;
             readonly masked_email: string;
             /** Format: date-time */
             readonly expires_at: string;
@@ -2173,6 +2194,9 @@ export interface components {
             email: string;
             password: string;
         };
+        LowStorage: {
+            readonly free_bytes: number;
+        };
         Me: {
             /** Format: uuid */
             id: string;
@@ -2182,6 +2206,8 @@ export interface components {
             can_create_projects: boolean;
             mfa_enabled: boolean;
             readonly must_change_password: boolean;
+            readonly mfa_setup_required: boolean;
+            readonly low_storage: components["schemas"]["LowStorage"] | null;
             features: {
                 [key: string]: boolean;
             };
@@ -2248,6 +2274,7 @@ export interface components {
             can_view_prices?: boolean;
             can_view_budget?: boolean;
             can_view_orders?: boolean;
+            require_mfa?: boolean;
             /** Format: date-time */
             expires_at?: string | null;
             /** Format: date-time */
@@ -2556,6 +2583,21 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["ProductOption"][];
         };
+        PaginatedProjectExportList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["ProjectExport"][];
+        };
         PaginatedProjectList: {
             /** @example 123 */
             count: number;
@@ -2849,6 +2891,7 @@ export interface components {
             can_view_prices?: boolean;
             can_view_budget?: boolean;
             can_view_orders?: boolean;
+            require_mfa?: boolean;
             /** Format: date-time */
             expires_at?: string | null;
             /** Format: date-time */
@@ -3242,6 +3285,28 @@ export interface components {
             readonly updated_at: string;
             readonly my_membership: components["schemas"]["MyMembership"];
         };
+        ProjectExport: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly status: components["schemas"]["ProjectExportStatusEnum"];
+            readonly error_code: string;
+            readonly size_bytes: number;
+            readonly requested_by_name: string;
+            /** Format: date-time */
+            readonly created_at: string;
+            /** Format: date-time */
+            readonly ready_at: string | null;
+            /** Format: date-time */
+            readonly expires_at: string | null;
+        };
+        /**
+         * @description * `generating` - Generating
+         *     * `ready` - Ready
+         *     * `failed` - Failed
+         *     * `expired` - Expired
+         * @enum {string}
+         */
+        ProjectExportStatusEnum: "generating" | "ready" | "failed" | "expired";
         PurchaseOrder: {
             /** Format: uuid */
             readonly id: string;
@@ -5164,6 +5229,57 @@ export interface operations {
             };
         };
     };
+    projects_exports_list: {
+        parameters: {
+            query?: {
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedProjectExportList"];
+                };
+            };
+        };
+    };
+    projects_exports_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectExport"];
+                };
+            };
+        };
+    };
     projects_imports_create: {
         parameters: {
             query?: never;
@@ -5746,7 +5862,10 @@ export interface operations {
     projects_options_partial_update: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The record's `updated_at` in double quotes, as last read. When the record changed since then, nothing is saved and the answer is 412 `edit_conflict`. */
+                "If-Match"?: string;
+            };
             path: {
                 id: string;
                 project_id: string;
@@ -6271,7 +6390,10 @@ export interface operations {
     projects_requirements_partial_update: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description The record's `updated_at` in double quotes, as last read. When the record changed since then, nothing is saved and the answer is 412 `edit_conflict`. */
+                "If-Match"?: string;
+            };
             path: {
                 id: string;
                 project_id: string;
