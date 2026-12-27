@@ -27,6 +27,8 @@ from apps.ocr.models import OcrResult
 from apps.products.models import ProductOption
 from apps.projects.models import Membership
 from apps.projects.tests.helpers import add_member, client_for, make_project, make_user
+from apps.sorting import services as sorting_services
+from apps.sorting.models import SortPhoto
 
 # Stands in for the reader: uses its real limits and notes how it was started.
 FAKE = """
@@ -47,7 +49,7 @@ rows = [
     {{"text": text, "score": 0.95, "x": 0, "y": n * 50, "w": 200, "h": h}}
     for n, (text, h) in enumerate([("<b>Oak</b>", 40), ("\\u20ac24.95", 80)])
 ]
-open(sys.argv[2], "w", encoding="utf-8").write(json.dumps(rows))
+open(sys.argv[1], "w", encoding="utf-8").write(json.dumps(rows))
 """
 REAL_CHILD = sandbox._CHILD_SCRIPT
 
@@ -80,7 +82,9 @@ def scene() -> dict[str, Any]:
     owner = make_user("ocr-owner@example.com")
     project = make_project(owner)
     client = client_for(owner)
-    photo = upload(client, project.id, make_jpeg_bytes(exif=True), filename="label.jpg")
+    photo = upload(
+        client, project.id, make_jpeg_bytes(exif=True), filename="label.jpg", kind="photo"
+    )
     return {
         "owner": owner,
         "project": project,
@@ -198,7 +202,7 @@ def test_s48_requests_cannot_choose_a_service_or_language(
     assert started.status_code == 202
     argv = json.loads(report.read_text())["argv"]
     # Only the two temporary files: there is no option for anything else.
-    assert [Path(value).name for value in argv] == ["input.jpg", "out.json"]
+    assert [Path(value).name for value in argv] == ["out.json", "input0.jpg"]
     assert all("192.0.2.1" not in value and "passwd" not in value for value in argv)
 
 
@@ -296,6 +300,66 @@ def test_s49_results_expire_after_a_week(scene: dict[str, Any]) -> None:
     assert old.suggestions == [] and new.suggestions
 
 
+def _to_sort(scene: dict[str, Any]) -> SortPhoto:
+    url = f"/api/v1/projects/{scene['project'].id}/sort-photos/"
+    assert post(scene["client"], url, {"asset": str(scene["asset"].id)}).status_code == 201
+    return SortPhoto.objects.get()
+
+
+@pytest.mark.django_db
+def test_s47_sorting_saves_nothing_by_itself(
+    scene: dict[str, Any], fake_reader: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    fake_reader()
+    photo = _to_sort(scene)
+    # Markup stays text, only recognised values are kept, and no product exists.
+    assert photo.products[0]["values"]["name"] == "<b>Oak</b>"
+    assert set(photo.products[0]) == {"values", "names", "prices", "confidence", "kinds"}
+    assert not ProductOption.objects.exists()
+    assert "Oak" not in caplog.text
+    assert "Oak" not in str(list(AuditEvent.objects.values_list("metadata", flat=True)))
+
+
+@pytest.mark.django_db
+def test_s49_photos_to_sort_forget_their_text(scene: dict[str, Any], fake_reader: Any) -> None:
+    fake_reader()
+    photo = _to_sort(scene)
+    SortPhoto.objects.update(created_at=timezone.now() - timedelta(days=8))
+    assert sorting_services.redact_old() == 1
+    photo.refresh_from_db()
+    # Still there to be sorted by eye.
+    assert (photo.products, photo.matches, photo.status) == ([], {}, "read")
+    SortPhoto.objects.update(products=[{"values": {"name": "Oak"}}], status="read")
+    asset_url = f"/api/v1/projects/{scene['project'].id}/assets/{scene['asset'].id}/"
+    token = scene["client"].cookies["csrftoken"].value
+    assert scene["client"].delete(asset_url, HTTP_X_CSRFTOKEN=token).status_code in (200, 204)
+    photo.refresh_from_db()
+    assert (photo.products, photo.status) == ([], "done")
+
+
+@pytest.mark.django_db
+def test_s49_sorting_checks_access_again_before_reading(
+    scene: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    editor = make_user("sort-editor@example.com")
+    add_member(scene["project"], editor, "editor")
+    SortPhoto.objects.create(
+        project=scene["project"], asset=scene["asset"], added_by=editor, taken_at=timezone.now()
+    )
+    Membership.objects.filter(user=editor).update(revoked_at=timezone.now())
+    monkeypatch.setattr(sandbox, "read_text", lambda image: pytest.fail("was read"))
+    sorting_services.read_next()
+    assert SortPhoto.objects.get().status == "failed"
+
+
+@pytest.mark.django_db
+def test_s48_sorting_is_closed_while_switched_off(scene: dict[str, Any], settings: Any) -> None:
+    settings.FEATURE_OCR_IMPORT = False
+    url = f"/api/v1/projects/{scene['project'].id}/sort-photos/"
+    assert scene["client"].get(url).status_code == 404
+    assert post(scene["client"], url, {"asset": str(scene["asset"].id)}).status_code == 404
+
+
 @pytest.mark.django_db
 def test_photo_must_be_ready_and_from_this_project(scene: dict[str, Any]) -> None:
     other = make_project(scene["owner"], "Other")
@@ -336,6 +400,31 @@ def test_s46_real_reader_works_within_the_limits(tilt: int) -> None:
     lines = read_lines(sandbox.read_text(_drawn("Oak worktop in natural\n24.95", tilt)))
     # In reading order, once each, although the halves of a photo overlap.
     assert [line.text for line in lines] == ["Oak worktop in natural", "24.95"]
+
+
+def test_s46_matching_child_finds_a_close_up_within_the_limits(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    wide = Image.open(BytesIO(_drawn("Oak worktop in natural\nHBX 6147 - 24.95")))
+    close = wide.crop((150, 350, 950, 950)).resize((1600, 1200))
+    images = []
+    for image in (wide, close, Image.effect_noise((1600, 1200), 90).convert("RGB")):
+        buffer = BytesIO()
+        image.save(buffer, "JPEG")
+        images.append(buffer.getvalue())
+    whole, near, other = images
+    (points, zoom), (unrelated, _) = sandbox.compare(near, [whole, other])
+    assert points >= 25 and 1.8 < zoom < 2.2
+    assert unrelated < 25
+    # Same limits and the same closed network as the reading child.
+    source = sandbox._MATCH_SCRIPT.read_text(encoding="utf-8")
+    main = source[source.index("def main(") :]
+    assert main.index('["apply_limits"]()') < main.index('["refuse_network"]') < main.index("cv2")
+    broken = tmp_path / "match.py"
+    broken.write_text("import sys; open(sys.argv[1], 'w').write('nonsense')", encoding="utf-8")
+    monkeypatch.setattr(sandbox, "_MATCH_SCRIPT", broken)
+    with pytest.raises(sandbox.OcrError, match="^failed$"):
+        sandbox.compare(whole, [near])
 
 
 def test_s48_reader_has_no_network(tmp_path: Path) -> None:

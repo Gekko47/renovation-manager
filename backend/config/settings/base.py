@@ -103,6 +103,7 @@ INSTALLED_APPS = [
     "apps.suppliers",
     "apps.imports",
     "apps.ocr",
+    "apps.sorting",
     "apps.requirements",
     "apps.products",
     "apps.visits",
@@ -351,10 +352,11 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "anon": "60/min",
         "user": "600/min",
-        "uploads": "60/hour",
+        "uploads": "300/hour",
         "exports": "30/hour",
         "imports": "20/hour",
         "ocr": "60/hour",
+        "sorting": "300/hour",
     },
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }

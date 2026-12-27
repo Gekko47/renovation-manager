@@ -146,14 +146,14 @@ def main(argv: list[str]) -> None:
     sys.addaudithook(refuse_network)
     from PIL import Image
 
-    with Image.open(argv[1]) as opened:
+    with Image.open(argv[2]) as opened:
         image = opened.convert("RGB")
     image.thumbnail((MAX_SIDE, MAX_SIDE))
     boxes = _read(_engine(), image)
     _level(boxes)
     boxes = _without_doubles(boxes)
     fields = ("text", "score", "x", "y", "w", "h")
-    Path(argv[2]).write_text(
+    Path(argv[1]).write_text(
         json.dumps([{name: box[name] for name in fields} for box in boxes]), encoding="utf-8"
     )
 

@@ -54,6 +54,7 @@ from apps.exports.tasks import (
     purge_project_exports,
 )
 from apps.imports.tasks import apply_import_job_retention, process_import_job
+from apps.media.models import MediaAsset
 from apps.media.tasks import (
     finalize_pending_assets,
     media_audit_report,
@@ -66,6 +67,10 @@ from apps.media.tasks import (
 from apps.ocr.tasks import read_photo, redact_old_results
 from apps.projects.models import Invitation, Project, Role
 from apps.projects.tasks import note_expired_memberships, send_invitation_email
+from apps.projects.tests.helpers import make_project, make_user
+from apps.sorting import services as sorting_services
+from apps.sorting.models import SortPhoto
+from apps.sorting.tasks import read_next, redact_old
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -207,6 +212,8 @@ def test_phase5_queue_register_all_tasks_queues_and_retries() -> None:
         "apps.exports.tasks.purge_project_exports": ("default", 3, False),
         "apps.ocr.tasks.read_photo": ("default", 0, False),
         "apps.ocr.tasks.redact_old_results": ("default", 3, False),
+        "apps.sorting.tasks.read_next": ("default", 0, False),
+        "apps.sorting.tasks.redact_old": ("default", 3, False),
     }
     tasks = {
         name: wrapped
@@ -237,6 +244,8 @@ def test_phase5_queue_register_all_tasks_queues_and_retries() -> None:
             ("apps.exports.tasks.purge_project_exports", purge_project_exports),
             ("apps.ocr.tasks.read_photo", read_photo),
             ("apps.ocr.tasks.redact_old_results", redact_old_results),
+            ("apps.sorting.tasks.read_next", read_next),
+            ("apps.sorting.tasks.redact_old", redact_old),
         )
     }
     assert set(tasks) == set(expected)
@@ -275,6 +284,7 @@ def test_phase5_queue_register_all_tasks_queues_and_retries() -> None:
         "storage-check-hourly",
         "import-job-retention-daily",
         "redact-ocr-results",
+        "redact-sort-photos",
     }
 
 
@@ -728,3 +738,35 @@ def test_phase5_queue_stalled_job_recovery_retries_doing_job() -> None:
     with connection.cursor() as cursor:
         cursor.execute("DELETE FROM procrastinate_jobs WHERE id = %s", [job_id])
         cursor.execute("DELETE FROM procrastinate_workers WHERE id = %s", [worker_id])
+
+
+def test_phase5_queue_one_reader_works_through_all_photos_to_sort(
+    monkeypatch: pytest.MonkeyPatch, settings: Any
+) -> None:
+    settings.FEATURE_OCR_IMPORT = True
+    settings.TASK_ALWAYS_EAGER = False
+    name = "apps.sorting.tasks.read_next"
+    _delete_test_jobs(name)
+    owner = make_user(f"queue-{uuid.uuid4().hex[:8]}@example.com")
+    project = make_project(owner)
+    for number in range(3):
+        asset = MediaAsset.objects.create(
+            project=project, kind="photo", status="ready", uploaded_by=owner
+        )
+        SortPhoto.objects.create(
+            project=project, asset=asset, added_by=owner, taken_at=timezone.now(), status="waiting"
+        )
+        # Every added photo asks for a reader; one waiting in the queue is enough.
+        sorting_services._wake_reader()
+        assert [row[3] for row in _job_rows(name)] == ["todo"], number
+    read: list[Any] = []
+
+    def read_one(photo: SortPhoto) -> None:
+        read.append(photo.id)
+        SortPhoto.objects.filter(id=photo.id).update(status="read")
+
+    monkeypatch.setattr(sorting_services, "_read_one", read_one)
+    _run_worker(["default"])
+    assert len(read) == 3
+    # Finished jobs are removed, and none is left behind.
+    assert _job_rows(name) == []

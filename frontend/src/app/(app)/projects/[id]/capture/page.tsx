@@ -16,6 +16,7 @@ function CapturePageInner({ id }: { id: string }) {
         requirementId: query.get("requirement") ?? undefined,
         supplierId: query.get("supplier") ?? undefined,
       }}
+      manyPhotos={query.get("photos") === "1"}
     />
   );
 }

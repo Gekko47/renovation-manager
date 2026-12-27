@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Added, with `FEATURE_OCR_IMPORT=true`: take or choose many photos at once under Add product, "Many photos". The app reads them in the background, puts photos of the same product together, and suggests the item each one belongs to. You save everything that fits with one button and are asked about the rest, likeliest place first. A photo that shows several products is offered product by product.
+- Changed: up to 300 photos an hour can be uploaded per person, instead of 60.
+- Fixed: "Out of stock" notices are no longer suggested as a product name.
+- API: `sort-photos/` on projects, with `place/` and `dismiss/`. One additive migration.
+
 ## [1.0.0-rc3] - 2026-12-27
 
 - Added, off by default: the app can read a label, price tag or business card from a photo and suggest the name, price, codes, size or contact details. You choose what to use, and nothing is saved by itself. Photos are read on your own server. Tried on 39 real shop photos: 22 of 24 prices and 20 of 29 names were right first time. Switch it on with `FEATURE_OCR_IMPORT=true`.

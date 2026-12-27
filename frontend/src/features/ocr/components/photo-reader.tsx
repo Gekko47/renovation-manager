@@ -41,7 +41,7 @@ function shown({ kind, values }: OcrSuggestion): string {
   return Object.values(values).join(" ");
 }
 
-function useCanRead(projectId: string): boolean {
+export function useCanRead(projectId: string): boolean {
   const { data: me } = useMe();
   const { data: project } = useProject(projectId);
   const membership = project ? getMyMembership(project) : undefined;

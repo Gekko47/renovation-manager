@@ -7,8 +7,10 @@ import { Card } from "@/components/ui/card";
 import { ListRow, RowGroup } from "@/components/ui/list-row";
 import { PageHeader } from "@/components/ui/page-header";
 import { Sheet } from "@/components/ui/sheet";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
+import { useCanRead } from "@/features/ocr";
 import { useOptions, type ProductOption } from "@/features/products";
 import {
   ForbiddenState,
@@ -18,6 +20,7 @@ import {
   useProject,
 } from "@/features/projects";
 import { apiErrorMessage } from "@/features/projects/api";
+import { SortPhotos } from "@/features/sorting";
 import { ApiError } from "@/lib/api/client";
 
 import { CaptureForm, type CaptureContext } from "./capture-form";
@@ -86,12 +89,50 @@ function ProductsWithoutItem({ projectId }: { projectId: string }) {
   );
 }
 
-export function CapturePage({
+/** One product at a time, or many photos where the server can read them. */
+function WaysToAdd({
   projectId,
   context,
+  manyPhotos,
 }: {
   projectId: string;
   context: CaptureContext;
+  manyPhotos: boolean;
+}) {
+  const canRead = useCanRead(projectId);
+  const single = (
+    <Card>
+      <CaptureForm projectId={projectId} context={context} />
+    </Card>
+  );
+  if (!canRead) return single;
+  return (
+    <Tabs defaultValue={manyPhotos ? "photos" : "product"}>
+      <TabsList aria-label="How to add">
+        <TabsTrigger value="product">One product</TabsTrigger>
+        <TabsTrigger value="photos">Many photos</TabsTrigger>
+      </TabsList>
+      <TabsContent value="product">{single}</TabsContent>
+      <TabsContent value="photos">
+        <SortPhotos
+          projectId={projectId}
+          supplierId={context.supplierId}
+          requirementId={context.requirementId}
+        />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+export function CapturePage({
+  projectId,
+  context,
+  manyPhotos = false,
+}: {
+  projectId: string;
+  context: CaptureContext;
+  /** Open on adding many photos at once. */
+  manyPhotos?: boolean;
 }) {
   const { data: project, isLoading, error } = useProject(projectId);
   if (isLoading) return <LoadingState label="Loading…" />;
@@ -112,9 +153,7 @@ export function CapturePage({
         subtitle="Photograph a product and note its price. Choose the item now or later."
       />
       <PendingUploads projectId={projectId} />
-      <Card>
-        <CaptureForm projectId={projectId} context={context} />
-      </Card>
+      <WaysToAdd projectId={projectId} context={context} manyPhotos={manyPhotos} />
       <ProductsWithoutItem projectId={projectId} />
     </div>
   );

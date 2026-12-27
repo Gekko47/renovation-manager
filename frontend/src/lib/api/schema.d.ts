@@ -1448,6 +1448,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/sort-photos/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_sort_photos_list"];
+        put?: never;
+        post: operations["projects_sort_photos_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/sort-photos/dismiss/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_sort_photos_dismiss_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/sort-photos/place/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_sort_photos_place_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/supplier-overviews/": {
         parameters: {
             query?: never;
@@ -1812,6 +1860,8 @@ export interface components {
          * @enum {string}
          */
         AvailabilityEnum: "unknown" | "in_stock" | "to_order" | "discontinued";
+        /** @enum {unknown} */
+        BlankEnum: "";
         BranchSummary: {
             /** Format: uuid */
             readonly id: string;
@@ -3245,6 +3295,35 @@ export interface components {
             /** Format: date-time */
             readonly updated_at?: string;
         };
+        PlacedPhoto: {
+            /** Format: uuid */
+            photo: string;
+            index: number;
+        };
+        /** @description An existing alternative, or a new one with or without an item. */
+        Placement: {
+            photos: components["schemas"]["PlacedPhoto"][];
+            /** Format: uuid */
+            option?: string | null;
+            /** Format: uuid */
+            requirement?: string | null;
+            /** Format: uuid */
+            supplier?: string | null;
+            name?: string;
+            sku?: string;
+            model_number?: string;
+            barcode?: string;
+            /** Format: decimal */
+            width?: string | null;
+            /** Format: decimal */
+            height?: string | null;
+            /** Format: decimal */
+            depth?: string | null;
+            dimension_unit?: components["schemas"]["DimensionUnitEnum"];
+            /** Format: decimal */
+            amount?: string | null;
+            currency?: string;
+        };
         PreferredOffer: {
             /** Format: uuid */
             offer: string;
@@ -3449,6 +3528,14 @@ export interface components {
          * @enum {string}
          */
         PurchaseOrderStatusEnum: "draft" | "ordered" | "partially_delivered" | "delivered" | "cancelled";
+        /**
+         * @description * `several_products` - several_products
+         *     * `same_product` - same_product
+         *     * `place` - place
+         *     * `name` - name
+         * @enum {string}
+         */
+        QuestionEnum: "several_products" | "same_product" | "place" | "name";
         Receive: {
             /** Format: date */
             received_on?: string | null;
@@ -3641,6 +3728,72 @@ export interface components {
          * @enum {string}
          */
         ScopeEnum: "project" | "category" | "room";
+        SortDismiss: {
+            photos: string[];
+        };
+        SortGroup: {
+            id: string;
+            photos: components["schemas"]["SortGroupPhoto"][];
+            question: components["schemas"]["QuestionEnum"] | components["schemas"]["BlankEnum"];
+            values: {
+                [key: string]: string;
+            };
+            names: string[];
+            prices: string[];
+            kind: string;
+            /** Format: uuid */
+            supplier: string | null;
+            places: components["schemas"]["SortPlace"][];
+        };
+        SortGroupPhoto: {
+            /** Format: uuid */
+            photo: string;
+            index: number;
+            /** Format: uuid */
+            asset: string;
+            products_on_photo: number;
+        };
+        SortList: {
+            waiting: number;
+            groups: components["schemas"]["SortGroup"][];
+        };
+        SortPhoto: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            asset: string;
+            /** Format: uuid */
+            supplier?: string | null;
+            /** Format: uuid */
+            requirement?: string | null;
+            /** Format: date-time */
+            taken_at?: string;
+            readonly status: components["schemas"]["SortPhotoStatusEnum"];
+        };
+        /**
+         * @description * `waiting` - Waiting to be read
+         *     * `read` - Read
+         *     * `failed` - Could not be read
+         *     * `done` - Sorted
+         * @enum {string}
+         */
+        SortPhotoStatusEnum: "waiting" | "read" | "failed" | "done";
+        SortPlace: {
+            /** Format: uuid */
+            requirement: string;
+            item_name: string;
+            room_name: string;
+            /** Format: uuid */
+            option: string | null;
+            option_name: string;
+            reason: string;
+        };
+        SortPlaceRequest: {
+            placements: components["schemas"]["Placement"][];
+        };
+        SortPlaced: {
+            options: string[];
+        };
         /**
          * @description * `manual` - Manual
          *     * `quote` - Quote
@@ -6987,6 +7140,122 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScheduleRevision"];
+                };
+            };
+        };
+    };
+    projects_sort_photos_list: {
+        parameters: {
+            query?: {
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SortList"];
+                };
+            };
+        };
+    };
+    projects_sort_photos_create: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional client-generated key. Repeating the same request with the same key returns the first response; a different body returns 409 idempotency_conflict. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SortPhoto"];
+                "application/x-www-form-urlencoded": components["schemas"]["SortPhoto"];
+                "multipart/form-data": components["schemas"]["SortPhoto"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SortPhoto"];
+                };
+            };
+        };
+    };
+    projects_sort_photos_dismiss_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SortDismiss"];
+                "application/x-www-form-urlencoded": components["schemas"]["SortDismiss"];
+                "multipart/form-data": components["schemas"]["SortDismiss"];
+            };
+        };
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    projects_sort_photos_place_create: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Optional client-generated key. Repeating the same request with the same key returns the first response; a different body returns 409 idempotency_conflict. */
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SortPlaceRequest"];
+                "application/x-www-form-urlencoded": components["schemas"]["SortPlaceRequest"];
+                "multipart/form-data": components["schemas"]["SortPlaceRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SortPlaced"];
                 };
             };
         };

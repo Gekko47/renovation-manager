@@ -359,7 +359,9 @@ def _contacts(lines: list[Line]) -> list[tuple[Suggestion, Line]]:
 
 MAX_NAME = 60
 _LETTERS = re.compile(r"[^\W\d_]{3,}")
-_NOT_A_NAME = re.compile(r":$|@|www\.|\b(?:was|rrp|save|saving|deposit|stock)\b", re.IGNORECASE)
+_NOT_A_NAME = re.compile(
+    r":$|@|www\.|\bout of\b|\b(?:was|rrp|save|saving|deposit|stock)\b", re.IGNORECASE
+)
 # Words that labels print beside the name. A line of only these is not a name.
 _LABEL_WORDS = frozenset(
     """

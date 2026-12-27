@@ -22,6 +22,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { CaptureForm, PendingUploads } from "@/features/capture";
 import { AssetUploader, PhotoGallery, useAssetsForTarget } from "@/features/media";
+import { useCanRead } from "@/features/ocr";
 import { useOptions } from "@/features/products";
 import {
   ConfirmDialog,
@@ -234,6 +235,7 @@ function VisitContent({
   const { error, submit } = useSubmit("Could not change the visit.");
   const [dialog, setDialog] = useState<VisitDialog>(null);
 
+  const canRead = useCanRead(projectId);
   const archived = Boolean(visit.archived_at);
   const editable = canWrite && !archived;
   const itemIds = visit.requirements ?? [];
@@ -302,6 +304,15 @@ function VisitContent({
                 </Button>
               </MenuTrigger>
               <MenuContent align="end">
+                {canRead ? (
+                  <MenuItem asChild>
+                    <Link
+                      href={`/projects/${projectId}/capture?photos=1&supplier=${visit.supplier}`}
+                    >
+                      Add many photos
+                    </Link>
+                  </MenuItem>
+                ) : null}
                 <MenuItem onSelect={() => setDialog("edit")}>Edit visit</MenuItem>
                 <MenuItem asChild>
                   <Link href={`/projects/${projectId}/suppliers/${visit.supplier}`}>

@@ -38,3 +38,17 @@ right as the **first** suggestion.
 2. Run the command in [Operations](../OPERATIONS.md) section 12. It prints the suggestions for each
    photo and saves nothing.
 3. Count a value as correct only if it could be used without editing.
+
+## Sorting many photos (ADR 0070)
+
+The same 39 photos were sorted against a made-up list of 9 items:
+
+- They became 32 products. Photos of one product were joined correctly, also when taken an hour apart, and so
+  was a close-up of a label with the photo of the whole product.
+- Of the photos with several products, one was split into both of its products and one into 4 of its 6.
+- A close-up at 2.7 times the size matched on 44 points. Photos of different products matched on at most 17,
+  except lookalikes standing side by side, which is why different labels are never joined.
+- Some misread names still looked certain, so the names on the list need a glance before saving.
+- Comparing one photo with the three before it took 1.9 s and 314 MB at most.
+
+The rules were tuned on these photos too, so expect more questions in other shops.

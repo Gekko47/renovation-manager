@@ -161,6 +161,12 @@ Photos and files (5) >     Notes >
 - Add S46–S49 to both register tables, the checker and its tests in the same commit.
 - Ships switched off. **You supply 30 test photos** before it can be turned on. Missing photos do not block the release.
 
+### R7B. Sort many photos (added by the owner on 2026-12-27, ADR 0070)
+
+- Take or choose all photos first. The app reads them in the background, joins close-ups with the photo of the whole product, recognises the kind of product and suggests the item.
+- One button saves everything that fits. Unsure photos, and photos of several products, become questions with the likeliest place first.
+- Same switch as R7. A trained model can later replace one function; it is not part of v1.0.0.
+
 ### R8. Quality and v1.0.0 (U9, U10)
 
 - Accessibility, performance, wording, home-screen manifest and print stylesheet.

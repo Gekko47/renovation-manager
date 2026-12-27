@@ -232,10 +232,11 @@ def test_s42_trusted_ip_buckets_scopes_and_rates_preserved(
     assert rates == {
         "anon": "60/min",
         "user": "600/min",
-        "uploads": "60/hour",
+        "uploads": "300/hour",
         "exports": "30/hour",
         "imports": "20/hour",
         "ocr": "60/hour",
+        "sorting": "300/hour",
     }
     assert issubclass(TrustedUserRateThrottle, AtomicTrustedThrottleMixin)
     assert issubclass(TrustedAnonRateThrottle, AtomicTrustedThrottleMixin)
