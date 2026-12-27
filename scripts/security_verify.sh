@@ -2,7 +2,7 @@
 # Consolidated security verification suite (Consolidation Phase 8, 8.2, ADR 0051).
 #
 # Runs the cross-cutting security suites and posture checks that back the
-# security test register (S01-S45) plus the deterministic parts of the Phase 8
+# security test register (S01-S49) plus the deterministic parts of the Phase 8
 # verification matrix:
 #   - forwarded-header/spoof and local-mode/E013 checks (S27/S34);
 #   - hostile uploads, media/export headers and scanner modes (S11-S14/S28-S31);

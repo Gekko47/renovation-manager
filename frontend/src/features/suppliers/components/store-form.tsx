@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Sheet } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
+import { FillFromPhoto } from "@/features/ocr";
 
 import type { Supplier, SupplierBranch } from "../api";
 import {
@@ -41,6 +42,7 @@ function StoreForm({
   const {
     register,
     handleSubmit,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<SupplierValues>({
     resolver: zodResolver(supplierSchema),
@@ -73,6 +75,20 @@ function StoreForm({
 
   return (
     <form className="space-y-4" noValidate onSubmit={handleSubmit(save)}>
+      <FillFromPhoto
+        projectId={projectId}
+        target="store"
+        kinds={["name", "phone", "email", "website"]}
+        hint="Take a photo of a business card."
+        onUse={({ values }) => {
+          for (const [field, value] of Object.entries(values)) {
+            setValue(field as keyof SupplierValues, value, {
+              shouldDirty: true,
+              shouldValidate: true,
+            });
+          }
+        }}
+      />
       <Field id="store-name" label="Store name" error={errors.name?.message}>
         <Input maxLength={200} {...register("name")} />
       </Field>

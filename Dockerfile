@@ -44,9 +44,11 @@ RUN uv sync --frozen --no-dev --no-install-project
 FROM base AS runtime
 # Phase 4A (ADR 0045): matching PostgreSQL 17 client tools for in-container
 # backup_bundle/backup_verify/restore_bundle (Debian 13 trixie ships 17).
+# Tesseract reads text from photos when FEATURE_OCR_IMPORT is on (ADR 0068).
 # Installed before USER app; runtime stays non-root.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends postgresql-client-17 \
+    && apt-get install -y --no-install-recommends \
+        postgresql-client-17 tesseract-ocr tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=python-builder /app/.venv /app/.venv
 COPY backend/config ./config

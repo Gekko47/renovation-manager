@@ -330,6 +330,10 @@ All settings are listed in [Configuration](docs/CONFIGURATION.md). The repositor
 settings in [`.env.example`](.env.example) from `.env` and adds the optional product import
 from web addresses, which is off by default.
 
+From the release after `v1.0.0-rc2`, `FEATURE_OCR_IMPORT: "true"` lets the app suggest product and
+store details from photos. It runs on your server only. It is off by default because it has not been
+measured on real photos yet: check every suggestion before you save.
+
 **Signing key:** on the first start the app creates `/data/secrets/secret_key`, and its backups
 include it. If you set `DJANGO_SECRET_KEY` yourself, it must be backed up separately. Changing
 the key signs everyone out and cancels open invitation and password-reset links.

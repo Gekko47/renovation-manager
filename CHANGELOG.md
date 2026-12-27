@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Added, off by default: the app can read a label, price tag or business card from a photo and suggest the name, price, codes, size or contact details. You choose what to use, and nothing is saved by itself. Photos are read on your own server. Switch it on with `FEATURE_OCR_IMPORT=true`; it has not been measured on real photos yet.
+- API: `ocr-jobs/` on projects and `features.ocr_import` on `auth/me/`. One additive migration. The app image now contains Tesseract.
 - Added: owners can download a whole project as one zip with spreadsheets and photos, under Project settings. The file stays available for 7 days.
 - Added: when two people edit the same item or alternative, the second one is told and chooses which version to keep. Before, the last save silently won.
 - Added: an owner can require two-factor authentication from a member. The operator can require it from everyone who can create projects with `REQUIRE_ADMIN_MFA=true`.

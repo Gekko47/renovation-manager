@@ -2,13 +2,8 @@
 
 Post-v1 ideas live in plan section 17. Nothing here is implemented in Phase 0.
 
-- **Automatic photo specification OCR:** Automatically extract visible product
-  specifications from store or product photos, match the result to an existing
-  alternative when appropriate, and otherwise prepare a new alternative populated
-  with the extracted properties. Keep the source photo attached; let users review
-  uncertain fields and never silently overwrite existing product data. This
-  extends the explicit v1 non-goal in plan §1.2 and needs a planned phase before
-  implementation.
+- **More from photos:** suggestions from photos are built (ADR 0068). Not built: matching a photo to
+  an existing alternative, filling in specifications, and languages other than English.
 
 - **Phase 8 purchasing guard (from Phase 3 review F7 / ADR 0016 addendum):**
   register the plan §4.3 "no active order lines" condition for

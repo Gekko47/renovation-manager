@@ -3,6 +3,7 @@
 import hashlib
 import re
 import uuid
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import PurePosixPath
 from typing import Any, BinaryIO, cast
@@ -383,6 +384,15 @@ def delete_asset_link(
     link.delete()
 
 
+_asset_deleted_hooks: list[Callable[[MediaAsset], None]] = []
+
+
+def on_asset_deleted(hook: Callable[[MediaAsset], None]) -> None:
+    """Register clean-up in a higher layer; runs in the deleting transaction."""
+    if hook not in _asset_deleted_hooks:
+        _asset_deleted_hooks.append(hook)
+
+
 @transaction.atomic
 def soft_delete_asset(
     actor: User, project: Project, asset: MediaAsset, request_id: str = ""
@@ -398,6 +408,8 @@ def soft_delete_asset(
     asset.deleted_at = now
     asset.purge_after = now + timedelta(days=delay)
     asset.save(update_fields=["status", "deleted_at", "purge_after", "updated_at"])
+    for hook in _asset_deleted_hooks:
+        hook(asset)
     audit_services.record(
         project.id, actor, audit_events.ASSET_DELETED, "media_asset", asset.id, {}, request_id
     )

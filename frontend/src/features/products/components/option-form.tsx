@@ -19,6 +19,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ImportFromUrlPanel } from "@/features/imports";
+import { FillFromPhoto } from "@/features/ocr";
 
 import { getOption, type ProductOption } from "../api";
 import { useCreateOption, useUpdateOption } from "../hooks";
@@ -248,6 +249,20 @@ export function OptionForm({
 
   return (
     <div className="space-y-4">
+      <FillFromPhoto
+        projectId={projectId}
+        target="product"
+        kinds={["name", "model_number", "sku", "barcode", "size"]}
+        hint="Take a photo of the label."
+        onUse={({ values }) => {
+          for (const [field, value] of Object.entries(values)) {
+            setValue(field as keyof OptionValues, value, {
+              shouldDirty: true,
+              shouldValidate: true,
+            });
+          }
+        }}
+      />
       <ImportFromUrlPanel
         projectId={projectId}
         onUseSuggestion={(field, value) =>

@@ -13,7 +13,7 @@
   ```
   Codes in use: `unauthenticated`, `permission_denied`, `not_found`, `method_not_allowed`, `validation_error`, `invalid_transition`, `conflict`, `decision_in_use`, `over_received`, `throttled`, `payload_too_large`, `unsupported_media_type`, `idempotency_conflict`, `server_error`. Status codes: 400, 401, 403, 404, 405, 409, 413, 415, 429, 500. Non-GET/HEAD requests to SPA routes return the standard `405` `method_not_allowed` envelope with `Allow: GET, HEAD`. Never include stack traces or internal details.
 - **Idempotency:** `Idempotency-Key` header is **required** on `POST` to create a purchase order, place an order, and issue a schedule revision. Same key and same body → the stored response is replayed. Same key and different body → 409 `idempotency_conflict`. Missing key → 400. The header is **optional** on `POST` to create a product option, asset, offer or price and to complete an option: with a key the same replay rules apply, without one the write is ordinary. Files are compared by content. Keys are kept for 8 days (ADR 0066).
-- **Throttle scopes** (DRF scoped throttles, values configurable): anonymous 60/min per IP; authenticated 600/min per user; uploads 60/hour per user; exports 30/hour per user; URL import 20/hour per user.
+- **Throttle scopes** (DRF scoped throttles, values configurable): anonymous 60/min per IP; authenticated 600/min per user; uploads 60/hour per user; exports 30/hour per user; URL import 20/hour per user; reading text from photos 60/hour per user.
 - **Request body cap (Phase 6, S20/S38):** Content-Length above `MAX_REQUEST_BODY_BYTES` (`UPLOAD_MAX_BYTES` + 1 MiB; default 27,262,976) returns `413` with code `payload_too_large` before parsing. Bodies without a Content-Length header (for example chunked transfer) cannot be rejected by that pre-parse check; Django's matching `DATA_UPLOAD_MAX_MEMORY_SIZE` read cap (`RequestDataTooBig` mapped to the same `413` envelope) and the operator reverse-proxy body limit bound them. The lack of pre-parse rejection for chunked bodies is a documented residual risk; configure the proxy limit `>= UPLOAD_MAX_BYTES`.
 - **Response headers** from Django: `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Cache-Control: no-store` on JSON API responses. HTML SPA responses also carry the fresh per-response CSP nonce and `Permissions-Policy: camera=(self)`.
 - **OpenAPI:** `drf-spectacular`; the schema endpoint is enabled only in development and test. `make schema` writes `backend/openapi.yaml` and regenerates `frontend/src/lib/api/schema.d.ts`; CI fails if either differs from the committed copy.
@@ -220,8 +220,7 @@ deadline) and `URL_IMPORT_MAX_BYTES` (2 MiB), with worker-only PostgreSQL
 membership/capability/project state changes, the job fails with
 `feature_disabled`/`forbidden` and stores no result.
 
-UI contract note (2026-12-16): `/api/v1/auth/me/` currently returns
-`features: {}` and does not expose `FEATURE_URL_IMPORT`. The frontend gates
+UI contract note: `features` in `/api/v1/auth/me/` does not include `FEATURE_URL_IMPORT`. The frontend gates
 the "Import from URL" panel on `catalog.write` (owner/editor only; hidden for
 builder/viewer, no import requests fired) and maps a 404 from `POST /imports/`
 (or a poll `GET`) to "URL import is not enabled for this server." Successful
@@ -276,3 +275,18 @@ the existing option create/PATCH.
   otherwise null.
 - **Archived projects** answer 404 to builders and viewers.
 - **429** on sign-in also covers the per-address lock; `Retry-After` says how long.
+
+## Reading text from photos (optional, off by default; ADR 0068)
+
+- `me.features.ocr_import` says whether it is on. When it is off, both routes answer 404 to people
+  who may otherwise use them.
+- `POST projects/{project_id}/ocr-jobs/` with `{"asset": "<id>", "target": "product" | "store"}`
+  needs `catalog.write`. The photo must belong to the project and be `ready`, otherwise 400. It
+  answers 202 with the job.
+- `GET projects/{project_id}/ocr-jobs/{id}/` returns `status` (`pending`, `running`, `succeeded`,
+  `failed`), `error_code` and `suggestions`. Each has a `kind`, `values` by form field,
+  `source_text` and `confidence` (0 to 100). All of it is untrusted plain text.
+- `error_code`: `not_available`, `timeout`, `failed`, `photo_removed`, `forbidden` or
+  `feature_disabled`.
+- A result answers 404 once its photo is deleted, and after 7 days. Nothing else in the project is
+  changed by reading.

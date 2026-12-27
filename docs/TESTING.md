@@ -15,7 +15,7 @@
 |---|---|---|
 | Unit | pytest | models, constraints, services, money, workflows (table-driven), csv_safe |
 | API | pytest + DRF test client | auth, permissions, validation, error envelope, pagination, idempotency |
-| Security | pytest (`security` marker) | final register S01–S45 (S27 trusted proxy, S28–S31 Phase 1B, S32–S36 release/local mode, S37 CSP nonce, S38 request limits, S39 runner, S40 importer isolation, S41 egress isolation/operator script, S42 DatabaseCache/throttles, S43–S45 backup/restore/retention) |
+| Security | pytest (`security` marker) | register S01–S49 (S46–S49 reading text from photos, S27 trusted proxy, S28–S31 Phase 1B, S32–S36 release/local mode, S37 CSP nonce, S38 request limits, S39 runner, S40 importer isolation, S41 egress isolation/operator script, S42 DatabaseCache/throttles, S43–S45 backup/restore/retention) |
 | Integration | pytest (`integration` marker) + `tests/queue` | PostgreSQL triggers/locks, Procrastinate queue schema/isolation/retry/heartbeat, DatabaseCache atomic throttle concurrency, optional external ClamAV |
 | Infra | pytest (`backend/tests/infra`) | `docker compose config --format json` assertions (S22), startup checks (S23) |
 | Frontend unit | Vitest + Testing Library | forms, components, `lib/money.ts` formatting, capability gating |
@@ -35,7 +35,7 @@ Standards:
 | Layer | Tooling | What it covers |
 |---|---|---|
 | Backend unit/API | pytest + DRF test client (Django 5.2 + DRF 3.18.3) | models, constraints, services, money/tax (`core/money.py`), table-driven workflows, auth, permissions, validation, error envelope, pagination, idempotency, audit metadata, `csv_safe`, operator commands |
-| Backend security | pytest (`backend/tests/security/`, app `tests/`) | final S01–S45 named tests (45/45 mapped by `scripts/check_register.py`), permission matrix (every project route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired), visibility guard introspection, S05 full sweep, S20 single-origin request hardening, S23 startup/check tests, S24 backup/restore tests, S25 hostile address table, S27 trusted-proxy unit + real-socket IPv4/IPv6 spoof/bucket tests, S37 CSP nonce placeholder/substitution, S38 gunicorn/request limits, S39 fail-together runner, S40 importer isolation/secret, S41 egress isolation script/Compose/SSRF-primary tests, S42 DatabaseCache/throttle concurrency tests |
+| Backend security | pytest (`backend/tests/security/`, app `tests/`) | S01–S49 named tests (49/49 mapped by `scripts/check_register.py`), permission matrix (every project route × owner/editor/builder/viewer/anonymous/non-member/revoked/expired), visibility guard introspection, S05 full sweep, S20 single-origin request hardening, S23 startup/check tests, S24 backup/restore tests, S25 hostile address table, S27 trusted-proxy unit + real-socket IPv4/IPv6 spoof/bucket tests, S37 CSP nonce placeholder/substitution, S38 gunicorn/request limits, S39 fail-together runner, S40 importer isolation/secret, S41 egress isolation script/Compose/SSRF-primary tests, S42 DatabaseCache/throttle concurrency tests |
 | Backend integration | pytest `-m integration` + PostgreSQL-only S16 tests + `tests/queue` | real PostgreSQL row locks/triggers, Procrastinate queue/isolation/retry/stalled-recovery/heartbeat/token payloads, DatabaseCache atomic increments/throttle limits, optional external ClamAV EICAR/INSTANCE test when a scanner is reachable (separate optional `clamav-integration` CI job; skips honestly locally) |
 | Infra | pytest (`backend/tests/infra/test_compose_render.py`, `test_check_register.py`, `test_s35*`, `test_s36*`) | Compose YAML and rendered JSON hardening invariants (S22), profiles, single published `app` port, root multi-stage `Dockerfile` with absent runtime Node, combined runner/init/stop grace, no Redis/beat/worker service, app+worker heartbeat healthchecks, importer isolation defaults, register checker self-tests |
 | Frontend unit/component | Vitest + Testing Library + `@vitest/coverage-v8` | forms/components, zod schemas, `lib/money.ts` strings, capability gating/no-fetch, confirm dialogs, imports/capture/media/schedules/purchasing/budgets/decisions/visits/suppliers/projects |
@@ -233,7 +233,7 @@ make test-queue             # Phase 5 Procrastinate queue/isolation/retry/heartb
 make test-phase5            # targeted Phase 5 suites (queue, S42, S23/S26/S27/S45, password reset, invitations, health, throttle, Compose)
 make test-s24               # S24 backup/restore/verify suite (live PG when enabled)
 make migrations-check       # makemigrations --check --dry-run
-make check-register         # final S01–S45 named-test register check (45/45)
+make check-register         # S01–S49 named-test register check (49/49)
 make security-verify        # consolidated security verification (Phase 8, ADR 0051)
 make check-egress-isolation ARGS='--dry-run'   # operator egress script dry-run (S41)
 make test-phase8            # Phase 8 targeted suites (S41/register/Compose)

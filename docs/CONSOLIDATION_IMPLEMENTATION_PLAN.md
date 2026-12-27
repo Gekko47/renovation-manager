@@ -436,6 +436,10 @@ Tests named for the register live across `backend/tests/`, `backend/apps/*/tests
 | S43 | Pre-migration backup is automatic and verified; in-container restore into a fresh stack passes row counts/media checksums/triggers in CI | 4 |
 | S44 | Backup bundles contain secret-key entry only when present with mode 0600/manifest checksum, restore only with explicit opt-in, backups 0700 and offsite encryption documented, no secret leaks | 4 |
 | S45 | Automatic retention deletes only verified whole bundle sets under the backup root **after a same-run scheduled backup and `backup_verify` of the new bundle succeed; refuses on backup/verify failure or no-new-bundle**; never newest verified/pre-migration/invalid/manifest-missing/extra-path/symlink/outside-path bundles; dry-run/status/opt-out and tests | 4B |
+| S46 | Text is read only from the re-encoded copy of a photo, in a child process without app secrets and with memory, CPU, output and time limits | R7 |
+| S47 | Text read from a photo is untrusted: length-capped plain-text suggestions, never executed, never saved without a person choosing it | R7 |
+| S48 | Reading text from photos is off by default and runs only on this server: no service endpoint or language can be supplied, and no network call is made | R7 |
+| S49 | Text read from a photo is redacted when the photo is deleted, expires after 7 days and is never available to external members | R7 |
 
 ## Security register expansion (S27–S45) and coordinated changes
 
@@ -462,6 +466,10 @@ Canonical register table location: this plan's `## 11.2 Security test register` 
 | S43 | Pre-migration backup is automatic and verified; in-container restore into a fresh stack passes row counts/media checksums/triggers in CI | 4 |
 | S44 | Backup bundles contain secret-key entry only when present with mode 0600/manifest checksum, restore only with explicit opt-in, backups 0700 and offsite encryption documented, no secret leaks | 4 |
 | S45 | Automatic retention deletes only verified whole bundle sets under the backup root **after a same-run scheduled backup and `backup_verify` of the new bundle succeed; refuses on backup/verify failure or no-new-bundle**; never newest verified/pre-migration/invalid/manifest-missing/extra-path/symlink/outside-path bundles; dry-run/status/opt-out and tests | 4B |
+| S46 | Text is read only from the re-encoded copy of a photo, in a child process without app secrets and with memory, CPU, output and time limits | R7 |
+| S47 | Text read from a photo is untrusted: length-capped plain-text suggestions, never executed, never saved without a person choosing it | R7 |
+| S48 | Reading text from photos is off by default and runs only on this server: no service endpoint or language can be supplied, and no network call is made | R7 |
+| S49 | Text read from a photo is redacted when the photo is deleted, expires after 7 days and is never available to external members | R7 |
 
 **Coordinated change checklist for every register update (same commit):**
 1. Add/amend the named tests with the new S-id (`backend/**/tests/test_*.py` function/method `test_sNN_*` or executable frontend `it`/`test` title containing `sNN`). **Every ID present in `EXPECTED_IDS` must have at least one deterministic named test in the same commit; no placeholder or skipped tests. When external registries/network/host privileges are unavailable, use static/config assertions or mocked behaviour (e.g. S35/S36 workflow/allowlist/OCI checks, S41 script/config checks).**

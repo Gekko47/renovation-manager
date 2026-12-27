@@ -865,6 +865,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/ocr-jobs/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["projects_ocr_jobs_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/ocr-jobs/{id}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["projects_ocr_jobs_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/options/": {
         parameters: {
             query?: never;
@@ -2307,6 +2339,44 @@ export interface components {
         MyRoleEnum: "owner" | "editor" | "builder" | "viewer";
         /** @enum {unknown} */
         NullEnum: null;
+        OcrJob: {
+            /** Format: uuid */
+            readonly id: string;
+            /** Format: uuid */
+            readonly asset: string;
+            readonly target: components["schemas"]["TargetEnum"];
+            readonly status: components["schemas"]["ImportJobStatusEnum"];
+            readonly suggestions: components["schemas"]["OcrSuggestion"][];
+            readonly error_code: string;
+            /** Format: date-time */
+            readonly created_at: string;
+        };
+        OcrJobCreate: {
+            /** Format: uuid */
+            asset: string;
+            target: components["schemas"]["TargetEnum"];
+        };
+        OcrSuggestion: {
+            kind: components["schemas"]["OcrSuggestionKindEnum"];
+            values: {
+                [key: string]: string;
+            };
+            source_text: string;
+            confidence: number;
+        };
+        /**
+         * @description * `name` - name
+         *     * `price` - price
+         *     * `model_number` - model_number
+         *     * `sku` - sku
+         *     * `barcode` - barcode
+         *     * `size` - size
+         *     * `phone` - phone
+         *     * `email` - email
+         *     * `website` - website
+         * @enum {string}
+         */
+        OcrSuggestionKindEnum: "name" | "price" | "model_number" | "sku" | "barcode" | "size" | "phone" | "email" | "website";
         Offer: {
             /** Format: uuid */
             readonly id: string;
@@ -3748,6 +3818,12 @@ export interface components {
             /** Format: date-time */
             readonly updated_at: string;
         };
+        /**
+         * @description * `product` - Product label or price tag
+         *     * `store` - Business card or store sign
+         * @enum {string}
+         */
+        TargetEnum: "product" | "store";
         /**
          * @description * `room` - Room
          *     * `requirement` - Requirement
@@ -5528,6 +5604,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Membership"];
+                };
+            };
+        };
+    };
+    projects_ocr_jobs_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OcrJobCreate"];
+                "application/x-www-form-urlencoded": components["schemas"]["OcrJobCreate"];
+                "multipart/form-data": components["schemas"]["OcrJobCreate"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OcrJob"];
+                };
+            };
+        };
+    };
+    projects_ocr_jobs_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OcrJob"];
                 };
             };
         };

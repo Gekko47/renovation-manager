@@ -221,7 +221,7 @@ test-phase6:
 test-phase7:
 	cd backend && $(TEST_ENV) $(UV) run pytest -q tests/security/test_phase7_s39_runner.py tests/security/test_phase7_s40_importer_isolation.py tests/security/test_s23_production_startup.py tests/security/test_s34_local_mode_network.py tests/security/test_phase6_s38_server_hardening.py tests/security/test_s24_backup_restore.py tests/infra/test_compose_render.py tests/infra/test_check_register.py apps/core/tests/test_health_and_envelope.py -k 'not real_postgres'
 
-# Phase 8 targeted suites (S41 egress isolation, final register S01-S45,
+# Phase 8 targeted suites (S41 egress isolation, register S01-S49,
 # consolidated security verification wiring and release-candidate posture).
 test-phase8:
 	cd backend && $(TEST_ENV) $(UV) run pytest -q tests/security/test_s41_egress_isolation.py tests/infra/test_check_register.py tests/infra/test_compose_render.py tests/security/test_phase7_s39_runner.py tests/security/test_phase7_s40_importer_isolation.py -k 'not real_postgres'

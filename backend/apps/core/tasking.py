@@ -105,6 +105,7 @@ def task(  # noqa: A001 - intentionally mirrors the small task API
     retry: bool | int | RetryStrategy = False,
     pass_context: bool = False,
     queueing_lock: str | None = None,
+    lock: str | None = None,
     periodic_cron: str | None = None,
     periodic_id: str | None = None,
 ) -> Callable[[F], RegisteredTask]:
@@ -117,6 +118,7 @@ def task(  # noqa: A001 - intentionally mirrors the small task API
             retry=retry,
             pass_context=pass_context,
             queueing_lock=queueing_lock,
+            lock=lock,
         )(func)
         if periodic_cron and periodic_id:
             procrastinate_app.periodic(

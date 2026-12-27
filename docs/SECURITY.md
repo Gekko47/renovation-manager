@@ -88,6 +88,10 @@ Tests named for the register live across `backend/tests/`, `backend/apps/*/tests
 | S43 | Pre-migration backup is automatic and verified; in-container restore into a fresh stack passes row counts/media checksums/triggers in CI | 4 |
 | S44 | Backup bundles contain secret-key entry only when present with mode 0600/manifest checksum, restore only with explicit opt-in, backups 0700 and offsite encryption documented, no secret leaks | 4 |
 | S45 | Automatic retention deletes only verified whole bundle sets under the backup root **after a same-run scheduled backup and `backup_verify` of the new bundle succeed; refuses on backup/verify failure or no-new-bundle**; never newest verified/pre-migration/invalid/manifest-missing/extra-path/symlink/outside-path bundles; dry-run/status/opt-out and tests | 4B |
+| S46 | Text is read only from the re-encoded copy of a photo, in a child process without app secrets and with memory, CPU, output and time limits | R7 |
+| S47 | Text read from a photo is untrusted: length-capped plain-text suggestions, never executed, never saved without a person choosing it | R7 |
+| S48 | Reading text from photos is off by default and runs only on this server: no service endpoint or language can be supplied, and no network call is made | R7 |
+| S49 | Text read from a photo is redacted when the photo is deleted, expires after 7 days and is never available to external members | R7 |
 
 Register summary: the final **S01–S45** register is fully mapped to named tests by `scripts/check_register.py` (Phase 1B added S28–S31; Phase 2 added S27; Phase 3A/3B added S32–S36 and amended S22/S23 — ADR 0044; Phase 4A/4B added S43–S45 — ADR 0045; Phase 5 GO added S42 — ADR 0046; Phase 6 GO added S37/S38 and retargeted S20 — ADR 0048/0049; Phase 7 added S39/S40 — ADR 0050; Phase 8 added S41 — ADR 0051; no conditional ID is skipped because both spike ADRs recorded GO). Run `make check-register` for the current observed count; discovery rules and fail-closed scan behaviour are pinned by `backend/tests/infra/test_check_register.py`. Phase 9 implementation note (ADR 0022 A8): `core.IdempotencyKey` stores only
 2xx responses in the same transaction as the write (`request_hash` = SHA-256 of canonical JSON
@@ -914,3 +918,15 @@ Limitations and follow-ups recorded honestly:
 - **Archive and required two-factor** are enforced where project access is decided
   (`apps/projects/scoping.py`), so they cover every project route. Tests:
   `apps/projects/tests/test_access_rules.py`.
+
+## Reading text from photos (ADR 0068, S46-S49)
+
+- **Off by default.** Checked when a job is created, before it is read and before the result is kept.
+- **Input:** only the re-encoded display copy. Tesseract runs in a child process without app settings
+  and with limits on memory, processor time, total time and output (`apps/ocr/sandbox.py`).
+- **Output is untrusted.** It is stripped of control characters, capped at 200 characters a line and
+  shown as plain text. A person chooses each value, and the normal form validation still applies.
+- **No network:** no address or language can be supplied, and Tesseract makes no connections.
+- **Kept briefly:** suggestions are cleared with the photo and after 7 days. They are not in logs,
+  audit entries or exports. Builders and viewers get 403.
+- Tests: `tests/security/test_s46_photo_text.py`, `apps/ocr/tests/test_mapper.py`.

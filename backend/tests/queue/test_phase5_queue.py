@@ -63,6 +63,7 @@ from apps.media.tasks import (
     storage_check_report,
     verify_media_report,
 )
+from apps.ocr.tasks import read_photo, redact_old_results
 from apps.projects.models import Invitation, Project, Role
 from apps.projects.tasks import note_expired_memberships, send_invitation_email
 
@@ -204,6 +205,8 @@ def test_phase5_queue_register_all_tasks_queues_and_retries() -> None:
         "apps.exports.tasks.generate_revision_files": ("default", 3, False),
         "apps.exports.tasks.generate_project_export": ("default", 3, False),
         "apps.exports.tasks.purge_project_exports": ("default", 3, False),
+        "apps.ocr.tasks.read_photo": ("default", 0, False),
+        "apps.ocr.tasks.redact_old_results": ("default", 3, False),
     }
     tasks = {
         name: wrapped
@@ -232,6 +235,8 @@ def test_phase5_queue_register_all_tasks_queues_and_retries() -> None:
             ("apps.exports.tasks.generate_revision_files", generate_revision_files),
             ("apps.exports.tasks.generate_project_export", generate_project_export),
             ("apps.exports.tasks.purge_project_exports", purge_project_exports),
+            ("apps.ocr.tasks.read_photo", read_photo),
+            ("apps.ocr.tasks.redact_old_results", redact_old_results),
         )
     }
     assert set(tasks) == set(expected)
@@ -269,6 +274,7 @@ def test_phase5_queue_register_all_tasks_queues_and_retries() -> None:
         "media-audit-daily",
         "storage-check-hourly",
         "import-job-retention-daily",
+        "redact-ocr-results",
     }
 
 
