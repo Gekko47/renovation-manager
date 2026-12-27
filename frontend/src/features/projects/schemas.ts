@@ -69,7 +69,6 @@ export const inviteSchema = z
     can_view_prices: z.boolean().optional(),
     can_view_budget: z.boolean().optional(),
     can_view_orders: z.boolean().optional(),
-    membership_expires_at: z.string().optional(),
   })
   .superRefine(flagRules);
 export type InviteValues = z.infer<typeof inviteSchema>;
@@ -81,7 +80,6 @@ export const changeMemberSchema = z
     can_view_prices: z.boolean().optional(),
     can_view_budget: z.boolean().optional(),
     can_view_orders: z.boolean().optional(),
-    expires_at: z.string().optional(),
   })
   .superRefine(flagRules);
 export type ChangeMemberValues = z.infer<typeof changeMemberSchema>;

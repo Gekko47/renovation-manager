@@ -105,24 +105,24 @@ describe("SchedulesPage", () => {
   it("renders revisions, CSV downloads and report links for internal members", async () => {
     mockApi(["schedules.view", "schedules.issue", "reports.export"]);
     render(<SchedulesPage projectId="project-1" />, { wrapper });
-    expect(await screen.findByText(/Revision 1: First issue/)).toBeTruthy();
+    expect(await screen.findByText("1. First issue")).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Download PDF" })).toBeNull();
     expect(
       screen.getByRole("link", { name: "Download CSV" }).getAttribute("href"),
     ).toContain("/schedule-revisions/rev-1/csv/");
     expect(
-      screen.getByRole("link", { name: "Budget summary CSV" }),
+      screen.getByRole("link", { name: "Budget (CSV)", hidden: true }),
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Issue revision" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "New schedule" })).toBeTruthy();
   });
 
   it("builder sees shared revisions read-only without issue form or reports", async () => {
     mockApi(["schedules.view"]);
     render(<SchedulesPage projectId="project-1" />, { wrapper });
-    expect(await screen.findByText(/Revision 1: First issue/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Issue revision" })).toBeNull();
+    expect(await screen.findByText("1. First issue")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "New schedule" })).toBeNull();
     expect(
-      screen.queryByRole("link", { name: "Budget summary CSV" }),
+      screen.queryByRole("link", { name: "Budget (CSV)", hidden: true }),
     ).toBeNull();
   });
 
@@ -130,7 +130,7 @@ describe("SchedulesPage", () => {
     mockApi(["project.view"]);
     getMock.mockClear();
     render(<SchedulesPage projectId="project-1" />, { wrapper });
-    expect(await screen.findByText(/do not have permission/i)).toBeTruthy();
+    expect(await screen.findByText("Schedules have not been shared with you.")).toBeTruthy();
     const calls = getMock.mock.calls.filter((c) =>
       String(c[0]).includes("schedule-revisions"),
     );

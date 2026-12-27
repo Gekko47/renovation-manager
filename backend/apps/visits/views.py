@@ -12,9 +12,16 @@ from rest_framework.response import Response
 
 from apps.accounts.models import User
 from apps.projects.scoping import ProjectScopedViewSet
+from apps.suppliers import selectors as supplier_selectors
+from apps.suppliers.models import Supplier
 from apps.visits import selectors, services
 from apps.visits.models import SupplierVisit, VisitAction
-from apps.visits.serializers import SupplierVisitSerializer, VisitActionSerializer
+from apps.visits.serializers import (
+    SupplierOverviewSerializer,
+    SupplierProductSerializer,
+    SupplierVisitSerializer,
+    VisitActionSerializer,
+)
 
 
 def _request_id(request: Request) -> str:
@@ -197,3 +204,60 @@ class VisitActionViewSet(ProjectScopedViewSet):
             _user(request), self.project, visit, self.get_object(), _request_id(request)
         )
         return Response(self.get_serializer(obj).data)
+
+
+class SupplierOverviewFilterSet(django_filters.FilterSet):  # type: ignore[misc]
+    archived = django_filters.BooleanFilter(method="filter_archived")
+
+    def filter_archived(self, qs: Any, name: str, value: bool) -> Any:
+        return qs.filter(archived_at__isnull=not value)
+
+    class Meta:
+        model = Supplier
+        fields = ["archived", "supplier_type"]
+
+
+class SupplierOverviewViewSet(ProjectScopedViewSet):
+    """The store list: each store with its last visit and what was seen there."""
+
+    serializer_class = SupplierOverviewSerializer
+    filterset_class = SupplierOverviewFilterSet
+    capability_map = {"list": "internal.view"}
+    http_method_names = ["get", "head", "options"]
+    search_fields = ["name"]
+    ordering_fields = ["name", "last_visited_on"]
+    ordering = ["name"]
+
+    def get_queryset(self) -> Any:
+        if getattr(self, "swagger_fake_view", False):
+            return Supplier.objects.none()
+        return _archived_filter(
+            self.request, selectors.supplier_overviews(self.member), getattr(self, "action", None)
+        )
+
+
+class SupplierProductViewSet(ProjectScopedViewSet):
+    """Products at one store, with this store's price."""
+
+    serializer_class = SupplierProductSerializer
+    capability_map = {"list": "internal.view"}
+    http_method_names = ["get", "head", "options"]
+    filter_backends = []
+
+    def get_queryset(self) -> Any:
+        return Supplier.objects.none()
+
+    def list(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        supplier = (
+            supplier_selectors.visible_to(self.member, Supplier)
+            .filter(id=self.kwargs["supplier_id"])
+            .first()
+        )
+        if supplier is None:
+            raise NotFound("Supplier not found.")
+        page = (
+            self.paginate_queryset(selectors.supplier_products_queryset(self.member, supplier))
+            or []
+        )
+        rows = selectors.supplier_products(self.member, self.project, supplier, page)
+        return self.get_paginated_response(self.get_serializer(rows, many=True).data)

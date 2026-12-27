@@ -10,11 +10,7 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
-import {
-  AssetUploader,
-  PhotoGallery,
-  useAssetsForTarget,
-} from "@/features/media";
+import { AssetUploader, PhotoGallery, useAssetsForTarget } from "@/features/media";
 import { readProjectUiState, writeLastRoom } from "@/features/navigation/storage";
 import {
   ConfirmDialog,
@@ -89,8 +85,7 @@ function NoRooms({ projectId }: { projectId: string }) {
   const hasLooseItems = (dashboard?.by_room ?? []).some(
     (row) => row.room_id === null && row.total > 0,
   );
-  const openRoom = (room: Room) =>
-    router.push(`/projects/${projectId}/rooms/${room.id}`);
+  const openRoom = (room: Room) => router.push(`/projects/${projectId}/rooms/${room.id}`);
 
   return (
     <div className="space-y-5">
@@ -137,21 +132,12 @@ function NoRooms({ projectId }: { projectId: string }) {
   );
 }
 
-function UnassignedItems({
-  projectId,
-  rooms,
-}: {
-  projectId: string;
-  rooms: Room[];
-}) {
+function UnassignedItems({ projectId, rooms }: { projectId: string; rooms: Room[] }) {
   const canWrite = useCanWrite(projectId);
   return (
     <div className="space-y-5">
       <RoomBar projectId={projectId} rooms={rooms} currentRoomId={null} />
-      <PageHeader
-        title="No room"
-        subtitle="Items that do not belong to a room yet."
-      />
+      <PageHeader title="No room" subtitle="Items that do not belong to a room yet." />
       <RoomItems
         projectId={projectId}
         scope={{ unassigned: true }}
@@ -246,28 +232,28 @@ function RoomContent({ projectId, room }: { projectId: string; room: Room }) {
               {items && items.results.length > 0 ? (
                 <Button onClick={() => setDialog("item")}>Add item</Button>
               ) : null}
-              <Menu>
-                <MenuTrigger asChild>
-                  <Button variant="secondary" iconOnly aria-label="Room options">
-                    <MoreHorizontal
-                      aria-hidden="true"
-                      className="h-5 w-5"
-                      strokeWidth={1.75}
-                    />
-                  </Button>
-                </MenuTrigger>
-                <MenuContent align="end">
-                  <MenuItem onSelect={() => setDialog("edit")}>Edit room</MenuItem>
-                  <MenuItem onSelect={() => setDialog("manage")}>
-                    Manage rooms
-                  </MenuItem>
-                  <MenuItem onSelect={() => setDialog("archive")}>
-                    Archive room
-                  </MenuItem>
-                </MenuContent>
-              </Menu>
             </>
           )
+        }
+        menu={
+          canWrite && !archived ? (
+            <Menu>
+              <MenuTrigger asChild>
+                <Button variant="ghost" iconOnly aria-label="Room options">
+                  <MoreHorizontal
+                    aria-hidden="true"
+                    className="h-5 w-5"
+                    strokeWidth={1.75}
+                  />
+                </Button>
+              </MenuTrigger>
+              <MenuContent align="end">
+                <MenuItem onSelect={() => setDialog("edit")}>Edit room</MenuItem>
+                <MenuItem onSelect={() => setDialog("manage")}>Manage rooms</MenuItem>
+                <MenuItem onSelect={() => setDialog("archive")}>Archive room</MenuItem>
+              </MenuContent>
+            </Menu>
+          ) : undefined
         }
       />
       {actionError ? (
@@ -294,11 +280,7 @@ function RoomContent({ projectId, room }: { projectId: string; room: Room }) {
           emptyMessage="No photos or files for this room yet."
         />
         {canUpload && canWrite && !archived ? (
-          <AssetUploader
-            projectId={projectId}
-            linkType="room"
-            linkId={room.id}
-          />
+          <AssetUploader projectId={projectId} linkType="room" linkId={room.id} />
         ) : null}
       </Disclosure>
       <Disclosure title="Notes">

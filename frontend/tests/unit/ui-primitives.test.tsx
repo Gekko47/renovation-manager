@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 describe("Button", () => {
-  it("renders variants, sizes and legacy aliases with a default button type", () => {
+  it("renders variants and sizes with a default button type", () => {
     render(
       <div>
         <Button>Primary action</Button>
@@ -42,10 +42,6 @@ describe("Button", () => {
         </Button>
         <Button variant="ghost">Ghost</Button>
         <Button variant="destructive">Delete</Button>
-        <Button variant="outline" size="sm">
-          Legacy outline
-        </Button>
-        <Button variant="default">Legacy default</Button>
         <Button disabled>Disabled</Button>
       </div>,
     );
@@ -55,8 +51,6 @@ describe("Button", () => {
       "Compact",
       "Ghost",
       "Delete",
-      "Legacy outline",
-      "Legacy default",
       "Disabled",
     ]) {
       expect(screen.getByRole("button", { name })).toBeTruthy();

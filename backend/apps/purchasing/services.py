@@ -536,8 +536,9 @@ def schedule_delivery(
         for dl in DeliveryLine.objects.filter(
             order_line_id=order_line.id, delivery__status__in=["scheduled", "received"]
         ):
-            if str(dl.delivery.status) == "received" and dl.quantity_received is not None:
-                already += Decimal(dl.quantity_received)
+            if str(dl.delivery.status) == "received":
+                # A line missing from the received delivery can come later.
+                already += Decimal(dl.quantity_received or 0)
             else:
                 already += Decimal(dl.quantity_expected)
         if already + qty_expected > Decimal(order_line.quantity):

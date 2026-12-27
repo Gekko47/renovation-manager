@@ -13,10 +13,11 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { StatusChip } from "@/components/ui/status-chip";
 import { getMyMembership, hasCapability, useProject } from "@/features/projects";
 import { REQUIREMENT_STATUS_TONES } from "@/lib/ui/tone";
+import { plainQuantity, unitLabel } from "@/lib/quantity";
+
 
 import { apiErrorMessage, type RequirementListParams } from "../api";
 import { useCategories, useRequirements, useRooms } from "../hooks";
-import { plainQuantity, unitLabel } from "../labels";
 import { priorities, requirementStatuses } from "../schemas";
 import { ItemSheet } from "./item-form";
 

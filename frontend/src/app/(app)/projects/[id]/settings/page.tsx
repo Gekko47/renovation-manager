@@ -1,35 +1,33 @@
 "use client";
 
-import { useRouteParams } from "@/lib/route-params";
+import { PageHeader } from "@/components/ui/page-header";
 import {
-  apiErrorMessage,
-  ErrorState,
   LoadingState,
-  NotFoundState,
   ProjectDangerZone,
   ProjectSettingsForm,
+  getMyMembership,
+  hasCapability,
   useProject,
 } from "@/features/projects";
 import { CategoriesManager } from "@/features/requirements";
-import { ApiError } from "@/lib/api/client";
+import { useRouteParams } from "@/lib/route-params";
 
 export default function ProjectSettingsPage() {
   const { id } = useRouteParams();
-  return <SettingsSection projectId={id} />;
-}
-
-function SettingsSection({ projectId }: { projectId: string }) {
-  const { data: project, isLoading, error } = useProject(projectId);
-  if (isLoading) return <LoadingState label="Loading settings…" />;
-  if (error) {
-    if (error instanceof ApiError && (error.status === 404 || error.status === 403)) return <NotFoundState />;
-    return <ErrorState message={apiErrorMessage(error, "Could not load project settings.")} />;
-  }
-  if (!project) return <NotFoundState />;
+  const { data: project } = useProject(id);
+  if (!project) return <LoadingState label="Loading settings…" />;
+  const canManage = hasCapability(getMyMembership(project), "project.manage");
   return (
-    <div className="space-y-4">
-      <ProjectSettingsForm project={project} />
-      <CategoriesManager projectId={projectId} />
+    <div className="max-w-3xl space-y-6">
+      <PageHeader title="Project settings" />
+      {canManage ? (
+        <ProjectSettingsForm project={project} />
+      ) : (
+        <p className="text-secondary text-slate">
+          Only an owner can change the project settings.
+        </p>
+      )}
+      <CategoriesManager projectId={id} />
       <ProjectDangerZone project={project} />
     </div>
   );

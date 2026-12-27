@@ -67,6 +67,35 @@ const baseBranch = {
   updated_at: "2026-01-01T00:00:00Z",
 };
 
+const product = {
+  id: "option-1",
+  name: "Blue tile",
+  status: "shortlisted",
+  requirement: "req-1",
+  requirement_name: "Wall tiles",
+  room: "room-1",
+  room_name: "Bathroom",
+  converted_unit_price: "24.9000",
+  last_seen_on: "2026-01-09",
+  cover_asset_id: null,
+};
+const products = [
+  product,
+  {
+    ...product,
+    id: "option-2",
+    name: "Zinc lamp",
+    requirement: null,
+    requirement_name: null,
+    room: null,
+    room_name: null,
+    converted_unit_price: null,
+  },
+];
+
+const pushMock = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: pushMock }) }));
+
 let currentSupplier: Record<string, unknown>;
 
 function mockApi(capabilities: string[], supplier: Record<string, unknown> = baseSupplier) {
@@ -90,6 +119,13 @@ function mockApi(capabilities: string[], supplier: Record<string, unknown> = bas
     }
     if (route === "/api/v1/projects/{project_id}/suppliers/{id}/") {
       return Promise.resolve(ok(currentSupplier));
+    }
+    if (route.endsWith("/suppliers/{supplier_id}/products/")) {
+      return Promise.resolve(ok({ count: products.length, next: null, previous: null, results: products }));
+    }
+    if (route === "/api/v1/projects/{project_id}/supplier-overviews/") {
+      const row = { ...currentSupplier, visit_count: 2, last_visited_on: "2026-01-09", product_count: 3 };
+      return Promise.resolve(ok({ count: 1, next: null, previous: null, results: [row] }));
     }
     if (route === "/api/v1/projects/{project_id}/suppliers/") {
       return Promise.resolve(ok({ count: 1, next: null, previous: null, results: [currentSupplier] }));
@@ -172,20 +208,19 @@ describe("suppliers directory capability gating + rendering", () => {
     patchMock.mockReset();
   });
 
-  it("internal.view + catalog.write sees search, filter, archived toggle and create form", async () => {
+  it("lists stores with what was found there, and adds one from a sheet", async () => {
     mockApi(["project.view", "internal.view", "catalog.write"]);
     render(<SuppliersList projectId="project-1" />, { wrapper });
-    expect(await screen.findByRole("link", { name: "Acme Supplies" })).toBeTruthy();
-    expect(screen.getByLabelText("Search suppliers")).toBeTruthy();
-    expect(screen.getByLabelText("Supplier type filter")).toBeTruthy();
-    expect(screen.getByLabelText(/Show archived suppliers/)).toBeTruthy();
-    const website = screen.getByRole("link", { name: "https://example.com/acme" });
-    expect(website.getAttribute("href")).toBe("https://example.com/acme");
-    expect(website.getAttribute("rel")).toContain("noopener");
-    expect(website.getAttribute("rel")).toContain("noreferrer");
+    const link = await screen.findByRole("link", { name: "Acme Supplies" });
+    expect(link.getAttribute("href")).toBe("/projects/project-1/suppliers/supplier-1");
+    expect(screen.getByText("Retailer, 3 products, last visit 9 Jan 2026")).toBeTruthy();
+    expect(screen.getByLabelText("Search stores")).toBeTruthy();
+    expect(screen.getByLabelText("Type")).toBeTruthy();
+    expect(screen.getByLabelText("Show archived")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Add store" }));
-    expect(await screen.findByLabelText("Supplier name")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Create supplier" })).toBeTruthy();
+    const sheet = within(await screen.findByRole("dialog", { name: "Add store" }));
+    expect(sheet.getByLabelText("Store name")).toBeTruthy();
+    expect(sheet.getByRole("button", { name: "Add store" })).toBeTruthy();
   });
 
   it("internal.view without catalog.write hides write actions", async () => {
@@ -198,9 +233,9 @@ describe("suppliers directory capability gating + rendering", () => {
   it("external member (no internal.view) never sees supplier UI or data", async () => {
     mockApi(["project.view"]);
     render(<SuppliersList projectId="project-1" />, { wrapper });
-    expect(await screen.findByText(/only visible to internal/)).toBeTruthy();
+    expect(await screen.findByText(/only visible to the household/)).toBeTruthy();
     expect(screen.queryByText("Acme Supplies")).toBeNull();
-    expect(screen.queryByLabelText("Search suppliers")).toBeNull();
+    expect(screen.queryByLabelText("Search stores")).toBeNull();
     expect(screen.queryByRole("button", { name: "Add store" })).toBeNull();
     // L6/M1 regression: no suppliers or assets GET is fired at all.
     const paths = fetchedPaths();
@@ -213,7 +248,7 @@ describe("suppliers directory capability gating + rendering", () => {
       ...baseSupplier,
       website: "javascript:alert(1)",
     });
-    render(<SuppliersList projectId="project-1" />, { wrapper });
+    render(<SupplierDetail projectId="project-1" supplierId="supplier-1" />, { wrapper });
     expect(await screen.findByText("javascript:alert(1)")).toBeTruthy();
     const links = screen.queryAllByRole("link");
     expect(links.some((l) => (l.getAttribute("href") ?? "").startsWith("javascript:"))).toBe(false);
@@ -237,9 +272,9 @@ describe("suppliers directory capability gating + rendering", () => {
     );
     render(<SuppliersList projectId="project-1" />, { wrapper });
     fireEvent.click(await screen.findByRole("button", { name: "Add store" }));
-    expect(await screen.findByLabelText("Supplier name")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Supplier name"), { target: { value: "Acme" } });
-    fireEvent.click(screen.getByRole("button", { name: "Create supplier" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Add store" }));
+    fireEvent.change(sheet.getByLabelText("Store name"), { target: { value: "Acme" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Add store" }));
     expect(await screen.findByText("Supplier name already exists in this project.")).toBeTruthy();
   });
 });
@@ -251,44 +286,90 @@ describe("supplier detail capability gating, branches and archive/restore confir
     patchMock.mockReset();
   });
 
-  it("catalog.write sees edit, branch create/edit/archive and supplier archive with confirmation", async () => {
-    mockApi(["project.view", "internal.view", "catalog.write", "media.upload"]);
-    render(<SupplierDetail projectId="project-1" supplierId="supplier-1" />, { wrapper });
-    expect(await screen.findByText("Acme Dublin")).toBeTruthy();
-    expect(screen.getByText("internal only note")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Create branch" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Edit branch" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Archive branch" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Save supplier" })).toBeTruthy();
+  const openMenu = (name: string) =>
+    fireEvent.keyDown(screen.getByRole("button", { name }), { key: "Enter" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Archive supplier" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("Archive this supplier?");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Archive supplier" }));
-    await waitFor(() => expect(postMock).toHaveBeenCalled());
-    expect(await screen.findByRole("button", { name: "Restore supplier" })).toBeTruthy();
-
-    fireEvent.click(screen.getByRole("button", { name: "Restore supplier" }));
-    const restoreDialog = await screen.findByRole("dialog");
-    expect(restoreDialog.textContent).toContain("Restore this supplier?");
-    fireEvent.click(within(restoreDialog).getByRole("button", { name: "Restore supplier" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Archive supplier" })).toBeTruthy());
+  it("shows contact links, products by room and starts a visit", async () => {
+    mockApi(["project.view", "internal.view", "catalog.write"]);
+    render(
+      <SupplierDetail projectId="project-1" supplierId="supplier-1" visits={<p>visits here</p>} />,
+      { wrapper },
+    );
+    expect(await screen.findByRole("heading", { name: "Acme Supplies" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "0123456789" }).getAttribute("href")).toBe("tel:0123456789");
+    expect(screen.getByRole("link", { name: "sales@example.com" }).getAttribute("href")).toBe(
+      "mailto:sales@example.com",
+    );
+    const website = screen.getByRole("link", { name: "https://example.com/acme" });
+    expect(website.getAttribute("rel")).toContain("noopener");
+    expect(website.getAttribute("rel")).toContain("noreferrer");
+    expect(await screen.findByRole("heading", { name: "Bathroom" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "No room" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Blue tile" }).getAttribute("href")).toBe(
+      "/projects/project-1/options/option-1",
+    );
+    expect(screen.getByText("No item yet")).toBeTruthy();
+    expect(screen.getByText("visits here")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Start a visit here" }));
+    expect(pushMock).toHaveBeenCalledWith("/projects/project-1/visits?supplier=supplier-1");
   });
 
-  it("without catalog.write no write actions on detail or branches", async () => {
+  it("edits, archives with confirmation and restores", async () => {
+    mockApi(["project.view", "internal.view", "catalog.write", "media.upload"]);
+    render(<SupplierDetail projectId="project-1" supplierId="supplier-1" />, { wrapper });
+    expect(await screen.findByText("internal only note")).toBeTruthy();
+    openMenu("Store options");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit store" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Edit store" }));
+    expect((sheet.getByLabelText("Store name") as HTMLInputElement).value).toBe("Acme Supplies");
+    fireEvent.click(sheet.getByRole("button", { name: "Save store" }));
+    await waitFor(() => expect(patchMock).toHaveBeenCalled());
+
+    openMenu("Store options");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Archive store" }));
+    const dialog = await screen.findByRole("dialog", { name: "Archive this store?" });
+    expect(postMock).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Archive store" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Restore store" }));
+    expect(await screen.findByRole("button", { name: "Start a visit here" })).toBeTruthy();
+  });
+
+  it("adds, edits and archives branches", async () => {
+    mockApi(["project.view", "internal.view", "catalog.write"]);
+    render(<SupplierDetail projectId="project-1" supplierId="supplier-1" />, { wrapper });
+    expect(await screen.findByText("Acme Dublin")).toBeTruthy();
+    fireEvent.click(screen.getByText("Add branch"));
+    const add = within(await screen.findByRole("dialog", { name: "Add branch" }));
+    fireEvent.change(add.getByLabelText("Branch name"), { target: { value: "Cork" } });
+    fireEvent.click(add.getByRole("button", { name: "Add branch" }));
+    await waitFor(() => expect(postMock).toHaveBeenCalled());
+    expect(postMock.mock.calls[0][1].body).toMatchObject({ name: "Cork" });
+
+    openMenu("Options for Acme Dublin");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit branch" }));
+    const edit = within(await screen.findByRole("dialog", { name: "Edit branch" }));
+    expect((edit.getByLabelText("Branch name") as HTMLInputElement).value).toBe("Acme Dublin");
+    fireEvent.click(edit.getByRole("button", { name: "Close" }));
+
+    openMenu("Options for Acme Dublin");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Archive branch" }));
+    expect(await screen.findByRole("dialog", { name: "Archive this branch?" })).toBeTruthy();
+  });
+
+  it("without catalog.write there are no write actions", async () => {
     mockApi(["project.view", "internal.view"]);
     render(<SupplierDetail projectId="project-1" supplierId="supplier-1" />, { wrapper });
     expect(await screen.findByText("Acme Dublin")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Archive supplier" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Create branch" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Edit branch" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Save supplier" })).toBeNull();
+    for (const name of ["Start a visit here", "Store options", "Options for Acme Dublin"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    expect(screen.queryByText("Add branch")).toBeNull();
   });
 
   it("external member never sees supplier detail data", async () => {
     mockApi(["project.view"]);
     render(<SupplierDetail projectId="project-1" supplierId="supplier-1" />, { wrapper });
-    expect(await screen.findByText(/only visible to internal/)).toBeTruthy();
+    expect(await screen.findByText(/only visible to the household/)).toBeTruthy();
     expect(screen.queryByText("Acme Supplies")).toBeNull();
     expect(screen.queryByText("internal only note")).toBeNull();
     expect(screen.queryByText("Acme Dublin")).toBeNull();

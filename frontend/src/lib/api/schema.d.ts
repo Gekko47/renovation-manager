@@ -1398,6 +1398,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/supplier-overviews/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The store list: each store with its last visit and what was seen there. */
+        get: operations["projects_supplier_overviews_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/suppliers/": {
         parameters: {
             query?: never;
@@ -1520,6 +1537,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["projects_suppliers_branches_restore_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/suppliers/{supplier_id}/products/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Products at one store, with this store's price. */
+        get: operations["projects_suppliers_products_list"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1661,8 +1695,12 @@ export interface components {
             quantity: string;
             /** Format: decimal */
             remaining_quantity: string;
+            unit: string;
             /** Format: uuid */
             offer: string | null;
+            /** Format: uuid */
+            supplier: string | null;
+            supplier_name: string | null;
             /** Format: decimal */
             unit_price: string | null;
             currency: string | null;
@@ -1968,6 +2006,7 @@ export interface components {
             readonly project: string;
             /** Format: uuid */
             readonly order: string;
+            readonly order_reference: string;
             /** Format: date */
             readonly expected_on: string;
             /** Format: date */
@@ -2637,6 +2676,36 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["Supplier"][];
         };
+        PaginatedSupplierOverviewList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["SupplierOverview"][];
+        };
+        PaginatedSupplierProductList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["SupplierProduct"][];
+        };
         PaginatedSupplierVisitList: {
             /** @example 123 */
             count: number;
@@ -2891,6 +2960,7 @@ export interface components {
             readonly project?: string;
             /** Format: uuid */
             readonly supplier?: string;
+            readonly supplier_name?: string;
             readonly reference?: string;
             readonly status?: components["schemas"]["PurchaseOrderStatusEnum"];
             /** Format: date */
@@ -3179,6 +3249,7 @@ export interface components {
             readonly project: string;
             /** Format: uuid */
             readonly supplier: string;
+            readonly supplier_name: string;
             readonly reference: string;
             readonly status: components["schemas"]["PurchaseOrderStatusEnum"];
             /** Format: date */
@@ -3537,6 +3608,36 @@ export interface components {
             readonly created_at: string;
             /** Format: date-time */
             readonly updated_at: string;
+        };
+        SupplierOverview: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+            readonly supplier_type: components["schemas"]["SupplierTypeEnum"];
+            /** Format: date-time */
+            readonly archived_at: string | null;
+            readonly visit_count: number;
+            /** Format: date */
+            readonly last_visited_on: string | null;
+            readonly product_count: number;
+        };
+        SupplierProduct: {
+            /** Format: uuid */
+            readonly id: string;
+            readonly name: string;
+            readonly status: components["schemas"]["OptionStatusEnum"];
+            /** Format: uuid */
+            readonly requirement: string | null;
+            readonly requirement_name: string | null;
+            /** Format: uuid */
+            readonly room: string | null;
+            readonly room_name: string | null;
+            /** Format: decimal */
+            readonly converted_unit_price: string | null;
+            /** Format: date */
+            readonly last_seen_on: string | null;
+            /** Format: uuid */
+            readonly cover_asset_id: string | null;
         };
         SupplierSummary: {
             /** Format: uuid */
@@ -6643,6 +6744,45 @@ export interface operations {
             };
         };
     };
+    projects_supplier_overviews_list: {
+        parameters: {
+            query?: {
+                archived?: boolean;
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                /** @description Which field to use when ordering the results. */
+                ordering?: string;
+                /** @description A search term. */
+                search?: string;
+                /**
+                 * @description * `retailer` - Retailer
+                 *     * `manufacturer` - Manufacturer
+                 *     * `trade_supplier` - Trade supplier
+                 *     * `showroom` - Showroom
+                 *     * `other` - Other
+                 */
+                supplier_type?: "manufacturer" | "other" | "retailer" | "showroom" | "trade_supplier";
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedSupplierOverviewList"];
+                };
+            };
+        };
+    };
     projects_suppliers_list: {
         parameters: {
             query?: {
@@ -6957,6 +7097,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SupplierBranch"];
+                };
+            };
+        };
+    };
+    projects_suppliers_products_list: {
+        parameters: {
+            query?: {
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                supplier_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedSupplierProductList"];
                 };
             };
         };

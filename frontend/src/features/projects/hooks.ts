@@ -62,11 +62,11 @@ export function useInvitations(projectId: string) {
   });
 }
 
-export function useAuditEvents(projectId: string) {
+export function useAuditEvents(projectId: string, enabled = true) {
   return useQuery({
     queryKey: projectKeys.audit(projectId),
     queryFn: () => listAuditEvents(projectId),
-    enabled: Boolean(projectId),
+    enabled: Boolean(projectId) && enabled,
   });
 }
 

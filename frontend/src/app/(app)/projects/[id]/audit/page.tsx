@@ -1,32 +1,16 @@
 "use client";
 
+import { PageHeader } from "@/components/ui/page-header";
+import { AuditEventList, LoadingState, useProject } from "@/features/projects";
 import { useRouteParams } from "@/lib/route-params";
-import {
-  apiErrorMessage,
-  AuditEventList,
-  ErrorState,
-  LoadingState,
-  NotFoundState,
-  useProject,
-} from "@/features/projects";
-import { ApiError } from "@/lib/api/client";
 
 export default function ProjectAuditPage() {
   const { id } = useRouteParams();
-  return <AuditSection projectId={id} />;
-}
-
-function AuditSection({ projectId }: { projectId: string }) {
-  const { data: project, isLoading, error } = useProject(projectId);
-  if (isLoading) return <LoadingState label="Loading audit log…" />;
-  if (error) {
-    if (error instanceof ApiError && (error.status === 404 || error.status === 403)) return <NotFoundState />;
-    return <ErrorState message={apiErrorMessage(error, "Could not load the audit log.")} />;
-  }
-  if (!project) return <NotFoundState />;
+  const { data: project } = useProject(id);
+  if (!project) return <LoadingState label="Loading audit log…" />;
   return (
-    <div className="space-y-3">
-      <h2 className="text-xl font-semibold">Audit log</h2>
+    <div className="space-y-6">
+      <PageHeader title="Audit log" subtitle="Who changed what, and when." />
       <AuditEventList project={project} />
     </div>
   );

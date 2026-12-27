@@ -136,13 +136,13 @@ describe("CategoriesManager", () => {
     render(<CategoriesManager projectId="project-1" />, { wrapper });
     expect(await screen.findByText("Kitchen")).toBeTruthy();
     expect(screen.getByText("Bathroom")).toBeTruthy();
-    expect(screen.getByText("Archived categories")).toBeTruthy();
+    expect(screen.getByText("Archived types")).toBeTruthy();
     expect(screen.getByText("Old category")).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText("New category name"), {
+    fireEvent.change(screen.getByLabelText("New type"), {
       target: { value: "  Garden  " },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Create category" }));
+    fireEvent.click(screen.getByText("Add type"));
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(postMock.mock.calls[0]?.[0]).toBe(
       "/api/v1/projects/{project_id}/categories/",
@@ -151,11 +151,11 @@ describe("CategoriesManager", () => {
 
     const kitchenRow = screen.getByText("Kitchen").closest("li") as HTMLElement;
     fireEvent.click(
-      within(kitchenRow).getByRole("button", { name: "Archive" }),
+      within(kitchenRow).getByText("Archive"),
     );
     const archiveDialog = await screen.findByRole("dialog");
     fireEvent.click(
-      within(archiveDialog).getByRole("button", { name: "Archive category" }),
+      within(archiveDialog).getByRole("button", { name: "Archive type" }),
     );
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(2));
     expect(postMock.mock.calls[1]?.[0]).toBe(
@@ -166,11 +166,7 @@ describe("CategoriesManager", () => {
       .getByText("Old category")
       .closest("li") as HTMLElement;
     fireEvent.click(
-      within(archivedRow).getByRole("button", { name: "Restore" }),
-    );
-    const restoreDialog = await screen.findByRole("dialog");
-    fireEvent.click(
-      within(restoreDialog).getByRole("button", { name: "Restore category" }),
+      within(archivedRow).getByText("Restore"),
     );
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(3));
     expect(postMock.mock.calls[2]?.[0]).toBe(
@@ -182,15 +178,15 @@ describe("CategoriesManager", () => {
     mockCategoryRoutes(["project.view", "catalog.write"]);
     render(<CategoriesManager projectId="project-1" />, { wrapper });
     fireEvent.click(
-      await screen.findByRole("button", { name: "Create category" }),
+      await screen.findByText("Add type"),
     );
-    expect(await screen.findByText("Enter a category name.")).toBeTruthy();
+    expect(await screen.findByText("Enter a name for the type.")).toBeTruthy();
 
     postMock.mockResolvedValueOnce(err(400, "Category exists."));
-    fireEvent.change(screen.getByLabelText("New category name"), {
+    fireEvent.change(screen.getByLabelText("New type"), {
       target: { value: "Kitchen" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Create category" }));
+    fireEvent.click(screen.getByText("Add type"));
     expect((await screen.findByRole("alert")).textContent).toContain(
       "Category exists.",
     );
@@ -198,11 +194,11 @@ describe("CategoriesManager", () => {
     postMock.mockResolvedValueOnce(err(409, "Cannot archive category."));
     const kitchenRow = screen.getByText("Kitchen").closest("li") as HTMLElement;
     fireEvent.click(
-      within(kitchenRow).getByRole("button", { name: "Archive" }),
+      within(kitchenRow).getByText("Archive"),
     );
     const archiveDialog = await screen.findByRole("dialog");
     fireEvent.click(
-      within(archiveDialog).getByRole("button", { name: "Archive category" }),
+      within(archiveDialog).getByRole("button", { name: "Archive type" }),
     );
     await waitFor(() =>
       expect(
@@ -217,11 +213,7 @@ describe("CategoriesManager", () => {
       .getByText("Old category")
       .closest("li") as HTMLElement;
     fireEvent.click(
-      within(archivedRow).getByRole("button", { name: "Restore" }),
-    );
-    const restoreDialog = await screen.findByRole("dialog");
-    fireEvent.click(
-      within(restoreDialog).getByRole("button", { name: "Restore category" }),
+      within(archivedRow).getByText("Restore"),
     );
     await waitFor(() =>
       expect(
@@ -259,8 +251,8 @@ describe("CategoriesManager", () => {
       wrapper,
     });
     expect(await screen.findByText("Kitchen")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
-    expect(screen.queryByLabelText("New category name")).toBeNull();
+    expect(screen.queryByText("Archive")).toBeNull();
+    expect(screen.queryByLabelText("New type")).toBeNull();
     unmount();
 
     getMock.mockImplementation((path: string) => {
@@ -273,7 +265,7 @@ describe("CategoriesManager", () => {
       return Promise.resolve(ok(page([])));
     });
     render(<CategoriesManager projectId="project-1" />, { wrapper });
-    expect(await screen.findByText("No categories yet.")).toBeTruthy();
+    expect(await screen.findByText("No renovation types yet.")).toBeTruthy();
   });
 
   it("renders category load errors", async () => {
@@ -290,7 +282,7 @@ describe("CategoriesManager", () => {
 });
 
 describe("DashboardSummary", () => {
-  it("renders status/room counts, recent activity, and no budget block without budget.view", async () => {
+  it("renders progress per room, recent changes, and no budget block without budget.view", async () => {
     getMock.mockImplementation((path: string) => {
       if (path === "/api/v1/projects/{id}/")
         return Promise.resolve(projectResponse(["project.view"]));
@@ -299,8 +291,22 @@ describe("DashboardSummary", () => {
           ok({
             by_status: { approved: 2, to_research: 1 },
             by_room: [
-              { room_id: "room-1", room_name: "Kitchen", count: 2 },
-              { room_id: null, room_name: null, count: 1 },
+              {
+                room_id: "room-1",
+                room_name: "Kitchen",
+                count: 2,
+                total: 2,
+                decided: 2,
+                needs_decision: 0,
+              },
+              {
+                room_id: null,
+                room_name: null,
+                count: 1,
+                total: 1,
+                decided: 0,
+                needs_decision: 1,
+              },
             ],
             recent_audit_events: [
               {
@@ -308,7 +314,6 @@ describe("DashboardSummary", () => {
                 event_type: "project.updated",
                 created_at: "2026-01-02T00:00:00Z",
               },
-              { event_type: "fallback-event" },
             ],
           }),
         );
@@ -318,17 +323,14 @@ describe("DashboardSummary", () => {
 
     render(<DashboardSummary projectId="project-1" />, { wrapper });
     expect(
-      await screen.findByRole("heading", { name: "Dashboard" }),
+      await screen.findByRole("heading", { level: 1, name: "House" }),
     ).toBeTruthy();
     expect(screen.getByText("Kitchen")).toBeTruthy();
     expect(screen.getAllByText("No room").length).toBeGreaterThan(0);
-    expect(screen.getByText(/project\.updated/)).toBeTruthy();
-    expect(screen.getByText(/2026-01-02T00:00:00Z/)).toBeTruthy();
-    expect(screen.getByText("fallback-event")).toBeTruthy();
+    expect(screen.getByText("2 of 3")).toBeTruthy();
+    expect(screen.getByText("Project updated")).toBeTruthy();
+    expect(screen.getByText("2 Jan 2026")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Budget" })).toBeNull();
-    // Requirements by status renders every canonical status row with zero fallback.
-    expect(screen.getByText("to research")).toBeTruthy();
-    expect(screen.getByText("on hold")).toBeTruthy();
   });
 
   it("shows the budget block when permitted and handles empty/error/absent data", async () => {
@@ -365,10 +367,10 @@ describe("DashboardSummary", () => {
       wrapper,
     });
     expect(
-      await screen.findByRole("heading", { name: "Dashboard" }),
+      await screen.findByRole("heading", { level: 1, name: "House" }),
     ).toBeTruthy();
-    expect(screen.getByText("No requirements yet.")).toBeTruthy();
-    expect(screen.getByText("No recent activity.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Go to rooms" })).toBeTruthy();
+    expect(screen.queryByText("Recent changes")).toBeNull();
     expect(await screen.findByRole("heading", { name: "Budget" })).toBeTruthy();
     expect(screen.getByText(/EUR, inc\. tax/)).toBeTruthy();
     unmount();
@@ -395,7 +397,7 @@ describe("DashboardSummary", () => {
     });
     render(<DashboardSummary projectId="project-1" />, { wrapper });
     expect(
-      await screen.findByText("Could not load the dashboard."),
+      await screen.findByText("Could not load the overview."),
     ).toBeTruthy();
   });
 });

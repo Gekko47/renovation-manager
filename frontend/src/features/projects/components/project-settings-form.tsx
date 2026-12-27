@@ -4,25 +4,25 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 
-import { Button } from "@/components/ui/button";
+import { FormFooter } from "@/components/form-submit";
 import { Card } from "@/components/ui/card";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { ApiError } from "@/lib/api/client";
 
-import { apiErrorMessage, getMyMembership, hasCapability, type PatchedProject, type ProjectDetail } from "../api";
+import { apiErrorMessage, type PatchedProject, type ProjectDetail } from "../api";
 import { useUpdateProject } from "../hooks";
 import { updateProjectSchema, type UpdateProjectValues } from "../schemas";
-import { ForbiddenState } from "./states";
+
+const LOCKED =
+  "The currency and price basis are fixed, because this project already has prices, budgets or orders. Change them back to save the rest.";
 
 export function ProjectSettingsForm({ project }: { project: ProjectDetail }) {
-  const membership = getMyMembership(project);
-  const canManage = hasCapability(membership, "project.manage");
   const updateProject = useUpdateProject(project.id);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [lockedHint, setLockedHint] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-
   const {
     register,
     handleSubmit,
@@ -34,26 +34,21 @@ export function ProjectSettingsForm({ project }: { project: ProjectDetail }) {
       description: project.description ?? "",
       address: project.address ?? "",
       currency: project.currency ?? "",
-      price_basis: project.price_basis ?? undefined,
+      price_basis: project.price_basis ?? "inclusive",
       default_tax_rate: project.default_tax_rate ?? "",
       timezone: project.timezone ?? "",
     },
   });
 
-  if (!canManage) {
-    return <ForbiddenState message="Only project managers can change project settings." />;
-  }
-
-  async function onSubmit(values: UpdateProjectValues) {
-    setFormError(null);
-    setLockedHint(false);
+  async function save(values: UpdateProjectValues) {
+    setError(null);
     setSaved(false);
     const body: PatchedProject = {
       name: values.name.trim(),
-      description: values.description?.trim() || undefined,
-      address: values.address?.trim() || undefined,
+      description: values.description?.trim() ?? "",
+      address: values.address?.trim() ?? "",
       currency: values.currency?.trim().toUpperCase() || undefined,
-      price_basis: values.price_basis ? values.price_basis : undefined,
+      price_basis: values.price_basis || undefined,
       default_tax_rate: values.default_tax_rate || undefined,
       timezone: values.timezone?.trim() || undefined,
     };
@@ -61,83 +56,78 @@ export function ProjectSettingsForm({ project }: { project: ProjectDetail }) {
       await updateProject.mutateAsync(body);
       setSaved(true);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
-        setLockedHint(true);
-        setFormError(
-          "Currency and price basis are locked because prices, allocations or orders already exist for this project. Other settings can still be changed.",
-        );
-      } else {
-        setFormError(apiErrorMessage(err, "Could not save project settings."));
-      }
+      setError(
+        err instanceof ApiError && err.status === 409
+          ? LOCKED
+          : apiErrorMessage(err, "Could not save the settings."),
+      );
     }
   }
 
   return (
     <Card>
-      <h2 className="font-semibold">Project settings</h2>
-      <form className="mt-3 space-y-3" noValidate onSubmit={handleSubmit(onSubmit)}>
-        <div className="space-y-1">
-          <Label htmlFor="settings-name">Project name</Label>
-          <Input id="settings-name" {...register("name")} />
-          {errors.name ? <p className="text-sm text-red-700">{errors.name.message}</p> : null}
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="settings-description">Description</Label>
-          <Input id="settings-description" {...register("description")} />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="settings-address">Address</Label>
-          <Input id="settings-address" {...register("address")} />
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <Label htmlFor="settings-currency">Currency</Label>
-            <Input id="settings-currency" maxLength={3} {...register("currency")} />
-            {errors.currency ? <p className="text-sm text-red-700">{errors.currency.message}</p> : null}
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="settings-price-basis">Price basis</Label>
-            <select
-              id="settings-price-basis"
-              className="flex h-11 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
-              {...register("price_basis")}
+      <form className="space-y-6" noValidate onSubmit={handleSubmit(save)}>
+        <section aria-labelledby="settings-details" className="space-y-4">
+          <h2 id="settings-details" className="text-section-title font-[620] text-ink">
+            Details
+          </h2>
+          <Field id="settings-name" label="Project name" error={errors.name?.message}>
+            <Input {...register("name")} />
+          </Field>
+          <Field id="settings-address" label="Address (optional)">
+            <Input {...register("address")} />
+          </Field>
+          <Field id="settings-description" label="Description (optional)">
+            <Textarea rows={2} {...register("description")} />
+          </Field>
+        </section>
+        <section aria-labelledby="settings-money" className="space-y-4">
+          <h2 id="settings-money" className="text-section-title font-[620] text-ink">
+            Money and region
+          </h2>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <Field
+              id="settings-currency"
+              label="Currency"
+              hint="Fixed once the project has a price."
+              error={errors.currency?.message}
             >
-              <option value="">Not set</option>
-              <option value="inclusive">Inclusive of tax</option>
-              <option value="exclusive">Exclusive of tax</option>
-            </select>
+              <Input
+                maxLength={3}
+                autoCapitalize="characters"
+                className="uppercase"
+                {...register("currency")}
+              />
+            </Field>
+            <Field
+              id="settings-price-basis"
+              label="Show prices"
+              hint="Fixed once the project has a price."
+            >
+              <Select {...register("price_basis")}>
+                <option value="inclusive">With tax</option>
+                <option value="exclusive">Without tax</option>
+              </Select>
+            </Field>
+            <Field
+              id="settings-tax-rate"
+              label="Tax rate (%)"
+              hint="Used when a price has no rate of its own."
+              error={errors.default_tax_rate?.message}
+            >
+              <Input inputMode="decimal" {...register("default_tax_rate")} />
+            </Field>
+            <Field id="settings-timezone" label="Time zone">
+              <Input {...register("timezone")} />
+            </Field>
           </div>
-        </div>
-        {lockedHint ? (
-          <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-            Currency and price basis are locked for this project. Remove the locked fields or contact the project
-            owner if they must change.
-          </p>
-        ) : null}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <Label htmlFor="settings-tax-rate">Default tax rate %</Label>
-            <Input id="settings-tax-rate" inputMode="decimal" {...register("default_tax_rate")} />
-            {errors.default_tax_rate ? <p className="text-sm text-red-700">{errors.default_tax_rate.message}</p> : null}
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="settings-timezone">Timezone</Label>
-            <Input id="settings-timezone" {...register("timezone")} />
-          </div>
-        </div>
-        {formError ? (
-          <p role="alert" className="text-sm text-red-700">
-            {formError}
-          </p>
-        ) : null}
+        </section>
         {saved ? (
-          <p role="status" className="text-sm text-neutral-800">
+          <p role="status" className="text-secondary font-medium text-sage">
             Settings saved.
           </p>
         ) : null}
-        <Button type="submit" disabled={isSubmitting || updateProject.isPending}>
-          Save settings
-        </Button>
+        <FormFooter error={error} label="Save settings" pending={isSubmitting} />
       </form>
     </Card>
   );

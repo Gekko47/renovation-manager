@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // U1-T6 guardrail: fail on raw Tailwind colour classes outside the token layer
-// (components/ui and globals.css). The allowlist covers pre-U8 feature files and
-// shrinks to empty in U8, then the script should be called with no allowlist.
+// (components/ui and globals.css).
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,30 +8,8 @@ import { fileURLToPath } from "node:url";
 export const RAW_COLOR_PATTERN =
   /\b(?:neutral|emerald|stone|amber|red|green)-\d{2,3}\b/g;
 
-// Existing files to migrate in U8. Do not add new files here.
-export const DEFAULT_ALLOWLIST = [
-  "src/app/(app)/projects/[id]/members/page.tsx",
-  "src/features/budgets/components/budget.tsx",
-  "src/features/comments/components/comments.tsx",
-  "src/features/decisions/components/decisions.tsx",
-  "src/features/imports/components/url-import.tsx",
-  "src/features/media/components/asset-uploader.tsx",
-  "src/features/media/components/files-library.tsx",
-  "src/features/media/components/photo-gallery.tsx",
-  "src/features/products/components/comparison.tsx",
-  "src/features/products/components/products.tsx",
-  "src/features/projects/components/audit-event-list.tsx",
-  "src/features/projects/components/change-member-form.tsx",
-  "src/features/projects/components/invite-form.tsx",
-  "src/features/projects/components/members-table.tsx",
-  "src/features/projects/components/project-settings-form.tsx",
-  "src/features/projects/components/states.tsx",
-  "src/features/purchasing/components/orders.tsx",
-  "src/features/requirements/components/categories-manager.tsx",
-  "src/features/requirements/components/dashboard-summary.tsx",
-  "src/features/schedules/components/schedules.tsx",
-  "src/features/suppliers/components/suppliers.tsx",
-];
+// Empty since R5: every file uses the design tokens. Keep it empty.
+export const DEFAULT_ALLOWLIST = [];
 
 function walk(dir, files = []) {
   for (const name of readdirSync(dir)) {

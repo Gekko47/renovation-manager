@@ -102,7 +102,7 @@ export const specificationsSchema = z
   .optional();
 
 export const optionSchema = z.object({
-  name: z.string().trim().min(1, "Enter an option name.").max(200, "Name must be 200 characters or fewer."),
+  name: z.string().trim().min(1, "Enter a product name.").max(200, "Name must be 200 characters or fewer."),
   requirement: z.string().optional(),
   is_draft: z.boolean().optional(),
   description: longText,
@@ -147,9 +147,9 @@ const leadTimeSchema = z
   .optional();
 
 export const offerSchema = z.object({
-  supplier: z.string().min(1, "Choose a supplier."),
+  supplier: z.string().min(1, "Choose a store."),
   branch: z.string().optional(),
-  supplier_sku: shortText("Supplier SKU"),
+  supplier_sku: shortText("Code"),
   availability: availabilitySchema.optional(),
   lead_time_days: leadTimeSchema,
   internal_notes: longText,
@@ -220,6 +220,12 @@ export const offerPriceSchema = z
     }
   });
 export type OfferPriceValues = z.infer<typeof offerPriceSchema>;
+
+/** Adding a store takes its price in the project currency along. */
+export const newOfferSchema = offerSchema.extend({
+  amount: z.union([z.literal(""), decimalString("the price", 4)]).optional(),
+});
+export type NewOfferValues = z.infer<typeof newOfferSchema>;
 
 const optionalCaptureAmount = z
   .union([

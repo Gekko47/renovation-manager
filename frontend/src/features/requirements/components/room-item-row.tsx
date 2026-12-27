@@ -9,9 +9,9 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { StatusChip } from "@/components/ui/status-chip";
 import { contentUrl } from "@/features/media";
 import { formatMoney } from "@/lib/money";
+import { plainQuantity, unitLabel } from "@/lib/quantity";
 
 import type { Room, RoomItem } from "../api";
-import { plainQuantity, unitLabel } from "../labels";
 
 export function RoomItemRow({
   projectId,

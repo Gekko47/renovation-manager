@@ -11,18 +11,21 @@ from apps.requirements.workflow import ALL_STATUSES, DECIDED_STATUSES, STATUS_GR
 
 def dashboard_counts(member: Any) -> tuple[dict[str, int], list[dict[str, Any]]]:
     qs = requirement_selectors.visible_to(member, Requirement).filter(archived_at__isnull=True)
+    # visible_to() joins the alternatives, so every count has to be distinct.
     by_status: dict[str, int] = {status: 0 for status in ALL_STATUSES}
-    for row in qs.values("status").annotate(n=Count("id")):
+    for row in qs.values("status").annotate(n=Count("id", distinct=True)):
         by_status[str(row["status"])] = int(row["n"])
     by_room: list[dict[str, Any]] = []
     rows = qs.values("room_id", "room__name").annotate(
-        n=Count("id"),
+        n=Count("id", distinct=True),
         # Cancelled items are not progress, so they are left out of the total.
-        total=Count("id", filter=~Q(status="cancelled")),
-        decided=Count("id", filter=Q(status__in=DECIDED_STATUSES)),
-        needs_decision=Count("id", filter=Q(status__in=STATUS_GROUPS["needs_decision"])),
+        total=Count("id", filter=~Q(status="cancelled"), distinct=True),
+        decided=Count("id", filter=Q(status__in=DECIDED_STATUSES), distinct=True),
+        needs_decision=Count(
+            "id", filter=Q(status__in=STATUS_GROUPS["needs_decision"]), distinct=True
+        ),
     )
-    for row in rows.order_by("room__name"):
+    for row in rows.order_by("room__sort_order", "room__name"):
         by_room.append(
             {
                 "room_id": str(row["room_id"]) if row["room_id"] else None,

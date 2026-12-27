@@ -583,7 +583,7 @@ function buildRoutes(fixtures: Fixtures): {
           page.getByRole("heading", { name: PROJECT_NAME, exact: true }),
         ).toBeVisible();
         await expect(
-          page.getByRole("heading", { name: "Requirements by status" }),
+          page.getByRole("heading", { name: "Rooms", exact: true }),
         ).toBeVisible();
       },
     },
@@ -596,7 +596,7 @@ function buildRoutes(fixtures: Fixtures): {
         await expect(
           page.getByRole("heading", { name: "Audit log" }),
         ).toBeVisible();
-        await expect(page.getByText(/Target:/).first()).toBeVisible();
+        await expect(page.getByText("Project created")).toBeVisible();
       },
     },
     {
@@ -608,7 +608,9 @@ function buildRoutes(fixtures: Fixtures): {
         await expect(
           page.getByRole("heading", { name: "Budget", exact: true }),
         ).toBeVisible();
-        await expect(page.getByText("By category")).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "By renovation type" }),
+        ).toBeVisible();
       },
     },
     {
@@ -659,7 +661,7 @@ function buildRoutes(fixtures: Fixtures): {
           page.getByRole("heading", { name: OPTION_NAME, exact: true }),
         ).toBeVisible();
         await expect(
-          page.getByRole("heading", { name: "Offers", exact: true }),
+          page.getByRole("heading", { name: "Stores and prices" }),
         ).toBeVisible();
         await expect(page.getByText(SUPPLIER_NAME).first()).toBeVisible();
       },
@@ -671,13 +673,10 @@ function buildRoutes(fixtures: Fixtures): {
       path: `/projects/${pid}/orders/`,
       ready: async (page) => {
         await expect(
-          page.getByRole("heading", { name: "Purchase orders" }),
+          page.getByRole("heading", { name: "Orders", exact: true }),
         ).toBeVisible();
         await expect(
-          page.getByRole("link", {
-            name: fixtures.orderReference,
-            exact: true,
-          }),
+          page.getByRole("link", { name: SUPPLIER_NAME }),
         ).toBeVisible();
       },
     },
@@ -689,8 +688,7 @@ function buildRoutes(fixtures: Fixtures): {
       ready: async (page) => {
         await expect(
           page.getByRole("heading", {
-            name: fixtures.orderReference,
-            exact: true,
+            name: new RegExp(fixtures.orderReference),
           }),
         ).toBeVisible();
       },
@@ -774,11 +772,11 @@ function buildRoutes(fixtures: Fixtures): {
       path: `/projects/${pid}/schedules/`,
       ready: async (page) => {
         await expect(
-          page.getByRole("heading", { name: "Schedule revisions" }),
+          page.getByRole("heading", { name: "Schedules", exact: true }),
         ).toBeVisible();
         await expect(
           page.getByRole("link", {
-            name: `Revision ${fixtures.revisionNumber}: ${REVISION_TITLE}`,
+            name: `${fixtures.revisionNumber}. ${REVISION_TITLE}`,
           }),
         ).toBeVisible();
         await expect(
@@ -794,12 +792,14 @@ function buildRoutes(fixtures: Fixtures): {
       ready: async (page) => {
         await expect(
           page.getByRole("heading", {
-            name: `Revision ${fixtures.revisionNumber}: ${REVISION_TITLE}`,
+            name: `${fixtures.revisionNumber}. ${REVISION_TITLE}`,
           }),
         ).toBeVisible();
         await expect(
           page.getByRole("link", { name: "Download CSV" }),
-        ).toBeVisible({ timeout: 30_000 });
+        ).toBeVisible({
+          timeout: 30_000,
+        });
       },
     },
     {
@@ -812,9 +812,8 @@ function buildRoutes(fixtures: Fixtures): {
           page.getByRole("heading", { name: "Project settings" }),
         ).toBeVisible();
         await expect(
-          page.getByRole("heading", { name: "Categories" }),
+          page.getByRole("heading", { name: "Renovation types" }),
         ).toBeVisible();
-        await expect(page.getByText("Flooring")).toBeVisible();
       },
     },
     {
@@ -824,7 +823,7 @@ function buildRoutes(fixtures: Fixtures): {
       path: `/projects/${pid}/suppliers/`,
       ready: async (page) => {
         await expect(
-          page.getByRole("heading", { name: "Suppliers", exact: true }),
+          page.getByRole("heading", { name: "Stores", exact: true }),
         ).toBeVisible();
         await expect(page.getByText(SUPPLIER_NAME).first()).toBeVisible();
       },

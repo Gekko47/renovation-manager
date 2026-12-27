@@ -11,6 +11,18 @@ export type PatchedProductOption = components["schemas"]["PatchedProductOption"]
 export type Offer = components["schemas"]["Offer"];
 export type PatchedOffer = components["schemas"]["PatchedOffer"];
 export type OfferPrice = components["schemas"]["OfferPrice"];
+/** The fields a new price takes; the rest is set by the server. */
+export type NewOfferPrice = Pick<
+  OfferPrice,
+  | "amount"
+  | "currency"
+  | "tax_basis"
+  | "tax_rate"
+  | "captured_on"
+  | "valid_until"
+  | "source"
+  | "source_reference"
+>;
 export type Comparison = components["schemas"]["Comparison"];
 export type ComparisonOption = components["schemas"]["ComparisonOption"];
 export type OptionStatusTransition = components["schemas"]["OptionStatusTransition"];
@@ -224,13 +236,14 @@ export async function createOfferPrice(
   projectId: string,
   optionId: string,
   offerId: string,
-  body: OfferPrice,
+  body: NewOfferPrice,
   idempotencyKey?: string,
 ): Promise<OfferPrice> {
   return unwrap<OfferPrice>(
     api.POST("/api/v1/projects/{project_id}/options/{option_id}/offers/{offer_id}/prices/", {
       params: { path: { project_id: projectId, option_id: optionId, offer_id: offerId } },
-      body,
+      // The generated request type also lists the read-only fields.
+      body: body as OfferPrice,
       headers: keyHeader(idempotencyKey),
     }),
   );

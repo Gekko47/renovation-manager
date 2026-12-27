@@ -181,32 +181,29 @@ describe("BudgetPage", () => {
   it("renders headline, warnings, tax label and breakdowns for budget.view", async () => {
     mockApi(["budget.view", "budget.manage"]);
     render(<BudgetPage projectId="project-1" />, { wrapper });
-    expect(await screen.findByText("Budget")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Budget" })).toBeTruthy();
     expect(screen.getAllByText(/60\.00/).length).toBeGreaterThan(0);
     expect(screen.getByText(/inc\. tax/)).toBeTruthy();
-    expect(screen.getByText(/2 requirements without a price/)).toBeTruthy();
-    expect(screen.getByText(/1 price in a foreign currency/)).toBeTruthy();
+    expect(screen.getByText(/2 items have no price yet/)).toBeTruthy();
+    expect(screen.getByText(/1 price is in another currency/)).toBeTruthy();
     expect(screen.getByText("Kitchen")).toBeTruthy();
     expect(screen.getByText("No room")).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Save allocation" }),
-    ).toBeTruthy();
+    for (const name of ["Set total budget", "Set budget for Kitchen"])
+      expect(screen.getByRole("button", { name })).toBeTruthy();
   });
 
   it("is read-only for budget.view without budget.manage (editor)", async () => {
     mockApi(["budget.view"]);
     render(<BudgetPage projectId="project-1" />, { wrapper });
-    expect(await screen.findByText(/not change allocations/)).toBeTruthy();
-    expect(
-      screen.queryByRole("button", { name: "Save allocation" }),
-    ).toBeNull();
+    expect(await screen.findByText("Kitchen")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /budget/i })).toBeNull();
   });
 
   it("fires NO budget query without budget.view", async () => {
     mockApi(["project.view"]);
     getMock.mockClear();
     render(<BudgetPage projectId="project-1" />, { wrapper });
-    expect(await screen.findByText(/do not have permission/i)).toBeTruthy();
+    expect(await screen.findByText("The budget has not been shared with you.")).toBeTruthy();
     const budgetCalls = getMock.mock.calls.filter((c) =>
       String(c[0]).includes("/budget"),
     );

@@ -42,7 +42,7 @@ export const roomSchema = z.object({
 export type RoomValues = z.infer<typeof roomSchema>;
 
 export const categorySchema = z.object({
-  name: z.string().trim().min(1, "Enter a category name."),
+  name: z.string().trim().min(1, "Enter a name for the type."),
 });
 export type CategoryValues = z.infer<typeof categorySchema>;
 

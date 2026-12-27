@@ -46,7 +46,7 @@ describe("Phase 13 unassigned files toggle", () => {
             my_membership: {
               id: "m1",
               role: "owner",
-              capabilities: ["project.view", "media.upload"],
+              capabilities: ["project.view", "internal.view", "media.upload"],
             },
           }),
         );
@@ -55,7 +55,7 @@ describe("Phase 13 unassigned files toggle", () => {
     });
     render(<FilesLibrary projectId="project-1" />, { wrapper });
     expect(await screen.findByRole("heading", { name: "Files" })).toBeTruthy();
-    const toggle = (await screen.findByLabelText("Unassigned only")) as HTMLInputElement;
+    const toggle = (await screen.findByLabelText("Not used anywhere yet")) as HTMLInputElement;
     expect(toggle.checked).toBe(false);
     fireEvent.click(toggle);
     expect(toggle.checked).toBe(true);

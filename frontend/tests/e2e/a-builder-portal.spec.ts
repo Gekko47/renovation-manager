@@ -2,6 +2,14 @@ import AxeBuilder from "@axe-core/playwright";
 import { clickMenuLink, createProject } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
+import {
+  addAlternative,
+  approveProduct,
+  inviteBuilder,
+  joinAsBuilder,
+  removeMember,
+} from "./journeys";
+
 // Journey 6 (plan §13): issue a revision, invite a builder, builder accepts
 // and sees only shared content, owner revokes, builder is denied.
 // Filename sorts early (after 0-schedules) for throttle headroom and before
@@ -48,18 +56,8 @@ test("phase 12 journey 6: shared revision, builder portal, revoke denies; axe de
   await page.getByRole("button", { name: "Create item" }).click();
   await expect(page.getByRole("link", { name: reqName })).toBeVisible();
   await page.getByRole("link", { name: reqName }).click();
-  await page.getByRole("button", { name: "Add alternative" }).click();
-  await page.getByLabel("Alternative name").fill(optionName);
-  await page.getByRole("button", { name: "Create alternative" }).click();
-  await expect(page.getByRole("link", { name: optionName })).toBeVisible();
-  await page.getByLabel("Option", { exact: true }).selectOption({ index: 1 });
-  await page.getByRole("button", { name: "Propose decision" }).click();
-  await page.getByRole("button", { name: "Approve" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Approve decision" })
-    .click();
-  await expect(page.getByText(/approved/).first()).toBeVisible();
+  await addAlternative(page, optionName);
+  await approveProduct(page, optionName);
 
   await page.goto(`/projects/${projectId}/requirements`);
   await page.getByRole("button", { name: "Add item" }).click();
@@ -71,50 +69,29 @@ test("phase 12 journey 6: shared revision, builder portal, revoke denies; axe de
 
   // Issue a shared (no-prices) revision.
   await page.goto(`/projects/${projectId}/schedules`);
-  await page.getByLabel("Title").fill(revisionTitle);
-  await page.getByLabel("Share with builder/viewer").check();
-  await page.getByRole("button", { name: "Issue revision" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Issue revision" })
-    .click();
+  await page.getByRole("button", { name: "New schedule" }).click();
+  const sheet = page.getByRole("dialog", { name: "New schedule" });
+  await sheet.getByLabel("Title").fill(revisionTitle);
+  await sheet.getByLabel(/^Share with builders and viewers/).check();
+  await sheet.getByRole("button", { name: "Create schedule" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText(`1. ${revisionTitle}`)).toBeVisible();
   await expect(
-    page.getByText(new RegExp(`Revision 1: ${revisionTitle}`)),
+    page.getByText("Shared with builders and viewers"),
   ).toBeVisible();
-  await expect(page.getByText(/shared/).first()).toBeVisible();
 
   // Invite the builder (no price/budget/order flags).
   await clickMenuLink(page, "Members");
-  await page.getByLabel("Email address").fill(builderEmail);
-  await page.getByLabel("Role", { exact: true }).selectOption("builder");
-  await page.getByRole("button", { name: "Send invitation" }).click();
-  const linkBox = page.getByTestId("invitation-link");
-  await expect(linkBox).toBeVisible();
-  const linkText = (
-    (await linkBox.locator("p").nth(1).textContent()) ?? ""
-  ).trim();
-  const invitePath = linkText.match(/\/invite\/[^\s]+/)?.[0] ?? "";
-  expect(invitePath).toContain("/invite/");
+  const invitePath = await inviteBuilder(page, builderEmail);
 
   // Builder accepts in a second context and signs in.
   const builderContext = await browser.newContext();
   const builderPage = await builderContext.newPage();
-  await builderPage.goto(invitePath);
-  await expect(
-    builderPage.getByRole("heading", { name: "Accept invitation" }),
-  ).toBeVisible();
-  await builderPage.getByLabel("Display name").fill("E2E Portal Builder");
-  await builderPage.getByLabel("Password").fill(builderPassword);
-  await builderPage
-    .getByRole("button", { name: "Accept invitation and create account" })
-    .click();
-  await expect(builderPage).toHaveURL(/\/login\/?\?next=/);
-  await builderPage.getByLabel("Email").fill(builderEmail);
-  await builderPage.getByLabel("Password").fill(builderPassword);
-  await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(
-    new RegExp(`/projects/${projectId}/requirements/?$`),
-  );
+  await joinAsBuilder(builderPage, invitePath, {
+    email: builderEmail,
+    password: builderPassword,
+    name: "E2E Portal Builder",
+  });
 
   // Builder portal nav (ADR 0025): Approved selections, no internal links.
   const nav = builderPage.getByRole("navigation", { name: "Project" });
@@ -149,9 +126,7 @@ test("phase 12 journey 6: shared revision, builder portal, revoke denies; axe de
 
   // Shared revision downloadable (CSV only); members page forbidden for externals.
   await builderPage.goto(`/projects/${projectId}/schedules`);
-  await expect(
-    builderPage.getByText(new RegExp(`Revision 1: ${revisionTitle}`)),
-  ).toBeVisible();
+  await expect(builderPage.getByText(`1. ${revisionTitle}`)).toBeVisible();
   const csvHref = await builderPage
     .getByRole("link", { name: "Download CSV" })
     .first()
@@ -196,13 +171,9 @@ test("phase 12 journey 6: shared revision, builder portal, revoke denies; axe de
 
   // Owner revokes; builder's next navigation is the generic 404 (ADR 0025).
   await page.goto(`/projects/${projectId}/members`);
-  const builderCard = page.locator("li", { hasText: builderEmail });
-  await builderCard.getByRole("button", { name: "Revoke access" }).click();
-  const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Revoke access" }).click();
-  await expect(dialog).toBeHidden();
+  await removeMember(page, builderEmail);
   await builderPage.goto(`/projects/${projectId}`);
-  await expect(builderPage.getByText(/404 — Not found/)).toBeVisible();
+  await expect(builderPage.getByRole("heading", { name: "Project not found" })).toBeVisible();
 
   await builderContext.close();
 });

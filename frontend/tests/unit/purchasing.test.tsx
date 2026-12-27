@@ -177,7 +177,7 @@ describe("OrdersList capability gating", () => {
     mockApi(["project.view"]);
     getMock.mockClear();
     render(<OrdersList projectId="project-1" />, { wrapper });
-    expect(await screen.findByText(/do not have permission/i)).toBeTruthy();
+    expect(await screen.findByText("Orders have not been shared with you.")).toBeTruthy();
     const orderCalls = getMock.mock.calls.filter((c) => String(c[0]).includes("purchase-orders"));
     expect(orderCalls).toHaveLength(0);
   });
@@ -187,14 +187,15 @@ describe("OrderDetail price redaction", () => {
   it("shows backend totals with tax label when prices are present", async () => {
     mockApi(["orders.view"]);
     render(<OrderDetail projectId="project-1" orderId="order-1" />, { wrapper });
-    expect(await screen.findByText(/Computed total \(inc\. tax\)/)).toBeTruthy();
+    expect(await screen.findByText("Order total")).toBeTruthy();
     expect(screen.getAllByText("20.00").length).toBeGreaterThan(0);
+    expect(screen.getByText("GBP, inc. tax")).toBeTruthy();
   });
 
   it("keeps the foreign-currency note outside the totals list", async () => {
     mockApi(["orders.view", "prices.view"], { ...baseOrder, foreign_currency_prices: 1 });
     render(<OrderDetail projectId="project-1" orderId="order-1" />, { wrapper });
-    const note = await screen.findByText(/1 foreign-currency line\(s\) excluded/);
+    const note = await screen.findByText(/1 item is in another currency/);
     // A <dl> may only hold term/description groups (axe: definition-list).
     expect(note.closest("dl")).toBeNull();
   });
@@ -211,6 +212,6 @@ describe("OrderDetail price redaction", () => {
     delete (redacted.lines as Record<string, unknown>[])[0].unit_price;
     mockApi(["orders.view"], redacted);
     render(<OrderDetail projectId="project-1" orderId="order-1" />, { wrapper });
-    await waitFor(() => expect(screen.getByText(/Prices are hidden/)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Prices have not been shared with you.")).toBeTruthy());
   });
 });

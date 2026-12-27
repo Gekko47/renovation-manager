@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from django.apps import apps
 from django.core.cache import cache
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
@@ -392,6 +393,24 @@ def test_dashboard_room_progress_ignores_cancelled_and_covers_every_status() -> 
             "needs_decision": 3,
         }
     ]
+
+
+@pytest.mark.django_db
+def test_dashboard_counts_an_item_once_however_many_alternatives_it_has() -> None:
+    _owner, project, client = _setup()
+    product_option = apps.get_model("products", "ProductOption")
+    second = make_room(project, name="Attic", sort_order=2)
+    first = make_room(project, name="Kitchen", sort_order=1)
+    item = make_requirement(project, name="Tiles", room=first, status="options_available")
+    make_requirement(project, name="Lamp", room=second, status="to_research")
+    for name in ("White", "Green", "Grey"):
+        product_option.objects.create(project=project, requirement=item, name=name)
+    data = client.get(f"/api/v1/projects/{project.id}/dashboard/").json()
+    assert data["by_status"]["options_available"] == 1
+    # Rooms come in the order the household gave them.
+    assert [row["room_name"] for row in data["by_room"]] == ["Kitchen", "Attic"]
+    kitchen = data["by_room"][0]
+    assert (kitchen["count"], kitchen["total"], kitchen["needs_decision"]) == (1, 1, 1)
 
 
 @pytest.mark.django_db

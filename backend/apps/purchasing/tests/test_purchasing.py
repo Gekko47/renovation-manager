@@ -508,6 +508,50 @@ def test_partial_then_full_receive_progression() -> None:
 
 
 @pytest.mark.django_db
+def test_a_line_missing_from_a_received_delivery_can_be_scheduled_again() -> None:
+    owner, project, client, _req, offer, _decision, _order = _placed_order()
+    _req_a, _opt_a, offer_a, decision_a = _approved(project, owner, supplier=offer.supplier)
+    _req_b, _opt_b, offer_b, decision_b = _approved(project, owner, supplier=offer.supplier)
+    order = services.create_order(
+        owner,
+        project,
+        offer.supplier,
+        {
+            "lines": [
+                {"decision": decision_a, "offer": offer_a, "quantity": "2"},
+                {"decision": decision_b, "offer": offer_b, "quantity": "2"},
+            ]
+        },
+    )
+    services.place_order(owner, project, order)
+    came, missing = (str(line.id) for line in order.lines.order_by("created_at", "id"))
+    base = f"/api/v1/projects/{project.id}/deliveries/"
+    delivery = _post_any(
+        client,
+        base,
+        {
+            "order": str(order.id),
+            "expected_on": str(date.today() + timedelta(days=1)),
+            "lines": [
+                {"order_line": came, "quantity_expected": "2"},
+                {"order_line": missing, "quantity_expected": "2"},
+            ],
+        },
+    ).json()
+    arrived = next(row for row in delivery["lines"] if row["order_line"] == came)
+    received = _post_any(
+        client,
+        f"{base}{delivery['id']}/receive/",
+        {"lines": [{"delivery_line": arrived["id"], "quantity_received": "2"}]},
+    )
+    assert received.status_code == 200, received.content
+    again = _schedule(client, project, {"id": order.id}, missing, qty="2")
+    assert again.status_code == 201, again.content
+    # What did arrive stays counted.
+    assert _schedule(client, project, {"id": order.id}, came, qty="1").status_code == 400
+
+
+@pytest.mark.django_db
 def test_over_receipt_409_and_expected_cap() -> None:
     owner, project, client, _req, _offer, _decision, order = _placed_order()
     line_id = order["lines"][0]["id"]
@@ -658,6 +702,10 @@ def test_s05_external_orders_view_without_prices_strips_prices() -> None:
     assert "computed_total" not in item
     assert "unit_price" not in item["lines"][0]
     assert "internal_notes" not in item
+    # The store name is for internal members only.
+    assert "supplier_name" not in item
+    owner_item = client.get(_orders_url(project)).json()["results"][0]
+    assert owner_item["supplier_name"]
     # Without orders.view -> 403 capability-first.
     viewer = make_user("viewer@example.com")
     add_member(project, viewer, Role.VIEWER, can_view_orders=False)
@@ -675,13 +723,15 @@ def test_s05_external_approved_items_without_prices_strips_prices() -> None:
     assert owner_resp.status_code == 200, owner_resp.content
     assert owner_resp.json()[0]["unit_price"] == "10.0000"
     assert owner_resp.json()[0]["unpriced"] is False
+    assert owner_resp.json()[0]["supplier"] == str(offer.supplier_id)
+    assert owner_resp.json()[0]["supplier_name"] == offer.supplier.name
     builder = make_user("builder-approved@example.com")
     add_member(project, builder, Role.BUILDER, can_view_orders=True, can_view_prices=False)
     resp = client_for(builder).get(f"{_orders_url(project)}approved-items/")
     assert resp.status_code == 200, resp.content
     item = resp.json()[0]
     assert item["remaining_quantity"] == "1.000"
-    for field in ("unit_price", "tax_rate", "tax_basis", "unpriced"):
+    for field in ("unit_price", "tax_rate", "tax_basis", "unpriced", "supplier_name"):
         assert field not in item, field
 
 
@@ -694,7 +744,9 @@ def test_s05_dashboard_upcoming_deliveries_gated() -> None:
     add_member(project, builder, Role.BUILDER, can_view_orders=True)
     resp = client_for(builder).get(f"/api/v1/projects/{project.id}/dashboard/")
     assert resp.status_code == 200
-    assert resp.json().get("upcoming_deliveries")
+    upcoming = resp.json().get("upcoming_deliveries")
+    assert upcoming
+    assert upcoming[0]["order_reference"] == order["reference"]
     viewer = make_user("viewer2@example.com")
     add_member(project, viewer, Role.VIEWER, can_view_orders=False)
     resp2 = client_for(viewer).get(f"/api/v1/projects/{project.id}/dashboard/")

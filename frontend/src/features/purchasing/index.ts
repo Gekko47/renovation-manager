@@ -27,7 +27,8 @@ export {
   type PurchaseOrderLine,
   type ReceiveBody,
 } from "./api";
-export { OrderDetail, OrdersList } from "./components/orders";
+export { OrderDetail } from "./components/order-page";
+export { OrdersList } from "./components/orders-list";
 export {
   orderKeys,
   useAddOrderLine,
@@ -48,7 +49,5 @@ export {
 export {
   createOrderSchema,
   positiveDecimal,
-  scheduleDeliverySchema,
   type CreateOrderValues,
-  type ScheduleDeliveryValues,
 } from "./schemas";

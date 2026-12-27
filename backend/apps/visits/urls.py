@@ -1,8 +1,23 @@
 from django.urls import path
 
-from apps.visits.views import SupplierVisitViewSet, VisitActionViewSet
+from apps.visits.views import (
+    SupplierOverviewViewSet,
+    SupplierProductViewSet,
+    SupplierVisitViewSet,
+    VisitActionViewSet,
+)
 
 urlpatterns = [
+    path(
+        "projects/<uuid:project_id>/supplier-overviews/",
+        SupplierOverviewViewSet.as_view({"get": "list"}),
+        name="project-supplier-overviews",
+    ),
+    path(
+        "projects/<uuid:project_id>/suppliers/<uuid:supplier_id>/products/",
+        SupplierProductViewSet.as_view({"get": "list"}),
+        name="project-supplier-products",
+    ),
     path(
         "projects/<uuid:project_id>/visits/",
         SupplierVisitViewSet.as_view({"get": "list", "post": "create"}),

@@ -2,15 +2,11 @@ import AxeBuilder from "@axe-core/playwright";
 import { clickMenuLink, createProject } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
+import { addPhoto, addStore, inviteBuilder, joinAsBuilder } from "./journeys";
+
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
 const EMAIL = process.env.E2E_EMAIL ?? "e2e@example.com";
 const PASSWORD = process.env.E2E_PASSWORD ?? "e2e-password-12345";
-
-// 8x6 red PNG generated with Pillow (valid CRCs; verify() must pass).
-const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAEklEQVR4nGP8z4AdMOEQp4sEAJiFAQtsMIKbAAAAAElFTkSuQmCC",
-  "base64",
-);
 
 async function signIn(page: Page) {
   await page.goto("/login");
@@ -43,15 +39,7 @@ test("phase 7 journey: start a visit from the store page, survive reload, photo,
   const projectId = await createProject(page, projectName);
 
   // Supplier (needed for the log-a-visit shortcut).
-  await page.goto(`/projects/${projectId}/suppliers`);
-  await page.getByRole("button", { name: "Add store" }).click();
-  await page.getByLabel("Supplier name").fill(supplierName);
-  await page
-    .getByLabel("Supplier type", { exact: true })
-    .selectOption("retailer");
-  await page.getByRole("button", { name: "Create supplier" }).click();
-  const supplierLink = page.getByRole("link", { name: supplierName });
-  await expect(supplierLink).toBeVisible();
+  await addStore(page, projectId, supplierName);
 
   // Something to look for.
   await page.goto(`/projects/${projectId}/requirements`);
@@ -69,10 +57,12 @@ test("phase 7 journey: start a visit from the store page, survive reload, photo,
   await page.goto(`/projects/${projectId}/suppliers`);
   await page.getByRole("link", { name: supplierName }).click();
   await expect(page.getByRole("heading", { name: supplierName })).toBeVisible();
-  await page.getByRole("link", { name: "Log a visit" }).click();
+  await page.getByRole("button", { name: "Start a visit here" }).click();
   const sheet = page.getByRole("dialog", { name: "Start a store visit" });
   await expect(
-    sheet.getByRole("heading", { name: `What are you looking for at ${supplierName}?` }),
+    sheet.getByRole("heading", {
+      name: `What are you looking for at ${supplierName}?`,
+    }),
   ).toBeVisible();
   await sheet.getByRole("checkbox", { name: reqName }).check({ force: true });
   await sheet.getByText("Date and branch").click();
@@ -92,33 +82,33 @@ test("phase 7 journey: start a visit from the store page, survive reload, photo,
   await productForm.getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("heading", { name: supplierName })).toBeVisible();
   await expect(page.getByText("15 Jan 2026").first()).toBeVisible();
-  await expect(page.getByRole("link", { name: reqName, exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: reqName, exact: true }),
+  ).toBeVisible();
   await expectNoAxeViolations(page);
 
   // Photo of the store itself.
   await page.getByRole("heading", { name: "Photos of the store" }).click();
-  await page
-    .getByLabel("File")
-    .setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: PNG });
-  await page.getByLabel("Label").fill(photoLabel);
-  await page.getByRole("button", { name: "Upload", exact: true }).click();
-  await expect(page.getByText(photoLabel)).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "Download" }).first(),
-  ).toBeVisible({ timeout: 15_000 });
+  await addPhoto(page, photoLabel);
   await expectNoAxeViolations(page);
 
   // Finish with a note and a follow-up, then complete the follow-up.
   await page.getByRole("button", { name: "Finish visit" }).click();
   const finish = page.getByRole("dialog", { name: "Finish visit" });
   await finish.getByLabel("Notes (optional)").fill(visitNote);
-  await finish.getByLabel("Anything to follow up? (optional)").fill(actionDescription);
+  await finish
+    .getByLabel("Anything to follow up? (optional)")
+    .fill(actionDescription);
   await expectNoAxeViolations(page);
   await finish.getByRole("button", { name: "Finish visit" }).click();
-  await expect(page.getByRole("heading", { name: "January 2026" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "January 2026" }),
+  ).toBeVisible();
   await page.getByRole("link", { name: supplierName }).click();
   await expect(page.getByText(visitNote)).toBeVisible();
-  await page.getByRole("button", { name: `Mark as done: ${actionDescription}` }).click();
+  await page
+    .getByRole("button", { name: `Mark as done: ${actionDescription}` })
+    .click();
   await expect(page.getByText(/^Done /)).toBeVisible();
 
   // Archive -> restore round trip on the visit.
@@ -127,39 +117,21 @@ test("phase 7 journey: start a visit from the store page, survive reload, photo,
   const archiveDialog = page.getByRole("dialog");
   await archiveDialog.getByRole("button", { name: "Archive visit" }).click();
   await page.getByRole("button", { name: "Restore visit" }).click();
-  await expect(page.getByRole("button", { name: "Add product", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Add product", exact: true }),
+  ).toBeVisible();
 
   // Builder denial in a second context (invite pattern from a-suppliers).
   await clickMenuLink(page, "Members");
-  await page.getByLabel("Email address").fill(builderEmail);
-  await page.getByLabel("Role", { exact: true }).selectOption("builder");
-  await page.getByRole("button", { name: "Send invitation" }).click();
-  const linkBox = page.getByTestId("invitation-link");
-  await expect(linkBox).toBeVisible();
-  const linkText = (
-    (await linkBox.locator("p").nth(1).textContent()) ?? ""
-  ).trim();
-  const invitePath = linkText.match(/\/invite\/[^\s]+/)?.[0] ?? "";
-  expect(invitePath).toContain("/invite/");
+  const invitePath = await inviteBuilder(page, builderEmail);
 
   const builderContext = await browser.newContext();
   const builderPage = await builderContext.newPage();
-  await builderPage.goto(invitePath);
-  await expect(
-    builderPage.getByRole("heading", { name: "Accept invitation" }),
-  ).toBeVisible();
-  await builderPage.getByLabel("Display name").fill("E2E Visit Builder");
-  await builderPage.getByLabel("Password").fill(builderPassword);
-  await builderPage
-    .getByRole("button", { name: "Accept invitation and create account" })
-    .click();
-  await expect(builderPage).toHaveURL(/\/login\/?\?next=/);
-  await builderPage.getByLabel("Email").fill(builderEmail);
-  await builderPage.getByLabel("Password").fill(builderPassword);
-  await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(
-    new RegExp(`/projects/${projectId}/requirements/?$`),
-  );
+  await joinAsBuilder(builderPage, invitePath, {
+    email: builderEmail,
+    password: builderPassword,
+    name: "E2E Visit Builder",
+  });
   await expect(
     builderPage.getByRole("link", { name: "Store visits" }),
   ).toHaveCount(0);
@@ -180,10 +152,7 @@ test("phase 7 journey: start a visit from the store page, survive reload, photo,
     page.getByRole("link", { name: supplierName }).first(),
   ).toBeVisible();
   await expectNoAxeViolations(page);
-  await page
-    .getByRole("link", { name: supplierName })
-    .first()
-    .click();
+  await page.getByRole("link", { name: supplierName }).first().click();
   await expect(page.getByText(actionDescription)).toBeVisible();
   await expectNoAxeViolations(page);
 });

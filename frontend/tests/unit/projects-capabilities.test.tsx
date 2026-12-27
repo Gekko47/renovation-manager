@@ -14,9 +14,10 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
 });
 
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/projects/project-1/rooms",
+  usePathname: () => "/projects/project-1/settings",
 }));
 
+import ProjectSettingsPage from "@/app/(app)/projects/[id]/settings/page";
 import { buildAddMenuItems, buildNavGroups } from "@/features/navigation";
 import {
   AuditEventList,
@@ -164,11 +165,21 @@ describe("capability gating", () => {
     ]);
   });
 
-  it("settings form is forbidden without project.manage", () => {
-    render(<ProjectSettingsForm project={makeProject(["project.view"])} />, {
-      wrapper,
-    });
-    expect(screen.getByText(/403 — Access denied/)).toBeTruthy();
+  it("settings page is forbidden without project.manage", async () => {
+    getMock.mockImplementation((path: string) =>
+      Promise.resolve({
+        data:
+          path === "/api/v1/projects/{id}/"
+            ? makeProject(["project.view"])
+            : { count: 0, next: null, previous: null, results: [] },
+        error: undefined,
+        response: { ok: true, status: 200 },
+      }),
+    );
+    render(<ProjectSettingsPage />, { wrapper });
+    expect(
+      await screen.findByText("Only an owner can change the project settings."),
+    ).toBeTruthy();
     expect(screen.queryByLabelText("Project name")).toBeNull();
   });
 
@@ -186,7 +197,7 @@ describe("capability gating", () => {
     render(<AuditEventList project={makeProject(["project.view"])} />, {
       wrapper,
     });
-    expect(screen.getByText(/403 — Access denied/)).toBeTruthy();
+    expect(screen.getByText("You cannot see this")).toBeTruthy();
   });
 
   it("audit list shows empty state when there are no events", async () => {
@@ -194,6 +205,6 @@ describe("capability gating", () => {
       <AuditEventList project={makeProject(["project.view", "audit.view"])} />,
       { wrapper },
     );
-    expect(await screen.findByText("No audit events yet.")).toBeTruthy();
+    expect(await screen.findByText("Nothing has been recorded yet.")).toBeTruthy();
   });
 });

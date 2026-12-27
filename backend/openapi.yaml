@@ -3848,6 +3848,73 @@ paths:
               schema:
                 $ref: '#/components/schemas/ScheduleRevision'
           description: ''
+  /api/v1/projects/{project_id}/supplier-overviews/:
+    get:
+      operationId: projects_supplier_overviews_list
+      description: 'The store list: each store with its last visit and what was seen
+        there.'
+      parameters:
+      - in: query
+        name: archived
+        schema:
+          type: boolean
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      - in: query
+        name: supplier_type
+        schema:
+          type: string
+          enum:
+          - manufacturer
+          - other
+          - retailer
+          - showroom
+          - trade_supplier
+        description: |-
+          * `retailer` - Retailer
+          * `manufacturer` - Manufacturer
+          * `trade_supplier` - Trade supplier
+          * `showroom` - Showroom
+          * `other` - Other
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSupplierOverviewList'
+          description: ''
   /api/v1/projects/{project_id}/suppliers/:
     get:
       operationId: projects_suppliers_list
@@ -4297,6 +4364,46 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SupplierBranch'
+          description: ''
+  /api/v1/projects/{project_id}/suppliers/{supplier_id}/products/:
+    get:
+      operationId: projects_suppliers_products_list
+      description: Products at one store, with this store's price.
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: supplier_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSupplierProductList'
           description: ''
   /api/v1/projects/{project_id}/visits/:
     get:
@@ -4756,9 +4863,18 @@ components:
           type: string
           format: decimal
           pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+        unit:
+          type: string
         offer:
           type: string
           format: uuid
+          nullable: true
+        supplier:
+          type: string
+          format: uuid
+          nullable: true
+        supplier_name:
+          type: string
           nullable: true
         unit_price:
           type: string
@@ -4788,8 +4904,11 @@ components:
       - remaining_quantity
       - requirement
       - requirement_name
+      - supplier
+      - supplier_name
       - tax_basis
       - tax_rate
+      - unit
       - unit_price
       - unpriced
     AssetLink:
@@ -5590,6 +5709,9 @@ components:
           type: string
           format: uuid
           readOnly: true
+        order_reference:
+          type: string
+          readOnly: true
         expected_on:
           type: string
           format: date
@@ -5626,6 +5748,7 @@ components:
       - lines
       - notes
       - order
+      - order_reference
       - project
       - received_on
       - status
@@ -6927,6 +7050,52 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Supplier'
+    PaginatedSupplierOverviewList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SupplierOverview'
+    PaginatedSupplierProductList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/SupplierProduct'
     PaginatedSupplierVisitList:
       type: object
       required:
@@ -7488,6 +7657,9 @@ components:
         supplier:
           type: string
           format: uuid
+          readOnly: true
+        supplier_name:
+          type: string
           readOnly: true
         reference:
           type: string
@@ -8188,6 +8360,9 @@ components:
           type: string
           format: uuid
           readOnly: true
+        supplier_name:
+          type: string
+          readOnly: true
         reference:
           type: string
           readOnly: true
@@ -8275,6 +8450,7 @@ components:
       - status
       - subtotal
       - supplier
+      - supplier_name
       - total
       - updated_at
     PurchaseOrderLine:
@@ -9109,6 +9285,103 @@ components:
       - project
       - supplier
       - updated_at
+    SupplierOverview:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        supplier_type:
+          allOf:
+          - $ref: '#/components/schemas/SupplierTypeEnum'
+          readOnly: true
+        archived_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        visit_count:
+          type: integer
+          readOnly: true
+        last_visited_on:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+        product_count:
+          type: integer
+          readOnly: true
+      required:
+      - archived_at
+      - id
+      - last_visited_on
+      - name
+      - product_count
+      - supplier_type
+      - visit_count
+    SupplierProduct:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/OptionStatusEnum'
+          readOnly: true
+        requirement:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        requirement_name:
+          type: string
+          nullable: true
+          readOnly: true
+        room:
+          type: string
+          format: uuid
+          nullable: true
+          readOnly: true
+        room_name:
+          type: string
+          nullable: true
+          readOnly: true
+        converted_unit_price:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,4})?$
+          readOnly: true
+          nullable: true
+        last_seen_on:
+          type: string
+          format: date
+          readOnly: true
+          nullable: true
+        cover_asset_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+      required:
+      - converted_unit_price
+      - cover_asset_id
+      - id
+      - last_seen_on
+      - name
+      - requirement
+      - requirement_name
+      - room
+      - room_name
+      - status
     SupplierSummary:
       type: object
       properties:

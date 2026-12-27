@@ -10,6 +10,8 @@ import {
   getBranch,
   getSupplier,
   listBranches,
+  listStoreOverviews,
+  listStoreProducts,
   listSuppliers,
   restoreBranch,
   restoreSupplier,
@@ -18,7 +20,6 @@ import {
   type BranchListParams,
   type PatchedSupplier,
   type PatchedSupplierBranch,
-  type SupplierBranch,
   type SupplierBranchCreateBody,
   type SupplierCreateBody,
   type SupplierListParams,
@@ -26,6 +27,10 @@ import {
 
 export const supplierKeys = {
   suppliers: (id: string, params: SupplierListParams) => ["projects", id, "suppliers", params] as const,
+  overviews: (id: string, params: SupplierListParams) =>
+    ["projects", id, "suppliers", "overviews", params] as const,
+  products: (id: string, supplierId: string) =>
+    ["projects", id, "suppliers", supplierId, "products"] as const,
   supplier: (id: string, supplierId: string) => ["projects", id, "suppliers", supplierId] as const,
   branches: (id: string, supplierId: string, params: BranchListParams) =>
     ["projects", id, "suppliers", supplierId, "branches", params] as const,
@@ -38,6 +43,26 @@ export function useSuppliers(projectId: string, params: SupplierListParams = {},
     queryKey: supplierKeys.suppliers(projectId, params),
     queryFn: () => listSuppliers(projectId, params),
     enabled: Boolean(projectId) && enabled,
+  });
+}
+
+export function useStoreOverviews(
+  projectId: string,
+  params: SupplierListParams = {},
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: supplierKeys.overviews(projectId, params),
+    queryFn: () => listStoreOverviews(projectId, params),
+    enabled: Boolean(projectId) && enabled,
+  });
+}
+
+export function useStoreProducts(projectId: string, supplierId: string) {
+  return useQuery({
+    queryKey: supplierKeys.products(projectId, supplierId),
+    queryFn: () => listStoreProducts(projectId, supplierId),
+    enabled: Boolean(projectId && supplierId),
   });
 }
 

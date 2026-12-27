@@ -44,10 +44,8 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
 
 import {
   AuditEventList,
-  ChangeMemberForm,
   InvitationsList,
-  InviteForm,
-  MembersTable,
+  MembersPage,
   ProjectDangerZone,
   ProjectProvider,
   ProjectSettingsForm,
@@ -144,21 +142,49 @@ beforeEach(() => {
   });
 });
 
-describe("InviteForm", () => {
+/** GET answers per list; everything else is empty. */
+function mockLists({
+  members = [ownerMember, builderMember] as unknown[],
+  invitations = [] as unknown[],
+} = {}) {
+  getMock.mockImplementation((path: string) => {
+    const results = path.endsWith("/members/")
+      ? members
+      : path.endsWith("/invitations/")
+        ? invitations
+        : [];
+    return Promise.resolve(
+      ok({ count: results.length, next: null, previous: null, results }),
+    );
+  });
+}
+
+function openOptions(name: string) {
+  fireEvent.keyDown(screen.getByRole("button", { name: `Options for ${name}` }), {
+    key: "Enter",
+  });
+}
+
+const problem = (status: number, message: string, details = {}) =>
+  err(status, { error: { code: "error", message, details, request_id: "r" } });
+
+describe("inviting someone", () => {
+  function openInvite() {
+    mockLists();
+    render(<MembersPage project={makeProject()} />, { wrapper });
+    fireEvent.click(screen.getByRole("button", { name: "Invite" }));
+    return screen.getByRole("dialog");
+  }
+
   it("creates an invitation, shows the one-time link, and copies it", async () => {
     postMock.mockResolvedValueOnce(ok({ invitation_token: "tok-123" }));
-    render(<InviteForm projectId="project-1" />, { wrapper });
-
-    fireEvent.change(screen.getByLabelText("Email address"), {
+    const sheet = openInvite();
+    fireEvent.change(within(sheet).getByLabelText("Email address"), {
       target: { value: "  builder@example.com  " },
     });
-    fireEvent.change(screen.getByLabelText("Role"), {
-      target: { value: "builder" },
-    });
-    fireEvent.click(
-      screen.getByLabelText("Can view prices (builder/viewer only)"),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
+    fireEvent.click(within(sheet).getByRole("radio", { name: "Builder" }));
+    fireEvent.click(within(sheet).getByLabelText("Can see prices"));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Create invitation" }));
 
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(postMock.mock.calls[0]?.[0]).toBe(
@@ -174,399 +200,207 @@ describe("InviteForm", () => {
       membership_expires_at: null,
     });
 
-    const linkBox = screen.getByTestId("invitation-link");
-    expect(linkBox.textContent).toContain(
-      `${window.location.origin}/invite/tok-123`,
-    );
+    const link = `${window.location.origin}/invite/tok-123`;
+    const linkBox = await screen.findByTestId("invitation-link");
+    expect(linkBox.textContent).toContain(link);
     expect(linkBox.textContent).toContain("shown once");
-    fireEvent.click(
-      within(linkBox).getByRole("button", { name: "Copy invitation link" }),
-    );
+    fireEvent.click(within(linkBox).getByRole("button", { name: "Copy link" }));
     await waitFor(() =>
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
-        `${window.location.origin}/invite/tok-123`,
-      ),
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(link),
     );
-    expect(
-      within(linkBox).getByRole("button", { name: "Copied" }),
-    ).toBeTruthy();
-    const openLink = within(linkBox).getByRole("link", {
-      name: "Open invitation link",
-    });
-    expect(openLink.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(await within(linkBox).findByRole("button", { name: "Copied" })).toBeTruthy();
     const mail = new URL(
-      within(linkBox).getByRole("link", { name: "Email this link" }).getAttribute("href") ?? "",
+      within(linkBox)
+        .getByRole("link", { name: "Email this link" })
+        .getAttribute("href") ?? "",
     );
     expect(mail.protocol).toBe("mailto:");
     expect(decodeURIComponent(mail.pathname)).toBe("builder@example.com");
-    expect(mail.searchParams.get("body")).toContain(`${window.location.origin}/invite/tok-123`);
+    expect(mail.searchParams.get("body")).toContain(link);
   });
 
-  it("reports a missing token, API errors, and role/flag validation failures", async () => {
-    postMock.mockResolvedValueOnce(ok({}));
-    render(<InviteForm projectId="project-1" />, { wrapper });
-    fireEvent.change(screen.getByLabelText("Email address"), {
+  it("can end the access after 30 days", async () => {
+    postMock.mockResolvedValueOnce(ok({ invitation_token: "tok-1" }));
+    const sheet = openInvite();
+    fireEvent.change(within(sheet).getByLabelText("Email address"), {
       target: { value: "builder@example.com" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
+    fireEvent.click(within(sheet).getByRole("radio", { name: "After 30 days" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Create invitation" }));
+    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    const ends = new Date(postMock.mock.calls[0]?.[1]?.body.membership_expires_at);
+    const days = (ends.getTime() - Date.now()) / 86_400_000;
+    expect(days).toBeGreaterThan(29);
+    expect(days).toBeLessThan(31.1);
+  });
+
+  it("drops rights that do not fit the role, and reports failures", async () => {
+    const sheet = openInvite();
+    fireEvent.change(within(sheet).getByLabelText("Email address"), {
+      target: { value: "editor@example.com" },
+    });
+    fireEvent.click(within(sheet).getByLabelText("Can see the budget"));
+    fireEvent.click(within(sheet).getByRole("radio", { name: "Editor" }));
+    expect(within(sheet).queryByLabelText("Can see the budget")).toBeNull();
+    expect(within(sheet).getByLabelText("Can approve decisions")).toBeTruthy();
+
+    postMock.mockResolvedValueOnce(ok({}));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Create invitation" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
-      "no link was returned",
+      "Could not create the invitation.",
     );
+    expect(postMock.mock.calls[0]?.[1]?.body).toMatchObject({
+      role: "editor",
+      can_view_budget: false,
+    });
 
     postMock.mockResolvedValueOnce(
-      err(400, {
-        error: {
-          code: "validation_error",
-          message: "Invalid",
-          details: { email: ["Already invited."] },
-          request_id: "r1",
-        },
-      }),
+      problem(400, "Invalid", { email: ["Already invited."] }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "Already invited.",
+    fireEvent.click(within(sheet).getByRole("button", { name: "Create invitation" }));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toContain("Already invited."),
     );
-
-    postMock.mockClear();
-    fireEvent.change(screen.getByLabelText("Role"), {
-      target: { value: "editor" },
-    });
-    fireEvent.click(
-      screen.getByLabelText("Can view budget (builder/viewer only)"),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Send invitation" }));
-    expect(
-      await screen.findByText(
-        "View prices, budget and orders flags are only available for builder and viewer roles.",
-      ),
-    ).toBeTruthy();
-    expect(postMock).not.toHaveBeenCalled();
   });
 });
 
-describe("members and invitations management", () => {
-  it("lists members with permission summaries and updates a member role/flags", async () => {
-    getMock.mockResolvedValue(
-      ok({
-        count: 2,
-        next: null,
-        previous: null,
-        results: [ownerMember, builderMember],
-      }),
-    );
-    patchMock.mockResolvedValue(ok(builderMember));
-
-    render(<MembersTable projectId="project-1" canManageMembers />, {
-      wrapper,
+describe("members", () => {
+  it("leaves out people whose access was withdrawn", async () => {
+    mockLists({
+      members: [ownerMember, { ...builderMember, revoked_at: "2026-01-05T10:00:00Z" }],
     });
+    render(<MembersPage project={makeProject()} />, { wrapper });
     expect(await screen.findByText("Olivia Owner")).toBeTruthy();
-    expect(screen.getByText("can approve")).toBeTruthy();
-    expect(
-      screen.getByText("can view prices, can view budget, can view orders"),
-    ).toBeTruthy();
-    expect(screen.getByText("Never")).toBeTruthy();
+    expect(screen.queryByText("Bob Builder")).toBeNull();
+  });
 
-    const builderCard = screen
-      .getByText("Bob Builder")
-      .closest("li") as HTMLElement;
-    fireEvent.click(
-      within(builderCard).getByRole("button", {
-        name: "Change role or permissions",
-      }),
-    );
-    fireEvent.change(
-      within(builderCard).getByLabelText("Role for builder@example.com"),
-      { target: { value: "viewer" } },
-    );
-    fireEvent.click(
-      within(builderCard).getByRole("button", { name: "Save member changes" }),
-    );
+  it("lists what each member may see and changes a role", async () => {
+    mockLists();
+    patchMock.mockResolvedValue(ok(builderMember));
+    render(<MembersPage project={makeProject()} />, { wrapper });
+    expect(await screen.findByText("Olivia Owner")).toBeTruthy();
+    expect(screen.getByText(/Also sees prices, budget, orders/)).toBeTruthy();
+    expect(screen.getByText(/Access ends 1 Jun 2026/)).toBeTruthy();
 
-    await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
-    expect(patchMock.mock.calls[0]?.[0]).toBe(
+    openOptions("Bob Builder");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Change access" }));
+    const sheet = await screen.findByRole("dialog");
+    fireEvent.click(within(sheet).getByRole("radio", { name: "Viewer" }));
+    patchMock.mockResolvedValueOnce(problem(409, "Last owner cannot be demoted."));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save access" }));
+    expect((await within(sheet).findByRole("alert")).textContent).toContain(
+      "Last owner cannot be demoted.",
+    );
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save access" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(patchMock.mock.calls[1]?.[0]).toBe(
       "/api/v1/projects/{project_id}/members/{id}/",
     );
-    expect(patchMock.mock.calls[0]?.[1]?.body).toMatchObject({
+    // The end date was not touched, so it keeps its exact time.
+    expect(patchMock.mock.calls[1]?.[1]?.body).toEqual({
       role: "viewer",
+      can_approve: false,
       can_view_prices: true,
       can_view_budget: true,
       can_view_orders: true,
+      expires_at: "2026-06-01T10:00:00Z",
     });
   });
 
-  it("revokes a member through confirmation and shows an action error on failure", async () => {
-    getMock.mockResolvedValue(
-      ok({
-        count: 2,
-        next: null,
-        previous: null,
-        results: [ownerMember, builderMember],
-      }),
-    );
-    postMock.mockResolvedValueOnce(ok(builderMember));
-
-    render(<MembersTable projectId="project-1" canManageMembers />, {
-      wrapper,
-    });
+  it("removes a member after confirmation and shows a refusal", async () => {
+    mockLists();
+    render(<MembersPage project={makeProject()} />, { wrapper });
     await screen.findByText("Bob Builder");
-    fireEvent.click(
-      screen.getAllByRole("button", { name: "Revoke access" })[0]!,
-    );
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("will immediately lose access");
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Revoke access" }),
-    );
-    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
-    expect(postMock.mock.calls[0]?.[0]).toBe(
-      "/api/v1/projects/{project_id}/members/{id}/revoke/",
-    );
-
-    postMock.mockResolvedValueOnce(
-      err(409, {
-        error: {
-          code: "conflict",
-          message: "Cannot revoke last owner.",
-          details: {},
-          request_id: "r2",
-        },
-      }),
-    );
-    fireEvent.click(
-      screen.getAllByRole("button", { name: "Revoke access" })[0]!,
-    );
-    const dialog2 = await screen.findByRole("dialog");
-    fireEvent.click(
-      within(dialog2).getByRole("button", { name: "Revoke access" }),
-    );
+    postMock.mockResolvedValueOnce(problem(409, "Cannot revoke last owner."));
+    openOptions("Olivia Owner");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove from project" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove Olivia Owner?" });
+    expect(dialog.textContent).toContain("lose access to this project immediately");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
     expect((await screen.findByRole("alert")).textContent).toContain(
       "Cannot revoke last owner.",
     );
+    expect(postMock.mock.calls[0]?.[0]).toBe(
+      "/api/v1/projects/{project_id}/members/{id}/revoke/",
+    );
   });
 
-  it("hides member controls for read-only viewers and renders loading/error/empty states", async () => {
-    getMock.mockResolvedValue(
-      ok({ count: 1, next: null, previous: null, results: [ownerMember] }),
-    );
-    const { unmount } = render(
-      <MembersTable projectId="project-1" canManageMembers={false} />,
-      { wrapper },
-    );
+  it("is read-only without members.manage and closed to external members", async () => {
+    mockLists();
+    const editor = makeProject({
+      my_membership: { id: "m3", role: "editor", capabilities: ["internal.view"] },
+    } as unknown as Partial<ProjectDetail>);
+    const { unmount } = render(<MembersPage project={editor} />, { wrapper });
     expect(await screen.findByText("Olivia Owner")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Revoke access" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Invite" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Options for/ })).toBeNull();
+    expect(
+      getMock.mock.calls.some((call) => String(call[0]).includes("invitations")),
+    ).toBe(false);
     unmount();
 
-    getMock.mockResolvedValueOnce(
-      ok({ count: 0, next: null, previous: null, results: [] }),
-    );
-    const empty = render(
-      <MembersTable projectId="project-1" canManageMembers />,
-      { wrapper },
-    );
-    expect(await screen.findByText("No members yet.")).toBeTruthy();
-    empty.unmount();
-
-    getMock.mockResolvedValueOnce(
-      err(403, {
-        error: {
-          code: "forbidden",
-          message: "Not allowed",
-          details: {},
-          request_id: "r3",
-        },
-      }),
-    );
-    render(<MembersTable projectId="project-1" canManageMembers />, {
-      wrapper,
-    });
-    expect(await screen.findByText("Not allowed")).toBeTruthy();
+    getMock.mockClear();
+    const builder = makeProject({
+      my_membership: { id: "m2", role: "builder", capabilities: ["project.view"] },
+    } as unknown as Partial<ProjectDetail>);
+    render(<MembersPage project={builder} />, { wrapper });
+    expect(screen.getByText("Members are managed by the project owner.")).toBeTruthy();
+    expect(getMock).not.toHaveBeenCalled();
   });
 
-  it("lists only pending invitations and revokes them with confirmation/error handling", async () => {
-    const invitations = [
-      {
-        id: "inv-1",
-        email: "pending@example.com",
-        role: "builder",
-        expires_at: "2026-07-01T10:00:00Z",
-        accepted_at: null,
-        revoked_at: null,
-      },
-      {
-        id: "inv-2",
-        email: "accepted@example.com",
-        role: "editor",
-        expires_at: "2026-07-01T10:00:00Z",
-        accepted_at: "2026-01-02T10:00:00Z",
-        revoked_at: null,
-      },
-      {
-        id: "inv-3",
-        email: "revoked@example.com",
-        role: "viewer",
-        expires_at: "2026-07-01T10:00:00Z",
-        accepted_at: null,
-        revoked_at: "2026-01-03T10:00:00Z",
-      },
-    ];
-    getMock.mockResolvedValue(
-      ok({ count: 3, next: null, previous: null, results: invitations }),
-    );
-    postMock.mockResolvedValueOnce(ok(invitations[0]));
+  it("shows a load error", async () => {
+    getMock.mockResolvedValue(problem(500, "Server exploded"));
+    render(<MembersPage project={makeProject()} />, { wrapper });
+    expect((await screen.findAllByText("Server exploded")).length).toBeGreaterThan(0);
+  });
+});
 
-    render(<InvitationsList projectId="project-1" canManageMembers />, {
-      wrapper,
+describe("open invitations", () => {
+  const invitation = {
+    id: "inv-1",
+    email: "pending@example.com",
+    role: "builder",
+    expires_at: "2099-07-01T10:00:00Z",
+    accepted_at: null,
+    revoked_at: null,
+  };
+
+  it("lists only open ones and cancels them after confirmation", async () => {
+    mockLists({
+      invitations: [
+        invitation,
+        { ...invitation, id: "inv-2", email: "in@example.com", accepted_at: "2026-01-02T10:00:00Z" },
+        { ...invitation, id: "inv-3", email: "out@example.com", revoked_at: "2026-01-03T10:00:00Z" },
+      ],
     });
+    render(<InvitationsList projectId="project-1" />, { wrapper });
     expect(await screen.findByText("pending@example.com")).toBeTruthy();
-    expect(screen.queryByText("accepted@example.com")).toBeNull();
-    expect(screen.queryByText("revoked@example.com")).toBeNull();
+    expect(screen.queryByText("in@example.com")).toBeNull();
+    expect(screen.queryByText("out@example.com")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Revoke invitation" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain(
-      "The invitation link for pending@example.com will stop working",
-    );
+    postMock.mockResolvedValueOnce(problem(400, "Bad"));
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "Revoke invitation" }),
+      screen.getByRole("button", { name: "Cancel invitation for pending@example.com" }),
     );
-    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("The link for pending@example.com stops working");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel invitation" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Bad");
     expect(postMock.mock.calls[0]?.[0]).toBe(
       "/api/v1/projects/{project_id}/invitations/{id}/revoke/",
     );
-
-    postMock.mockResolvedValueOnce(
-      err(400, {
-        error: {
-          code: "validation_error",
-          message: "Bad",
-          details: {},
-          request_id: "r4",
-        },
-      }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Revoke invitation" }));
-    const dialog2 = await screen.findByRole("dialog");
-    fireEvent.click(
-      within(dialog2).getByRole("button", { name: "Revoke invitation" }),
-    );
-    expect((await screen.findByRole("alert")).textContent).toContain("Bad");
   });
 
-  it("handles invitation empty states and hides the list when unmanaged", async () => {
-    getMock.mockResolvedValue(
-      ok({ count: 0, next: null, previous: null, results: [] }),
-    );
-    const { unmount } = render(
-      <InvitationsList projectId="project-1" canManageMembers />,
-      { wrapper },
-    );
-    expect(await screen.findByText("No invitations yet.")).toBeTruthy();
-    unmount();
-
-    getMock.mockResolvedValueOnce(
-      ok({
-        count: 1,
-        next: null,
-        previous: null,
-        results: [
-          {
-            ...ownerMember,
-            accepted_at: "2026-01-01T00:00:00Z",
-            revoked_at: null,
-          },
-        ],
-      }),
-    );
-    const acceptedOnly = render(
-      <InvitationsList projectId="project-1" canManageMembers />,
-      { wrapper },
-    );
-    expect(await screen.findByText("No pending invitations.")).toBeTruthy();
-    acceptedOnly.unmount();
-
-    getMock.mockReset();
-    const managed = render(
-      <InvitationsList projectId="project-1" canManageMembers={false} />,
-      { wrapper },
-    );
-    expect(managed.container.innerHTML).toBe("");
-    getMock.mockResolvedValueOnce(
-      err(500, {
-        error: {
-          code: "server_error",
-          message: "Server exploded",
-          details: {},
-          request_id: "r5",
-        },
-      }),
-    );
-    render(<InvitationsList projectId="project-1" canManageMembers />, {
-      wrapper,
-    });
-    expect(await screen.findByText("Server exploded")).toBeTruthy();
-  });
-
-  it("ChangeMemberForm submits, cancels, and surfaces API errors", async () => {
-    const onDone = vi.fn();
-    patchMock.mockResolvedValueOnce(ok(builderMember));
-    const { unmount } = render(
-      <ChangeMemberForm
-        projectId="project-1"
-        member={builderMember}
-        onDone={onDone}
-      />,
-      { wrapper },
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(onDone).toHaveBeenCalledTimes(1);
-
-    fireEvent.change(screen.getByLabelText("Role for builder@example.com"), {
-      target: { value: "viewer" },
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save member changes" }),
-    );
-    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(2));
-    expect(patchMock.mock.calls[0]?.[1]?.body).toMatchObject({
-      role: "viewer",
-    });
-    unmount();
-
-    patchMock.mockResolvedValueOnce(
-      err(409, {
-        error: {
-          code: "conflict",
-          message: "Last owner cannot be demoted.",
-          details: {},
-          request_id: "r6",
-        },
-      }),
-    );
-    render(<ChangeMemberForm projectId="project-1" member={builderMember} />, {
-      wrapper,
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save member changes" }),
-    );
-    expect((await screen.findByRole("alert")).textContent).toContain(
-      "Last owner cannot be demoted.",
-    );
-
-    patchMock.mockRejectedValueOnce(new Error("offline"));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Save member changes" }),
-    );
-    await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toContain(
-        "Could not update this member.",
-      ),
-    );
+  it("shows nothing when there are none", async () => {
+    mockLists();
+    const { container } = render(<InvitationsList projectId="project-1" />, { wrapper });
+    await waitFor(() => expect(getMock).toHaveBeenCalled());
+    expect(container.innerHTML).toBe("");
   });
 });
 
 describe("ProjectProvider", () => {
-  it("renders the project heading, description and children without shell metadata", async () => {
+  it("renders its children without repeating the project details", async () => {
     getMock.mockResolvedValue(ok(makeProject()));
 
     render(
@@ -575,17 +409,10 @@ describe("ProjectProvider", () => {
       </ProjectProvider>,
       { wrapper },
     );
-    expect(
-      await screen.findByRole("heading", { name: "Kitchen renovation" }),
-    ).toBeTruthy();
-    expect(screen.getByText("Replace the kitchen units")).toBeTruthy();
-    expect(screen.getByText("1 Fictional Street")).toBeTruthy();
-    expect(screen.getByText("Child content")).toBeTruthy();
-    expect(screen.queryByText(/Your role:/)).toBeNull();
-    expect(screen.queryByText(/Currency:/)).toBeNull();
-    expect(screen.queryByText(/Prices:/)).toBeNull();
-    expect(screen.queryByText("Project tools")).toBeNull();
-    expect(screen.queryByText("Project menu")).toBeNull();
+    expect(await screen.findByText("Child content")).toBeTruthy();
+    // Every page has its own title; the project name is in the menu.
+    expect(screen.queryByRole("heading")).toBeNull();
+    expect(screen.queryByText("1 Fictional Street")).toBeNull();
   });
 
   it("shows shared-with-you and the archived banner for external members", async () => {
@@ -626,7 +453,7 @@ describe("ProjectProvider", () => {
       </ProjectProvider>,
       { wrapper },
     );
-    expect(await screen.findByText(/404 — Not found/)).toBeTruthy();
+    expect(await screen.findByText("Project not found")).toBeTruthy();
     unmount();
 
     getMock.mockResolvedValueOnce(
@@ -654,7 +481,7 @@ describe("ProjectDangerZone", () => {
     postMock.mockResolvedValue(ok(makeProject({ status: "archived" })));
     render(<ProjectDangerZone project={makeProject()} />, { wrapper });
     expect(
-      screen.getByRole("heading", { name: "Danger zone" }),
+      screen.getByRole("heading", { name: "Archive project" }),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Archive project" }));
     const dialog = await screen.findByRole("dialog");
@@ -708,7 +535,7 @@ describe("ProjectDangerZone", () => {
       },
     } as unknown as Partial<ProjectDetail>);
     render(<ProjectDangerZone project={external} />, { wrapper });
-    expect(screen.queryByRole("heading", { name: "Danger zone" })).toBeNull();
+    expect(screen.queryByRole("heading")).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Archive project" }),
     ).toBeNull();
@@ -759,7 +586,7 @@ describe("ProjectSettingsForm", () => {
     expect(
       alerts.some((alert) =>
         alert.textContent?.includes(
-          "Currency and price basis are locked because prices",
+          "The currency and price basis are fixed",
         ),
       ),
     ).toBe(true);
@@ -784,7 +611,7 @@ describe("ProjectSettingsForm", () => {
 });
 
 describe("AuditEventList", () => {
-  it("renders events including system actors and target ids", async () => {
+  it("groups events by day, including those of the system", async () => {
     getMock.mockResolvedValue(
       ok({
         count: 2,
@@ -811,12 +638,12 @@ describe("AuditEventList", () => {
       }),
     );
     render(<AuditEventList project={makeProject()} />, { wrapper });
-    expect(await screen.findByText(/project\.created/)).toBeTruthy();
-    expect(screen.getByText(/owner@example\.com/)).toBeTruthy();
-    expect(screen.getByText(/Target: project \(project-1\)/)).toBeTruthy();
-    expect(screen.getByText(/membership\.expired_noted/)).toBeTruthy();
-    expect(screen.getByText(/System/)).toBeTruthy();
-    expect(screen.getByText(/Target: membership$/)).toBeTruthy();
+    expect(await screen.findByText("Project created")).toBeTruthy();
+    expect(screen.getByText("owner@example.com")).toBeTruthy();
+    expect(screen.getByText("Member access ended")).toBeTruthy();
+    expect(screen.getByText("System")).toBeTruthy();
+    // One heading per day.
+    expect(screen.getAllByRole("heading")).toHaveLength(2);
   });
 
   it("renders forbidden for API 403 and generic errors otherwise", async () => {
@@ -833,7 +660,7 @@ describe("AuditEventList", () => {
     const { unmount } = render(<AuditEventList project={makeProject()} />, {
       wrapper,
     });
-    expect(await screen.findByText(/403 — Access denied/)).toBeTruthy();
+    expect(await screen.findByText("You cannot see this")).toBeTruthy();
     unmount();
 
     getMock.mockResolvedValueOnce(

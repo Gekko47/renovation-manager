@@ -34,6 +34,9 @@ help text. Code/API names stay unchanged.
 | Branch | `SupplierBranch` | |
 | Store visit | `SupplierVisit` | Menu name is **Store visits** |
 | Price | `Offer` / `OfferPrice` | Copy such as “Price at {store}” |
+| Decision | `Decision` | “Choose a product”, “Approve this product”, “Undo approval”. States: Proposed, Approved, Declined, Replaced, Undone |
+| Schedule | `ScheduleRevision` | Numbered; never “revision” or “issue” |
+| Order | `PurchaseOrder` | Never “purchase order” |
 | Room | `Room` | |
 | Project | `Project` | |
 | Account | account pages | Account settings open from avatar/side menus only |
@@ -254,6 +257,15 @@ room, or the first; `/rooms?unassigned=1` lists items without a room.
 everywhere. The Add menu opens room, item and store sheets in place; store visit
 and product photo still open their own screens until R4.
 `components/ui/disclosure.tsx` holds secondary content such as files and history.
+
+**R5 implementation (2026-12-27):** every screen uses these parts, and
+`scripts/check-ui-tokens.mjs` has no exceptions left. Each page has one
+`PageHeader`: `actions` holds the main button, `menu` the "…" menu, which stays
+beside the title on phones. Edits open in a `Sheet`; `FormDetails`
+(`components/ui/form-details.tsx`) folds fields few people need, and opens by
+itself when one of them has an error. A whole row opens its page. Only actions
+that take something away ask for confirmation. The audit log translates event
+names to the words in §1 (`auditEventLabel`).
 
 Quick-add anatomy (U4): title verb+noun, optional camera slot only when OCR is
 enabled and upload permission exists, 1–3 required fields, More details

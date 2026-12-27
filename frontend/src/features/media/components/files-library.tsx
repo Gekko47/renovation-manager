@@ -2,30 +2,34 @@
 
 import { useState } from "react";
 
-import { Card } from "@/components/ui/card";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { ErrorState, LoadingState } from "@/features/projects/components/states";
+import { PageHeader } from "@/components/ui/page-header";
+import { Select } from "@/components/ui/select";
+import { ErrorState, LoadingState } from "@/components/ui/states";
 import { getMyMembership, hasCapability, useProject } from "@/features/projects";
 import { useRequirements, useRooms } from "@/features/requirements";
 import { useSuppliers } from "@/features/suppliers";
 
-import { apiErrorMessage } from "../api";
+import { apiErrorMessage, type AssetKind, type AssetVisibility } from "../api";
 import { useAssets } from "../hooks";
+import { assetKindLabel } from "../labels";
+import { assetKinds } from "../schemas";
 import { AssetUploader } from "./asset-uploader";
-import { PhotoGallery } from "./photo-gallery";
+import { PhotoGallery, type LinkTargetOption } from "./photo-gallery";
 
-const selectClass =
-  "flex h-11 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900";
+const names = (rows: LinkTargetOption[] | undefined) =>
+  (rows ?? []).map(({ id, name }) => ({ id, name }));
 
+/** Every photo in the project, including those that belong to nothing yet. */
 export function FilesLibrary({ projectId }: { projectId: string }) {
   const { data: project } = useProject(projectId);
   const membership = getMyMembership(project);
   const canUpload = hasCapability(membership, "media.upload");
   const canCatalog = hasCapability(membership, "catalog.write");
-  const canViewSuppliers = hasCapability(membership, "internal.view");
-  const [kind, setKind] = useState("");
-  const [visibility, setVisibility] = useState("");
+  const isInternal = hasCapability(membership, "internal.view");
+  const [kind, setKind] = useState<AssetKind | "">("");
+  const [visibility, setVisibility] = useState<AssetVisibility | "">("");
   const [search, setSearch] = useState("");
   const [unassigned, setUnassigned] = useState(false);
   const { data, isLoading, error } = useAssets(projectId, {
@@ -34,71 +38,89 @@ export function FilesLibrary({ projectId }: { projectId: string }) {
     unassigned: unassigned || undefined,
     search: search || undefined,
     limit: 200,
-  } as Parameters<typeof useAssets>[1]);
-  const { data: roomsData } = useRooms(projectId);
-  const { data: requirementsData } = useRequirements(projectId, { limit: 200 });
-  const { data: suppliersData } = useSuppliers(projectId, { limit: 200 }, canViewSuppliers);
-
-  if (isLoading) return <LoadingState label="Loading files…" />;
-  if (error) return <ErrorState message={apiErrorMessage(error, "Could not load files.")} />;
-
-  const assets = data?.results ?? [];
-  const rooms = (roomsData?.results ?? []).map((r) => ({ id: r.id, name: r.name }));
-  const requirements = (requirementsData?.results ?? []).map((r) => ({ id: r.id, name: r.name }));
-  const suppliers = canViewSuppliers
-    ? (suppliersData?.results ?? []).map((s) => ({ id: s.id, name: s.name }))
-    : undefined;
+  });
+  const { data: rooms } = useRooms(projectId);
+  const { data: items } = useRequirements(projectId, { limit: 200 });
+  const { data: stores } = useSuppliers(projectId, { limit: 200 }, isInternal);
+  const filtered = Boolean(kind || visibility || search || unassigned);
 
   return (
-    <div className="space-y-4">
-      <h2 className="text-xl font-semibold">Files</h2>
-      {canUpload ? <AssetUploader projectId={projectId} /> : null}
-      <Card>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="space-y-1">
-            <Label htmlFor="files-search">Search label or caption</Label>
-            <Input id="files-search" value={search} onChange={(e) => setSearch(e.target.value)} />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="files-kind">Kind</Label>
-            <select id="files-kind" className={selectClass} value={kind} onChange={(e) => setKind(e.target.value)}>
-              <option value="">All kinds</option>
-              <option value="photo">Photo</option>
-              <option value="technical_sheet">Technical sheet</option>
-              <option value="quotation">Quotation</option>
-              <option value="receipt">Receipt</option>
-              <option value="business_card">Business card</option>
-              <option value="other">Other</option>
-            </select>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="files-visibility">Visibility</Label>
-            <select id="files-visibility" className={selectClass} value={visibility} onChange={(e) => setVisibility(e.target.value)}>
-              <option value="">All</option>
-              <option value="internal">Internal</option>
-              <option value="shared">Shared</option>
-            </select>
-          </div>
-        </div>
-        <label className="mt-3 flex min-h-11 items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={unassigned}
-            onChange={(e) => setUnassigned(e.target.checked)}
-          />{" "}
-          Unassigned only
-        </label>
-      </Card>
-      <PhotoGallery
-        projectId={projectId}
-        assets={assets}
-        canUpload={canUpload}
-        canCatalog={canCatalog}
-        rooms={rooms}
-        requirements={requirements}
-        suppliers={suppliers}
-        emptyMessage="No files match. Upload a photo or document to get started."
+    <div className="space-y-6">
+      <PageHeader
+        title="Files"
+        subtitle="All photos of this project in one place."
+        actions={canUpload ? <AssetUploader projectId={projectId} /> : undefined}
       />
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:items-end">
+        <Field id="files-search" label="Search files">
+          <Input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </Field>
+        <Field id="files-kind" label="Type">
+          <Select
+            value={kind}
+            onChange={(event) => setKind(event.target.value as AssetKind | "")}
+          >
+            <option value="">Any type</option>
+            {assetKinds.map((value) => (
+              <option key={value} value={value}>
+                {assetKindLabel(value)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        {isInternal ? (
+          <>
+            <Field id="files-visibility" label="Who can see it">
+              <Select
+                value={visibility}
+                onChange={(event) =>
+                  setVisibility(event.target.value as AssetVisibility | "")
+                }
+              >
+                <option value="">Anyone</option>
+                <option value="internal">Only the household and editors</option>
+                <option value="shared">Also builders and viewers</option>
+              </Select>
+            </Field>
+            <label className="flex min-h-11 items-center gap-2 text-secondary text-ink">
+              <input
+                type="checkbox"
+                className="h-5 w-5 accent-blueprint"
+                checked={unassigned}
+                onChange={(event) => setUnassigned(event.target.checked)}
+              />
+              Not used anywhere yet
+            </label>
+          </>
+        ) : null}
+      </div>
+      {error ? (
+        <ErrorState message={apiErrorMessage(error, "Could not load the files.")} />
+      ) : isLoading ? (
+        <LoadingState label="Loading files…" />
+      ) : (
+        <PhotoGallery
+          projectId={projectId}
+          assets={data?.results ?? []}
+          canUpload={canUpload}
+          canCatalog={canCatalog}
+          rooms={names(rooms?.results)}
+          requirements={names(items?.results)}
+          suppliers={isInternal ? names(stores?.results) : undefined}
+          emptyMessage={
+            filtered ? "No files match." : canUpload ? "No photos yet. Add the first one." : "Nothing has been shared with you yet."
+          }
+        />
+      )}
+      {data && data.count > data.results.length ? (
+        <p className="text-secondary text-slate">
+          Showing {data.results.length} of {data.count} files. Search to find the others.
+        </p>
+      ) : null}
     </div>
   );
 }
