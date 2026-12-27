@@ -623,7 +623,7 @@ function buildRoutes(fixtures: Fixtures): {
           page.getByRole("heading", { name: "Add", exact: true }),
         ).toBeVisible();
         await expect(
-          page.getByRole("button", { name: "Room" }),
+          page.getByRole("button", { name: "Room", exact: true }),
         ).toBeVisible();
       },
     },

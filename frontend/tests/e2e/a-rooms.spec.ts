@@ -89,16 +89,16 @@ for (const viewport of [
       })
       .getByRole("button", { name: "Add", exact: true });
     await inBar.click();
-    await expect(sheet.getByRole("button", { name: "Room" })).toContainText("Kitchen");
+    await expect(sheet.getByRole("button", { name: "Room", exact: true })).toContainText("Kitchen");
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
     await page.getByRole("button", { name: "Add to Kitchen" }).click();
-    await expect(sheet.getByRole("button", { name: "Room" })).toContainText("Kitchen");
+    await expect(sheet.getByRole("button", { name: "Room", exact: true })).toContainText("Kitchen");
     const save = sheet.getByRole("button", { name: /^Save/ });
     await expect(save).toBeDisabled();
 
     // Only what people choose for a kitchen; the rest is one step away (goal A3).
-    await sheet.getByRole("button", { name: "Type" }).click();
+    await sheet.getByRole("button", { name: "Type", exact: true }).click();
     const types = page.getByRole("listbox");
     await expect(types.getByRole("option", { name: "Kitchen units" })).toBeVisible();
     await expect(types.getByRole("option", { name: "Toilet" })).toHaveCount(0);
@@ -112,14 +112,14 @@ for (const viewport of [
     // A price belongs to a store, which can be added on the way.
     const storeName = `Tile Depot ${stamp}`;
     await sheet.getByLabel("Price (optional)").fill("39");
-    await sheet.getByRole("button", { name: "Store (optional)" }).click();
+    await sheet.getByRole("button", { name: "Store (optional)", exact: true }).click();
     await page.getByRole("button", { name: "Add a store" }).click();
     const storeSheet = page.getByRole("dialog", { name: "Add store" });
     await storeSheet.getByLabel("Store name").fill(storeName);
     await expectUsable(page, "add a store on the way");
     await storeSheet.getByRole("button", { name: "Add store" }).click();
     await expect(storeSheet).toBeHidden();
-    await expect(sheet.getByRole("button", { name: "Store (optional)" })).toContainText(
+    await expect(sheet.getByRole("button", { name: "Store (optional)", exact: true })).toContainText(
       storeName,
     );
     await sheet.getByRole("button", { name: "Save to Kitchen, Worktop" }).click();
@@ -129,7 +129,7 @@ for (const viewport of [
     await expect(first).toContainText(storeName);
     await expect(first).toContainText("39.00");
     await page.getByRole("button", { name: "Add alternative" }).click();
-    await expect(sheet.getByRole("button", { name: "Type" })).toContainText("Worktop");
+    await expect(sheet.getByRole("button", { name: "Type", exact: true })).toContainText("Worktop");
     await expect(sheet.getByRole("radio", { name: "Alternative 2" })).toBeChecked();
     await page.keyboard.press("Escape");
     await page.goto(`${base}/rooms`);
@@ -234,7 +234,7 @@ for (const viewport of [
 
     // A dismissed sheet returns the focus to its button.
     await inBar.click();
-    await expect(sheet.getByRole("button", { name: "Room" })).toBeVisible();
+    await expect(sheet.getByRole("button", { name: "Room", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
     await expect(inBar).toBeFocused();

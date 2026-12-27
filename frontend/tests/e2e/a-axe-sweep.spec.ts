@@ -738,7 +738,7 @@ test("phase 15 axe sweep: all authenticated project routes desktop + 360px", asy
       .getByRole("button", { name: "Add", exact: true })
       .click();
     const addSheet = page.getByRole("dialog", { name: "Add", exact: true });
-    await expect(addSheet.getByRole("button", { name: "Room" })).toBeVisible();
+    await expect(addSheet.getByRole("button", { name: "Room", exact: true })).toBeVisible();
     await page.waitForTimeout(250);
     await expectNoAxeViolations(page, "add sheet 1280px");
     await page.keyboard.press("Escape");

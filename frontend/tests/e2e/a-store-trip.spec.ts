@@ -82,7 +82,7 @@ test("journey 8: known store in six taps, offline save survives reload and uploa
   await tap(page.getByRole("button", { name: "Start visit" }));
   // The Add sheet is open: the room and type of the only item are chosen.
   const sheet = page.getByRole("dialog", { name: "Add", exact: true });
-  await expect(sheet.getByRole("button", { name: "Room" })).toContainText("Bathroom");
+  await expect(sheet.getByRole("button", { name: "Room", exact: true })).toContainText("Bathroom");
   await expect(sheet.getByRole("radio", { name: `${tiles}: alternative 1` })).toBeChecked();
   const camera = page.waitForEvent("filechooser");
   await tap(sheet.getByText("Take photo"));
