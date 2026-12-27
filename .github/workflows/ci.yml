@@ -333,7 +333,12 @@ jobs:
     # forced password change + health/upload/spoof/E013 checks. Runs on main
     # pushes, nightly and manual dispatch (like integration) to control cost.
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
-    runs-on: ubuntu-24.04
+    # The same check on both kinds of processor.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
