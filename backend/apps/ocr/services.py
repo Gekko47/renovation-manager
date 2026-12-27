@@ -18,6 +18,7 @@ from apps.ocr import mapper, sandbox
 from apps.ocr.models import TERMINAL_STATUSES, OcrResult, OcrStatus
 from apps.projects.selectors import may_still
 from apps.projects.services import _ensure_not_archived
+from apps.suppliers.models import Supplier
 
 logger = logging.getLogger(__name__)
 
@@ -104,8 +105,9 @@ def read_photo(job_id: str) -> None:
     try:
         # The re-encoded display copy, never the uploaded bytes (S46).
         with get_media_storage().open(job.asset.display_key, "rb") as stream:
-            tsv = sandbox.read_tsv(stream.read())
-        suggestions = mapper.suggestions_for(job.target, mapper.read_lines(tsv))
+            text = sandbox.read_text(stream.read())
+        stores = Supplier.objects.filter(project_id=job.project_id).values_list("name", flat=True)
+        suggestions = mapper.suggestions_for(job.target, mapper.read_lines(text), stores)
     except sandbox.OcrError as exc:
         error_code = exc.code
     except Exception as exc:

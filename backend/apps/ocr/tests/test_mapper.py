@@ -1,5 +1,6 @@
 """Rules that turn recognised words into suggestions."""
 
+import json
 from typing import Any
 
 import pytest
@@ -9,12 +10,15 @@ from apps.ocr.mapper import Line, read_lines, suggestions_for
 
 def _found(target: str, *texts: str | tuple[str, int]) -> dict[str, dict[str, str]]:
     lines = [
-        Line(text=text, confidence=90, height=height, top=index * 50)
+        Line(text=text, confidence=90, height=height, y=index * 50, width=200)
         for index, (text, height) in enumerate(
             item if isinstance(item, tuple) else (item, 20) for item in texts
         )
     ]
-    return {item["kind"]: item["values"] for item in suggestions_for(target, lines)}
+    first: dict[str, dict[str, str]] = {}
+    for item in suggestions_for(target, lines):
+        first.setdefault(item["kind"], item["values"])
+    return first
 
 
 def _price(*texts: str | tuple[str, int]) -> dict[str, str] | None:
@@ -117,28 +121,113 @@ def test_business_card() -> None:
     }
 
 
-def _tsv(*rows: Any) -> str:
-    header = "level\tpage\tblock\tpar\tline\tword\tleft\ttop\twidth\theight\tconf\ttext"
-    return "\n".join([header, *("\t".join(str(cell) for cell in row) for row in rows)])
+def _row(text: Any, x: float = 0, y: float = 0, w: float = 100, h: float = 20) -> dict[str, Any]:
+    return {"text": text, "score": 0.95, "x": x, "y": y, "w": w, "h": h}
 
 
-def test_s47_words_are_untrusted_and_capped() -> None:
-    long = "A" * 150
+def _label(*rows: dict[str, Any], stores: tuple[str, ...] = ()) -> dict[str, list[str]]:
+    """What is offered for a label, by kind and best first."""
+    found: dict[str, list[str]] = {}
+    for item in suggestions_for("product", read_lines(json.dumps(rows)), stores):
+        found.setdefault(item["kind"], []).append(next(iter(item["values"].values())))
+    return found
+
+
+def test_old_and_new_price_under_their_headings() -> None:
+    found = _label(
+        _row("FAIRHILL", y=0, h=27),
+        _row("COLLECTION", y=26, h=27),
+        _row("RRP:", x=-30, y=60, w=30, h=12),
+        _row("€96.99m²", y=90, w=130, h=45),
+        _row("XY+ Price", y=140, h=30),
+        _row("€67.99", y=200, w=170, h=70),
+    )
+    assert found["price"] == ["67.99"]
+    assert found["name"] == ["FAIRHILL COLLECTION"]
+
+
+def test_two_prices_without_a_readable_heading() -> None:
+    # Beside each other, also when they were read as one line.
+    assert _label(_row("€45.99m²|€36.99m²", w=200))["price"] == ["36.99"]
+    # Above each other.
+    assert _label(_row("€25.99", y=0), _row("C19.99", y=30))["price"] == ["19.99"]
+    # A list has a price for each product, so all of them stay and the first leads.
+    rows = [
+        _row(f"€{amount}", y=index * 30, h=20 + index)
+        for index, amount in enumerate((899, 1199, 1299))
+    ]
+    assert _label(*rows)["price"] == ["899.00", "1299.00", "1199.00"]
+
+
+def test_the_label_nearest_the_middle_comes_first() -> None:
+    def tag(x: int, code: str, price: str) -> list[dict[str, Any]]:
+        return [_row(code, x=x, y=0), _row(price, x=x, y=100)]
+
+    found = _label(*tag(600, "ABC7037", "€46.99"), *tag(-250, "ABC7041", "€36.99"))
+    assert found["price"] == ["36.99", "46.99"]
+    assert found["sku"] == ["ABC7041"]
+    # No name could be read: the code is better than nothing.
+    assert found["name"] == ["ABC7041"]
+
+
+def test_store_logo_and_label_words_are_not_the_name() -> None:
+    found = _label(
+        _row("tile depot", y=0, h=60),
+        _row("Barn Oak", y=50, h=20),
+        _row("Underfioar", y=80, h=25),
+        _row("€26.99", y=110, h=30),
+        _row("We supply and fit it", y=160, h=28),
+        stores=("Tile Depot Ltd",),
+    )
+    assert found["name"][0] == "Barn Oak"
+    assert "tile depot" not in found["name"] and "Underfioar" not in found["name"]
+
+
+def test_values_in_the_next_column_and_a_loose_currency_sign() -> None:
+    found = _label(
+        _row("PRODUCT CODE:", x=0, y=0),
+        _row("C2600026", x=130, y=1),
+        _row("€", x=0, y=60, w=20),
+        _row("109", x=50, y=60, w=60),
+    )
+    assert found["sku"] == ["C2600026"]
+    assert found["price"] == ["109.00"]
+
+
+def test_measurements_and_half_a_price_are_not_prices() -> None:
+    assert "price" not in _label(_row("11.00", y=0), _row("19.80", y=40), _row("3.64", y=80))
+    assert "price" not in _label(_row("€49."))
+    assert "sku" not in _label(_row("EN14041"), _row("BS7976"))
+
+
+def test_s47_text_is_untrusted_and_capped() -> None:
     lines = read_lines(
-        _tsv(
-            (4, 1, 1, 1, 1, 0, 0, 0, 9, 9, -1, ""),
-            (5, 1, 1, 1, 1, 1, 0, 10, 9, 20, 91.5, "Oak\x00\x1b[31m"),
-            (5, 1, 1, 1, 1, 2, 0, 12, 9, 22, 12, "noise"),
-            (5, 1, 2, 1, 1, 1, 0, 90, 9, 20, 80, long),
-            (5, 1, 2, 1, 1, 2, 0, 90, 9, 20, 80, long),
-            (5, 1, 3, 1, 1, 1, 0, "x", 9, 20, 80, "broken"),
-            ("short", "row"),
+        json.dumps(
+            [
+                _row("Oak\x00\x1b[31m"),
+                {**_row("noise"), "score": 0.4},
+                _row("A" * 500, y=50),
+                _row("broken", y="x"),  # type: ignore[arg-type]
+                {**_row("huge"), "score": 1e999},
+                "short",
+                {"text": "no place"},
+            ]
         )
     )
-    assert [line.text for line in lines] == ["Oak[31m", f"{long} {long}"[:200]]
-    assert lines[0].confidence == 92
-    many = _tsv(*((5, 1, 1, 1, n, 1, 0, n, 9, 20, 90, "w") for n in range(6000)))
-    assert len(read_lines(many)) == 5000
+    assert [line.text for line in lines] == ["Oak[31m", "A" * 200]
+    assert lines[0].confidence == 95
+    assert len(read_lines(json.dumps([_row("word", y=n) for n in range(3000)]))) == 1000
+    for hostile in ("", "not json", "{}", "null", "[[]]", "[" * 5000):
+        assert read_lines(hostile) == []
+
+
+def test_s47_a_photo_full_of_text_stays_quick() -> None:
+    import time
+
+    rows = [_row(f"€{n}.99 Oak Name", x=n % 30 * 50, y=n // 30 * 20) for n in range(1000)]
+    started = time.monotonic()
+    _label(*rows)
+    assert time.monotonic() - started < 10
 
 
 @pytest.mark.parametrize("text", ["9" * 200, "1 " * 100, "w" * 200, "1x" * 100, "a@" * 100])

@@ -75,3 +75,6 @@ playwright/.cache/
 
 # NOTE: lockfiles (uv.lock, package-lock.json), backend/openapi.yaml and
 # frontend/src/lib/api/schema.d.ts are intentionally tracked.
+
+# Private test photos for text reading: never commit, never send to an image build
+/.photos/

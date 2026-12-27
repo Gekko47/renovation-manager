@@ -17,6 +17,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser: Any) -> None:
         parser.add_argument("folder", type=Path)
         parser.add_argument("--target", choices=OcrTarget.values, default=OcrTarget.PRODUCT)
+        parser.add_argument("--store", default="", help="The store, so its logo is not a product.")
 
     def handle(self, *args: Any, **options: Any) -> None:
         folder: Path = options["folder"]
@@ -31,11 +32,11 @@ class Command(BaseCommand):
             started = time.monotonic()
             try:
                 display = media_sandbox.decode_image(path.read_bytes()).display
-                lines = mapper.read_lines(sandbox.read_tsv(display))
+                lines = mapper.read_lines(sandbox.read_text(display))
             except (media_sandbox.SandboxError, sandbox.OcrError) as exc:
                 self.stdout.write(f"  not read: {getattr(exc, 'code', 'not a usable photo')}")
                 continue
-            for item in mapper.suggestions_for(options["target"], lines):
+            for item in mapper.suggestions_for(options["target"], lines, [options["store"]]):
                 values = ", ".join(f"{key}={value}" for key, value in item["values"].items())
                 self.stdout.write(f"  {item['kind']}: {values} ({item['confidence']}%)")
             self.stdout.write(f"  {time.monotonic() - started:.1f} s")

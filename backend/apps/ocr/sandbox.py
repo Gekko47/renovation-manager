@@ -1,18 +1,17 @@
-"""Runs Tesseract on one photo in a limited child process (S46, ADR 0068).
+"""Reads one photo in a limited child process (S46, ADR 0068, ADR 0069).
 
 The caller passes the re-encoded copy of a photo, never uploaded bytes. The text
 that comes back is untrusted.
 """
 
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 _CHILD_SCRIPT = Path(__file__).resolve().with_name("sandbox_ocr.py")
-WALL_TIMEOUT_SECONDS = 20
+WALL_TIMEOUT_SECONDS = 60
 MAX_OUTPUT_CHARS = 1_000_000
 
 
@@ -24,23 +23,16 @@ class OcrError(Exception):
         self.code = code
 
 
-def is_available() -> bool:
-    return shutil.which("tesseract") is not None
-
-
-def read_tsv(image: bytes) -> str:
-    """Tesseract's word table for one image."""
-    if not is_available():
-        raise OcrError("not_available")
+def read_text(image: bytes) -> str:
+    """The lines of text on one image with their places, as JSON."""
     with tempfile.TemporaryDirectory(prefix="renovation-ocr-") as tmp:
         source = Path(tmp) / "input.jpg"
-        output = Path(tmp) / "out"
+        output = Path(tmp) / "out.json"
         try:
             source.write_bytes(image)
             completed = subprocess.run(
                 [sys.executable, "-I", str(_CHILD_SCRIPT), str(source), str(output)],
-                # One thread: the app shares its container with the web server.
-                env={"PATH": os.environ.get("PATH", ""), "OMP_THREAD_LIMIT": "1"},
+                env={"PATH": os.environ.get("PATH", ""), "OMP_NUM_THREADS": "1"},
                 cwd=tmp,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
@@ -50,7 +42,7 @@ def read_tsv(image: bytes) -> str:
             )
             if completed.returncode != 0:
                 raise OcrError("failed")
-            with output.with_suffix(".tsv").open(encoding="utf-8", errors="replace") as stream:
+            with output.open(encoding="utf-8", errors="replace") as stream:
                 return stream.read(MAX_OUTPUT_CHARS)
         except subprocess.TimeoutExpired:
             raise OcrError("timeout") from None

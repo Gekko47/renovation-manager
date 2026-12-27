@@ -7,7 +7,7 @@ export type OcrTarget = components["schemas"]["OcrJobCreate"]["target"];
 export type OcrSuggestion = components["schemas"]["OcrSuggestion"];
 
 const POLL_MS = 1_000;
-const PATIENCE_MS = 45_000;
+const PATIENCE_MS = 90_000;
 
 async function waitFor<T>(
   ask: () => Promise<T>,

@@ -308,7 +308,7 @@ the same change. U7 OCR feature state comes from `/auth/me/`
 | Project creation | Current `User.can_create_projects` control; hide UI when false; no new role | ADR 0055 |
 | Locale/timezone | Browser `Intl` locale/timezone defaults + static locale→currency mapping + server fallback; no external IP geolocation/third-party lookup | Owner decision 6; ADR 0055 |
 | Schedule sharing (A3) | Keep current editor `schedules.issue` / `shared_with_external` capability; do not restrict to owner-only; no capability/S04/S05 matrix change | Owner decision 5; ADR 0055; §7 |
-| OCR | Built in R7, off by default until evaluated on real photos; local Tesseract only, one photo at a time in the existing `app` worker, S46–S49 | Owner decision 2; ADR 0056, 0068 |
+| OCR | Built in R7, off by default, evaluated on 39 real photos (`docs/ux/OCR_EVAL.md`); read on this server only, one photo at a time in the existing `app` worker, S46–S49 | Owner decision 2; ADR 0056, 0068, 0069 |
 | HEIC | Keep JPEG/PNG/WebP; HEIC rejected; iPhone JPEG conversion flow documented; HEIC requires separate ADR/S28 change/spike | Owner decision 3; ADR 0057 |
 | Durable queued uploads (E7) | Required; phase U5B; bounded IndexedDB queue, foreground/online/manual retry, idempotent capture writes, no service worker/full offline, privacy rules | Owner decision 4; ADR 0058; §5 |
 | Auth policy (C1/C2/C4/offline breach) | Policy approved; implement in pre-launch W1 (not UX code): optional MFA default with admin/invite requirement option, progressive throttle/lockout, min 12/max 30 + common-password + local offline breach dataset; no external lookup | Owner decision 8; ADR 0059 |

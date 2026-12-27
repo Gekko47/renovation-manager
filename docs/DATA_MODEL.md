@@ -109,7 +109,7 @@ Verified field-for-field against `apps/imports/migrations/0001_initial.py` and `
 - Job creation writes the row and `import.requested` audit in one transaction, then enqueues `process_import_job` by id on Procrastinate queue `imports` (after commit; Phase 5 ADR 0046); the worker reloads and rechecks the feature flag, active membership + `catalog.write`, and unarchived project both before fetching and before storing. `ImportJob.redacted_at` (`imports/0002`) supports D-32 soft-retention in place. Extraction never creates or mutates options/offers/prices/decisions (S26).
 - Result/price suggestions are internal-only: `result` is redacted for external members and missing member context; nested `price`/`price_currency` keys are classified in `projects/visibility.py::PRICE_FIELDS`.
 
-### ocr (layer 5 sub-layer between imports and media, ADR 0068)
+### ocr (layer 5 sub-layer above suppliers, ADR 0068, ADR 0069)
 
 - **OcrResult** (not archivable, no PATCH/DELETE): `project`, `asset`, `requested_by`, `target` (`product | store`), `status` (`pending | running | succeeded | failed`), `suggestions` (JSON list of `kind`, `values`, `source_text`, `confidence`), `error_code` (code only), `completed_at`, `redacted_at`. Rows stay; `suggestions` is cleared and `redacted_at` set when the photo is deleted or after 7 days. The full text of a photo is never stored.
 

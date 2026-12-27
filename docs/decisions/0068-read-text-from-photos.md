@@ -1,6 +1,6 @@
 # ADR 0068: Reading text from photos
 
-- Status: accepted (2026-12-27)
+- Status: accepted (2026-12-27); decisions 1, 2 and 4 changed by ADR 0069
 - Date: 2026-12-27
 - Implements ADR 0056 and completion plan phase R7; changes ADR 0056 in the points marked *changed*
 
@@ -41,13 +41,5 @@ that several approved parts add risk or work without helping the person at the s
 - **Accuracy on real photos is not known.** Only computer-drawn labels were tried. The switch stays
   off until about 30 real photos have been checked with `manage.py ocr_try`; see
   `docs/ux/OCR_EVAL.md`.
-- The app image gets larger, and its Tesseract packages are part of the vulnerability scan.
-- **Known vulnerabilities accepted by the owner (2026-12-27).** Tesseract and the packages it brings
-  in had 23 findings (1 critical, 22 high) without a Debian 13 fix. They are in the image even while
-  the switch is off. Each advisory was read: they need a crafted language file, crafted XML, a curl
-  or tiffcrop command, or a hostile display server, and a photo leads to none of these. Each has its
-  own row in `docs/security-allowlist.md`, expiring 2027-01-15. The scan fails again on that date
-  unless they are fixed or reviewed again. A separate image with text reading was considered and
-  rejected, because it would mean two images to maintain and choose between.
-- Reading photos must keep passing only the re-encoded JPEG under a fixed local file name, with the
-  packaged English data. Changing that makes these reasons invalid.
+- The reader was replaced after a trial on real photos, and the vulnerability exceptions accepted for
+  Tesseract were withdrawn: see ADR 0069.

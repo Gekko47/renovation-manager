@@ -304,6 +304,16 @@ case "$HOSTILE_STATUS" in
 esac
 log "valid image accepted (202) and hostile HTML-as-PNG rejected ($HOSTILE_STATUS)"
 
+# The text reader must work inside the hardened image: read-only, no extra
+# system libraries, 1 GB of memory (ADR 0069).
+compose exec -T app sh -c 'mkdir -p /tmp/read && cat > /tmp/read/tag.jpg' < frontend/tests/e2e/fixtures/price-tag.jpg
+READ_OUTPUT="$(compose exec -T app python manage.py ocr_try /tmp/read)"
+case "$READ_OUTPUT" in
+  *24.95*) ;;
+  *) echo "prod-boot: ERROR: the reader did not find the price on the test tag: $READ_OUTPUT" >&2; exit 1 ;;
+esac
+log "text reader found the price on the test tag inside the image"
+
 # --- Data survives new containers (ADR 0064) --------------------------------
 photo_status() {
   curl -sS -o "$WORKDIR/photo.bin" -w '%{http_code}' -b "$COOKIE_JAR" \

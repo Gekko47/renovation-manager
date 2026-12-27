@@ -429,7 +429,7 @@ LOGGING = {
 FEATURE_URL_IMPORT = env_bool("FEATURE_URL_IMPORT", False)
 URL_IMPORT_MAX_BYTES = env_int("URL_IMPORT_MAX_BYTES", 2097152)
 URL_IMPORT_TIMEOUT_SECONDS = env_int("URL_IMPORT_TIMEOUT_SECONDS", 10)
-# Read text from photos with the bundled Tesseract (ADR 0068). Off until tried.
+# Read text from photos with the bundled reader (ADR 0068, 0069). Off by default.
 FEATURE_OCR_IMPORT = env_bool("FEATURE_OCR_IMPORT", False)
 ENABLE_HSTS = env_bool("ENABLE_HSTS", False)
 # Phase 6B (ADR 0048): gthread workers/timeouts are defined in gunicorn.conf.py;

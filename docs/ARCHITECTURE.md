@@ -51,7 +51,7 @@ Django apps live in `backend/apps/`. They are strictly layered. A higher layer m
 | 8 | `purchasing` | Purchase orders, lines, deliveries (Phase 9, ADR 0022: guards registered from `PurchasingConfig.ready()` — real `decision_in_use`, requirement/supplier archive guards, requirement manual-transition guard, media `purchase_order` target with fail-closed external hook) |
 | 7 | `decisions`, `comments`, `visits` | Approvals, comments, supplier visits (visits implemented Phase 7, ADR 0020) |
 | 6 | `products` | Product options, offers, prices, option status |
-| 5 | `requirements`, `suppliers`, `imports`, `ocr` | Categories, rooms, requirements; suppliers and branches; URL import (Phase 14); text suggestions from photos (ADR 0068) |
+| 5 | `requirements`, `suppliers`, `imports`, `ocr` | Categories, rooms, requirements; suppliers and branches; URL import (Phase 14); text suggestions from photos, which reads store names (ADR 0068, ADR 0069) |
 | 4 | `media` | Assets, links, upload pipeline |
 | 3 | `projects` | Projects, memberships, invitations, capabilities, visibility rules |
 | 2 | `audit` | Append-only business audit log |

@@ -1,11 +1,11 @@
 """Reading text from photos: sandbox, consent, locality, redaction (S46-S49)."""
 
 import json
-import shutil
-import stat
+import subprocess
+import sys
 from collections.abc import Iterator
 from datetime import timedelta
-from io import StringIO
+from io import BytesIO, StringIO
 from pathlib import Path
 from typing import Any
 
@@ -22,42 +22,46 @@ from apps.media.models import MediaAsset
 from apps.media.storage import get_media_storage
 from apps.media.tests.helpers import make_jpeg_bytes, upload
 from apps.ocr import sandbox, services
+from apps.ocr.mapper import read_lines
 from apps.ocr.models import OcrResult
 from apps.products.models import ProductOption
 from apps.projects.models import Membership
 from apps.projects.tests.helpers import add_member, client_for, make_project, make_user
 
-# Stands in for Tesseract: writes a word table and notes how it was started.
-FAKE = """#!/usr/bin/env python3
-import json, os, resource, sys
+# Stands in for the reader: uses its real limits and notes how it was started.
+FAKE = """
+import json, os, resource, runpy, sys
+runpy.run_path({child!r})["apply_limits"]()
 report = {{
     "argv": sys.argv[1:],
     "env": sorted(os.environ),
-    "memory": resource.getrlimit(resource.RLIMIT_AS)[0],
+    "memory": resource.getrlimit(resource.RLIMIT_DATA)[0],
     "cpu": resource.getrlimit(resource.RLIMIT_CPU)[0],
     "output": resource.getrlimit(resource.RLIMIT_FSIZE)[0],
+    "oom": open("/proc/self/oom_score_adj").read().strip(),
 }}
 open({report!r}, "w").write(json.dumps(report))
 if {fail!r}:
     sys.exit(1)
-rows = ["header"] + [
-    "\\t".join(["5", "1", str(n), "1", "1", "1", "0", str(n * 50), "9", str(h), "95", text])
+rows = [
+    {{"text": text, "score": 0.95, "x": 0, "y": n * 50, "w": 200, "h": h}}
     for n, (text, h) in enumerate([("<b>Oak</b>", 40), ("\\u20ac24.95", 80)])
 ]
-open(sys.argv[2] + ".tsv", "w", encoding="utf-8").write("\\n".join(rows))
+open(sys.argv[2], "w", encoding="utf-8").write(json.dumps(rows))
 """
+REAL_CHILD = sandbox._CHILD_SCRIPT
 
 
 @pytest.fixture
-def fake_tesseract(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+def fake_reader(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     report = tmp_path / "report.json"
 
     def install(fail: bool = False) -> Path:
-        binary = tmp_path / "bin" / "tesseract"
-        binary.parent.mkdir(exist_ok=True)
-        binary.write_text(FAKE.format(report=str(report), fail=fail), encoding="utf-8")
-        binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
-        monkeypatch.setenv("PATH", f"{binary.parent}:/usr/bin:/bin")
+        script = tmp_path / "reader.py"
+        script.write_text(
+            FAKE.format(child=str(REAL_CHILD), report=str(report), fail=fail), encoding="utf-8"
+        )
+        monkeypatch.setattr(sandbox, "_CHILD_SCRIPT", script)
         return report
 
     return install
@@ -98,16 +102,18 @@ def _start(scene: dict[str, Any], **extra: Any) -> Any:
 
 
 def test_s46_child_has_limits_and_no_app_environment(
-    fake_tesseract: Any, monkeypatch: pytest.MonkeyPatch
+    fake_reader: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    report = fake_tesseract()
+    report = fake_reader()
     monkeypatch.setenv("DJANGO_SECRET_KEY", "must-not-leak")
-    sandbox.read_tsv(b"image")
+    sandbox.read_text(b"image")
     seen = json.loads(report.read_text())
     assert not [name for name in seen["env"] if "DJANGO" in name or "DATABASE" in name]
-    assert {"PATH", "OMP_THREAD_LIMIT"} <= set(seen["env"])
-    assert seen["memory"] == 384 * 1024 * 1024
-    assert seen["cpu"] == 15
+    assert {"PATH", "OMP_NUM_THREADS"} <= set(seen["env"])
+    assert seen["memory"] == 2560 * 1024 * 1024
+    assert seen["cpu"] == 60
+    # Out of memory: the reader is stopped, not the web server.
+    assert seen["oom"] == "1000"
     assert seen["output"] == 4 * 1024 * 1024
 
 
@@ -116,7 +122,7 @@ def test_s46_only_the_reencoded_copy_is_read(
     scene: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seen: list[bytes] = []
-    monkeypatch.setattr(sandbox, "read_tsv", lambda image: seen.append(image) or "")
+    monkeypatch.setattr(sandbox, "read_text", lambda image: seen.append(image) or "")
     assert _start(scene).status_code == 202
     with get_media_storage().open(scene["asset"].display_key, "rb") as stream:
         assert seen == [stream.read()]
@@ -124,19 +130,15 @@ def test_s46_only_the_reencoded_copy_is_read(
 
 
 def test_s46_failures_have_safe_codes(
-    fake_tesseract: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    fake_reader: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    fake_tesseract(fail=True)
+    fake_reader(fail=True)
     with pytest.raises(sandbox.OcrError, match="^failed$"):
-        sandbox.read_tsv(b"image")
-    slow = tmp_path / "bin" / "tesseract"
-    slow.write_text("#!/bin/sh\nexec sleep 5\n", encoding="utf-8")
+        sandbox.read_text(b"image")
+    (tmp_path / "reader.py").write_text("import time; time.sleep(5)", encoding="utf-8")
     monkeypatch.setattr(sandbox, "WALL_TIMEOUT_SECONDS", 0.5)
     with pytest.raises(sandbox.OcrError, match="^timeout$"):
-        sandbox.read_tsv(b"image")
-    monkeypatch.setenv("PATH", str(tmp_path))
-    with pytest.raises(sandbox.OcrError, match="^not_available$"):
-        sandbox.read_tsv(b"image")
+        sandbox.read_text(b"image")
 
 
 # --- S47 ---------------------------------------------------------------------
@@ -144,9 +146,9 @@ def test_s46_failures_have_safe_codes(
 
 @pytest.mark.django_db
 def test_s47_result_is_a_suggestion_and_saves_nothing(
-    scene: dict[str, Any], fake_tesseract: Any
+    scene: dict[str, Any], fake_reader: Any
 ) -> None:
-    fake_tesseract()
+    fake_reader()
     job = _start(scene).json()
     found = scene["client"].get(f"{scene['url']}{job['id']}/")
     assert found["Content-Type"].startswith("application/json")
@@ -164,9 +166,9 @@ def test_s47_result_is_a_suggestion_and_saves_nothing(
 
 @pytest.mark.django_db
 def test_s47_no_text_in_audit_or_logs(
-    scene: dict[str, Any], fake_tesseract: Any, caplog: pytest.LogCaptureFixture
+    scene: dict[str, Any], fake_reader: Any, caplog: pytest.LogCaptureFixture
 ) -> None:
-    fake_tesseract()
+    fake_reader()
     _start(scene)
     event = AuditEvent.objects.get(event_type="ocr.requested")
     assert event.metadata == {}
@@ -189,21 +191,22 @@ def test_s48_off_by_default_and_closed(scene: dict[str, Any], settings: Any) -> 
 
 @pytest.mark.django_db
 def test_s48_requests_cannot_choose_a_service_or_language(
-    scene: dict[str, Any], fake_tesseract: Any
+    scene: dict[str, Any], fake_reader: Any
 ) -> None:
-    report = fake_tesseract()
+    report = fake_reader()
     started = _start(scene, endpoint="http://192.0.2.1/", language="../../etc/passwd")
     assert started.status_code == 202
     argv = json.loads(report.read_text())["argv"]
-    assert argv[2:] == ["-l", "eng", "--psm", "11", "tsv"]
+    # Only the two temporary files: there is no option for anything else.
+    assert [Path(value).name for value in argv] == ["input.jpg", "out.json"]
     assert all("192.0.2.1" not in value and "passwd" not in value for value in argv)
 
 
 @pytest.mark.django_db
 def test_s48_switching_off_stops_waiting_jobs(
-    scene: dict[str, Any], fake_tesseract: Any, settings: Any
+    scene: dict[str, Any], fake_reader: Any, settings: Any
 ) -> None:
-    report = fake_tesseract()
+    report = fake_reader()
     job = _job(scene)
     settings.FEATURE_OCR_IMPORT = False
     services.read_photo(str(job.id))
@@ -247,19 +250,17 @@ def test_s49_a_photo_deleted_while_reading_keeps_no_text(
 
     def delete_then_answer(image: bytes) -> str:
         MediaAsset.objects.filter(id=scene["asset"].id).update(status="deleted")
-        return "header\n5\t1\t1\t1\t1\t1\t0\t0\t9\t20\t95\tOak"
+        return '[{"text": "Oak", "score": 0.95, "x": 0, "y": 0, "w": 90, "h": 20}]'
 
-    monkeypatch.setattr(sandbox, "read_tsv", delete_then_answer)
+    monkeypatch.setattr(sandbox, "read_text", delete_then_answer)
     services.read_photo(str(job.id))
     job.refresh_from_db()
     assert (job.status, job.error_code, job.suggestions) == ("failed", "photo_removed", [])
 
 
 @pytest.mark.django_db
-def test_s49_access_is_checked_again_by_the_worker(
-    scene: dict[str, Any], fake_tesseract: Any
-) -> None:
-    report = fake_tesseract()
+def test_s49_access_is_checked_again_by_the_worker(scene: dict[str, Any], fake_reader: Any) -> None:
+    report = fake_reader()
     editor = make_user("ocr-editor@example.com")
     add_member(scene["project"], editor, "editor")
     job = _job({**scene, "owner": editor})
@@ -308,8 +309,8 @@ def test_photo_must_be_ready_and_from_this_project(scene: dict[str, Any]) -> Non
     assert _start(scene).status_code == 400
 
 
-def test_trial_command(fake_tesseract: Any, tmp_path: Path) -> None:
-    fake_tesseract()
+def test_trial_command(fake_reader: Any, tmp_path: Path) -> None:
+    fake_reader()
     folder = tmp_path / "photos"
     folder.mkdir()
     with pytest.raises(CommandError):
@@ -322,14 +323,38 @@ def test_trial_command(fake_tesseract: Any, tmp_path: Path) -> None:
     assert "b.jpg\n  not read: not a usable photo" in out.getvalue()
 
 
-@pytest.mark.skipif(shutil.which("tesseract") is None, reason="Tesseract is not installed here")
-def test_s46_real_tesseract_works_within_the_limits() -> None:
-    from io import BytesIO
-
-    from apps.ocr.mapper import read_lines
-
+def _drawn(text: str, tilt: int = 0) -> bytes:
     image = Image.new("RGB", (1600, 1200), "white")
-    ImageDraw.Draw(image).text((100, 200), "Oak 24.95", "black", ImageFont.load_default(140))
+    ImageDraw.Draw(image).text((200, 400), text, "black", ImageFont.load_default(100))
     buffer = BytesIO()
-    image.save(buffer, "JPEG")
-    assert "24.95" in read_lines(sandbox.read_tsv(buffer.getvalue()))[0].text
+    image.rotate(tilt, fillcolor="white").save(buffer, "JPEG")
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize("tilt", [0, 12])
+def test_s46_real_reader_works_within_the_limits(tilt: int) -> None:
+    lines = read_lines(sandbox.read_text(_drawn("Oak worktop in natural\n24.95", tilt)))
+    # In reading order, once each, although the halves of a photo overlap.
+    assert [line.text for line in lines] == ["Oak worktop in natural", "24.95"]
+
+
+def test_s48_reader_has_no_network(tmp_path: Path) -> None:
+    script = f"""
+import runpy, socket, sys
+sys.addaudithook(runpy.run_path({str(REAL_CHILD)!r})["refuse_network"])
+for attempt in (
+    lambda: socket.create_connection(("127.0.0.1", 9)),
+    lambda: socket.getaddrinfo("example.com", 443),
+):
+    try:
+        attempt()
+    except OSError as error:
+        assert "no network" in str(error), error
+    else:
+        raise AssertionError("connected")
+"""
+    subprocess.run([sys.executable, "-I", "-c", script], check=True, cwd=tmp_path)
+    # The hook is installed before the libraries are loaded.
+    source = REAL_CHILD.read_text(encoding="utf-8")
+    main = source[source.index("def main(") :]
+    assert main.index("addaudithook(refuse_network)") < main.index("_engine()")

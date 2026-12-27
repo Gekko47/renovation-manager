@@ -81,7 +81,7 @@ function Reading({
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [found, setFound] = useState<OcrSuggestion[] | null>(null);
-  const [used, setUsed] = useState<SuggestionKind[]>([]);
+  const [used, setUsed] = useState<OcrSuggestion[]>([]);
 
   async function read() {
     setReading(true);
@@ -104,8 +104,15 @@ function Reading({
 
   function use(suggestions: OcrSuggestion[]) {
     suggestions.forEach(onUse);
-    setUsed([...new Set([...used, ...suggestions.map(({ kind }) => kind)])]);
+    // One value per field: another choice replaces the earlier one.
+    const kinds = suggestions.map(({ kind }) => kind);
+    setUsed([...used.filter(({ kind }) => !kinds.includes(kind)), ...suggestions]);
   }
+
+  // The best choice for each field comes first.
+  const best = (found ?? []).filter(
+    ({ kind }, index, all) => all.findIndex((other) => other.kind === kind) === index,
+  );
 
   return (
     <div className="space-y-3">
@@ -133,10 +140,13 @@ function Reading({
             {found.map((suggestion) => {
               const label = LABELS[suggestion.kind];
               const value = shown(suggestion);
+              const isOnly = !found.some(
+                (other) => other !== suggestion && other.kind === suggestion.kind,
+              );
               return (
                 <ListRow
-                  key={suggestion.kind}
-                  title={label}
+                  key={`${suggestion.kind} ${value}`}
+                  title={best.includes(suggestion) ? label : `Or ${label.toLowerCase()}`}
                   subtitle={
                     <span className="break-words">
                       <span className="text-ink">{value}</span>
@@ -153,26 +163,26 @@ function Reading({
                   trailing={
                     <Button
                       variant="secondary"
-                      aria-label={`Use this for ${label}`}
+                      aria-label={`Use this for ${label}${isOnly ? "" : `: ${value}`}`}
                       onClick={() => use([suggestion])}
                     >
-                      {used.includes(suggestion.kind) ? "Used" : "Use this"}
+                      {used.includes(suggestion) ? "Used" : "Use this"}
                     </Button>
                   }
                 />
               );
             })}
           </RowGroup>
-          {found.length > 1 ? (
-            <Button variant="ghost" onClick={() => use(found)}>
-              Use all
+          {best.length > 1 ? (
+            <Button variant="ghost" onClick={() => use(best)}>
+              {best.length < found.length ? "Use the first of each" : "Use all"}
             </Button>
           ) : null}
         </>
       ) : null}
       <p role="status" className={used.length ? "text-secondary text-ink" : "sr-only"}>
         {used.length
-          ? `Filled in: ${used.map((kind) => LABELS[kind].toLowerCase()).join(", ")}. Not saved yet.`
+          ? `Filled in: ${used.map(({ kind }) => LABELS[kind].toLowerCase()).join(", ")}. Not saved yet.`
           : ""}
       </p>
     </div>

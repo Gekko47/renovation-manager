@@ -19,7 +19,7 @@ Resume point: `docs/PROGRESS.md`. Project skills are in `.claude/skills/`.
 4. Every endpoint: authenticated, project-scoped, capability declared, external redaction considered.
 5. Tests with the change. Run `make ci` before finishing a task.
 6. Regenerate `backend/openapi.yaml` and frontend types (`make schema`).
-7. Ambiguity: choose the simplest secure option, write an ADR in `docs/decisions/` (next free number **0069**; check the folder first), continue.
+7. Ambiguity: choose the simplest secure option, write an ADR in `docs/decisions/` (next free number **0070**; check the folder first), continue.
 
 ## Never
 - Disable CSRF, auth, throttling or permission checks; wildcard CORS or hosts.
