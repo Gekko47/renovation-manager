@@ -48,7 +48,13 @@ FROM base AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         postgresql-client-17 \
+    && dpkg --purge --force-depends \
+        postgresql-client-common perl perl-modules-5.40 libperl5.40 \
     && rm -rf /var/lib/apt/lists/*
+# Debian's /usr/bin/pg_dump is a Perl wrapper. Use PostgreSQL's own programs, so
+# that the image needs no Perl beyond Debian's minimal perl-base.
+ENV PATH="/usr/lib/postgresql/17/bin:$PATH"
+RUN pg_dump --version && pg_restore --version && psql --version
 COPY --from=python-builder /app/.venv /app/.venv
 COPY LICENSE ./LICENSE
 COPY backend/config ./config

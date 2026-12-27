@@ -176,7 +176,9 @@ must rank greater than or equal to the finding's severity (`SEVERITY_RANK[entry]
 `critical` finding) cannot suppress it and is reported as a gate error, not a
 suppression. Deterministic unit tests in
 `backend/tests/infra/test_security_report.py` cover matching ranks and
-high-vs-critical rejection. Medium and low findings are reported in
+high-vs-critical rejection. An exception also stops counting once Trivy or
+pip-audit lists a fixed version, and CI warns 21 days before a row expires.
+Medium and low findings are reported in
 `security-reports/` but are not gated. Unused entries are reported as warnings
 and should be removed once fixed. Reasons must be real explanations (no
 placeholders), rows never contain wildcards, and no secret values are stored
