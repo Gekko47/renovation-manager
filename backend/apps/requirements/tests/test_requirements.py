@@ -9,7 +9,7 @@ from django.core.cache import cache
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from apps.accounts.tests.helpers import post
+from apps.accounts.tests.helpers import csrf_token, post
 from apps.audit.models import AuditEvent
 from apps.projects.services import Conflict
 from apps.projects.tests.helpers import add_member, client_for, make_project, make_user, patch
@@ -690,3 +690,23 @@ def test_existing_types_get_a_kind_and_nothing_is_renamed() -> None:
         assert Category.objects.filter(project_id=project.id).count() == count
     finally:
         MigrationExecutor(connection).migrate(after)
+
+
+@pytest.mark.django_db
+def test_an_item_sent_twice_with_the_same_key_is_made_once() -> None:
+    owner = make_user("twice@example.com")
+    project = make_project(owner)
+    room = make_room(project)
+    category = Category.objects.filter(project=project, kind="flooring").get()
+    body = {"room": str(room.id), "category": str(category.id)}
+    client = client_for(owner)
+    url = f"/api/v1/projects/{project.id}/requirements/"
+    first, again = (
+        client.post(
+            url, body, content_type="application/json", headers={"Idempotency-Key": "c:item"}
+        )
+        for _ in range(2)
+    )
+    assert (first.status_code, again.status_code) == (201, 201)
+    assert first.json()["id"] == again.json()["id"]
+    assert Requirement.objects.filter(project=project).count() == 1

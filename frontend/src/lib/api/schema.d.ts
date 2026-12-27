@@ -2079,6 +2079,8 @@ export interface components {
             readonly depth: string | null;
             readonly dimension_unit: components["schemas"]["DimensionUnitEnum"];
             /** Format: uuid */
+            readonly cover_asset_id: string | null;
+            /** Format: uuid */
             readonly preferred_offer_id: string | null;
             readonly supplier: components["schemas"]["SupplierSummary"] | null;
             readonly branch: components["schemas"]["BranchSummary"] | null;
@@ -6838,7 +6840,10 @@ export interface operations {
     projects_requirements_create: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated key. Repeating the same request with the same key returns the first response; a different body returns 409 idempotency_conflict. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 project_id: string;
             };
@@ -7105,6 +7110,8 @@ export interface operations {
     projects_room_items_list: {
         parameters: {
             query?: {
+                /** @description Also cancelled items. */
+                cancelled?: boolean;
                 /** @description Number of results to return per page. */
                 limit?: number;
                 /** @description The initial index from which to return the results. */

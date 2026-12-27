@@ -3341,6 +3341,12 @@ paths:
     post:
       operationId: projects_requirements_create
       parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+        description: Optional client-generated key. Repeating the same request with
+          the same key returns the first response; a different body returns 409 idempotency_conflict.
       - in: path
         name: project_id
         schema:
@@ -3714,6 +3720,11 @@ paths:
       description: Everything planned, in one room or in all rooms, as shown on the
         item tiles.
       parameters:
+      - in: query
+        name: cancelled
+        schema:
+          type: boolean
+        description: Also cancelled items.
       - name: limit
         required: false
         in: query
@@ -5875,6 +5886,11 @@ components:
           allOf:
           - $ref: '#/components/schemas/DimensionUnitEnum'
           readOnly: true
+        cover_asset_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
         preferred_offer_id:
           type: string
           format: uuid
@@ -5914,6 +5930,7 @@ components:
       - barcode
       - branch
       - converted_unit_price
+      - cover_asset_id
       - depth
       - dimension_unit
       - height

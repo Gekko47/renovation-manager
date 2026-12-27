@@ -211,6 +211,7 @@ def comparison(
             {o.preferred_offer_id for o in options if o.preferred_offer_id} | {o.id for o in offers}
         )
     )
+    covers = media_selectors.cover_asset_ids(member, {"product_option": [o.id for o in options]})
     show_prices = not member.is_external or "prices.view" in _capabilities(member)
     foreign_count = 0
     entries: list[dict[str, Any]] = []
@@ -223,6 +224,7 @@ def comparison(
             foreign_count += 1
         entry: dict[str, Any] = {
             "option": option,
+            "cover_asset_id": covers.get(("product_option", option.id)),
             "supplier": _supplier_summary(
                 option.preferred_offer.supplier if option.preferred_offer else None
             ),
@@ -312,7 +314,7 @@ def _where_to_buy(
 _GROUP_ORDER = ("needs_decision", "other", "to_buy", "on_the_way", "done")
 
 
-def items_queryset(member: Any) -> QuerySet[Any]:
+def items_queryset(member: Any, with_cancelled: bool = False) -> QuerySet[Any]:
     """Live items, the ones that need an action first."""
     rank = Case(
         *[
@@ -324,7 +326,9 @@ def items_queryset(member: Any) -> QuerySet[Any]:
     qs: QuerySet[Any] = req_selectors.visible_to(member, Requirement).filter(
         archived_at__isnull=True
     )
-    qs = qs.exclude(status="cancelled").annotate(_rank=rank)
+    if not with_cancelled:
+        qs = qs.exclude(status="cancelled")
+    qs = qs.annotate(_rank=rank)
     return qs.order_by("_rank", "name", "id")
 
 

@@ -333,6 +333,7 @@ class ComparisonOptionSerializer(serializers.Serializer[Any]):
     dimension_unit = serializers.ChoiceField(
         choices=DimensionUnit.choices, read_only=True, source="option.dimension_unit"
     )
+    cover_asset_id = serializers.UUIDField(read_only=True, allow_null=True)
     preferred_offer_id = serializers.UUIDField(read_only=True, allow_null=True)
     supplier = SupplierSummarySerializer(read_only=True, allow_null=True)
     branch = BranchSummarySerializer(read_only=True, allow_null=True)

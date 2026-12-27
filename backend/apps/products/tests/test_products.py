@@ -781,8 +781,9 @@ def test_query_counts_bounded_no_n_plus_1() -> None:
     with CaptureQueriesContext(connection) as ctx:
         resp = client.get(_comparison_url(project, comp_req.id))
     assert resp.status_code == 200, resp.content
+    # One query for the photos of all alternatives together (ADR 0071).
     assert len(resp.json()["options"]) == 6
-    assert len(ctx.captured_queries) <= 12, len(ctx.captured_queries)
+    assert len(ctx.captured_queries) <= 13, len(ctx.captured_queries)
 
 
 @pytest.mark.django_db

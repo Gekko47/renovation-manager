@@ -87,6 +87,10 @@ def test_room_items_of_all_rooms_or_of_one_visible_room() -> None:
     make_requirement(project, name="Loose")
     rows = _get(client, project).json()["results"]
     assert [(r["name"], r["room_name"]) for r in rows] == [("Here", room.name), ("Loose", None)]
+    make_requirement(project, name="Dropped", room=room, status="cancelled")
+    assert _get(client, project).json()["count"] == 2
+    every = _get(client, project, cancelled="true").json()["results"]
+    assert {(r["name"], r["status"]) for r in every} >= {("Dropped", "cancelled")}
     assert _get(client, project, room=room.id, unassigned="true").status_code == 400
     for bad in (foreign.id, uuid.uuid4(), "not-a-uuid"):
         assert _get(client, project, room=bad).status_code == 404, bad
@@ -201,3 +205,28 @@ def test_room_items_show_an_alternative_until_one_is_chosen() -> None:
     assert _get(client, project).json()["results"][0]["cover_asset_id"] is None
     photo = _photo(project, owner, "product_option", make_option(project, item).id)
     assert _get(client, project).json()["results"][0]["cover_asset_id"] == str(photo.id)
+
+
+@pytest.mark.django_db
+def test_comparison_shows_a_photo_of_each_alternative() -> None:
+    owner, project, client = _setup()
+    item = make_requirement(project)
+    pictured = make_option(project, item, name="Oak")
+    make_option(project, item, name="Cork")
+    photo = _photo(project, owner, "product_option", pictured.id)
+    url = f"/api/v1/projects/{project.id}/requirements/{item.id}/comparison/"
+    rows = {row["name"]: row["cover_asset_id"] for row in client.get(url).json()["options"]}
+    assert rows == {"Oak": str(photo.id), "Cork": None}
+
+
+@pytest.mark.django_db
+def test_an_alternative_never_shows_an_internal_photo_to_a_builder() -> None:
+    owner, project, _client = _setup()
+    item = make_requirement(project, status="approved")
+    option, _offer, _price = approved_option_with_offer(project, owner, item)
+    _photo(project, owner, "product_option", option.id, visibility="internal")
+    builder = make_user("cover-builder@example.com")
+    add_member(project, builder, Role.BUILDER)
+    url = f"/api/v1/projects/{project.id}/requirements/{item.id}/comparison/"
+    rows = client_for(builder).get(url).json()["options"]
+    assert [row["cover_asset_id"] for row in rows] == [None]

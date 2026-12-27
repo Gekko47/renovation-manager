@@ -437,7 +437,7 @@ class RoomItemViewSet(ProjectScopedViewSet):
         if getattr(self, "swagger_fake_view", False):
             return Requirement.objects.none()
         params = self.request.query_params
-        items = selectors.items_queryset(self.member)
+        items = selectors.items_queryset(self.member, _truthy(params.get("cancelled")))
         if _truthy(params.get("unassigned")):
             if params.get("room"):
                 raise ValidationError({"room": ["Give either room or unassigned=true."]})
@@ -450,6 +450,7 @@ class RoomItemViewSet(ProjectScopedViewSet):
         parameters=[
             OpenApiParameter("room", OpenApiTypes.UUID, description="Items in this room."),
             OpenApiParameter("unassigned", OpenApiTypes.BOOL, description="Items without a room."),
+            OpenApiParameter("cancelled", OpenApiTypes.BOOL, description="Also cancelled items."),
         ]
     )
     def list(self, request: Request, *args: Any, **kwargs: Any) -> Response:
