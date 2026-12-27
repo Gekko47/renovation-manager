@@ -17,7 +17,7 @@ from config.env import (
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
-APP_VERSION = env_str("APP_VERSION", "v1.0.0-rc2")
+APP_VERSION = env_str("APP_VERSION", "v1.0.0-rc3")
 APP_ENV = env_str("APP_ENV", "development")
 # Production services declare their role so S23 can require the media marker
 # only for services that mount the media volume. Default backend (fail closed).
@@ -364,14 +364,14 @@ SPECTACULAR_SETTINGS = {
     "ENUM_NAME_OVERRIDES": {"ImportJobStatusEnum": "apps.imports.models.ImportStatus.choices"},
     "TITLE": "Renovation Manager API",
     "DESCRIPTION": (
-        "Renovation Manager API v1 (release candidate 1.0.0-rc2): health, "
+        "Renovation Manager API v1 (release candidate 1.0.0-rc3): health, "
         "accounts/authentication, projects/members/invitations/audit, "
         "rooms/categories/requirements/dashboard, media/documents, "
         "suppliers/branches/visits, product options/offers/prices, decisions/"
         "comments, purchasing/deliveries, budgets, schedule revisions/exports "
         "and optional SSRF-safe URL import."
     ),
-    "VERSION": "1.0.0-rc2",
+    "VERSION": "1.0.0-rc3",
     "SERVE_INCLUDE_SCHEMA": False,
 }
 

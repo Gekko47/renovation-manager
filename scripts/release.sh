@@ -32,7 +32,7 @@ case "$RELEASE_MODE" in
     ;;
 esac
 
-VERSION="${RELEASE_VERSION:-${GITHUB_REF_NAME:-v1.0.0-rc2}}"
+VERSION="${RELEASE_VERSION:-${GITHUB_REF_NAME:-v1.0.0-rc3}}"
 REGISTRY="${RELEASE_REGISTRY:-ghcr.io/gekko47}"
 REGISTRY_HOST="${REGISTRY%%/*}"
 PLATFORM="${RELEASE_PLATFORM:-linux/amd64}"
@@ -455,7 +455,7 @@ upload_assets() {
     echo "release: ERROR: gh CLI is required to upload release assets" >&2
     exit 1
   fi
-  # A version with a suffix (-rc2) is a pre-release, never "Latest".
+  # A version with a suffix (-rc3) is a pre-release, never "Latest".
   prerelease=false
   case "$VERSION" in *-*) prerelease=true ;; esac
   "$gh_bin" release create "$VERSION" --prerelease="$prerelease" \

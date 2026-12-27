@@ -43,7 +43,7 @@ WebP, not HEIC or PDF.
 You need an amd64 machine with [Docker Engine](https://docs.docker.com/engine/install/) and
 the Compose plugin. The two containers may use up to 1.5 GB of memory together.
 
-Ready-made images start with release `v1.0.0-rc2`. If it is not on the
+This example uses release `v1.0.0-rc3`. If it is not on the
 [releases page](https://github.com/Gekko47/renovation-manager/releases) yet,
 [build from source](#build-from-source) instead.
 
@@ -55,7 +55,7 @@ values go in `.env` in the next step.
 ```yaml
 services:
   app:
-    image: ${APP_IMAGE:-ghcr.io/gekko47/renovation-app}:${APP_VERSION:-v1.0.0-rc2}
+    image: ${APP_IMAGE:-ghcr.io/gekko47/renovation-app}:${APP_VERSION:-v1.0.0-rc3}
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }
@@ -68,27 +68,14 @@ services:
       ALLOW_INSECURE_HTTP: ${ALLOW_INSECURE_HTTP:-false}
       ALLOW_DIRECT_EXPOSURE: ${ALLOW_DIRECT_EXPOSURE:-false}
       TRUSTED_PROXY_CIDRS: ${APP_TRUSTED_PROXY_CIDRS:-}
-      # Fixed values. Leave these as they are.
-      APP_ENV: ${APP_ENV:-production}
-      APP_SERVICE_ROLE: app
-      DJANGO_SETTINGS_MODULE: config.settings.production
-      RUN_BOOTSTRAP: ${RUN_BOOTSTRAP:-true}
-      DATA_DIR: /data
-      MEDIA_ROOT: /data/media
-      DB_STATEMENT_TIMEOUT_MS: ${DB_STATEMENT_TIMEOUT_MS:-60000}
+      # "true" suggests details read from photos of labels and price tags.
+      FEATURE_OCR_IMPORT: ${FEATURE_OCR_IMPORT:-false}
     volumes:
       - ${DATA_LOCATION:-app-data}:/data
     networks: [private, edge]
     dns: ["127.0.0.1"] # no outside DNS lookups
-    healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')\" && python manage.py worker_heartbeat --queue default --max-age 900"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
     stop_grace_period: 60s
-    # Runs without root, extra privileges or a writable system disk.
-    user: "10001:10001"
+    # No extra privileges and no writable system disk.
     init: true
     read_only: true
     tmpfs: ["/tmp", "/dev/shm"]
@@ -304,11 +291,12 @@ These settings go in `.env`. Run `docker compose up -d` after a change.
 |---|---|---|
 | `PUBLIC_APP_URL` | required | The address people open |
 | `POSTGRES_PASSWORD` | required | The database password |
-| `APP_VERSION` | `v1.0.0-rc2` | The release to run |
+| `APP_VERSION` | `v1.0.0-rc3` | The release to run |
 | `APP_PORT` | `8080` | The port on this computer |
 | `APP_BIND` | `127.0.0.1` | Who can reach the port. `0.0.0.0` means every device on the network and also needs `ALLOW_DIRECT_EXPOSURE=true` |
 | `ALLOW_INSECURE_HTTP` | `false` | Allows an `http://` address |
 | `APP_TRUSTED_PROXY_CIDRS` | empty | Your reverse proxy's network, so the app sees each visitor's real address |
+| `FEATURE_OCR_IMPORT` | `false` | [Suggests details from photos](#read-text-from-photos) |
 | `DATA_LOCATION`, `DB_DATA_LOCATION` | Docker volumes | [Folders](#use-folders-instead-of-volumes) to use instead |
 
 For anything else, add a `compose.override.yaml` next to `compose.yaml`. Compose reads it
@@ -330,14 +318,16 @@ All settings are listed in [Configuration](docs/CONFIGURATION.md). The repositor
 settings in [`.env.example`](.env.example) from `.env` and adds the optional product import
 from web addresses, which is off by default.
 
-From the release after `v1.0.0-rc2`, `FEATURE_OCR_IMPORT: "true"` lets the app suggest product and
-store details from photos. It runs on your server only and needs about 400 MB of memory while
-reading. In a trial on 39 shop photos, 22 of 24 prices and 20 of 29 names were right first time,
-so check every suggestion before you save.
-
 **Signing key:** on the first start the app creates `/data/secrets/secret_key`, and its backups
 include it. If you set `DJANGO_SECRET_KEY` yourself, it must be backed up separately. Changing
 the key signs everyone out and cancels open invitation and password-reset links.
+
+### Read text from photos
+
+`FEATURE_OCR_IMPORT=true` lets the app suggest product and store details from photos. It runs on
+your server only and needs about 400 MB of memory while reading. In a trial on 39 shop photos,
+22 of 24 prices and 20 of 29 names were right first time, so check every suggestion before you
+save.
 
 ## Troubleshooting
 
