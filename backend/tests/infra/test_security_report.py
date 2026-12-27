@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -161,3 +163,51 @@ def test_security_report_unused_allowlist_entry_is_warning_not_failure(
     assert summary["allowlist"]["matched"] == ["trivy:CVE-2099-0001"]
     assert summary["allowlist"]["unused"] == ["trivy:CVE-2099-0002"]
     assert summary["allowlist"]["errors"] == []
+
+
+def _run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, fixed: str = "", expires: str = "-"
+) -> tuple[int, dict[str, Any]]:
+    module = _load_report_module()
+    meta, allowlist, report_dir = _write_scenario(
+        tmp_path, finding_severity="HIGH", allowlist_severity="high"
+    )
+    raw = tmp_path / "trivy-fs.json"
+    raw.write_text(raw.read_text().replace('"FixedVersion": ""', f'"FixedVersion": "{fixed}"'))
+    allowlist.write_text(allowlist.read_text().replace("| - |", f"| {expires} |"))
+    args = {"--report-dir": report_dir, "--allowlist": allowlist, "--meta": meta}
+    argv = [str(part) for pair in args.items() for part in pair]
+    monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--ci", *argv])
+    code = module.main()
+    return code, json.loads((report_dir / "summary.json").read_text())
+
+
+def test_an_exception_ends_when_a_fix_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    code, summary = _run(tmp_path, monkeypatch, fixed="1.0.1")
+    assert code == 1
+    assert any("a fixed version exists" in error for error in summary["errors"])
+    assert [v["id"] for v in summary["violations"]] == ["CVE-2099-0001"]
+
+
+def test_ci_warns_before_an_exception_expires(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    today = dt.datetime.now(dt.UTC).date()
+    code, summary = _run(tmp_path, monkeypatch, expires=str(today + dt.timedelta(20)))
+    assert code == 0
+    assert len(summary["allowlist"]["expiring"]) == 1
+    assert "::warning title=Security exceptions expire soon::" in capsys.readouterr().out
+    code, summary = _run(tmp_path, monkeypatch, expires=str(today + dt.timedelta(40)))
+    assert code == 0
+    assert summary["allowlist"]["expiring"] == []
+    code, _ = _run(tmp_path, monkeypatch, expires=str(today))
+    assert code == 1
+
+
+def test_dependabot_watches_the_folder_of_the_dockerfile() -> None:
+    text = (ROOT / ".github" / "dependabot.yml").read_text()
+    folders = re.findall(r'package-ecosystem: "docker"\n    directory: "/([^"]*)"', text)
+    assert folders
+    assert all((ROOT / folder / "Dockerfile").is_file() for folder in folders)
