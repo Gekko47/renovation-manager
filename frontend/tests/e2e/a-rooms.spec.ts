@@ -257,9 +257,12 @@ for (const viewport of [
     await expect(builder).toHaveURL(/\/login/);
     await signIn(builder, builderEmail, BUILDER_PASSWORD);
     await expect(builder).toHaveURL(/\/requirements\/?$/);
-    const response = builder.waitForResponse(/\/room-items\//);
     await builder.goto(`${base}/rooms/${kitchen.id}`);
-    const body = await (await response).text();
+    // Asked for directly: a page that is left drops the bodies of its responses.
+    const answer = await builder.request.get(`${api}/room-items/?room=${kitchen.id}`);
+    expect(answer.status()).toBe(200);
+    const body = await answer.text();
+    expect(body).toContain("Oak 40mm");
     expect(body).not.toContain("42.0");
     expect(body).not.toContain("internal_notes");
     const shared = builder.getByRole("region", { name: "Chosen 1" });
