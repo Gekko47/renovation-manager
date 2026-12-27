@@ -234,3 +234,31 @@ def test_verify_restore_manifest_without_media_dir_skips_media(tmp_path: Any) ->
     )
     assert "verify_restore: PASS" in out.getvalue()
     assert "media verification skipped (no --media-dir supplied)" in out.getvalue()
+
+
+@pytest.mark.django_db
+def test_summary_before_an_upgrade_leaves_out_tables_that_do_not_exist_yet(
+    tmp_path: Any,
+) -> None:
+    """The backup before an upgrade runs new code on the old schema."""
+    with connection.cursor() as cursor:
+        cursor.execute("DROP TABLE ocr_ocrresult CASCADE")
+    summary_path = tmp_path / "summary.json"
+
+    # Without a pending migration a missing table is damage, not an upgrade.
+    with pytest.raises(CommandError, match=r"tables missing from database: ocr\.OcrResult"):
+        call_command("verify_restore", "--write-summary", str(summary_path))
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            "apps.core.management.commands.verify_restore._pending_migrations",
+            lambda: ["ocr.0001_initial"],
+        )
+        counts = _write_summary(summary_path)["counts"]
+    assert "ocr.OcrResult" not in counts
+    assert "accounts.User" in counts
+
+    out = __import__("io").StringIO()
+    with pytest.raises(CommandError, match="verify_restore failed"):
+        call_command("verify_restore", "--summary", str(summary_path), stdout=out)
+    assert "table missing from database: ocr.OcrResult" in out.getvalue()

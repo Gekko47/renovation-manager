@@ -586,4 +586,28 @@ wait_for_url "$ORIGIN/api/v1/health/ready"
 [ -d "$WORKDIR/data/media" ] || { echo "prod-boot: ERROR: data folder is not in use" >&2; exit 1; }
 log "README example starts healthy on folders with the documented ownership"
 
+# --- Upgrade from a published release -----------------------------------------
+# A real older database: the backup before the migrations must work on it.
+UPGRADE_FROM="${PROD_BOOT_UPGRADE_FROM:-v1.0.0-rc2}"
+if [ "$(uname -m)" = "x86_64" ]; then
+  docker compose -p "$COMPOSE_PROJECT_NAME" --env-file "$ENV_FILE" -f "$WORKDIR/compose.yaml" \
+    down -v >/dev/null 2>&1
+  sed -i '/^DATA_LOCATION=/d; /^DB_DATA_LOCATION=/d' "$ENV_FILE"
+  APP_IMAGE=ghcr.io/gekko47/renovation-app APP_VERSION="$UPGRADE_FROM" \
+    compose up -d --wait --wait-timeout 180 >/dev/null
+  if ! compose up -d --no-build --wait --wait-timeout 180 >/dev/null; then
+    echo "prod-boot: ERROR: upgrade from $UPGRADE_FROM did not start" >&2
+    compose logs --tail=80 app >&2 || true
+    exit 1
+  fi
+  compose logs app 2>/dev/null | grep -q 'pre-migration backup verified and pinned' || {
+    echo "prod-boot: ERROR: the upgrade did not back up before migrating" >&2
+    exit 1
+  }
+  wait_for_url "$ORIGIN/api/v1/health/ready"
+  log "upgraded from $UPGRADE_FROM with a verified backup before the migrations"
+else
+  log "upgrade check skipped: $UPGRADE_FROM was published for amd64 only"
+fi
+
 log "prod-boot verification PASSED"

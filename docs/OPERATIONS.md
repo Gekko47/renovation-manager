@@ -700,3 +700,30 @@ read stays on the list to be sorted by eye. Text of photos that nobody sorted is
   the scheduled/default path. `COMPOSE_BACKEND_SERVICE` defaults to `app` with
   legacy `backend` mapped to `app`. No required script, S24 test or register
   row was removed.
+
+## Updating an existing installation to v1.0.0-rc3
+
+`v1.0.0-rc3` cannot make its automatic backup on a database from an earlier release and restarts
+with `bootstrap: failed: ProgrammingError`. It stops before it changes the database. New
+installations are not affected, and later releases contain the fix. To get rc3 running:
+
+1. Stop the app and make a backup yourself. Check that the file is not empty.
+
+   ```bash
+   docker compose stop app
+   docker compose exec -T db sh -c 'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > before-rc3.dump
+   ls -lh before-rc3.dump
+   ```
+
+2. In `compose.yaml`, add this line under `app:` → `environment:`, then run `docker compose up -d`.
+
+   ```yaml
+      BOOTSTRAP_PREMIGRATE_BACKUP: "false"
+   ```
+
+3. When `docker compose ps` shows the app as healthy, remove the line and run
+   `docker compose up -d` again. Automatic backups before later updates then work as usual.
+
+Each failed start left a `db-<time>.dump` and a `media-manifest-<time>.json` in `/data/backups`.
+They are not complete backups, and the app does not remove them. You may delete those that have
+no `manifest-<time>.json` with the same time.
