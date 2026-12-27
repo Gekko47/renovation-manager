@@ -85,7 +85,7 @@ def _known(product: Product, item: Item) -> tuple[Alternative, str] | None:
     codes = {code(value) for value in product.codes if value}
     for alternative in item.alternatives:
         if codes & {code(value) for value in alternative.codes if value}:
-            return alternative, "Same product code"
+            return alternative, "Same article code"
     for alternative in item.alternatives:
         if len(squeezed(product.name)) > 3 and alike(product.name, alternative.name) >= 0.9:
             return alternative, "Same name"
@@ -95,7 +95,7 @@ def _known(product: Product, item: Item) -> tuple[Alternative, str] | None:
 def _score(product: Product, item: Item) -> Place:
     if known := _known(product, item):
         alternative, reason = known
-        return Place(item, alternative, 100 if reason == "Same product code" else 80, reason)
+        return Place(item, alternative, 100 if reason == "Same article code" else 80, reason)
     score, reason = 0, ""
     kinds = kinds_in([item.name]) or kinds_in([item.category])
     if set(product.kinds[:1]) & set(kinds):

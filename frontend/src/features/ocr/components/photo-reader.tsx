@@ -19,7 +19,7 @@ const LABELS: Record<SuggestionKind, string> = {
   name: "Name",
   price: "Price",
   model_number: "Model number",
-  sku: "Product code",
+  sku: "Article code",
   barcode: "Barcode",
   size: "Size",
   phone: "Phone",

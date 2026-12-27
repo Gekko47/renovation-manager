@@ -19,15 +19,18 @@ import { PhotoField } from "./photo-field";
 
 interface UploadTarget {
   projectId: string;
-  /** What the photo belongs to; without it the photo waits under Files. */
+  /** What it belongs to. */
   linkType?: string;
   linkId?: string;
+  /** Quotes, receipts and other papers instead of photos. */
+  papers?: boolean;
 }
 
 function UploadForm({
   projectId,
   linkType,
   linkId,
+  papers = false,
   onDone,
 }: UploadTarget & { onDone: () => void }) {
   const upload = useUploadAsset(projectId);
@@ -45,7 +48,12 @@ function UploadForm({
     formState: { errors, isSubmitting },
   } = useForm<UploadValues>({
     resolver: zodResolver(uploadSchema),
-    defaultValues: { label: "", caption: "", kind: "photo", visibility: "internal" },
+    defaultValues: {
+      label: "",
+      caption: "",
+      kind: papers ? "quotation" : "photo",
+      visibility: "internal",
+    },
   });
 
   const save = (values: UploadValues) => {
@@ -81,7 +89,9 @@ function UploadForm({
         value={file}
         shrink={false}
         onChange={(photo, name) => {
-          setFile(photo ? new File([photo], name ?? "photo", { type: photo.type }) : null);
+          setFile(
+            photo ? new File([photo], name ?? "photo", { type: photo.type }) : null,
+          );
           setMissing(false);
           // A file name is a start; the user can type something better.
           if (photo && name && !getValues("label")) {
@@ -92,18 +102,20 @@ function UploadForm({
       <Field id="upload-label" label="Name" error={errors.label?.message}>
         <Input maxLength={200} {...register("label")} />
       </Field>
-      <details>
+      <details open={papers || undefined}>
         <summary className="inline-flex min-h-11 cursor-pointer items-center text-secondary font-medium text-blueprint">
-          Type, sharing and caption
+          Kind of file, sharing and caption
         </summary>
         <div className="space-y-4 pt-2">
-          <Field id="upload-kind" label="Type">
+          <Field id="upload-kind" label="Kind of file">
             <Select {...register("kind")}>
-              {assetKinds.map((kind) => (
-                <option key={kind} value={kind}>
-                  {assetKindLabel(kind)}
-                </option>
-              ))}
+              {assetKinds
+                .filter((kind) => !papers || kind !== "photo")
+                .map((kind) => (
+                  <option key={kind} value={kind}>
+                    {assetKindLabel(kind)}
+                  </option>
+                ))}
             </Select>
           </Field>
           <Field id="upload-visibility" label="Who can see it">
@@ -117,11 +129,16 @@ function UploadForm({
           </Field>
         </div>
       </details>
-      <p role="status" className={percent === null ? "sr-only" : "text-secondary text-slate"}>
+      <p
+        role="status"
+        className={percent === null ? "sr-only" : "text-secondary text-slate"}
+      >
         {percent === null ? "" : `Uploading: ${percent}%`}
       </p>
       <FormFooter
-        error={missing ? "Choose a photo first." : error}
+        error={
+          missing ? (papers ? "Choose a file first." : "Choose a photo first.") : error
+        }
         label={isSubmitting ? "Uploading…" : "Upload"}
         pending={isSubmitting}
       />
@@ -134,14 +151,15 @@ function UploadForm({
 
 /** "Add photo" button that opens the upload form. */
 export function AssetUploader(target: UploadTarget) {
+  const label = target.papers ? "Add file" : "Add photo";
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button variant="secondary" onClick={() => setOpen(true)}>
         <ImagePlus aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
-        Add photo
+        {label}
       </Button>
-      <Sheet open={open} onOpenChange={setOpen} title="Add photo">
+      <Sheet open={open} onOpenChange={setOpen} title={label}>
         <UploadForm {...target} onDone={() => setOpen(false)} />
       </Sheet>
     </>

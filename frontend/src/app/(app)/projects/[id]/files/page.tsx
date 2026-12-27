@@ -1,9 +1,16 @@
 "use client";
 
+import { Suspense } from "react";
+
+import { LoadingState } from "@/components/ui/states";
+import { PhotosPage } from "@/features/photos";
 import { useRouteParams } from "@/lib/route-params";
-import { FilesLibrary } from "@/features/media";
 
 export default function FilesPage() {
   const { id } = useRouteParams();
-  return <FilesLibrary projectId={id} />;
+  return (
+    <Suspense fallback={<LoadingState label="Loading photos…" />}>
+      <PhotosPage projectId={id} />
+    </Suspense>
+  );
 }

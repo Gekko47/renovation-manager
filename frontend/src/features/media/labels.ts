@@ -5,21 +5,6 @@ export function assetKindLabel(kind: string | null | undefined): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-const TARGET_LABELS: Record<string, string> = {
-  room: "Room",
-  requirement: "Renovation item",
-  product_option: "Alternative",
-  offer: "Price",
-  supplier: "Store",
-  supplier_visit: "Store visit",
-  purchase_order: "Order",
-};
-
-/** What a photo is attached to, in the words the app uses. */
-export function assetTargetLabel(type: string): string {
-  return TARGET_LABELS[type] ?? assetKindLabel(type);
-}
-
 export function rejectText(asset: MediaAsset): string {
   switch (asset.reject_reason) {
     case "malware":

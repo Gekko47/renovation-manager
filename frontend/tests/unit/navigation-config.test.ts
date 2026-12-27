@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  buildAddMenuItems,
   buildBottomTabs,
   buildNavGroups,
+  canAdd,
   isPathActive,
   ROUTE_METADATA,
 } from "@/features/navigation";
@@ -100,14 +100,14 @@ describe("navigation config", () => {
     );
     expect(labels).toEqual([
       "Rooms",
-      "Renovation items",
+      "Items",
+      "Photos",
       "Stores",
       "Store visits",
       "Budget",
       "Orders",
       "Schedules",
       "Overview",
-      "Files",
       "Members",
       "Settings",
       "Audit log",
@@ -137,10 +137,10 @@ describe("navigation config", () => {
     expect(labels).toContain("Overview");
     expect(labels).toContain("Rooms");
     expect(labels).toContain("Approved selections");
-    expect(labels).toContain("Files");
+    expect(labels).toContain("Photos");
     expect(labels).toContain("Schedules");
     expect(labels).toContain("Account settings");
-    expect(labels).not.toContain("Renovation items");
+    expect(labels).not.toContain("Items");
     expect(labels).not.toContain("Stores");
     expect(labels).not.toContain("Store visits");
     expect(labels).not.toContain("Settings");
@@ -182,56 +182,40 @@ describe("navigation config", () => {
   it("phone bottom tabs are capability-aware", () => {
     const internal = buildBottomTabs(ownerMembership);
     expect(internal.map((tab) => tab.label)).toEqual([
-      "Stores",
-      "Items",
       "Rooms",
-      "Home",
+      "Items",
+      "Photos",
+      "Stores",
     ]);
-    expect(internal[0]?.href("project-1")).toBe(
-      "/projects/project-1/visits",
-    );
-    expect(internal[1]?.href("project-1")).toBe(
-      "/projects/project-1/requirements",
-    );
-    expect(internal[2]?.href("project-1")).toBe(
+    expect(internal.map((tab) => tab.href("project-1"))).toEqual([
       "/projects/project-1/rooms",
-    );
-    expect(internal[3]?.href("project-1")).toBe("/projects/project-1");
+      "/projects/project-1/requirements",
+      "/projects/project-1/files",
+      "/projects/project-1/visits",
+    ]);
 
     const external = buildBottomTabs(builderMembership);
     expect(external.map((tab) => tab.label)).toEqual([
-      "Approved selections",
       "Rooms",
-      "Home",
+      "Approved selections",
+      "Photos",
     ]);
     expect(buildBottomTabs(viewerMembership).map((tab) => tab.label)).toEqual([
-      "Approved selections",
       "Rooms",
-      "Home",
+      "Approved selections",
+      "Photos",
     ]);
   });
 
-  it("filters AddMenu actions by capability and makes externals a no-op", () => {
-    expect(buildAddMenuItems(builderMembership)).toEqual([]);
-    expect(buildAddMenuItems(viewerMembership)).toEqual([]);
-    expect(
-      buildAddMenuItems({
-        role: "owner",
-        capabilities: ["project.view", "catalog.write", "internal.view"],
-      }).map((item) => item.label),
-    ).toEqual([
-      "Store visit",
-      "Product",
-      "Renovation item",
-      "Room",
-      "Store",
-    ]);
-    expect(
-      buildAddMenuItems({
-        role: "editor",
-        capabilities: ["project.view", "catalog.write"],
-      }).map((item) => item.label),
-    ).toEqual(["Product", "Renovation item", "Room"]);
+  it("shows Add only to internal members who may change the plan", () => {
+    expect(canAdd(ownerMembership)).toBe(true);
+    expect(canAdd(editorMembership)).toBe(true);
+    expect(canAdd(builderMembership)).toBe(false);
+    expect(canAdd(viewerMembership)).toBe(false);
+    // A capability alone never opens it for someone from outside.
+    expect(canAdd({ role: "builder", capabilities: ["catalog.write"] })).toBe(false);
+    expect(canAdd({ role: "editor", capabilities: ["project.view"] })).toBe(false);
+    expect(canAdd(null)).toBe(false);
   });
 
   it("matches active paths including nested details and exact items", () => {

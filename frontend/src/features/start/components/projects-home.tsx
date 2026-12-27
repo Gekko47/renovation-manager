@@ -32,7 +32,7 @@ const SEARCH_FROM = 7;
 const rowLinkClassName =
   "after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:rounded-card focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-blueprint";
 
-/** The project opened last on this device, with how much is decided. */
+/** The project opened last on this device, with how much is chosen. */
 function ContinueCard({ project }: { project: Project }) {
   const { data } = useDashboard(project.id);
   const rows = data?.by_room ?? [];
@@ -56,12 +56,7 @@ function ContinueCard({ project }: { project: Project }) {
       </div>
       {total > 0 ? (
         <>
-          <Progress
-            className="mt-3"
-            label="Items decided"
-            value={decided}
-            max={total}
-          />
+          <Progress className="mt-3" label="Items chosen" value={decided} max={total} />
           {waiting > 0 ? (
             <p className="mt-2 text-secondary font-medium text-rust">
               {waiting} {waiting === 1 ? "item needs" : "items need"} a decision
@@ -81,19 +76,14 @@ function ProjectRows({ projects }: { projects: Project[] }) {
           key={project.id}
           className="relative hover:bg-plaster"
           title={
-            <ProjectEntryLink
-              projectId={project.id}
-              className={rowLinkClassName}
-            >
+            <ProjectEntryLink projectId={project.id} className={rowLinkClassName}>
               {project.name}
             </ProjectEntryLink>
           }
           subtitle={project.description || project.address || undefined}
           trailing={
             <>
-              {project.my_role ? (
-                <Badge>{ROLE_LABELS[project.my_role]}</Badge>
-              ) : null}
+              {project.my_role ? <Badge>{ROLE_LABELS[project.my_role]}</Badge> : null}
               <ChevronRight
                 aria-hidden="true"
                 className="h-5 w-5 text-slate"
@@ -120,8 +110,7 @@ export function ProjectsHome() {
   const active = all.filter((project) => project.status !== "archived");
   const archived = all.filter((project) => project.status === "archived");
   const lastId = readPreferences(me?.id).lastProjectId;
-  const last =
-    active.length > 1 ? active.find((project) => project.id === lastId) : null;
+  const last = active.length > 1 ? active.find((project) => project.id === lastId) : null;
   const query = search.trim().toLowerCase();
   const shown = active.filter((project) =>
     query
@@ -146,9 +135,7 @@ export function ProjectsHome() {
       {isLoading ? (
         <LoadingState label="Loading your projects…" />
       ) : error ? (
-        <ErrorState
-          message={apiErrorMessage(error, "Could not load your projects.")}
-        />
+        <ErrorState message={apiErrorMessage(error, "Could not load your projects.")} />
       ) : active.length === 0 ? (
         canCreate ? (
           <EmptyState

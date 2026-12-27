@@ -11,8 +11,8 @@ export const ROLE_LABELS: Record<Role, string> = {
 export const ROLE_SUMMARY: Record<Role, string> = {
   owner: "Can do everything, including managing members.",
   editor: "Can add and change rooms, items, stores and orders.",
-  builder: "Sees approved selections and shared files, and can comment.",
-  viewer: "Sees approved selections and shared files.",
+  builder: "Sees what is chosen and shared files, and can comment.",
+  viewer: "Sees what is chosen and shared files.",
 };
 
 /** What a member may do beyond their role, or null when nothing. */
@@ -29,13 +29,13 @@ export function extraAccess(member: Membership): string | null {
 // The server's event names use the words of the data model, not of the screens.
 const EVENT_WORDS: Array<[RegExp, string]> = [
   [/^requirement\b/, "item"],
-  [/^category\b/, "renovation type"],
+  [/^category\b/, "type"],
   [/^supplier branch\b/, "store branch"],
   [/^supplier\b/, "store"],
   [/^option preferred offer changed$/, "store to buy from changed"],
   [/^option\b/, "alternative"],
   [/^offer price created$/, "price added"],
-  [/^offer\b/, "store for a product"],
+  [/^offer\b/, "store for an alternative"],
   [/^visit action\b/, "follow-up"],
   [/^visit\b/, "store visit"],
   [/^decision superseded$/, "decision replaced"],

@@ -69,7 +69,9 @@ export function RevisionDownloads({
       </p>
     );
   return (
-    <DownloadLink href={revisionCsvUrl(projectId, revision.id)}>Download CSV</DownloadLink>
+    <DownloadLink href={revisionCsvUrl(projectId, revision.id)}>
+      Download CSV
+    </DownloadLink>
   );
 }
 
@@ -144,7 +146,7 @@ function IssueForm({ projectId, onDone }: { projectId: string; onDone: () => voi
           ))}
         </Select>
       </Field>
-      <Field id="rev-category" label="Renovation type">
+      <Field id="rev-category" label="Type">
         <Select {...register("category_id")}>
           <option value="">All types</option>
           {(types.data?.results ?? []).map((type) => (
@@ -156,7 +158,11 @@ function IssueForm({ projectId, onDone }: { projectId: string; onDone: () => voi
       </Field>
       <div>
         <label className="flex min-h-11 items-center gap-3 text-secondary text-ink">
-          <input type="checkbox" className={checkboxClass} {...register("include_prices")} />
+          <input
+            type="checkbox"
+            className={checkboxClass}
+            {...register("include_prices")}
+          />
           Include prices
         </label>
         <label className="flex min-h-11 items-center gap-3 text-secondary text-ink">
@@ -198,7 +204,7 @@ export function SchedulesPage({ projectId }: { projectId: string }) {
     <div className="space-y-6">
       <PageHeader
         title="Schedules"
-        subtitle="A schedule is a fixed list of the approved products, to hand to a builder."
+        subtitle="A schedule is a fixed list of what is chosen, to hand to a builder."
         actions={
           canIssue ? (
             <Button onClick={() => setCreating(true)}>
@@ -266,7 +272,7 @@ export function SchedulesPage({ projectId }: { projectId: string }) {
         open={creating}
         onOpenChange={setCreating}
         title="New schedule"
-        description="Saves a fixed copy of the products approved so far. It cannot be changed; create a new one when something changes."
+        description="Saves a fixed copy of what is chosen so far. It cannot be changed; create a new one when something changes."
       >
         <IssueForm projectId={projectId} onDone={() => setCreating(false)} />
       </Sheet>
@@ -288,7 +294,9 @@ export function ScheduleDetail({
   if (project && !canView)
     return <ForbiddenState message="Schedules have not been shared with you." />;
   if (error)
-    return <ErrorState message={apiErrorMessage(error, "Could not load this schedule.")} />;
+    return (
+      <ErrorState message={apiErrorMessage(error, "Could not load this schedule.")} />
+    );
   if (!revision) return <LoadingState label="Loading schedule…" />;
   return (
     <div className="space-y-4">
@@ -298,7 +306,9 @@ export function ScheduleDetail({
       />
       <RevisionBadges revision={revision} />
       {revision.notes ? (
-        <p className="max-w-[68ch] whitespace-pre-line text-body text-ink">{revision.notes}</p>
+        <p className="max-w-[68ch] whitespace-pre-line text-body text-ink">
+          {revision.notes}
+        </p>
       ) : null}
       <RevisionDownloads projectId={projectId} revision={revision} />
     </div>

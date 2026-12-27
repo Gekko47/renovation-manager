@@ -99,7 +99,7 @@ describe("ProjectsHome", () => {
     mockApi([project(1), project(2)]);
     render(<ProjectsHome />, { wrapper });
     expect(await screen.findByText("Continue with")).toBeTruthy();
-    const bar = await screen.findByRole("progressbar", { name: "Items decided" });
+    const bar = await screen.findByRole("progressbar", { name: "Items chosen" });
     expect(bar.getAttribute("aria-valuenow")).toBe("3");
     expect(bar.getAttribute("aria-valuemax")).toBe("6");
     expect(screen.getByText("2 items need a decision")).toBeTruthy();

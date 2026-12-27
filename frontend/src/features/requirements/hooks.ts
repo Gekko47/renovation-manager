@@ -78,11 +78,11 @@ export function useRoom(projectId: string, roomId: string) {
   });
 }
 
-export function useRoomItems(projectId: string, scope: RoomItemScope) {
+export function useRoomItems(projectId: string, scope: RoomItemScope, enabled = true) {
   return useQuery({
     queryKey: requirementKeys.roomItems(projectId, scope),
     queryFn: () => listRoomItems(projectId, scope),
-    enabled: Boolean(projectId),
+    enabled: Boolean(projectId) && enabled,
   });
 }
 

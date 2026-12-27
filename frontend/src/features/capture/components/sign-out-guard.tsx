@@ -7,7 +7,7 @@ import { ConfirmDialog } from "@/features/projects";
 import { useCaptureQueue } from "../queue";
 
 /**
- * Signing out removes products still waiting on this device, so ask first.
+ * Signing out removes what is still waiting on this device, so ask first.
  * `confirmSignOut` resolves to true once the device is clean.
  */
 export function useSignOutGuard(): {
@@ -38,11 +38,11 @@ export function useSignOutGuard(): {
     signOutDialog: (
       <ConfirmDialog
         open={open}
-        title="Sign out and lose unsent products?"
+        title="Sign out and lose unsent work?"
         description={
           items.length === 1
-            ? "1 product has not been uploaded yet. Signing out deletes it from this device."
-            : `${items.length} products have not been uploaded yet. Signing out deletes them from this device.`
+            ? "1 thing you added has not been uploaded yet. Signing out deletes it from this device."
+            : `${items.length} things you added have not been uploaded yet. Signing out deletes them from this device.`
         }
         confirmLabel="Sign out"
         onCancel={() => finish(false)}

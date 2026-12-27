@@ -7,23 +7,24 @@ import type { RefObject } from "react";
 
 import { cn } from "@/lib/utils";
 
-import { SIGN_OUT_NAV_ITEM, type VisibleNavGroup } from "../nav.config";
+import { SIGN_OUT_NAV_ITEM, type NavBadges, type VisibleNavGroup } from "../nav.config";
+import { NavBadge } from "./nav-badge";
 import { ProjectSwitcher } from "./project-switcher";
 
 const itemBase =
   "flex min-h-11 w-full items-center gap-3 rounded-field border-l-2 px-3 text-secondary font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blueprint focus-visible:ring-offset-2 focus-visible:ring-offset-surface motion-reduce:transition-none";
-const activeItem =
-  "border-blueprint bg-blueprint-tint text-blueprint";
-const inactiveItem =
-  "border-transparent text-ink hover:bg-plaster";
+const activeItem = "border-blueprint bg-blueprint-tint text-blueprint";
+const inactiveItem = "border-transparent text-ink hover:bg-plaster";
 
 function SideNavContent({
   groups,
+  badges = {},
   collapsed,
   onNavigate,
   onSignOut,
 }: {
   groups: VisibleNavGroup[];
+  badges?: NavBadges;
   collapsed: boolean;
   onNavigate?: () => void;
   onSignOut: () => void | Promise<void>;
@@ -68,6 +69,10 @@ function SideNavContent({
                     <span className={collapsed ? "sr-only" : "truncate"}>
                       {item.resolvedLabel}
                     </span>
+                    <NavBadge
+                      count={badges[item.id]}
+                      className={collapsed ? undefined : "ml-auto"}
+                    />
                   </Link>
                 </li>
               );
@@ -107,6 +112,7 @@ function SideNavContent({
 
 export function SideMenu({
   groups,
+  badges,
   projectId,
   projectName,
   collapsed,
@@ -117,6 +123,7 @@ export function SideMenu({
   returnFocusRef,
 }: {
   groups: VisibleNavGroup[];
+  badges?: NavBadges;
   projectId?: string | null;
   projectName?: string | null;
   collapsed: boolean;
@@ -142,6 +149,7 @@ export function SideMenu({
         />
         <SideNavContent
           groups={groups}
+          badges={badges}
           collapsed={collapsed}
           onSignOut={onSignOut}
         />
@@ -150,11 +158,7 @@ export function SideMenu({
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-expanded={!collapsed}
           onClick={onToggleCollapsed}
-          className={cn(
-            itemBase,
-            inactiveItem,
-            collapsed && "justify-center px-0",
-          )}
+          className={cn(itemBase, inactiveItem, collapsed && "justify-center px-0")}
         >
           {collapsed ? (
             <PanelLeftOpen
@@ -188,9 +192,7 @@ export function SideMenu({
             }}
             className="fixed inset-y-0 left-0 z-50 flex w-72 max-w-[85vw] flex-col gap-3 overflow-y-auto border-r border-line bg-surface p-4 shadow-sheet focus:outline-none motion-safe:animate-menu-in"
           >
-            <DialogPrimitive.Title className="sr-only">
-              Navigation
-            </DialogPrimitive.Title>
+            <DialogPrimitive.Title className="sr-only">Navigation</DialogPrimitive.Title>
             <DialogPrimitive.Description className="sr-only">
               Main navigation
             </DialogPrimitive.Description>
@@ -212,6 +214,7 @@ export function SideMenu({
             <ProjectSwitcher projectId={projectId} projectName={projectName} />
             <SideNavContent
               groups={groups}
+              badges={badges}
               collapsed={false}
               onNavigate={() => onDrawerOpenChange(false)}
               onSignOut={onSignOut}

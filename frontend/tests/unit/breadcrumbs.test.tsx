@@ -67,11 +67,11 @@ const cases: Expected[] = [
   },
   {
     path: "/projects/p1/capture/",
-    labels: ["Projects", P, "Add product"],
+    labels: ["Projects", P, "Add"],
   },
   {
     path: "/projects/p1/files/",
-    labels: ["Projects", P, "Files"],
+    labels: ["Projects", P, "Photos"],
   },
   {
     path: "/projects/p1/members/",
@@ -98,7 +98,7 @@ const cases: Expected[] = [
   },
   {
     path: "/projects/p1/requirements/",
-    labels: ["Projects", P, "Renovation items"],
+    labels: ["Projects", P, "Items"],
   },
   {
     path: "/projects/p1/requirements/req-1/",
@@ -204,7 +204,7 @@ describe("breadcrumb generation", () => {
     expect(noRoom.map((crumb) => crumb.label)).toEqual([
       "Projects",
       P,
-      "Renovation items",
+      "Items",
       "Loose tile",
     ]);
     expect(noRoom[2]?.href).toBe("/projects/p1/requirements");

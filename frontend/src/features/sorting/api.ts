@@ -18,7 +18,7 @@ export function listPhotosToSort(projectId: string): Promise<SortList> {
 
 export function addSortPhoto(
   projectId: string,
-  body: Pick<SortPhoto, "asset" | "supplier" | "requirement" | "taken_at">,
+  body: Pick<SortPhoto, "asset" | "supplier" | "requirement" | "room" | "taken_at">,
   idempotencyKey: string,
 ): Promise<SortPhoto> {
   return unwrap<SortPhoto>(

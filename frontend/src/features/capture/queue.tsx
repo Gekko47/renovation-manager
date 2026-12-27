@@ -47,7 +47,7 @@ interface CaptureQueue {
 const CaptureQueueContext = createContext<CaptureQueue>({
   items: [],
   sendingId: null,
-  add: () => Promise.reject(new Error("This page cannot keep unsent products.")),
+  add: () => Promise.reject(new Error("This page cannot keep unsent work.")),
   retry: async () => {},
   discard: async () => {},
   clear: async () => {},
@@ -70,8 +70,8 @@ async function withTabLock(work: () => Promise<void>): Promise<void> {
 }
 
 /**
- * Uploads waiting captures while the app is open and visible. Only products
- * the user pressed Save on ever get here, and only for the signed-in user.
+ * Uploads waiting captures while the app is open and visible. Only what
+ * the user pressed Save on ever gets here, and only for the signed-in user.
  */
 export function CaptureQueueProvider({
   userId,
@@ -120,7 +120,7 @@ export function CaptureQueueProvider({
             ? "Sign in again to upload this."
             : temporary
               ? null
-              : apiErrorMessage(error, "The server did not accept this product."),
+              : apiErrorMessage(error, "The server did not accept this."),
         });
         return temporary || signedOut ? "stop" : "next";
       } finally {
@@ -197,7 +197,7 @@ export function CaptureQueueProvider({
       items,
       sendingId,
       add: async (capture, problem = null) => {
-        if (!userId) throw new Error("Sign in to save this product.");
+        if (!userId) throw new Error("Sign in to save this.");
         await addQueued({
           id: capture.id,
           userId,
@@ -218,7 +218,8 @@ export function CaptureQueueProvider({
           ...item,
           problem: null,
           nextAttemptAt: 0,
-          createdAt: Date.now() - item.createdAt > MAX_AGE_MS ? Date.now() : item.createdAt,
+          createdAt:
+            Date.now() - item.createdAt > MAX_AGE_MS ? Date.now() : item.createdAt,
         });
         await sync();
       },

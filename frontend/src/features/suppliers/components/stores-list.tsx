@@ -30,7 +30,7 @@ const STORES_ARE_INTERNAL =
 function storeSummary(store: StoreOverview): string {
   return [
     storeTypeLabel(store.supplier_type),
-    store.product_count === 1 ? "1 product" : `${store.product_count} products`,
+    store.product_count === 1 ? "1 alternative" : `${store.product_count} alternatives`,
     store.last_visited_on
       ? `last visit ${formatDate(store.last_visited_on)}`
       : "not visited yet",
@@ -69,7 +69,9 @@ export function SuppliersList({ projectId }: { projectId: string }) {
         title="Stores"
         subtitle="Where you look, and what you found there."
         actions={
-          canWrite ? <Button onClick={() => setAdding(true)}>Add store</Button> : undefined
+          canWrite ? (
+            <Button onClick={() => setAdding(true)}>Add store</Button>
+          ) : undefined
         }
       />
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_14rem_auto] sm:items-end">

@@ -98,7 +98,7 @@ export function BudgetForm({
           label="Budget for"
           options={[
             { value: "room", label: "A room" },
-            { value: "category", label: "A renovation type" },
+            { value: "category", label: "A type" },
           ]}
           value={scope}
           onChange={(value) => setValue("scope", value as BudgetScope)}
@@ -117,7 +117,7 @@ export function BudgetForm({
         </Field>
       ) : null}
       {!target && scope === "category" ? (
-        <Field id="budget-type" label="Renovation type" error={errors.category?.message}>
+        <Field id="budget-type" label="Type" error={errors.category?.message}>
           <Select {...register("category")}>
             <option value="">Choose a type</option>
             {(types.data?.results ?? []).map((type) => (
@@ -128,7 +128,11 @@ export function BudgetForm({
           </Select>
         </Field>
       ) : null}
-      <Field id="budget-amount" label={`Amount (${currency})`} error={errors.amount?.message}>
+      <Field
+        id="budget-amount"
+        label={`Amount (${currency})`}
+        error={errors.amount?.message}
+      >
         <Input inputMode="decimal" {...register("amount")} />
       </Field>
       {scope === "project" ? (

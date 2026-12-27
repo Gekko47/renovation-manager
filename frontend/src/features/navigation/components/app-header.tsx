@@ -5,7 +5,7 @@ import Link from "next/link";
 import type { RefObject } from "react";
 
 import type { NavMembership } from "../nav.config";
-import { AddMenu } from "./add-menu";
+import { AddButton } from "./add-button";
 import { AvatarMenu } from "./avatar-menu";
 import { Breadcrumbs } from "./breadcrumbs";
 
@@ -47,7 +47,7 @@ export function AppHeader({
       <div className="flex shrink-0 items-center gap-1 md:gap-2">
         {projectId ? (
           <div className="hidden md:flex">
-            <AddMenu projectId={projectId} membership={membership} />
+            <AddButton membership={membership} />
           </div>
         ) : null}
         <AvatarMenu user={user} membership={membership} onSignOut={onSignOut} />

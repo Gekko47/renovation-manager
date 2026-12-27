@@ -25,7 +25,7 @@ export const importUrlSchema = z.object({
   url: z
     .string()
     .trim()
-    .min(1, "Enter a product page URL.")
+    .min(1, "Enter the address of a web page.")
     .max(2048, "URL must be 2048 characters or fewer.")
     .refine(isHttpUrl, "Enter a valid http(s) URL."),
 });
@@ -157,7 +157,7 @@ export function buildImportSuggestions(
     result.title,
   );
   if (name)
-    fields.push({ field: "name", label: "Product name", value: name });
+    fields.push({ field: "name", label: "Name", value: name });
   const manufacturer = firstNonEmpty(result.product.brand);
   if (manufacturer)
     fields.push({
@@ -166,7 +166,7 @@ export function buildImportSuggestions(
       value: manufacturer,
     });
   const sku = firstNonEmpty(result.product.sku);
-  if (sku) fields.push({ field: "sku", label: "Product code (SKU)", value: sku });
+  if (sku) fields.push({ field: "sku", label: "Article code (SKU)", value: sku });
   const barcode = firstNonEmpty(result.product.gtin);
   if (barcode)
     fields.push({ field: "barcode", label: "Barcode", value: barcode });

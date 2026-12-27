@@ -1,6 +1,6 @@
 import type { NavMembership } from "./nav.config";
 
-export const REMEMBERED_TABS = ["rooms", "stores", "items", "home"] as const;
+export const REMEMBERED_TABS = ["rooms", "stores", "items", "photos", "home"] as const;
 export type RememberedTab = (typeof REMEMBERED_TABS)[number];
 
 export type ProjectLandingInput = {
@@ -17,6 +17,8 @@ function tabPath(projectId: string, tab: RememberedTab): string {
       return `${base}/visits`;
     case "items":
       return `${base}/requirements`;
+    case "photos":
+      return `${base}/files`;
     case "home":
       return base;
     default:
@@ -34,9 +36,8 @@ export function isRememberedTab(value: unknown): value is RememberedTab {
 /**
  * Pure default-landing helper (U2-T6 / Q-02):
  * - external members (builder/viewer) always land on Approved selections;
- * - phones (<768px) with internal.view land on Stores (`/visits`), or Rooms
- *   otherwise, honoring the last remembered valid tab per device;
- * - larger screens always open Rooms.
+ * - phones (<768px) open the last remembered valid tab of this device;
+ * - everything else opens Rooms, where every plan starts (ADR 0071).
  * Deep links are never redirected through this helper.
  */
 export function defaultProjectLanding({
@@ -57,9 +58,6 @@ export function defaultProjectLanding({
         return tabPath(projectId, rememberedTab);
       }
     }
-    return canInternalView
-      ? `/projects/${projectId}/visits`
-      : `/projects/${projectId}/rooms`;
   }
   return `/projects/${projectId}/rooms`;
 }
@@ -79,5 +77,6 @@ export function tabForProjectPath(
   if (first === "rooms") return "rooms";
   if (first === "visits") return "stores";
   if (first === "requirements") return "items";
+  if (first === "files") return "photos";
   return null;
 }

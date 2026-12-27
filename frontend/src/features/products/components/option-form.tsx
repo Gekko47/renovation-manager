@@ -77,7 +77,7 @@ const LABELS: Record<TextField, string> = {
   description: "Description",
   manufacturer: "Manufacturer",
   model_number: "Model number",
-  sku: "Product code (SKU)",
+  sku: "Article code (SKU)",
   barcode: "Barcode",
   range_name: "Range",
   variant: "Variant",
@@ -102,7 +102,8 @@ export function SpecificationsEditor({
   errors: FieldErrors<OptionValues>;
 }) {
   const { fields, append, remove } = useFieldArray({ control, name: "specifications" });
-  const listError = errors.specifications?.message ?? errors.specifications?.root?.message;
+  const listError =
+    errors.specifications?.message ?? errors.specifications?.root?.message;
   return (
     <fieldset className="space-y-3">
       <legend className="text-secondary font-medium text-ink">Specifications</legend>
@@ -114,7 +115,10 @@ export function SpecificationsEditor({
             label={`${label} ${index + 1}`}
             error={problems?.[key]?.message}
           >
-            <Input maxLength={200} {...control.register(`specifications.${index}.${key}`)} />
+            <Input
+              maxLength={200}
+              {...control.register(`specifications.${index}.${key}`)}
+            />
           </Field>
         );
         return (
@@ -242,7 +246,12 @@ export function OptionForm({
 
   const has = (names: FieldPath<OptionValues>[]) => names.some((name) => name in errors);
   const input = (name: TextField, maxLength = 200) => (
-    <Field key={name} id={`option-${name}`} label={LABELS[name]} error={errors[name]?.message}>
+    <Field
+      key={name}
+      id={`option-${name}`}
+      label={LABELS[name]}
+      error={errors[name]?.message}
+    >
       <Input maxLength={maxLength} {...register(name)} />
     </Field>
   );
@@ -270,7 +279,7 @@ export function OptionForm({
         }
       />
       <form className="space-y-4" noValidate onSubmit={handleSubmit(save)}>
-        <Field id="option-name" label="Product name" error={errors.name?.message}>
+        <Field id="option-name" label="Name" error={errors.name?.message}>
           <Input maxLength={200} {...register("name")} />
         </Field>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -317,7 +326,9 @@ export function OptionForm({
               id={`option-${name}`}
               label={LABELS[name]}
               hint={
-                name === "internal_notes" ? "Builders and viewers never see these." : undefined
+                name === "internal_notes"
+                  ? "Builders and viewers never see these."
+                  : undefined
               }
               error={errors[name]?.message}
             >

@@ -4,7 +4,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { ChevronRight, MoreHorizontal, Plus } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 
 import { FormFooter, useSubmit } from "@/components/form-submit";
@@ -19,10 +19,9 @@ import { Select } from "@/components/ui/select";
 import { Sheet } from "@/components/ui/sheet";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
-import { useToast } from "@/components/ui/toast";
-import { CaptureForm, PendingUploads } from "@/features/capture";
+import { PendingUploads } from "@/features/capture";
+import { useAdd, useAddStart } from "@/features/capture/add-context";
 import { AssetUploader, PhotoGallery, useAssetsForTarget } from "@/features/media";
-import { useCanRead } from "@/features/ocr";
 import { useOptions } from "@/features/products";
 import {
   ConfirmDialog,
@@ -216,40 +215,46 @@ function VisitContent({
   visit,
   canWrite,
   canUpload,
-  addProduct,
+  addNow,
 }: {
   projectId: string;
   visit: SupplierVisit;
   canWrite: boolean;
   canUpload: boolean;
-  addProduct: boolean;
+  addNow: boolean;
 }) {
   const router = useRouter();
-  const { showToast } = useToast();
   const { data: items } = useRequirements(projectId, { ordering: "name", limit: 200 });
   const { data: rooms } = useRooms(projectId);
-  const { data: products } = useOptions(projectId, { limit: 200 });
+  const { data: options } = useOptions(projectId, { limit: 200 });
   const { assets } = useAssetsForTarget(projectId, "supplier_visit", visit.id);
   const archiveVisit = useArchiveVisit(projectId);
   const restoreVisit = useRestoreVisit(projectId);
   const { error, submit } = useSubmit("Could not change the visit.");
   const [dialog, setDialog] = useState<VisitDialog>(null);
 
-  const canRead = useCanRead(projectId);
   const archived = Boolean(visit.archived_at);
   const editable = canWrite && !archived;
   const itemIds = visit.requirements ?? [];
-  const productIds = visit.options ?? [];
+  const optionIds = visit.options ?? [];
   const onlyItem = itemIds.length === 1 ? itemIds[0] : "";
-  // The item a product is being added for; "" while none is chosen yet.
-  const [capturing, setCapturing] = useState<string | null>(addProduct ? onlyItem : null);
-  const stopCapturing = () => {
-    setCapturing(null);
-    // Drop ?add so a reload does not open the form again.
-    if (addProduct) router.replace(`/projects/${projectId}/visits/${visit.id}`);
-  };
+  const openAdd = useAdd();
+  const visitStart = { visitId: visit.id, supplierId: visit.supplier };
+  useAddStart(editable ? visitStart : {});
+  // After starting a visit the form is ready; ?add goes, so a reload does not repeat it.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (!addNow || !editable || opened.current) return;
+    opened.current = true;
+    openAdd({
+      visitId: visit.id,
+      supplierId: visit.supplier,
+      itemId: onlyItem || undefined,
+    });
+    router.replace(`/projects/${projectId}/visits/${visit.id}`);
+  }, [addNow, editable, onlyItem, openAdd, projectId, router, visit.id, visit.supplier]);
   const itemById = new Map(items?.results.map((item) => [item.id, item]));
-  const productById = new Map(products?.results.map((option) => [option.id, option]));
+  const optionById = new Map(options?.results.map((option) => [option.id, option]));
   const roomNames = new Map(rooms?.results.map((room) => [room.id, room.name]));
   const closeDialog = (open: boolean) => {
     if (!open) setDialog(null);
@@ -281,9 +286,11 @@ function VisitContent({
             </Button>
           ) : (
             <>
-              <Button onClick={() => setCapturing(onlyItem)}>
+              <Button
+                onClick={() => openAdd({ ...visitStart, itemId: onlyItem || undefined })}
+              >
                 <Plus aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
-                Add product
+                Add
               </Button>
               <Button variant="secondary" onClick={() => setDialog("finish")}>
                 Finish visit
@@ -304,15 +311,6 @@ function VisitContent({
                 </Button>
               </MenuTrigger>
               <MenuContent align="end">
-                {canRead ? (
-                  <MenuItem asChild>
-                    <Link
-                      href={`/projects/${projectId}/capture?photos=1&supplier=${visit.supplier}`}
-                    >
-                      Add many photos
-                    </Link>
-                  </MenuItem>
-                ) : null}
                 <MenuItem onSelect={() => setDialog("edit")}>Edit visit</MenuItem>
                 <MenuItem asChild>
                   <Link href={`/projects/${projectId}/suppliers/${visit.supplier}`}>
@@ -361,8 +359,8 @@ function VisitContent({
                         variant="secondary"
                         size="compact"
                         className="relative z-10"
-                        aria-label={`Add product for ${item?.name ?? "this item"}`}
-                        onClick={() => setCapturing(id)}
+                        aria-label={`Add to ${item?.name ?? "this item"}`}
+                        onClick={() => openAdd({ ...visitStart, itemId: id })}
                       >
                         Add
                       </Button>
@@ -375,20 +373,20 @@ function VisitContent({
         )}
       </section>
 
-      <section aria-labelledby="visit-products-title" className="space-y-3">
-        <h2 id="visit-products-title" className={sectionTitle}>
-          Products seen
+      <section aria-labelledby="visit-options-title" className="space-y-3">
+        <h2 id="visit-options-title" className={sectionTitle}>
+          Alternatives seen
         </h2>
-        {productIds.length === 0 ? (
+        {optionIds.length === 0 ? (
           <p className="text-secondary text-slate">
-            Products you add during this visit appear here.
+            What you add during this visit appears here.
           </p>
         ) : (
           <RowGroup>
-            {productIds.map((id) => {
-              const product = productById.get(id);
-              const item = product?.requirement
-                ? itemById.get(product.requirement)
+            {optionIds.map((id) => {
+              const option = optionById.get(id);
+              const item = option?.requirement
+                ? itemById.get(option.requirement)
                 : undefined;
               return (
                 <ListRow
@@ -399,10 +397,10 @@ function VisitContent({
                       href={`/projects/${projectId}/options/${id}`}
                       className={rowLink}
                     >
-                      {product?.name ?? "Product"}
+                      {option?.name ?? "Alternative"}
                     </Link>
                   }
-                  subtitle={item?.name ?? (product ? "No item yet" : undefined)}
+                  subtitle={item?.name ?? (option ? "No item yet" : undefined)}
                   trailing={
                     <ChevronRight
                       aria-hidden="true"
@@ -450,35 +448,6 @@ function VisitContent({
       {editable ? (
         <>
           <Sheet
-            open={capturing !== null}
-            onOpenChange={(open) => {
-              if (!open) stopCapturing();
-            }}
-            title="Add product"
-            description={`At ${visit.supplier_name}`}
-          >
-            {capturing !== null ? (
-              <CaptureForm
-                projectId={projectId}
-                context={{
-                  visitId: visit.id,
-                  supplierId: visit.supplier,
-                  requirementId: capturing || undefined,
-                  visitItemIds: itemIds,
-                }}
-                onSaved={({ name, uploaded, another }) => {
-                  if (another) return;
-                  stopCapturing();
-                  showToast({
-                    message: uploaded
-                      ? `Saved ${name}.`
-                      : `${name} is saved on this device. Uploading when connection returns.`,
-                  });
-                }}
-              />
-            ) : null}
-          </Sheet>
-          <Sheet
             open={dialog === "finish"}
             onOpenChange={closeDialog}
             title="Finish visit"
@@ -518,12 +487,12 @@ function VisitContent({
 export function VisitSession({
   projectId,
   visitId,
-  addProduct = false,
+  addNow = false,
 }: {
   projectId: string;
   visitId: string;
-  /** Open with the product form ready, as after starting a visit. */
-  addProduct?: boolean;
+  /** Open with the Add sheet ready, as after starting a visit. */
+  addNow?: boolean;
 }) {
   const { data: project } = useProject(projectId);
   const membership = getMyMembership(project);
@@ -544,7 +513,7 @@ export function VisitSession({
       visit={visit}
       canWrite={hasCapability(membership, "catalog.write")}
       canUpload={hasCapability(membership, "media.upload")}
-      addProduct={addProduct}
+      addNow={addNow}
     />
   );
 }

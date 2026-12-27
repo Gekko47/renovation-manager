@@ -2,20 +2,23 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 
 import { useSubmit } from "@/components/form-submit";
 import { Button } from "@/components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { TypeChip, TypeIcon } from "@/components/ui/type-icon";
 import {
   ConfirmDialog,
   getMyMembership,
   hasCapability,
   useProject,
 } from "@/features/projects";
+import { ITEM_KINDS, type ItemKind } from "@/lib/ui/item-types";
 
 import { apiErrorMessage, type Category } from "../api";
 import {
@@ -33,8 +36,13 @@ function AddType({ projectId }: { projectId: string }) {
     register,
     handleSubmit,
     reset,
+    control,
     formState: { errors, isSubmitting },
-  } = useForm<CategoryValues>({ resolver: zodResolver(categorySchema) });
+  } = useForm<CategoryValues>({
+    resolver: zodResolver(categorySchema),
+    defaultValues: { name: "", kind: "other" },
+  });
+  const kind = useWatch({ control, name: "kind" });
   return (
     <form
       className="flex flex-wrap items-end gap-2"
@@ -43,8 +51,9 @@ function AddType({ projectId }: { projectId: string }) {
         submit(async () => {
           await createCategory.mutateAsync({
             name: values.name.trim(),
+            kind: values.kind,
           } as unknown as Category);
-          reset({ name: "" });
+          reset();
         }),
       )}
     >
@@ -56,6 +65,18 @@ function AddType({ projectId }: { projectId: string }) {
       >
         <Input {...register("name")} />
       </Field>
+      <Field id="category-kind" label="Icon" className="basis-56">
+        <Select {...register("kind")}>
+          {(Object.keys(ITEM_KINDS) as ItemKind[]).map((kind) => (
+            <option key={kind} value={kind}>
+              {ITEM_KINDS[kind].label}
+            </option>
+          ))}
+        </Select>
+      </Field>
+      <span className="flex h-11 w-11 items-center justify-center text-ink">
+        <TypeIcon kind={kind} />
+      </span>
       <Button type="submit" variant="secondary" disabled={isSubmitting}>
         Add type
       </Button>
@@ -68,7 +89,7 @@ function AddType({ projectId }: { projectId: string }) {
   );
 }
 
-/** Renovation types, such as Tiling or Lighting: used to group items and budgets. */
+/** Types, such as Tiling or Lighting: used to group items and budgets. */
 export function CategoriesManager({ projectId }: { projectId: string }) {
   const { data: project } = useProject(projectId);
   const canWrite = hasCapability(getMyMembership(project), "catalog.write");
@@ -79,11 +100,9 @@ export function CategoriesManager({ projectId }: { projectId: string }) {
   const [archiving, setArchiving] = useState<Category | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  if (isLoading) return <LoadingState label="Loading renovation types…" rows={1} />;
+  if (isLoading) return <LoadingState label="Loading types…" rows={1} />;
   if (error)
-    return (
-      <ErrorState message={apiErrorMessage(error, "Could not load the renovation types.")} />
-    );
+    return <ErrorState message={apiErrorMessage(error, "Could not load the types.")} />;
   const types = data?.results ?? [];
   const archived = archivedData?.results ?? [];
 
@@ -99,7 +118,10 @@ export function CategoriesManager({ projectId }: { projectId: string }) {
 
   const row = (type: Category, action: string, onClick: () => void) => (
     <li key={type.id} className="flex min-h-11 items-center justify-between gap-3">
-      <span className="break-words">{type.name}</span>
+      <span className="flex min-w-0 items-center gap-3 break-words py-1">
+        <TypeChip kind={type.kind} />
+        {type.name}
+      </span>
       {canWrite ? (
         <Button
           variant="ghost"
@@ -114,9 +136,9 @@ export function CategoriesManager({ projectId }: { projectId: string }) {
   );
 
   return (
-    <Disclosure title="Renovation types" count={types.length}>
+    <Disclosure title="Types" count={types.length}>
       {types.length === 0 ? (
-        <EmptyState message="No renovation types yet." />
+        <EmptyState message="No types yet." />
       ) : (
         <ul className="divide-y divide-line text-secondary text-ink">
           {types.map((type) => row(type, "Archive", () => setArchiving(type)))}
@@ -135,11 +157,14 @@ export function CategoriesManager({ projectId }: { projectId: string }) {
           </h3>
           <ul className="divide-y divide-line text-secondary text-ink">
             {archived.map((type) =>
-              row(type, "Restore", () =>
-                void run(
-                  () => restoreCategory.mutateAsync(type.id),
-                  "Could not restore the type.",
-                ),
+              row(
+                type,
+                "Restore",
+                () =>
+                  void run(
+                    () => restoreCategory.mutateAsync(type.id),
+                    "Could not restore the type.",
+                  ),
               ),
             )}
           </ul>

@@ -6,6 +6,7 @@ import {
   createAssetLink,
   deleteAsset,
   deleteAssetLink,
+  getAsset,
   listAssets,
   shareAsset,
   unshareAsset,
@@ -17,6 +18,7 @@ import {
   type PatchedMediaAsset,
   type UploadFields,
 } from "./api";
+import { assetKinds } from "./schemas";
 
 export const mediaKeys = {
   assets: (id: string, params: AssetListParams) => ["projects", id, "assets", params] as const,
@@ -35,6 +37,30 @@ export function useAssets(projectId: string, params: AssetListParams = {}, enabl
   });
 }
 
+export function useAsset(projectId: string, assetId: string) {
+  return useQuery({
+    queryKey: ["projects", projectId, "assets", "one", assetId],
+    queryFn: () => getAsset(projectId, assetId),
+    enabled: Boolean(assetId),
+  });
+}
+
+/** Quotes, receipts and other papers, and uploads that the server refused. */
+export function useOtherFiles(projectId: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["projects", projectId, "assets", "other"],
+    queryFn: async () => {
+      const papers = assetKinds.filter((kind) => kind !== "photo");
+      const pages = await Promise.all([
+        ...papers.map((kind) => listAssets(projectId, { kind, limit: 200 })),
+        listAssets(projectId, { kind: "photo", status: "rejected", limit: 200 }),
+      ]);
+      return pages.flatMap(({ results }) => results);
+    },
+    enabled,
+  });
+}
+
 export function useAssetsForTarget(projectId: string, targetType: string, targetId: string, enabled = true) {
   const query = useAssets(projectId, { limit: 200 }, enabled);
   const assets = (query.data?.results ?? []).filter((a) =>
@@ -45,8 +71,9 @@ export function useAssetsForTarget(projectId: string, targetType: string, target
 
 function useInvalidate(projectId: string) {
   const queryClient = useQueryClient();
+  // Tiles, photo counts and item pages all show photos.
   return () => {
-    void queryClient.invalidateQueries({ queryKey: ["projects", projectId, "assets"] });
+    void queryClient.invalidateQueries({ queryKey: ["projects", projectId] });
   };
 }
 

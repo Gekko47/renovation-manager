@@ -11,7 +11,7 @@ export const quantityString = z
   .refine((value) => /[1-9]/.test(value), "Quantity must be greater than zero.");
 
 export const proposeDecisionSchema = z.object({
-  option: z.string().trim().min(1, "Choose an option."),
+  option: z.string().trim().min(1, "Choose an alternative."),
   quantity: quantityString,
   note: z.string().max(2000, "Note must be 2000 characters or fewer.").optional(),
 });

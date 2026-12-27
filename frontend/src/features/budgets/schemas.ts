@@ -35,7 +35,7 @@ export const allocationCreateSchema = z
       ctx.addIssue({
         code: "custom",
         path: ["category"],
-        message: "Choose a category.",
+        message: "Choose a type.",
       });
     }
     if (values.scope === "room" && !values.room) {

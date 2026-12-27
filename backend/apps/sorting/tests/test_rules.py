@@ -98,7 +98,7 @@ def test_a_known_code_or_name_finds_the_alternative() -> None:
     by_code = rank_places(Product(name="Something", codes=("RW 1",)), ITEMS)[0]
     by_name = rank_places(Product(name="ROWAN"), ITEMS)[0]
     assert by_code.alternative == by_name.alternative == SOFA.alternatives[0]
-    assert (by_code.reason, by_name.reason) == ("Same product code", "Same name")
+    assert (by_code.reason, by_name.reason) == ("Same article code", "Same name")
 
 
 def test_two_equal_items_are_a_question_until_one_is_looked_for() -> None:

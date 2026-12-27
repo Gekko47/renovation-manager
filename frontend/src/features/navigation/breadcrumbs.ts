@@ -36,7 +36,7 @@ function projectBase(id: string | undefined): string {
 }
 
 function itemsLabel(names: BreadcrumbNames): string {
-  return names.isExternal ? "Approved selections" : "Renovation items";
+  return names.isExternal ? "Approved selections" : "Items";
 }
 
 function projectCrumbs(
@@ -62,7 +62,7 @@ function requirementTrail(
   names: BreadcrumbNames,
 ): BreadcrumbItem[] {
   const { base, crumbs } = projectCrumbs(projectId, names);
-  const itemLabel = names.requirementName?.trim() || "Renovation item";
+  const itemLabel = names.requirementName?.trim() || "Item";
   const itemHref = reqId ? `${base}/requirements/${reqId}` : `${base}/requirements`;
   const hasRoom =
     Boolean(names.requirementRoomId) || Boolean(names.requirementRoomName);
@@ -136,12 +136,12 @@ export function buildBreadcrumbs(
         staticTrail(
           projectId,
           names,
-          title ?? "Add product",
+          title ?? "Add",
           "capture",
         ),
       );
     case "/projects/{id}/files/":
-      return terminal(staticTrail(projectId, names, "Files", "files"));
+      return terminal(staticTrail(projectId, names, "Photos", "files"));
     case "/projects/{id}/members/":
       return terminal(staticTrail(projectId, names, "Members", "members"));
     case "/projects/{id}/options/{optId}/": {

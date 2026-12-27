@@ -38,7 +38,9 @@ function PriceFacts({ price }: { price: OfferPrice }) {
     <span className="text-slate">
       {[
         `Seen ${formatDate(price.captured_on)}`,
-        price.source && price.source !== "manual" ? PRICE_SOURCE_LABELS[price.source] : "",
+        price.source && price.source !== "manual"
+          ? PRICE_SOURCE_LABELS[price.source]
+          : "",
         price.valid_until ? `valid until ${formatDate(price.valid_until)}` : "",
         price.source_reference,
       ]
@@ -58,7 +60,12 @@ function Prices({
   offer: Offer;
   currency?: string;
 }) {
-  const { data, isLoading, error } = useOfferPrices(projectId, offer.option, offer.id, true);
+  const { data, isLoading, error } = useOfferPrices(
+    projectId,
+    offer.option,
+    offer.id,
+    true,
+  );
   if (error)
     return <ErrorState message={apiErrorMessage(error, "Could not load the prices.")} />;
   if (isLoading) return <p className="text-secondary text-slate">Loading price…</p>;
@@ -66,7 +73,9 @@ function Prices({
   if (!current) return <p className="text-secondary text-slate">No price yet</p>;
   return (
     <div className="text-secondary">
-      <p className="numeric text-row-title font-semibold text-ink">{priceText(current)}</p>
+      <p className="numeric text-row-title font-semibold text-ink">
+        {priceText(current)}
+      </p>
       <PriceFacts price={current} />
       {currency && current.currency !== currency ? (
         <p className="text-rust">In another currency, so left out of totals.</p>
@@ -160,7 +169,9 @@ export function Offers({
       ) : offers.length === 0 ? (
         <EmptyState
           message={
-            canWrite ? "Add a store that sells this, and its price." : "No stores listed yet."
+            canWrite
+              ? "Add a store that sells this, and its price."
+              : "No stores listed yet."
           }
         />
       ) : (
@@ -244,7 +255,9 @@ export function Offers({
                               Edit
                             </MenuItem>
                             {preferred ? null : (
-                              <MenuItem onSelect={() => setDialog({ kind: "archive", offer })}>
+                              <MenuItem
+                                onSelect={() => setDialog({ kind: "archive", offer })}
+                              >
                                 Archive
                               </MenuItem>
                             )}
@@ -261,7 +274,11 @@ export function Offers({
                     <Badge variant="sage">Buying from this store</Badge>
                   ) : null}
                   {canViewPrices ? (
-                    <Prices projectId={projectId} offer={offer} currency={project.currency} />
+                    <Prices
+                      projectId={projectId}
+                      offer={offer}
+                      currency={project.currency}
+                    />
                   ) : null}
                   {facts.length > 0 ? (
                     <p className="text-secondary text-slate">{facts.join(", ")}</p>
@@ -326,7 +343,7 @@ export function Offers({
           </Sheet>
           <ConfirmDialog
             open={dialog?.kind === "archive"}
-            title="Archive this store for the product?"
+            title="Archive this store for this alternative?"
             description="It no longer shows here. Its prices are kept and you can restore it."
             confirmLabel="Archive"
             pending={archiveOffer.isPending}

@@ -1,51 +1,51 @@
 "use client";
 
-import { ChevronRight, ImageOff } from "lucide-react";
 import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 import { ListRow } from "@/components/ui/list-row";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { StatusChip } from "@/components/ui/status-chip";
-import { contentUrl } from "@/features/media";
-import { formatMoney } from "@/lib/money";
-import { plainQuantity, unitLabel } from "@/lib/quantity";
+import { TypeChip } from "@/components/ui/type-icon";
 
 import type { Room, RoomItem } from "../api";
+import { isOpenGroup, roomSwatch } from "../labels";
+import { ItemLine } from "./item-line";
+import { ItemPicture } from "./item-picture";
 
 export function RoomItemRow({
   projectId,
   item,
   currency,
+  room,
+  showRoom = false,
   rooms,
   onAssign,
 }: {
   projectId: string;
   item: RoomItem;
   currency: string;
+  /** The room of the item, for its colour. */
+  room?: Room;
+  /** Name the room, where the heading does not. */
+  showRoom?: boolean;
   /** Rooms to offer when the item has none. */
   rooms?: Room[];
   onAssign?: (roomId: string) => void;
 }) {
-  const undecided =
-    item.alternatives === 1 ? "1 alternative" : `${item.alternatives} alternatives`;
+  const swatch = roomSwatch(room?.room_type);
   return (
     <ListRow
       className="relative hover:bg-plaster"
       leading={
-        item.cover_asset_id ? (
-          // eslint-disable-next-line @next/next/no-img-element -- authorised private content via proxy
-          <img
-            src={contentUrl(projectId, item.cover_asset_id, "thumb")}
-            alt=""
-            className="h-14 w-14 rounded-field object-cover"
-            loading="lazy"
-          />
-        ) : (
-          <span className="flex h-14 w-14 items-center justify-center rounded-field bg-plaster text-slate">
-            <ImageOff aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
-          </span>
-        )
+        <ItemPicture
+          projectId={projectId}
+          assetId={item.cover_asset_id}
+          kind={item.category_kind}
+          swatch={swatch}
+          badge={false}
+          className="h-14 w-14 rounded-field"
+        />
       }
       title={
         // The link covers the row; row actions sit above it.
@@ -65,57 +65,38 @@ export function RoomItemRow({
                   variant="secondary"
                   size="compact"
                   className="relative z-10"
-                  aria-label={`Assign room to ${item.name}`}
+                  aria-label={`Choose a room for ${item.name}`}
                 >
-                  Assign room
+                  Choose a room
                 </Button>
               </MenuTrigger>
               <MenuContent align="end" className="max-h-80 overflow-y-auto">
-                {rooms.map((room) => (
-                  <MenuItem key={room.id} onSelect={() => onAssign(room.id)}>
-                    {room.name}
+                {rooms.map((entry) => (
+                  <MenuItem key={entry.id} onSelect={() => onAssign(entry.id)}>
+                    {entry.name}
                   </MenuItem>
                 ))}
               </MenuContent>
             </Menu>
+          ) : item.cover_asset_id ? (
+            // Without a photo the picture is this icon already.
+            <TypeChip kind={item.category_kind} className={swatch} />
           ) : null}
-          <ChevronRight
-            aria-hidden="true"
-            className="h-5 w-5 text-slate"
-            strokeWidth={1.75}
-          />
         </>
       }
     >
-      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-secondary text-slate">
-        <StatusChip status={item.status} />
-        <span className="numeric">
-          {plainQuantity(item.quantity)} {unitLabel(item.unit)}
-        </span>
-        {item.chosen.length === 0 ? <span>{undecided}</span> : null}
-      </div>
-      {item.chosen.map((product) => (
-        <p
-          key={product.id}
-          className="mt-1 flex flex-wrap gap-x-3 text-secondary text-ink"
-        >
-          <span className="break-words">
-            {product.name}
-            {product.supplier_name ? `, ${product.supplier_name}` : ""}
-          </span>
-          {product.converted_unit_price ? (
-            <span className="numeric font-semibold">
-              {formatMoney(product.converted_unit_price)} {currency}
-              <span className="font-normal text-slate">
-                {" "}
-                / {unitLabel(item.unit)}
-              </span>
-            </span>
-          ) : product.unpriced ? (
-            <span className="text-slate">No price yet</span>
-          ) : null}
-        </p>
-      ))}
+      <p className="text-secondary text-slate">
+        {[
+          showRoom ? (item.room_name ?? "No room") : null,
+          item.name === item.category_name ? null : item.category_name,
+        ]
+          .filter(Boolean)
+          .map((part) => `${part}, `)}
+        <ItemLine item={item} currency={currency} />
+      </p>
+      {isOpenGroup(item.group) && item.status !== "on_hold" ? null : (
+        <StatusChip status={item.status} className="mt-1" />
+      )}
     </ListRow>
   );
 }

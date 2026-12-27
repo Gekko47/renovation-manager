@@ -142,12 +142,14 @@ describe("CategoriesManager", () => {
     fireEvent.change(screen.getByLabelText("New type"), {
       target: { value: "  Garden  " },
     });
+    // The chosen type decides the icon, which is shown beside it.
+    fireEvent.change(screen.getByLabelText("Icon"), { target: { value: "garden" } });
     fireEvent.click(screen.getByText("Add type"));
     await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
     expect(postMock.mock.calls[0]?.[0]).toBe(
       "/api/v1/projects/{project_id}/categories/",
     );
-    expect(postMock.mock.calls[0]?.[1]?.body).toEqual({ name: "Garden" });
+    expect(postMock.mock.calls[0]?.[1]?.body).toEqual({ name: "Garden", kind: "garden" });
 
     const kitchenRow = screen.getByText("Kitchen").closest("li") as HTMLElement;
     fireEvent.click(
@@ -265,7 +267,7 @@ describe("CategoriesManager", () => {
       return Promise.resolve(ok(page([])));
     });
     render(<CategoriesManager projectId="project-1" />, { wrapper });
-    expect(await screen.findByText("No renovation types yet.")).toBeTruthy();
+    expect(await screen.findByText("No types yet.")).toBeTruthy();
   });
 
   it("renders category load errors", async () => {

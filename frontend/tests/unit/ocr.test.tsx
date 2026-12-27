@@ -27,7 +27,8 @@ vi.mock("@/features/media/photo", () => ({
 }));
 
 import { ToastProvider } from "@/components/ui/toast";
-import { CaptureForm, CaptureQueueProvider } from "@/features/capture";
+import { CaptureQueueProvider } from "@/features/capture";
+import { AddForm } from "@/features/capture/components/add-form";
 import { OptionForm } from "@/features/products";
 import { StoreSheet } from "@/features/suppliers";
 import { ApiError } from "@/lib/api/client";
@@ -95,6 +96,12 @@ beforeEach(() => {
         my_membership: { id: "m1", role: "owner", capabilities },
       });
     if (route === JOB) return ok(job);
+    if (route.endsWith("/rooms/"))
+      return ok({ count: 1, results: [{ id: "room-1", name: "Kitchen", room_type: "kitchen" }] });
+    if (route.endsWith("/categories/"))
+      return ok({ count: 1, results: [{ id: "type-1", name: "Worktop", kind: "worktop" }] });
+    if (route.endsWith("/requirements/{id}/"))
+      return ok({ id: "req-1", name: "Worktop", room: "room-1", category: "type-1" });
     if (route.endsWith("/assets/{id}/")) return ok({ id: "asset-1", status: "ready" });
     return ok({ count: 0, next: null, previous: null, results: [] });
   });
@@ -119,28 +126,32 @@ function show(form: React.ReactNode) {
 const valueOf = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value;
 const photo = () => new File(["label"], "label.jpg", { type: "image/jpeg" });
 const pick = async () =>
-  fireEvent.change(await screen.findByLabelText("Choose photo"), {
+  fireEvent.change(await screen.findByLabelText(/^Choose photos?$/), {
     target: { files: [photo()] },
   });
 const read = async () =>
   fireEvent.click(await screen.findByRole("button", { name: "Read text from photo" }));
 
+/** The Add form with a photo and a type chosen, because labels are read for an alternative. */
+const showAdd = () =>
+  show(<AddForm projectId="project-1" start={{ itemId: "req-1" }} onSaved={() => {}} />);
+
 describe("reading text from a photo", () => {
   it("offers details that are only filled in by a tap, and deletes the copy it read", async () => {
-    show(<CaptureForm projectId="project-1" />);
+    showAdd();
     await pick();
     await read();
     fireEvent.click(await screen.findByRole("button", { name: "Use this for Price" }));
     expect(valueOf("Price (optional)")).toBe("24.95");
     expect(valueOf("Currency")).toBe("GBP");
-    expect(valueOf("Product name")).toBe("");
+    expect(valueOf("Name (optional)")).toBe("");
     expect(screen.getByText("On the photo: Now £24.95 each")).toBeTruthy();
     expect(screen.getAllByText("Hard to read")).toHaveLength(1);
     // This form has no size fields.
     expect(screen.queryByRole("button", { name: "Use this for Size" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Use all" }));
-    expect(valueOf("Product name")).toBe("Oak worktop");
+    expect(valueOf("Name (optional)")).toBe("Oak worktop");
     expect(screen.getByText("Filled in: name, price. Not saved yet.")).toBeTruthy();
     expect(uploadMock.mock.calls[0][2]).toMatchObject({ visibility: "internal" });
     expect(deleteMock).toHaveBeenCalledTimes(1);
@@ -157,7 +168,7 @@ describe("reading text from a photo", () => {
         confidence: 95,
       },
     ];
-    show(<CaptureForm projectId="project-1" />);
+    showAdd();
     await pick();
     await read();
     fireEvent.click(
@@ -166,7 +177,7 @@ describe("reading text from a photo", () => {
     expect(valueOf("Price (optional)")).toBe("29.95");
     fireEvent.click(screen.getByRole("button", { name: "Use the first of each" }));
     expect(valueOf("Price (optional)")).toBe("24.95");
-    expect(valueOf("Product name")).toBe("Oak worktop");
+    expect(valueOf("Name (optional)")).toBe("Oak worktop");
     expect(
       screen.getAllByRole("button", { name: /for Price/ }).map((b) => b.textContent),
     ).toEqual(["Used", "Use this"]);
@@ -174,16 +185,16 @@ describe("reading text from a photo", () => {
 
   it("explains a failure, still deletes the copy, and keeps what was typed", async () => {
     job = { id: "job-1", status: "failed", suggestions: [], error_code: "timeout" };
-    show(<CaptureForm projectId="project-1" />);
+    showAdd();
     await pick();
-    fireEvent.change(screen.getByLabelText("Product name"), {
+    fireEvent.change(screen.getByLabelText("Name (optional)"), {
       target: { value: "Mine" },
     });
     await read();
     expect((await screen.findByRole("alert")).textContent).toContain(
       "We couldn't read this photo.",
     );
-    expect(valueOf("Product name")).toBe("Mine");
+    expect(valueOf("Name (optional)")).toBe("Mine");
     expect(deleteMock).toHaveBeenCalledTimes(1);
   });
 
@@ -191,7 +202,7 @@ describe("reading text from a photo", () => {
     uploadMock.mockResolvedValue({ id: "asset-1", status: "pending_scan" });
     const done = job;
     postMock.mockResolvedValue(ok({ ...done, status: "pending", suggestions: [] }));
-    show(<CaptureForm projectId="project-1" />);
+    showAdd();
     await pick();
     await read();
     expect(await screen.findByRole("button", { name: "Use this for Name" })).toBeTruthy();
@@ -209,14 +220,14 @@ describe("reading text from a photo", () => {
         request_id: "r",
       }),
     );
-    show(<CaptureForm projectId="project-1" />);
+    showAdd();
     await pick();
     await read();
     expect((await screen.findByRole("alert")).textContent).toContain("Too many photos");
   });
 
   it("drops the answer for a photo that was replaced", async () => {
-    show(<CaptureForm projectId="project-1" />);
+    showAdd();
     await pick();
     await read();
     await screen.findByRole("button", { name: "Use this for Name" });
@@ -228,9 +239,9 @@ describe("reading text from a photo", () => {
 
   it("is not there when switched off or without the rights", async () => {
     enabled = false;
-    const first = show(<CaptureForm projectId="project-1" />);
+    const first = showAdd();
     await pick();
-    await screen.findByAltText("Selected photo");
+    await screen.findByRole("button", { name: /^Remove photo/ });
     expect(screen.queryByRole("button", { name: "Read text from photo" })).toBeNull();
     first.unmount();
 

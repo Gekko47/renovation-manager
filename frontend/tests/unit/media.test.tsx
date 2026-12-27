@@ -17,8 +17,9 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
   };
 });
 
+import { AddProvider } from "@/features/capture/add-context";
 import { AssetUploader, PhotoGallery, contentUrl, type MediaAsset } from "@/features/media";
-import { assetPatchSchema, linkSchema, uploadSchema } from "@/features/media/schemas";
+import { assetPatchSchema, uploadSchema } from "@/features/media/schemas";
 
 afterEach(() => {
   cleanup();
@@ -72,9 +73,6 @@ describe("media schemas", () => {
     expect(uploadSchema.safeParse({ label: "", kind: "photo" }).success).toBe(false);
     expect(uploadSchema.safeParse({ label: "X", kind: "schedule_export" }).success).toBe(false);
     expect(assetPatchSchema.safeParse({ label: "Y" }).success).toBe(true);
-    expect(linkSchema.safeParse({ target_type: "room", target_id: "r1" }).success).toBe(true);
-    expect(linkSchema.safeParse({ target_type: "supplier", target_id: "s1" }).success).toBe(true);
-    expect(linkSchema.safeParse({ target_type: "bogus", target_id: "r1" }).success).toBe(false);
   });
 });
 
@@ -144,34 +142,25 @@ describe("PhotoGallery", () => {
     expect(deleteMock).not.toHaveBeenCalled();
   });
 
-  it("says what a photo belongs to and attaches it to something else", async () => {
-    postMock.mockResolvedValue({ data: {}, error: undefined, response: { ok: true, status: 201 } });
-    render(
-      <PhotoGallery
-        projectId="project-1"
-        canUpload
-        canCatalog
-        rooms={[{ id: "room-1", name: "Kitchen" }]}
-        requirements={[{ id: "req-1", name: "Worktop" }]}
-        assets={[
-          asset({
-            links: [
-              { id: "l1", target_type: "room", target_id: "room-1", sort_order: 0, is_cover: false },
-            ] as unknown as MediaAsset["links"],
-          }),
-        ]}
-      />,
-      { wrapper },
+  it("changes the place through the Add sheet, only for those who may", () => {
+    const opened = vi.fn();
+    const gallery = (rights: { canUpload: boolean; canCatalog: boolean }) => (
+      <AddProvider
+        sheet={({ start }) => {
+          if (start) opened(start);
+          return null;
+        }}
+      >
+        <PhotoGallery projectId="project-1" assets={[asset({})]} {...rights} />
+      </AddProvider>
     );
-    const details = open("Kitchen wall");
-    expect(details.getByText("Room: Kitchen")).toBeTruthy();
-    fireEvent.change(details.getByLabelText("Renovation item"), { target: { value: "req-1" } });
-    fireEvent.click(details.getByRole("button", { name: "Add" }));
-    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
-    expect(postMock.mock.calls[0][1].body).toMatchObject({
-      target_type: "requirement",
-      target_id: "req-1",
-    });
+    const { unmount } = render(gallery({ canUpload: true, canCatalog: false }), { wrapper });
+    expect(open("Kitchen wall").queryByRole("button", { name: "Change place" })).toBeNull();
+    unmount();
+    render(gallery({ canUpload: true, canCatalog: true }), { wrapper });
+    fireEvent.click(open("Kitchen wall").getByRole("button", { name: "Change place" }));
+    expect(opened).toHaveBeenCalledWith({ photo: { assetId: "asset-1" } });
+    expect(screen.queryByRole("dialog", { name: "Kitchen wall" })).toBeNull();
   });
 
   it("renders empty state", () => {

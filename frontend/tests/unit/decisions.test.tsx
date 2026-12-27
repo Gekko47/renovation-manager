@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ComponentProps, ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getMock, postMock } = vi.hoisted(() => ({ getMock: vi.fn(), postMock: vi.fn() }));
@@ -13,9 +13,11 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
   };
 });
 
+import { ToastProvider } from "@/components/ui/toast";
+import { AddProvider } from "@/features/capture/add-context";
 import { CommentThread } from "@/features/comments";
 import { commentSchema } from "@/features/comments/schemas";
-import { DecisionSection } from "@/features/decisions";
+import { AlternativeCards, DecisionSection } from "@/features/decisions";
 import { proposeDecisionSchema, quantityString } from "@/features/decisions/schemas";
 
 afterEach(() => cleanup());
@@ -36,7 +38,11 @@ beforeAll(() => {
 
 function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <QueryClientProvider client={client}>
+      <ToastProvider>{children}</ToastProvider>
+    </QueryClientProvider>
+  );
 }
 
 function ok(data: unknown) {
@@ -148,14 +154,16 @@ describe("decision/comment schemas", () => {
 describe("DecisionSection", () => {
   it("an owner sees a proposal and confirms before approving it", async () => {
     mockApi(["project.view", "internal.view", "decisions.propose", "decisions.approve"]);
-    render(<DecisionSection projectId="project-1" requirementId="req-1" defaultQuantity="2" />, {
+    render(<DecisionSection projectId="project-1" requirementId="req-1" />, {
       wrapper,
     });
     expect((await screen.findAllByText(/Option A/)).length).toBeGreaterThan(0);
     expect(screen.getByText("Proposed")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-    expect(await screen.findByText(/becomes the approved product/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Approve this product" }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose this one" }));
+    expect(await screen.findByText(/becomes the choice for this item/)).toBeTruthy();
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: "Choose this one" }),
+    );
     await waitFor(() => expect(postMock).toHaveBeenCalled());
     const approveCall = postMock.mock.calls.find((call) => String(call[0]).includes("/approve/"));
     expect(approveCall).toBeTruthy();
@@ -164,7 +172,7 @@ describe("DecisionSection", () => {
   it("external member fires NO decisions query and sees no section", async () => {
     mockApi(["project.view", "comments.write_shared"]);
     const { container } = render(
-      <DecisionSection projectId="project-1" requirementId="req-1" defaultQuantity="2" />,
+      <DecisionSection projectId="project-1" requirementId="req-1" />,
       { wrapper },
     );
     await waitFor(() => expect(getMock).toHaveBeenCalled());
@@ -173,6 +181,134 @@ describe("DecisionSection", () => {
       String(call[0]).includes("/decisions/"),
     );
     expect(decisionCalls).toHaveLength(0);
+  });
+});
+
+const card = (id: string, name: string, overrides: object = {}) => ({
+  id,
+  name,
+  status: "candidate",
+  supplier: { id: "sup-1", name: "Tile Depot" },
+  branch: null,
+  price: null,
+  unpriced: true,
+  converted_unit_price: null,
+  cover_asset_id: null,
+  ...overrides,
+});
+
+describe("AlternativeCards", () => {
+  type Item = ComponentProps<typeof AlternativeCards>["item"];
+  const ALL = [
+    "project.view",
+    "internal.view",
+    "catalog.write",
+    "decisions.propose",
+    "decisions.approve",
+  ];
+  const item = {
+    id: "req-1",
+    name: "Flooring",
+    room: "room-1",
+    quantity: "18.000",
+    unit: "square_metre",
+    allow_multiple_selections: false,
+    archived_at: null,
+    option_counts: { rejected: 1 },
+  } as unknown as Item;
+  const cards = [
+    card("option-1", "Oak", {
+      converted_unit_price: "42.5000",
+      unpriced: false,
+      cover_asset_id: "asset-1",
+    }),
+    card("option-2", "Slate"),
+  ];
+
+  function show(capabilities: string[], given: Item = item, options = cards) {
+    mockApi(capabilities);
+    const before = getMock.getMockImplementation() as (
+      path: string,
+      init?: unknown,
+    ) => Promise<unknown>;
+    getMock.mockImplementation((path: string, init?: unknown) => {
+      if (path.includes("/comparison/"))
+        return Promise.resolve(ok({ project_currency: "EUR", options }));
+      if (path.includes("/decisions/"))
+        return Promise.resolve(
+          ok({
+            count: 1,
+            results: [{ ...baseDecision, id: "decision-9", option: "option-1", state: "approved" }],
+          }),
+        );
+      return before(path, init);
+    });
+    const opened = vi.fn();
+    render(
+      <AddProvider
+        sheet={({ start }) => {
+          if (start) opened(start);
+          return null;
+        }}
+      >
+        <AlternativeCards projectId="project-1" item={given} kind="flooring" swatch="" />
+      </AddProvider>,
+      { wrapper },
+    );
+    return opened;
+  }
+  const posts = () => postMock.mock.calls.map(([route]) => String(route).split("/").at(-2));
+
+  it("chooses with one tap, for the quantity of the item", async () => {
+    show(ALL);
+    fireEvent.click(await screen.findByRole("button", { name: "Choose this one: Slate" }));
+    await screen.findByText("Slate is chosen.");
+    expect(posts()).toEqual(["decisions", "approve"]);
+    expect(postMock.mock.calls[0][1].body).toMatchObject({ option: "option-2", quantity: "18" });
+  });
+
+  it("only proposes for a member who may not decide", async () => {
+    show(ALL.filter((name) => name !== "decisions.approve"));
+    fireEvent.click(await screen.findByRole("button", { name: "Propose this one: Slate" }));
+    await screen.findByText(/Slate is proposed/);
+    expect(posts()).toEqual(["decisions"]);
+  });
+
+  it("asks how many where an item may have several", async () => {
+    show(ALL, { ...item, allow_multiple_selections: true });
+    fireEvent.click(await screen.findByRole("button", { name: "Choose this one: Slate" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Slate" }));
+    expect(postMock).not.toHaveBeenCalled();
+    fireEvent.change(sheet.getByLabelText("Quantity"), { target: { value: "3" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Choose this one" }));
+    await waitFor(() => expect(posts()).toEqual(["decisions", "approve"]));
+    expect(postMock.mock.calls[0][1].body).toMatchObject({ quantity: "3" });
+  });
+
+  it("marks what is chosen, and takes it back", async () => {
+    show(ALL, item, [{ ...cards[0], status: "approved" } as (typeof cards)[number], cards[1]]);
+    expect(await screen.findByText("Chosen")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Undo the choice of Oak" }));
+    await waitFor(() => expect(posts()).toEqual(["revoke"]));
+    expect(postMock.mock.calls[0][1].params.path.id).toBe("decision-9");
+  });
+
+  it("adds an alternative through the one Add sheet", async () => {
+    const opened = show(ALL);
+    fireEvent.click(await screen.findByRole("button", { name: "Add alternative" }));
+    expect(opened).toHaveBeenCalledWith({ roomId: "room-1", itemId: "req-1" });
+    expect(screen.getByRole("link", { name: "Compare" })).toBeTruthy();
+    expect(screen.getByText("42.50 EUR")).toBeTruthy();
+    expect(screen.getByText("No price yet")).toBeTruthy();
+  });
+
+  it("gives someone from outside nothing to press and asks for no decisions", async () => {
+    show(["project.view"]);
+    await screen.findByRole("link", { name: "Oak" });
+    expect(screen.queryAllByRole("button")).toEqual([]);
+    expect(
+      getMock.mock.calls.filter(([route]) => String(route).includes("/decisions/")),
+    ).toEqual([]);
   });
 });
 

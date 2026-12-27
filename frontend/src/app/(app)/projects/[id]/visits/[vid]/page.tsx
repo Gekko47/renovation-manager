@@ -9,7 +9,7 @@ import { useRouteParams } from "@/lib/route-params";
 
 function VisitPageInner({ id, vid }: { id: string; vid: string }) {
   const query = useSearchParams();
-  return <VisitSession projectId={id} visitId={vid} addProduct={query.has("add")} />;
+  return <VisitSession projectId={id} visitId={vid} addNow={query.has("add")} />;
 }
 
 export default function VisitPage() {

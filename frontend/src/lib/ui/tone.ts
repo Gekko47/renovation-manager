@@ -113,7 +113,7 @@ export const REQUIREMENT_STATUS_TONES: Record<
     className: quiet,
   },
   options_available: {
-    label: "Options available",
+    label: "Alternatives to compare",
     tone: "comparing",
     icon: "layers",
     className: comparing,
@@ -125,19 +125,19 @@ export const REQUIREMENT_STATUS_TONES: Record<
     className: comparing,
   },
   awaiting_decision: {
-    label: "Awaiting decision",
+    label: "Waiting for a decision",
     tone: "attention",
     icon: "alert",
     className: attention,
   },
   approved: {
-    label: "Approved",
+    label: "Chosen",
     tone: "decided",
     icon: "checkCircle",
     className: decided,
   },
   ready_to_purchase: {
-    label: "Ready to purchase",
+    label: "Ready to buy",
     tone: "decided",
     icon: "cart",
     className: decided,
@@ -183,7 +183,7 @@ export const REQUIREMENT_STATUS_TONES: Record<
 
 export const OPTION_STATUS_TONES: Record<OptionStatusValue, StatusTone> = {
   candidate: {
-    label: "Candidate",
+    label: "Considering",
     tone: "quiet",
     icon: "circle",
     className: quiet,
@@ -195,7 +195,7 @@ export const OPTION_STATUS_TONES: Record<OptionStatusValue, StatusTone> = {
     className: comparing,
   },
   approved: {
-    label: "Approved",
+    label: "Chosen",
     tone: "decided",
     icon: "checkCircle",
     className: decided,

@@ -65,7 +65,7 @@ function isBlankOrHttpUrl(value: string): boolean {
 const productUrlSchema = z
   .string()
   .trim()
-  .max(500, "Product URL must be 500 characters or fewer.")
+  .max(500, "Use 500 characters or fewer for the web page.")
   .refine(isBlankOrHttpUrl, "Enter a valid http(s) URL, or leave this blank.")
   .optional();
 
@@ -102,7 +102,7 @@ export const specificationsSchema = z
   .optional();
 
 export const optionSchema = z.object({
-  name: z.string().trim().min(1, "Enter a product name.").max(200, "Name must be 200 characters or fewer."),
+  name: z.string().trim().min(1, "Enter a name.").max(200, "Name must be 200 characters or fewer."),
   requirement: z.string().optional(),
   is_draft: z.boolean().optional(),
   description: longText,
@@ -236,14 +236,10 @@ const optionalCaptureAmount = z
 
 export const captureSchema = z
   .object({
-    name: z
-      .string()
-      .trim()
-      .min(1, "Enter a product name.")
-      .max(200, "Name must be 200 characters or fewer."),
+    // Left out, the server names it after its item, such as "Flooring 2".
+    name: z.string().trim().max(200, "Name must be 200 characters or fewer."),
     description: z.string().optional(),
     barcode: barcodeSchema,
-    requirement_id: z.string().optional(),
     supplier_id: z.string().optional(),
     price_amount: optionalCaptureAmount,
     price_currency: z.union([z.literal(""), currencySchema]).optional(),

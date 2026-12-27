@@ -85,7 +85,7 @@ function ExportCard({ projectId }: { projectId: string }) {
             Download everything
           </h2>
           <p className="mt-1 max-w-[68ch] text-secondary text-slate">
-            One zip file with spreadsheets of the rooms, items, products, prices and
+            One zip file with spreadsheets of the rooms, items, alternatives, prices and
             decisions, and all photos. It includes prices and internal notes, so take care
             who you give it to.
           </p>

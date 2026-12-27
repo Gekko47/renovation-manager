@@ -40,7 +40,11 @@ export function VisitRow({
       subtitle={[
         formatDate(visit.visited_on),
         visit.branch_name,
-        products > 0 ? (products === 1 ? "1 product" : `${products} products`) : null,
+        products > 0
+          ? products === 1
+            ? "1 alternative"
+            : `${products} alternatives`
+          : null,
         visit.archived_at ? "Archived" : null,
       ]
         .filter(Boolean)
@@ -80,7 +84,12 @@ function Filters({
   const pickers = [
     { key: "supplier", label: "Store", any: "Any store", rows: stores?.results },
     { key: "requirement", label: "Item", any: "Any item", rows: items?.results },
-    { key: "option", label: "Product", any: "Any product", rows: products?.results },
+    {
+      key: "option",
+      label: "Alternative",
+      any: "Any alternative",
+      rows: products?.results,
+    },
   ] as const;
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
