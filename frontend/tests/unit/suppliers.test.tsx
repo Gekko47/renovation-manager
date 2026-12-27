@@ -213,7 +213,7 @@ describe("suppliers directory capability gating + rendering", () => {
     render(<SuppliersList projectId="project-1" />, { wrapper });
     const link = await screen.findByRole("link", { name: "Acme Supplies" });
     expect(link.getAttribute("href")).toBe("/projects/project-1/suppliers/supplier-1");
-    expect(screen.getByText("Retailer, 3 products, last visit 9 Jan 2026")).toBeTruthy();
+    expect(screen.getByText("Retailer, 3 alternatives, last visit 9 Jan 2026")).toBeTruthy();
     expect(screen.getByLabelText("Search stores")).toBeTruthy();
     expect(screen.getByLabelText("Type")).toBeTruthy();
     expect(screen.getByLabelText("Show archived")).toBeTruthy();

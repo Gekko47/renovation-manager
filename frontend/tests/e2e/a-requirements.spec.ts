@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
+import { pick } from "./journeys";
 import { createProject } from "./navigation";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
@@ -25,7 +26,7 @@ test("phase 3 journey: seeded categories, room, requirement, transition, history
   const stamp = Date.now();
   const projectName = `E2E Phase3 ${stamp}`;
   const roomName = `E2E Kitchen ${stamp}`;
-  const reqName = `E2E Worktop ${stamp}`;
+  const reqName = "Worktop";
 
   await signIn(page);
   await expect(page).toHaveURL(/\/projects/);
@@ -33,9 +34,9 @@ test("phase 3 journey: seeded categories, room, requirement, transition, history
 
   // Categories seeded from Appendix B (visible in settings).
   await page.goto(`/projects/${projectId}/settings`);
-  await page.getByRole("heading", { name: "Renovation types" }).click();
-  await expect(page.getByText("Flooring")).toBeVisible();
-  await expect(page.getByText("External and landscaping")).toBeVisible();
+  await page.getByRole("heading", { name: "Types" }).click();
+  await expect(page.getByText("Flooring", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Worktop", { exact: true }).first()).toBeVisible();
   await expectNoAxeViolations(page);
 
   // Create a room (rooms-first dialog).
@@ -43,23 +44,23 @@ test("phase 3 journey: seeded categories, room, requirement, transition, history
   await expect(page.getByRole("heading", { name: "Rooms" })).toBeVisible();
   await page.getByRole("button", { name: "Add room" }).click();
   const roomDialog = page.getByRole("dialog");
-  await roomDialog.getByLabel("Room name").fill(roomName);
   await roomDialog.getByLabel("Room type").selectOption("kitchen");
-  await roomDialog.getByRole("button", { name: "Create room" }).click();
+  await roomDialog.getByLabel("Name (optional)").fill(roomName);
+  await roomDialog.getByRole("button", { name: "Add room" }).click();
   await expect(page.getByRole("heading", { name: roomName })).toBeVisible();
   await expectNoAxeViolations(page);
 
-  // Create a requirement in that room.
+  // Plan something for that room: only a room and a type are asked (goal A2).
   await page.goto(`/projects/${projectId}/requirements`);
-  await expect(
-    page.getByRole("heading", { name: "Renovation items" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Add item" }).click();
-  await page.getByLabel("Renovation item").fill(reqName);
-  await page.locator("#req-category").selectOption({ index: 1 });
-  await page.locator("#req-room").selectOption({ label: roomName });
-  await page.getByLabel("Quantity").fill("2");
-  await page.getByRole("button", { name: "Create item" }).click();
+  await expect(page.getByRole("heading", { name: "All items" })).toBeVisible();
+  await page.getByRole("banner").getByRole("button", { name: "Add", exact: true }).click();
+  const add = page.getByRole("dialog", { name: "Add", exact: true });
+  await expect(add.getByRole("button", { name: "Room", exact: true })).toContainText(roomName);
+  await pick(add, "Type", reqName);
+  await expectNoAxeViolations(page);
+  await add.getByRole("button", { name: `Save to ${roomName}, ${reqName}` }).click();
+  await expect(add).toBeHidden();
+  await page.goto(`/projects/${projectId}/requirements`);
   const reqLink = page.getByRole("link", { name: reqName });
   await expect(reqLink).toBeVisible();
   await expectNoAxeViolations(page);
@@ -67,7 +68,8 @@ test("phase 3 journey: seeded categories, room, requirement, transition, history
   // Transition to researching with confirmation; history records it.
   await reqLink.click();
   await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
-  await page.getByRole("button", { name: "Change status" }).click();
+  await page.getByRole("button", { name: "Item options" }).click();
+  await page.getByRole("menuitem", { name: "Change status" }).click();
   const dialog = page.getByRole("dialog", { name: "Change status" });
   await dialog.getByLabel("Move to status").selectOption("researching");
   await dialog.getByLabel("Reason (optional)").fill("starting research");
@@ -121,7 +123,7 @@ test("phase 3 journey: seeded categories, room, requirement, transition, history
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto(`/projects/${projectId}/requirements`);
   await expect(
-    page.getByRole("heading", { name: "Renovation items" }),
+    page.getByRole("heading", { name: "All items" }),
   ).toBeVisible();
   await expect(page.getByRole("link", { name: reqName })).toBeVisible();
   await expectNoAxeViolations(page);

@@ -19,57 +19,45 @@ import {
   type Requirement,
   type Room,
 } from "../api";
-import {
-  useCategories,
-  useCreateRequirement,
-  useRooms,
-  useUpdateRequirement,
-} from "../hooks";
-import {
-  priorities,
-  requirementSchema,
-  units,
-  type RequirementValues,
-} from "../schemas";
+import { useCategories, useRooms, useUpdateRequirement } from "../hooks";
+import { priorities, requirementSchema, units, type RequirementValues } from "../schemas";
+import { plainQuantity } from "@/lib/quantity";
 
-function valuesFrom(item?: Requirement, roomId?: string): RequirementValues {
+function valuesFrom(item: Requirement): RequirementValues {
   return {
-    name: item?.name ?? "",
-    category: item?.category ?? "",
-    room: item ? (item.room ?? "") : (roomId ?? ""),
-    description: item?.description ?? "",
-    quantity: item?.quantity ?? "1",
-    unit: item?.unit ?? "each",
-    priority: item?.priority ?? "normal",
-    estimated_unit_cost: item?.estimated_unit_cost ?? "",
-    needed_by: item?.needed_by ?? "",
-    allow_multiple_selections: Boolean(item?.allow_multiple_selections),
-    installation_notes: item?.installation_notes ?? "",
-    technical_notes: item?.technical_notes ?? "",
-    internal_notes: item?.internal_notes ?? "",
+    name: item.name ?? "",
+    category: item.category ?? "",
+    room: item.room ?? "",
+    description: item.description ?? "",
+    quantity: plainQuantity(item.quantity ?? "1"),
+    unit: item.unit ?? "each",
+    priority: item.priority ?? "normal",
+    estimated_unit_cost: item.estimated_unit_cost ?? "",
+    needed_by: item.needed_by ?? "",
+    allow_multiple_selections: Boolean(item.allow_multiple_selections),
+    installation_notes: item.installation_notes ?? "",
+    technical_notes: item.technical_notes ?? "",
+    internal_notes: item.internal_notes ?? "",
   };
 }
 
 function ItemForm({
   projectId,
   item,
-  roomId,
   categories,
   rooms,
   onSaved,
 }: {
   projectId: string;
-  item?: Requirement;
-  roomId?: string;
+  item: Requirement;
   categories: Category[];
   rooms: Room[];
   onSaved: (item: Requirement) => void;
 }) {
-  const createItem = useCreateRequirement(projectId);
   const updateItem = useUpdateRequirement(projectId);
   // The version these fields came from; the item itself may refresh behind the form.
-  const [version, setVersion] = useState(item?.updated_at);
-  const [moreOpen, setMoreOpen] = useState(Boolean(item));
+  const [version, setVersion] = useState(item.updated_at);
+  const [moreOpen, setMoreOpen] = useState(true);
   const {
     register,
     handleSubmit,
@@ -77,18 +65,14 @@ function ItemForm({
     formState: { errors, isSubmitting },
   } = useForm<RequirementValues>({
     resolver: zodResolver(requirementSchema),
-    defaultValues: valuesFrom(item, roomId),
+    defaultValues: valuesFrom(item),
   });
 
-  const { error, submit, conflict } = useSubmit(
-    "Could not save the item.",
-    async () => {
-      if (!item) return;
-      const latest = await getRequirement(projectId, item.id);
-      reset(valuesFrom(latest));
-      setVersion(latest.updated_at);
-    },
-  );
+  const { error, submit, conflict } = useSubmit("Could not save the item.", async () => {
+    const latest = await getRequirement(projectId, item.id);
+    reset(valuesFrom(latest));
+    setVersion(latest.updated_at);
+  });
 
   function onSubmit(values: RequirementValues) {
     const body = {
@@ -108,46 +92,22 @@ function ItemForm({
     };
     return submit(async (overwrite) => {
       onSaved(
-        item
-          ? await updateItem.mutateAsync({
-              id: item.id,
-              body,
-              version: overwrite ? undefined : version,
-            })
-          : await createItem.mutateAsync(body as Requirement),
+        await updateItem.mutateAsync({
+          id: item.id,
+          body,
+          version: overwrite ? undefined : version,
+        }),
       );
     });
   }
 
-  const suffix = item ? "-edit" : "";
   return (
     <form className="space-y-4" noValidate onSubmit={handleSubmit(onSubmit)}>
-      <Field
-        id={`req-name${suffix}`}
-        label="Renovation item"
-        error={errors.name?.message}
-      >
-        <Input {...register("name")} />
-      </Field>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field
-          id={`req-category${suffix}`}
-          label="Renovation type"
-          error={errors.category?.message}
-        >
-          <Select {...register("category")}>
-            <option value="">Choose a type</option>
-            {categories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field id={`req-room${suffix}`} label="Room">
+        <Field id="req-room-edit" label="Room">
           <Select {...register("room")}>
             <option value="">No room</option>
-            {item?.room && !rooms.some((room) => room.id === item.room) ? (
+            {item.room && !rooms.some((room) => room.id === item.room) ? (
               <option value={item.room}>Current room (archived)</option>
             ) : null}
             {rooms.map((room) => (
@@ -157,14 +117,27 @@ function ItemForm({
             ))}
           </Select>
         </Field>
-        <Field
-          id={`req-quantity${suffix}`}
-          label="Quantity"
-          error={errors.quantity?.message}
-        >
+        <Field id="req-category-edit" label="Type" error={errors.category?.message}>
+          <Select {...register("category")}>
+            {categories.some((category) => category.id === item.category) ? null : (
+              <option value={item.category}>Current type (archived)</option>
+            )}
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <Field id="req-name-edit" label="Name" error={errors.name?.message}>
+        <Input {...register("name")} />
+      </Field>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field id="req-quantity-edit" label="Quantity" error={errors.quantity?.message}>
           <Input inputMode="decimal" {...register("quantity")} />
         </Field>
-        <Field id={`req-unit${suffix}`} label="Unit">
+        <Field id="req-unit-edit" label="Unit">
           <Select {...register("unit")}>
             {units.map((unit) => (
               <option key={unit} value={unit}>
@@ -183,7 +156,7 @@ function ItemForm({
         </summary>
         <div className="space-y-4 pt-2">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field id={`req-priority${suffix}`} label="Priority">
+            <Field id="req-priority-edit" label="Priority">
               <Select {...register("priority")}>
                 {priorities.map((priority) => (
                   <option key={priority} value={priority}>
@@ -192,31 +165,28 @@ function ItemForm({
                 ))}
               </Select>
             </Field>
-            <Field id={`req-needed${suffix}`} label="Needed by (optional)">
+            <Field id="req-needed-edit" label="Needed by (optional)">
               <Input type="date" {...register("needed_by")} />
             </Field>
             <Field
-              id={`req-cost${suffix}`}
+              id="req-cost-edit"
               label="Estimated unit cost (optional)"
               error={errors.estimated_unit_cost?.message}
             >
               <Input inputMode="decimal" {...register("estimated_unit_cost")} />
             </Field>
           </div>
-          <Field id={`req-description${suffix}`} label="Description (optional)">
+          <Field id="req-description-edit" label="Description (optional)">
             <Textarea rows={2} {...register("description")} />
           </Field>
-          <Field
-            id={`req-install${suffix}`}
-            label="Installation notes (optional)"
-          >
+          <Field id="req-install-edit" label="Installation notes (optional)">
             <Textarea rows={2} {...register("installation_notes")} />
           </Field>
-          <Field id={`req-tech${suffix}`} label="Technical notes (optional)">
+          <Field id="req-tech-edit" label="Technical notes (optional)">
             <Textarea rows={2} {...register("technical_notes")} />
           </Field>
           <Field
-            id={`req-internal${suffix}`}
+            id="req-internal-edit"
             label="Internal notes (optional)"
             hint="Builders never see internal notes."
           >
@@ -235,7 +205,7 @@ function ItemForm({
       <FormFooter
         error={error}
         conflict={conflict}
-        label={item ? "Save item" : "Create item"}
+        label="Save item"
         pending={isSubmitting}
       />
     </form>
@@ -245,21 +215,15 @@ function ItemForm({
 /** Selects only keep a preset value once their choices exist, so load first. */
 function ItemFormLoader(props: {
   projectId: string;
-  item?: Requirement;
-  roomId?: string;
+  item: Requirement;
   onSaved: (item: Requirement) => void;
 }) {
   const categories = useCategories(props.projectId);
   const rooms = useRooms(props.projectId);
   const error = categories.error ?? rooms.error;
   if (error)
-    return (
-      <ErrorState
-        message={apiErrorMessage(error, "Could not load the form.")}
-      />
-    );
-  if (!categories.data || !rooms.data)
-    return <LoadingState label="Loading form…" />;
+    return <ErrorState message={apiErrorMessage(error, "Could not load the form.")} />;
+  if (!categories.data || !rooms.data) return <LoadingState label="Loading form…" />;
   return (
     <ItemForm
       {...props}
@@ -269,44 +233,24 @@ function ItemFormLoader(props: {
   );
 }
 
-/** Add a renovation item, or edit one when `item` is given. */
+/** Edit an item. New items come from the Add sheet. */
 export function ItemSheet({
   projectId,
   item,
-  roomId,
   open,
   onOpenChange,
-  onSaved,
-  onCloseAutoFocus,
 }: {
   projectId: string;
-  item?: Requirement;
-  roomId?: string;
+  item: Requirement;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSaved?: (item: Requirement) => void;
-  onCloseAutoFocus?: (event: Event) => void;
 }) {
   return (
-    <Sheet
-      open={open}
-      onOpenChange={onOpenChange}
-      onCloseAutoFocus={onCloseAutoFocus}
-      title={item ? "Edit item" : "Add item"}
-      description={
-        item
-          ? undefined
-          : "Something this project needs. Compare products for it later."
-      }
-    >
+    <Sheet open={open} onOpenChange={onOpenChange} title="Edit item">
       <ItemFormLoader
         projectId={projectId}
         item={item}
-        roomId={roomId}
-        onSaved={(saved) => {
-          onOpenChange(false);
-          onSaved?.(saved);
-        }}
+        onSaved={() => onOpenChange(false)}
       />
     </Sheet>
   );

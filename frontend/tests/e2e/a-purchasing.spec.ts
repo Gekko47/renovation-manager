@@ -2,14 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { clickMenuLink, createProject } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
-import {
-  addAlternative,
-  addStore,
-  addStorePrice,
-  approveProduct,
-  inviteBuilder,
-  joinAsBuilder,
-} from "./journeys";
+import { addAlternative, addItem, addStore, addStorePrice, chooseAlternative, inviteBuilder, joinAsBuilder } from "./journeys";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
 const EMAIL = process.env.E2E_EMAIL ?? "e2e@example.com";
@@ -68,14 +61,7 @@ test("phase 9 journey: create -> place -> schedule -> partial receive -> full re
   await addStore(page, projectId, supplierName);
 
   // Requirement (qty 2) + option + offer + price.
-  await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByRole("button", { name: "Add item" }).click();
-  await page.getByLabel("Renovation item").fill(reqName);
-  await page.locator("#req-category").selectOption({ index: 1 });
-  await page.getByLabel("Quantity").fill("2");
-  await page.getByRole("button", { name: "Create item" }).click();
-  await expect(page.getByRole("link", { name: reqName })).toBeVisible();
-  await page.getByRole("link", { name: reqName }).click();
+  await addItem(page, projectId, reqName, "2");
   await addAlternative(page, optionName);
   await page.getByRole("link", { name: optionName }).click();
   await addStorePrice(page, supplierName, "10");
@@ -83,7 +69,7 @@ test("phase 9 journey: create -> place -> schedule -> partial receive -> full re
   // Approve the product.
   await page.goto(`/projects/${projectId}/requirements`);
   await page.getByRole("link", { name: reqName }).click();
-  await approveProduct(page, optionName);
+  await chooseAlternative(page, optionName);
 
   // Create order from approved items.
   await page.goto(`/projects/${projectId}/orders`);

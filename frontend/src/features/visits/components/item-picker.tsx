@@ -2,16 +2,15 @@
 
 import { useState } from "react";
 
-import { Button } from "@/components/ui/button";
 import { ChipGroup, type ChipOption } from "@/components/ui/chip-group";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { EmptyState, LoadingState } from "@/components/ui/states";
-import { ItemSheet, useRequirements, useRooms } from "@/features/requirements";
+import { useRequirements, useRooms } from "@/features/requirements";
 
 const SEARCH_FROM = 9;
 
-/** Tick renovation items, grouped by room like everywhere else in the app. */
+/** Tick items, grouped by room like everywhere else in the app. */
 export function ItemPicker({
   projectId,
   selected,
@@ -27,15 +26,13 @@ export function ItemPicker({
   const { data: items } = useRequirements(projectId, { ordering: "name", limit: 200 });
   const { data: rooms } = useRooms(projectId);
   const [search, setSearch] = useState("");
-  const [adding, setAdding] = useState(false);
   if (!items || !rooms) return <LoadingState label="Loading items…" />;
 
   const term = search.trim().toLowerCase();
   const open = items.results.filter(
     (item) =>
       // Finished items stay visible when they are already ticked.
-      (selected.includes(item.id) ||
-        !["installed", "cancelled"].includes(item.status)) &&
+      (selected.includes(item.id) || !["installed", "cancelled"].includes(item.status)) &&
       item.name.toLowerCase().includes(term),
   );
   const chip = (item: (typeof open)[number]): ChipOption => ({
@@ -74,7 +71,11 @@ export function ItemPicker({
       ) : null}
       {groups.length === 0 ? (
         <EmptyState
-          message={term ? "No items match." : "Nothing on the list yet. Add what you are looking for."}
+          message={
+            term
+              ? "No items match."
+              : "Nothing to look for yet. During the visit, Add saves what you find."
+          }
         />
       ) : (
         groups.map((group) => {
@@ -93,15 +94,6 @@ export function ItemPicker({
           );
         })
       )}
-      <Button variant="ghost" onClick={() => setAdding(true)}>
-        Add item
-      </Button>
-      <ItemSheet
-        projectId={projectId}
-        open={adding}
-        onOpenChange={setAdding}
-        onSaved={(item) => onChange([...selected, item.id])}
-      />
     </div>
   );
 }

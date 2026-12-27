@@ -26,6 +26,7 @@ const {
   fetchProjectDetailMock,
   fetchProjectListMock,
   postMock,
+  getMock,
 } = vi.hoisted(() => ({
   pathnameRef: { current: "/projects/p1/rooms" },
   pushMock: vi.fn(),
@@ -34,6 +35,7 @@ const {
   fetchProjectDetailMock: vi.fn(),
   fetchProjectListMock: vi.fn(),
   postMock: vi.fn(),
+  getMock: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -61,12 +63,12 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api/client")>();
   return {
     ...actual,
-    api: { ...actual.api, POST: postMock },
+    api: { ...actual.api, GET: getMock, POST: postMock },
   };
 });
 
 import {
-  AddMenu,
+  AddButton,
   AppShell,
   AvatarMenu,
   Breadcrumbs,
@@ -76,6 +78,8 @@ import {
   buildNavGroups,
 } from "@/features/navigation";
 
+import { ToastProvider } from "@/components/ui/toast";
+import { AddProvider, useAddStart, type AddStart } from "@/features/capture/add-context";
 import { ProjectEntryLink } from "@/features/navigation";
 
 const OWNER_CAPS = [
@@ -114,7 +118,11 @@ function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <QueryClientProvider client={client}>
+      <ToastProvider>{children}</ToastProvider>
+    </QueryClientProvider>
+  );
 }
 
 beforeAll(() => {
@@ -142,6 +150,13 @@ beforeEach(() => {
   pushMock.mockReset();
   replaceMock.mockReset();
   postMock.mockReset();
+  getMock.mockImplementation(async (route: string) => ({
+    data: route.endsWith("/photos/summary/")
+      ? { unplaced: 2, several_rooms: 1, rooms: [] }
+      : { count: 0, results: [] },
+    error: undefined,
+    response: { ok: true, status: 200 },
+  }));
   postMock.mockResolvedValue({
     data: undefined,
     error: undefined,
@@ -376,86 +391,66 @@ describe("SideMenu", () => {
   });
 });
 
-describe("AddMenu", () => {
+describe("AddButton", () => {
   const owner = { role: "owner", capabilities: OWNER_CAPS };
 
-  it("is a no-op for external members", () => {
-    const { container } = render(
-      <AddMenu
-        projectId="p1"
-        membership={{ role: "builder", capabilities: ["project.view"] }}
-      />,
+  function show(membership: { role: string; capabilities: string[] }, page: AddStart = {}) {
+    function Page() {
+      useAddStart(page);
+      return <AddButton membership={membership} />;
+    }
+    return render(
+      <AddProvider
+        sheet={({ start }) => (start ? <output>{JSON.stringify(start)}</output> : null)}
+      >
+        <Page />
+      </AddProvider>,
       { wrapper },
     );
-    expect(container.innerHTML).toBe("");
+  }
+
+  it("is not there for external members", () => {
+    show({ role: "builder", capabilities: ["project.view"] });
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
   });
 
-  it("opens a capability-filtered menu and closes with Escape", async () => {
-    render(<AddMenu projectId="p1" membership={owner} />, { wrapper });
-    const add = screen.getByRole("button", { name: "Add" });
-    openRadixMenu(add);
-    const item = await screen.findByRole("menuitem", {
-      name: "Store visit",
-    });
-    expect(item).toBeTruthy();
-    expect(
-      screen.getByRole("menuitem", { name: "Product" }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("menuitem", { name: "Renovation item" }),
-    ).toBeTruthy();
-    expect(screen.getByRole("menuitem", { name: "Room" })).toBeTruthy();
-    expect(screen.getByRole("menuitem", { name: "Store" })).toBeTruthy();
-    fireEvent.keyDown(document.activeElement ?? document.body, {
-      key: "Escape",
-    });
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-  });
-
-  it("adds a room in place from the phone sheet, and opens the camera screen for photos", async () => {
-    render(<AddMenu projectId="p1" membership={owner} presentation="sheet" />, {
-      wrapper,
-    });
+  it("opens the one sheet with the room and item of the page", () => {
+    show(owner, { roomId: "r1", itemId: "i1" });
+    expect(screen.queryByRole("status")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    const dialog = await screen.findByRole("dialog", { name: "Add" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Room" }));
-    const roomDialog = await screen.findByRole("dialog", { name: "Add room" });
-    expect(pushMock).not.toHaveBeenCalled();
-    postMock.mockResolvedValueOnce({
-      data: { id: "r9", name: "Attic" },
-      error: undefined,
-      response: { ok: true, status: 201 },
+    expect(JSON.parse(screen.getByRole("status").textContent ?? "")).toEqual({
+      roomId: "r1",
+      itemId: "i1",
     });
-    fireEvent.change(within(roomDialog).getByLabelText("Room name"), {
-      target: { value: "Attic" },
-    });
-    fireEvent.click(
-      within(roomDialog).getByRole("button", { name: "Create room" }),
-    );
-    await waitFor(() =>
-      expect(pushMock).toHaveBeenCalledWith("/projects/p1/rooms/r9"),
-    );
+  });
+});
 
-    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Product" }));
-    expect(pushMock).toHaveBeenLastCalledWith("/projects/p1/capture");
+describe("photos without a place", () => {
+  it("are counted beside Photos for members who can place them", async () => {
+    render(
+      <AppShell>
+        <p>Page body</p>
+      </AppShell>,
+      { wrapper },
+    );
+    const links = await screen.findAllByRole("link", { name: /3 without a place/ });
+    expect(links.every((link) => link.getAttribute("href") === "/projects/p1/files")).toBe(
+      true,
+    );
   });
 
-  it("returns focus to the add trigger when the phone sheet closes", async () => {
-    render(<AddMenu projectId="p1" membership={owner} presentation="sheet" />, {
-      wrapper,
-    });
-    const trigger = screen.getByRole("button", { name: "Add" });
-    fireEvent.click(trigger);
-    await screen.findByRole("dialog", { name: "Add" });
-    fireEvent.keyDown(document.activeElement ?? document.body, {
-      key: "Escape",
-    });
-    await waitFor(() =>
-      expect(screen.queryByRole("dialog", { name: "Add" })).toBeNull(),
+  it("are not counted for someone from outside", async () => {
+    fetchProjectDetailMock.mockResolvedValue(projectDetail("builder", ["project.view"]));
+    render(
+      <AppShell>
+        <p>Page body</p>
+      </AppShell>,
+      { wrapper },
     );
-    expect(document.activeElement).toBe(trigger);
+    await screen.findAllByRole("link", { name: "Photos" });
+    expect(getMock.mock.calls.filter(([route]) => String(route).includes("/photos/"))).toEqual(
+      [],
+    );
   });
 });
 
@@ -563,9 +558,9 @@ describe("BottomTabs helpers", () => {
       capabilities: ["project.view", "schedules.view"],
     });
     expect(tabs.map((tab) => tab.label)).toEqual([
-      "Approved selections",
       "Rooms",
-      "Home",
+      "Approved selections",
+      "Photos",
     ]);
   });
 });

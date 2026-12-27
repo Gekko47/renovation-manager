@@ -6,10 +6,9 @@ import {
   addAlternative,
   addStore,
   addStorePrice,
-  approveProduct,
+  chooseAlternative,
   inviteBuilder,
-  joinAsBuilder,
-} from "./journeys";
+  joinAsBuilder, addItem } from "./journeys";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
 const EMAIL = process.env.E2E_EMAIL ?? "e2e@example.com";
@@ -91,15 +90,13 @@ test("phase 10 journey 4b: allocation -> estimate -> approve priced option -> fo
   await addStore(page, projectId, supplierName);
 
   // Requirement qty 2 with estimated unit cost 10 -> estimated forecast 20.00.
-  await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByRole("button", { name: "Add item" }).click();
-  await page.getByLabel("Renovation item").fill(reqName);
-  await page.locator("#req-category").selectOption({ index: 1 });
-  await page.getByLabel("Quantity").fill("2");
-  await page.getByText("More details").click();
-  await page.getByLabel(/Estimated unit cost/).fill("10");
-  await page.getByRole("button", { name: "Create item" }).click();
-  await expect(page.getByRole("link", { name: reqName })).toBeVisible();
+  await addItem(page, projectId, reqName, "2");
+  await page.getByRole("button", { name: "Item options" }).click();
+  await page.getByRole("menuitem", { name: "Edit item" }).click();
+  const edit = page.getByRole("dialog");
+  await edit.getByLabel(/Estimated unit cost/).fill("10");
+  await edit.getByRole("button", { name: "Save item" }).click();
+  await expect(edit).toBeHidden();
 
   // Set the project allocation (1000) with an internal note.
   await page.goto(`/projects/${projectId}/budget`);
@@ -126,7 +123,7 @@ test("phase 10 journey 4b: allocation -> estimate -> approve priced option -> fo
 
   await page.goto(`/projects/${projectId}/requirements`);
   await page.getByRole("link", { name: reqName }).click();
-  await approveProduct(page, optionName);
+  await chooseAlternative(page, optionName);
 
   // Budget now reflects the approved portion: 2 x 15 = 30.00 forecast.
   await page.goto(`/projects/${projectId}/budget`);

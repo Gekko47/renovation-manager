@@ -18,7 +18,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import ProjectSettingsPage from "@/app/(app)/projects/[id]/settings/page";
-import { buildAddMenuItems, buildNavGroups } from "@/features/navigation";
+import { buildNavGroups } from "@/features/navigation";
 import {
   AuditEventList,
   getMyMembership,
@@ -85,7 +85,7 @@ describe("capability gating", () => {
     expect(labels).toContain("Members");
     expect(labels).toContain("Stores");
     expect(labels).toContain("Store visits");
-    expect(labels).toContain("Renovation items");
+    expect(labels).toContain("Items");
     expect(labels).not.toContain("Approved selections");
   });
 
@@ -100,16 +100,16 @@ describe("capability gating", () => {
     expect(labels).toContain("Rooms");
   });
 
-  it("builder nav shows Approved selections and keeps Schedules/Files/Rooms (ADR 0025)", () => {
+  it("builder nav shows Approved selections and keeps Schedules/Photos/Rooms (ADR 0025)", () => {
     const labels = navLabels(["project.view", "schedules.view"]);
     expect(labels).toContain("Approved selections");
-    expect(labels).not.toContain("Renovation items");
+    expect(labels).not.toContain("Items");
     expect(labels).not.toContain("Stores");
     expect(labels).not.toContain("Store visits");
     expect(labels).not.toContain("Orders");
     expect(labels).not.toContain("Budget");
     expect(labels).toContain("Schedules");
-    expect(labels).toContain("Files");
+    expect(labels).toContain("Photos");
     expect(labels).toContain("Rooms");
   });
 
@@ -121,48 +121,6 @@ describe("capability gating", () => {
     ]);
     expect(labels).toContain("Orders");
     expect(labels).toContain("Budget");
-  });
-
-  it("external members get no add-menu actions", () => {
-    expect(
-      buildAddMenuItems({
-        role: "builder",
-        capabilities: ["project.view", "schedules.view"],
-      }),
-    ).toEqual([]);
-    expect(
-      buildAddMenuItems({
-        role: "viewer",
-        capabilities: ["project.view"],
-      }),
-    ).toEqual([]);
-  });
-
-  it("internal catalog writers get capability-filtered add actions", () => {
-    const owner = buildAddMenuItems({
-      role: "owner",
-      capabilities: [
-        "catalog.write",
-        "internal.view",
-        "media.upload",
-      ],
-    });
-    expect(owner.map((item) => item.label)).toEqual([
-      "Store visit",
-      "Product",
-      "Renovation item",
-      "Room",
-      "Store",
-    ]);
-    const editorWithoutInternal = buildAddMenuItems({
-      role: "editor",
-      capabilities: ["catalog.write"],
-    });
-    expect(editorWithoutInternal.map((item) => item.label)).toEqual([
-      "Product",
-      "Renovation item",
-      "Room",
-    ]);
   });
 
   it("settings page is forbidden without project.manage", async () => {

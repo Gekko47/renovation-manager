@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { addPhoto } from "./journeys";
+import { addItem, addPhoto } from "./journeys";
 
 import { createProject } from "./navigation";
 
@@ -21,7 +21,7 @@ async function expectNoAxeViolations(page: Page) {
   expect(results.violations).toEqual([]);
 }
 
-test("phase 4 journey 3: upload -> processed, room/requirement photos, files library", async ({
+test("phase 4 journey 3: upload -> processed, room/requirement photos, photos per room", async ({
   page,
 }) => {
   const stamp = Date.now();
@@ -39,24 +39,16 @@ test("phase 4 journey 3: upload -> processed, room/requirement photos, files lib
   await page.goto(`/projects/${projectId}/rooms`);
   await page.getByRole("button", { name: "Add room" }).click();
   const roomDialog = page.getByRole("dialog");
-  await roomDialog.getByLabel("Room name").fill(roomName);
   await roomDialog.getByLabel("Room type").selectOption("kitchen");
-  await roomDialog.getByRole("button", { name: "Create room" }).click();
+  await roomDialog.getByLabel("Name (optional)").fill(roomName);
+  await roomDialog.getByRole("button", { name: "Add room" }).click();
   await expect(page.getByRole("heading", { name: roomName })).toBeVisible();
-  await page.getByText("Photos and files").click();
+  await page.getByRole("heading", { name: /^Photos of the room itself/ }).click();
   await addPhoto(page, roomPhotoLabel);
   await expectNoAxeViolations(page);
 
-  // Create a requirement in the room, upload a photo on its page.
-  await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByRole("button", { name: "Add item" }).click();
-  await page.getByLabel("Renovation item").fill(reqName);
-  await page.locator("#req-category").selectOption({ index: 1 });
-  await page.locator("#req-room").selectOption({ label: roomName });
-  await page.getByLabel("Quantity").fill("1");
-  await page.getByRole("button", { name: "Create item" }).click();
-  await page.getByRole("link", { name: reqName }).click();
-  await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
+  // An item in the room, with a photo on its page.
+  await addItem(page, projectId, reqName);
   await page.getByText("Photos and files").click();
   await addPhoto(page, reqPhotoLabel);
   // The original is one tap away in the photo's own sheet.
@@ -70,17 +62,21 @@ test("phase 4 journey 3: upload -> processed, room/requirement photos, files lib
   await expect(photo).toBeHidden();
   await expectNoAxeViolations(page);
 
-  // Files library lists both processed uploads.
+  // Photos lists both under their room (goal P5); papers are kept apart.
   await page.goto(`/projects/${projectId}/files`);
-  await expect(page.getByRole("heading", { name: "Files" })).toBeVisible();
-  await expect(page.getByText(roomPhotoLabel)).toBeVisible();
-  await expect(page.getByText(reqPhotoLabel)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Photos", exact: true })).toBeVisible();
+  const inRoom = page.getByRole("region", { name: `${roomName} 2` });
+  await expect(inRoom.getByRole("button")).toHaveCount(2);
+  await expect(inRoom.getByRole("button", { name: reqName })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Without a place/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Show quotes, receipts and other files" }).click();
+  await expect(page.getByText("No quotes, receipts or other papers yet.")).toBeVisible();
   await expectNoAxeViolations(page);
 
-  // 360px: files library remains usable and axe-clean.
+  // 360px: Photos remains usable and axe-clean.
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto(`/projects/${projectId}/files`);
-  await expect(page.getByRole("heading", { name: "Files" })).toBeVisible();
-  await expect(page.getByText(roomPhotoLabel)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Photos", exact: true })).toBeVisible();
+  await expect(inRoom.getByRole("button")).toHaveCount(2);
   await expectNoAxeViolations(page);
 });

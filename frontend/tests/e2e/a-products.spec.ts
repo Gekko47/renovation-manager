@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { addAlternative, addStore, addStorePrice } from "./journeys";
+import { addAlternative, addItem, addStore, addStorePrice } from "./journeys";
 
 import { createProject } from "./navigation";
 
@@ -39,25 +39,29 @@ test("phase 6 journey 2: add options, offer + price, compare, reject, restore, a
   await addStore(page, projectId, supplierName);
 
   // Requirement.
-  await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByRole("button", { name: "Add item" }).click();
-  await page.getByLabel("Renovation item").fill(reqName);
-  await page.locator("#req-category").selectOption({ index: 1 });
-  await page.getByLabel("Quantity").fill("2");
-  await page.getByRole("button", { name: "Create item" }).click();
-  await expect(page.getByRole("link", { name: reqName })).toBeVisible();
-  await page.getByRole("link", { name: reqName }).click();
-  await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
+  await addItem(page, projectId, reqName, "2");
   const reqId = page.url().match(/\/requirements\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(reqId).toHaveLength(36);
 
-  // Options section on the requirement detail: add two options (first with a specification).
+  // Add two alternatives; the details of the first follow on its own page.
   await expect(
     page.getByRole("heading", { name: "Alternatives" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Add alternative" }).click();
-  const sheet = page.getByRole("dialog", { name: "Add alternative" });
-  await sheet.getByLabel("Product name").fill(optionOne);
+  await addAlternative(page, optionOne);
+  await expectNoAxeViolations(page);
+
+  await addAlternative(page, optionTwo);
+
+  // Option detail: create an offer (first offer auto-preferred) and append a price.
+  await page.getByRole("link", { name: optionOne }).click();
+  await expect(page.getByRole("heading", { name: optionOne })).toBeVisible();
+  await expect(page).toHaveURL(/\/options\//);
+  const optId = page.url().match(/\/options\/([0-9a-f-]{36})/)?.[1] ?? "";
+  expect(optId).toHaveLength(36);
+  await page.getByRole("button", { name: "Alternative options" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByLabel("Name", { exact: true })).toHaveValue(optionOne);
   await sheet.getByLabel("Manufacturer").fill("Acme Timber");
   await sheet.getByText("Codes, colour and material").click();
   await sheet.getByLabel("Barcode").fill("5901234123457");
@@ -67,18 +71,8 @@ test("phase 6 journey 2: add options, offer + price, compare, reject, restore, a
   await sheet.getByLabel("Value 1").fill("2000");
   await sheet.getByLabel("Unit 1").fill("mm");
   await expectNoAxeViolations(page);
-  await sheet.getByRole("button", { name: "Add alternative" }).click();
+  await sheet.getByRole("button", { name: "Save changes" }).click();
   await expect(sheet).toBeHidden();
-  await expect(page.getByRole("link", { name: optionOne })).toBeVisible();
-  await expectNoAxeViolations(page);
-
-  await addAlternative(page, optionTwo);
-
-  // Option detail: create an offer (first offer auto-preferred) and append a price.
-  await page.getByRole("link", { name: optionOne }).click();
-  await expect(page.getByRole("heading", { name: optionOne })).toBeVisible();
-  const optId = page.url().match(/\/options\/([0-9a-f-]{36})/)?.[1] ?? "";
-  expect(optId).toHaveLength(36);
   await expect(page.getByText("2000 mm")).toBeVisible();
   await expectNoAxeViolations(page);
 
@@ -126,7 +120,11 @@ test("phase 6 journey 2: add options, offer + price, compare, reject, restore, a
 
   await page.getByRole("button", { name: "Alternative options" }).click();
   await page.getByRole("menuitem", { name: "Consider again" }).click();
-  await expect(page.getByRole("button", { name: "Shortlist" })).toBeVisible();
+  await expect(page.getByText(/too expensive/)).toBeHidden();
+  await page.getByRole("button", { name: "Alternative options" }).click();
+  await expect(page.getByRole("menuitem", { name: "Shortlist" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toBeHidden();
   await expectNoAxeViolations(page);
 
   // 360px viewport: comparison picker + table and option detail remain usable and axe-clean.

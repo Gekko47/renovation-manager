@@ -13,7 +13,6 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ListRow, RowGroup } from "@/components/ui/list-row";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
-import { Select } from "@/components/ui/select";
 import { Sheet } from "@/components/ui/sheet";
 import { ErrorState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
@@ -37,31 +36,29 @@ const STATES: Record<
   { label: string; tone: "neutral" | "rust" | "sage" }
 > = {
   proposed: { label: "Proposed", tone: "rust" },
-  approved: { label: "Approved", tone: "sage" },
+  approved: { label: "Chosen", tone: "sage" },
   declined: { label: "Declined", tone: "neutral" },
   superseded: { label: "Replaced", tone: "neutral" },
   revoked: { label: "Undone", tone: "neutral" },
 };
 
-interface Choice {
+export interface Choice {
   id: string;
   name: string;
 }
 
-/** Picks the product to buy. Members who may approve do so in the same step. */
-function ChooseForm({
+/** How many of an alternative to buy, where an item may have several. */
+export function ChooseForm({
   projectId,
   requirementId,
-  choices: initialChoices,
-  current,
+  choice,
   quantity,
   canApprove,
   onDone,
 }: {
   projectId: string;
   requirementId: string;
-  choices: Choice[];
-  current?: string;
+  choice: Choice;
   quantity: string;
   canApprove: boolean;
   onDone: () => void;
@@ -69,8 +66,6 @@ function ChooseForm({
   const create = useCreateDecision(projectId);
   const approve = useApproveDecision(projectId);
   const { error, submit } = useSubmit("Could not save the choice.");
-  // Kept as they were: a saved proposal would otherwise drop out of the list.
-  const [choices] = useState(initialChoices);
   // The proposal can be saved while approving fails; a retry only approves.
   const [proposed, setProposed] = useState<{ values: string; id: string } | null>(null);
   const {
@@ -80,7 +75,7 @@ function ChooseForm({
   } = useForm<ProposeDecisionValues>({
     resolver: zodResolver(proposeDecisionSchema),
     defaultValues: {
-      option: choices.length === 1 ? choices[0].id : "",
+      option: choice.id,
       quantity: plainQuantity(quantity),
       note: "",
     },
@@ -108,28 +103,15 @@ function ChooseForm({
 
   return (
     <form className="space-y-4" noValidate onSubmit={handleSubmit(save)}>
-      <Field id="decision-option" label="Product" error={errors.option?.message}>
-        <Select {...register("option")}>
-          <option value="">Choose a product</option>
-          {choices.map((choice) => (
-            <option key={choice.id} value={choice.id}>
-              {choice.name}
-            </option>
-          ))}
-        </Select>
-      </Field>
       <Field id="decision-quantity" label="Quantity" error={errors.quantity?.message}>
         <Input inputMode="decimal" {...register("quantity")} />
       </Field>
       <Field id="decision-note" label="Note (optional)" error={errors.note?.message}>
         <Textarea rows={2} {...register("note")} />
       </Field>
-      {current && canApprove ? (
-        <p className="text-secondary text-slate">This replaces {current}.</p>
-      ) : null}
       <FormFooter
         error={error}
-        label={canApprove ? "Approve this product" : "Propose this product"}
+        label={canApprove ? "Choose this one" : "Propose this one"}
         pending={isSubmitting}
       />
     </form>
@@ -171,19 +153,15 @@ function ReasonForm({
   );
 }
 
-type DecisionDialog =
-  | { kind: "choose" }
-  | { kind: "approve" | "decline" | "revoke"; decision: Decision };
+type DecisionDialog = { kind: "approve" | "decline" | "revoke"; decision: Decision };
 
-/** What was chosen for an item, and the step to choose it. */
+/** Who chose what and when, with the steps to accept or undo it. */
 export function DecisionSection({
   projectId,
   requirementId,
-  defaultQuantity,
 }: {
   projectId: string;
   requirementId: string;
-  defaultQuantity?: string;
 }) {
   const { data: project } = useProject(projectId);
   const membership = getMyMembership(project);
@@ -204,7 +182,7 @@ export function DecisionSection({
   const [dialog, setDialog] = useState<DecisionDialog | null>(null);
   const close = () => setDialog(null);
   const { error: approveError, submit: submitApprove } = useSubmit(
-    "Could not approve the product.",
+    "Could not save the choice.",
   );
 
   if (!canView) return null;
@@ -216,18 +194,13 @@ export function DecisionSection({
   const decisions = data?.results ?? [];
   const options = optionsData?.results ?? [];
   const nameOf = (id: string) =>
-    options.find((option) => option.id === id)?.name ?? "A removed product";
+    options.find((option) => option.id === id)?.name ?? "A removed alternative";
   const active = decisions.filter(
     (decision) => decision.state === "approved" || decision.state === "proposed",
   );
   const earlier = decisions.filter((decision) => !active.includes(decision));
   const approved = active.find((decision) => decision.state === "approved");
-  // A product with an open decision is already on the list above the button.
-  const choices = options.filter(
-    (option) =>
-      option.status !== "rejected" && !active.some((entry) => entry.option === option.id),
-  );
-  if (decisions.length === 0 && choices.length === 0) return null;
+  if (decisions.length === 0) return null;
   const replaces = (decision?: Decision) =>
     approved?.is_exclusive && approved.id !== decision?.id
       ? nameOf(approved.option)
@@ -235,22 +208,10 @@ export function DecisionSection({
 
   return (
     <section aria-labelledby="decisions-heading" className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="decisions-heading" className="text-section-title font-[620] text-ink">
-          Decision
-        </h2>
-        {canPropose && choices.length > 0 ? (
-          <Button
-            variant={active.length > 0 ? "secondary" : "primary"}
-            onClick={() => setDialog({ kind: "choose" })}
-          >
-            {active.length > 0 ? "Choose another" : "Choose a product"}
-          </Button>
-        ) : null}
-      </div>
-      {active.length === 0 ? (
-        <p className="text-secondary text-slate">Nothing chosen yet.</p>
-      ) : (
+      <h2 id="decisions-heading" className="text-section-title font-[620] text-ink">
+        Decisions
+      </h2>
+      {active.length > 0 ? (
         <RowGroup>
           {active.map((decision) => {
             const state = STATES[decision.state];
@@ -280,8 +241,10 @@ export function DecisionSection({
                         </Button>
                       </MenuTrigger>
                       <MenuContent align="end">
-                        <MenuItem onSelect={() => setDialog({ kind: "revoke", decision })}>
-                          Undo approval
+                        <MenuItem
+                          onSelect={() => setDialog({ kind: "revoke", decision })}
+                        >
+                          Undo choice
                         </MenuItem>
                       </MenuContent>
                     </Menu>
@@ -302,7 +265,7 @@ export function DecisionSection({
                   <div className="mt-3 flex flex-wrap gap-2">
                     {canApprove ? (
                       <Button onClick={() => setDialog({ kind: "approve", decision })}>
-                        Approve
+                        Choose this one
                       </Button>
                     ) : null}
                     {canPropose ? (
@@ -319,7 +282,7 @@ export function DecisionSection({
             );
           })}
         </RowGroup>
-      )}
+      ) : null}
       {earlier.length > 0 ? (
         <details>
           <summary className="inline-flex min-h-11 cursor-pointer items-center text-secondary font-medium text-blueprint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blueprint">
@@ -343,34 +306,14 @@ export function DecisionSection({
       ) : null}
 
       <Sheet
-        open={dialog?.kind === "choose"}
-        onOpenChange={(open) => !open && close()}
-        title="Choose a product"
-        description={
-          canApprove
-            ? "It becomes the approved product for this item."
-            : "Someone who may approve decides on it."
-        }
-      >
-        <ChooseForm
-          projectId={projectId}
-          requirementId={requirementId}
-          choices={choices}
-          current={replaces()}
-          quantity={defaultQuantity ?? "1"}
-          canApprove={canApprove}
-          onDone={close}
-        />
-      </Sheet>
-      <Sheet
         open={dialog?.kind === "approve"}
         onOpenChange={(open) => !open && close()}
-        title="Approve this product?"
+        title="Choose this one?"
         description={
           dialog?.kind === "approve"
             ? replaces(dialog.decision)
-              ? `${nameOf(dialog.decision.option)} replaces ${replaces(dialog.decision)}, which goes back to the shortlist.`
-              : `${nameOf(dialog.decision.option)} becomes the approved product for this item.`
+              ? `${nameOf(dialog.decision.option)} replaces ${replaces(dialog.decision)}, which goes back to the alternatives.`
+              : `${nameOf(dialog.decision.option)} becomes the choice for this item.`
             : undefined
         }
       >
@@ -387,7 +330,7 @@ export function DecisionSection({
         >
           <FormFooter
             error={approveError}
-            label="Approve this product"
+            label="Choose this one"
             pending={approve.isPending}
           />
         </form>
@@ -396,7 +339,7 @@ export function DecisionSection({
         open={dialog?.kind === "decline"}
         onOpenChange={(open) => !open && close()}
         title="Decline this proposal?"
-        description="The product stays on the list of alternatives."
+        description="It stays on the list of alternatives."
       >
         <ReasonForm
           label="Decline proposal"
@@ -410,11 +353,11 @@ export function DecisionSection({
       <Sheet
         open={dialog?.kind === "revoke"}
         onOpenChange={(open) => !open && close()}
-        title="Undo this approval?"
-        description="The product goes back to the shortlist and the item waits for a decision again."
+        title="Undo this choice?"
+        description="It goes back to the alternatives and the item is open again."
       >
         <ReasonForm
-          label="Undo approval"
+          label="Undo choice"
           onSave={async (reason) => {
             if (dialog?.kind !== "revoke") return;
             await revoke.mutateAsync({ id: dialog.decision.id, body: { reason } });

@@ -35,7 +35,8 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
 import {
   ComparisonView,
   OptionDetail,
-  RequirementOptionsSection,
+  OptionForm,
+  useOptions,
 } from "@/features/products";
 import {
   gtinCheckDigitOk,
@@ -356,10 +357,6 @@ function openMenu(name: string) {
   fireEvent.keyDown(screen.getByRole("button", { name }), { key: "Enter" });
 }
 
-function submitSheet(name: string) {
-  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name }));
-}
-
 function fetchedPaths(): string[] {
   return getMock.mock.calls.map((call) => String(call[0] ?? ""));
 }
@@ -626,7 +623,6 @@ describe("option detail capability gating and price redaction", () => {
       await screen.findByRole("heading", { name: "Oak Worktop" }),
     ).toBeTruthy();
     expect(screen.getByText("internal only note")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Shortlist" })).toBeTruthy();
     expect(await screen.findByRole("link", { name: "Acme Supplies, Acme Dublin" })).toBeTruthy();
     expect(screen.getByText(/120\.00 EUR inc\. tax/)).toBeTruthy();
     expect(screen.getByText(/Seen 10 Jan 2026/)).toBeTruthy();
@@ -639,7 +635,7 @@ describe("option detail capability gating and price redaction", () => {
     expect(url.getAttribute("rel")).toContain("noopener");
     expect(url.getAttribute("rel")).toContain("noreferrer");
     openMenu("Alternative options");
-    for (const name of ["Edit", "Log a visit", "Reject", "Archive"])
+    for (const name of ["Edit", "Log a visit", "Shortlist", "Reject", "Archive"])
       expect(await screen.findByRole("menuitem", { name })).toBeTruthy();
   });
 
@@ -700,26 +696,27 @@ describe("option detail capability gating and price redaction", () => {
   });
 });
 
-describe("requirement options section and specifications editor", () => {
+/** The list and the form of an alternative together, as pages use them. */
+function Alternatives() {
+  const { data } = useOptions("project-1", { requirement: "req-1" });
+  return (
+    <>
+      <ul>{data?.results.map((option) => <li key={option.id}>{option.name}</li>)}</ul>
+      <OptionForm projectId="project-1" requirementId="req-1" />
+    </>
+  );
+}
+
+describe("specifications editor and the form of an alternative", () => {
   beforeEach(() => {
     getMock.mockReset();
     postMock.mockReset();
     patchMock.mockReset();
   });
 
-  it("lists options, shows rejected toggle, and the specifications editor adds/removes entries", async () => {
+  it("adds and removes specifications", async () => {
     mockApi(["project.view", "internal.view", "catalog.write", "prices.view"]);
-    render(<RequirementOptionsSection projectId="project-1" reqId="req-1" />, {
-      wrapper,
-    });
-    expect(
-      await screen.findByRole("link", { name: "Oak Worktop" }),
-    ).toBeTruthy();
-    expect(screen.getByLabelText(/Show rejected alternatives/)).toBeTruthy();
-    // One alternative leaves nothing to compare.
-    expect(screen.queryByRole("link", { name: "Compare" })).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Add alternative" }));
+    render(<Alternatives />, { wrapper });
     fireEvent.click(
       await screen.findByText("Add specification"),
     );
@@ -742,37 +739,19 @@ describe("requirement options section and specifications editor", () => {
 
   it("create form surfaces the GTIN check-digit error and does not POST", async () => {
     mockApi(["project.view", "internal.view", "catalog.write", "prices.view"]);
-    render(<RequirementOptionsSection projectId="project-1" reqId="req-1" />, {
-      wrapper,
-    });
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add alternative" }),
-    );
-    expect(await screen.findByLabelText("Product name")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Product name"), {
+    render(<Alternatives />, { wrapper });
+    await screen.findByLabelText("Name");
+    fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Bad GTIN" },
     });
     fireEvent.change(screen.getByLabelText("Barcode"), {
       target: { value: "5901234123458" },
     });
-    submitSheet("Add alternative");
+    fireEvent.click(screen.getByRole("button", { name: "Add alternative" }));
     expect(await screen.findByText(/GTIN check digit must pass/)).toBeTruthy();
     expect(
       postMock.mock.calls.some((c) => String(c[0]).includes("/options/")),
     ).toBe(false);
-  });
-
-  it("without catalog.write the create form is hidden", async () => {
-    mockApi(["project.view", "internal.view", "prices.view"]);
-    render(<RequirementOptionsSection projectId="project-1" reqId="req-1" />, {
-      wrapper,
-    });
-    expect(
-      await screen.findByRole("link", { name: "Oak Worktop" }),
-    ).toBeTruthy();
-    expect(
-      screen.queryByRole("button", { name: "Add alternative" }),
-    ).toBeNull();
   });
 });
 
@@ -840,24 +819,18 @@ describe("create alternative while the list is still loading", () => {
     });
     postMock.mockResolvedValue(ok(baseOption));
 
-    render(
-      <RequirementOptionsSection projectId="project-1" reqId="req-1" />,
-      { wrapper },
-    );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Add alternative" }),
-    );
-    fireEvent.change(await screen.findByLabelText("Product name"), {
+    render(<Alternatives />, { wrapper });
+    fireEvent.change(await screen.findByLabelText("Name"), {
       target: { value: "Oak Worktop" },
     });
-    submitSheet("Add alternative");
+    fireEvent.click(screen.getByRole("button", { name: "Add alternative" }));
     await waitFor(() => expect(postMock).toHaveBeenCalled());
     // Let the mutation's onSuccess run before the first list response lands.
     await new Promise((resolve) => setTimeout(resolve, 50));
     releaseFirst!();
 
     expect(
-      await screen.findByRole("link", { name: "Oak Worktop" }),
+      await screen.findByText("Oak Worktop"),
     ).toBeTruthy();
   });
 });

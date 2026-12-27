@@ -12,6 +12,7 @@ export {
   type Paginated,
   type TimelineItem,
 } from "./api";
+export { AlternativeCards } from "./components/alternative-cards";
 export { DecisionSection } from "./components/decisions";
 export {
   decisionKeys,

@@ -50,6 +50,8 @@ export interface UploadFields {
   visibility?: string;
   link_type?: string;
   link_id?: string;
+  /** Taken in this room, but the item is not chosen yet. */
+  needs_place?: boolean;
 }
 
 /**
@@ -98,6 +100,7 @@ export function uploadAssetXhr(
       if (fields.link_type && fields.link_id) {
         form.append("link_type", fields.link_type);
         form.append("link_id", fields.link_id);
+        if (fields.needs_place) form.append("needs_place", "true");
       }
       xhr.send(form);
     };
@@ -110,6 +113,14 @@ export function uploadAssetXhr(
       });
     }
   });
+}
+
+export async function getAsset(projectId: string, id: string): Promise<MediaAsset> {
+  return unwrap<MediaAsset>(
+    api.GET("/api/v1/projects/{project_id}/assets/{id}/", {
+      params: { path: { project_id: projectId, id } },
+    }),
+  );
 }
 
 export async function updateAsset(projectId: string, id: string, body: PatchedMediaAsset): Promise<MediaAsset> {

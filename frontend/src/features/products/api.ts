@@ -6,7 +6,10 @@ import { apiErrorMessage, hasCapability, type Paginated } from "../projects/api"
 export { apiErrorMessage, hasCapability };
 export type { Paginated };
 
-export type ProductOption = components["schemas"]["ProductOption"];
+/** The name may be left out when adding; the server always sends one back. */
+export type ProductOption = components["schemas"]["ProductOption"] & { name: string };
+type Answer<T> = Promise<{ data?: T; error?: unknown; response: Response }>;
+const unwrapNamed = <T>(answer: Answer<unknown>) => unwrap<T>(answer as Answer<T>);
 export type PatchedProductOption = components["schemas"]["PatchedProductOption"];
 export type Offer = components["schemas"]["Offer"];
 export type PatchedOffer = components["schemas"]["PatchedOffer"];
@@ -61,7 +64,7 @@ export async function listOptions(
   projectId: string,
   params: OptionListParams = {},
 ): Promise<Paginated<ProductOption>> {
-  return unwrap<Paginated<ProductOption>>(
+  return unwrapNamed<Paginated<ProductOption>>(
     api.GET("/api/v1/projects/{project_id}/options/", {
       params: { path: { project_id: projectId }, query: params },
     }),
@@ -69,7 +72,7 @@ export async function listOptions(
 }
 
 export async function getOption(projectId: string, id: string): Promise<ProductOption> {
-  return unwrap<ProductOption>(
+  return unwrapNamed<ProductOption>(
     api.GET("/api/v1/projects/{project_id}/options/{id}/", {
       params: { path: { project_id: projectId, id } },
     }),
@@ -93,7 +96,7 @@ export async function createOption(
   body: OptionCreateBody,
   idempotencyKey?: string,
 ): Promise<ProductOption> {
-  return unwrap<ProductOption>(
+  return unwrapNamed<ProductOption>(
     api.POST("/api/v1/projects/{project_id}/options/", {
       params: { path: { project_id: projectId } },
       body: body as ProductOption,
@@ -109,7 +112,7 @@ export async function updateOption(
   /** `updated_at` of the version that was edited; the save fails if it changed since. */
   version?: string,
 ): Promise<ProductOption> {
-  return unwrap<ProductOption>(
+  return unwrapNamed<ProductOption>(
     api.PATCH("/api/v1/projects/{project_id}/options/{id}/", {
       params: { path: { project_id: projectId, id }, header: ifMatch(version) },
       body,
@@ -123,7 +126,7 @@ export async function completeOption(
   body: CompleteOptionBody,
   idempotencyKey?: string,
 ): Promise<ProductOption> {
-  return unwrap<ProductOption>(
+  return unwrapNamed<ProductOption>(
     api.POST("/api/v1/projects/{project_id}/options/{id}/complete/", {
       params: { path: { project_id: projectId, id } },
       body,
@@ -137,7 +140,7 @@ export async function changeOptionStatus(
   id: string,
   body: OptionStatusTransition,
 ): Promise<ProductOption> {
-  return unwrap<ProductOption>(
+  return unwrapNamed<ProductOption>(
     api.POST("/api/v1/projects/{project_id}/options/{id}/status/", {
       params: { path: { project_id: projectId, id } },
       body,
@@ -146,7 +149,7 @@ export async function changeOptionStatus(
 }
 
 export async function archiveOption(projectId: string, id: string): Promise<ProductOption> {
-  return unwrap<ProductOption>(
+  return unwrapNamed<ProductOption>(
     api.POST("/api/v1/projects/{project_id}/options/{id}/archive/", {
       params: { path: { project_id: projectId, id } },
     }),
@@ -154,7 +157,7 @@ export async function archiveOption(projectId: string, id: string): Promise<Prod
 }
 
 export async function restoreOption(projectId: string, id: string): Promise<ProductOption> {
-  return unwrap<ProductOption>(
+  return unwrapNamed<ProductOption>(
     api.POST("/api/v1/projects/{project_id}/options/{id}/restore/", {
       params: { path: { project_id: projectId, id } },
     }),
@@ -166,7 +169,7 @@ export async function setPreferredOffer(
   id: string,
   body: PreferredOfferBody,
 ): Promise<ProductOption> {
-  return unwrap<ProductOption>(
+  return unwrapNamed<ProductOption>(
     api.POST("/api/v1/projects/{project_id}/options/{id}/preferred-offer/", {
       params: { path: { project_id: projectId, id } },
       body,

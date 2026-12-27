@@ -23,6 +23,8 @@ from apps.products.serializers import (
     OfferPriceSerializer,
     OfferSerializer,
     OptionStatusTransitionSerializer,
+    PhotoSerializer,
+    PhotoSummarySerializer,
     PreferredOfferSerializer,
     ProductOptionSerializer,
     RoomItemSerializer,
@@ -413,8 +415,18 @@ class RequirementComparisonViewSet(ProjectScopedViewSet):
         return Response(ComparisonSerializer(data).data)
 
 
+def _visible_room(member: Any, room_id: str) -> Any:
+    try:
+        room = req_selectors.visible_to(member, Room).filter(id=room_id).first()
+    except DjangoValidationError:
+        room = None
+    if room is None:
+        raise NotFound("Room not found.")
+    return room
+
+
 class RoomItemViewSet(ProjectScopedViewSet):
-    """Everything planned in one room, as shown on the room screen."""
+    """Everything planned, in one room or in all rooms, as shown on the item tiles."""
 
     serializer_class = RoomItemSerializer
     capability_map = {"list": "project.view"}
@@ -425,26 +437,65 @@ class RoomItemViewSet(ProjectScopedViewSet):
         if getattr(self, "swagger_fake_view", False):
             return Requirement.objects.none()
         params = self.request.query_params
-        room_id = params.get("room")
-        if bool(room_id) == _truthy(params.get("unassigned")):
-            raise ValidationError({"room": ["Give either room or unassigned=true."]})
-        if not room_id:
-            return selectors.room_items_queryset(self.member, None)
-        try:
-            room = req_selectors.visible_to(self.member, Room).filter(id=room_id).first()
-        except DjangoValidationError:
-            room = None
-        if room is None:
-            raise NotFound("Room not found.")
-        return selectors.room_items_queryset(self.member, room.id)
+        items = selectors.items_queryset(self.member, _truthy(params.get("cancelled")))
+        if _truthy(params.get("unassigned")):
+            if params.get("room"):
+                raise ValidationError({"room": ["Give either room or unassigned=true."]})
+            return items.filter(room__isnull=True)
+        if not params.get("room"):
+            return items
+        return items.filter(room_id=_visible_room(self.member, params["room"]).id)
 
     @extend_schema(
         parameters=[
             OpenApiParameter("room", OpenApiTypes.UUID, description="Items in this room."),
             OpenApiParameter("unassigned", OpenApiTypes.BOOL, description="Items without a room."),
+            OpenApiParameter("cancelled", OpenApiTypes.BOOL, description="Also cancelled items."),
         ]
     )
     def list(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         page = self.paginate_queryset(self.get_queryset()) or []
         rows = selectors.room_items(self.member, self.project, page)
         return self.get_paginated_response(self.get_serializer(rows, many=True).data)
+
+
+class PhotoViewSet(ProjectScopedViewSet):
+    """Photos with the room, item and alternative they belong to (ADR 0071)."""
+
+    serializer_class = PhotoSerializer
+    capability_map = {"list": "project.view", "summary": "project.view"}
+    http_method_names = ["get", "head", "options"]
+    filter_backends = []
+
+    def get_queryset(self) -> Any:
+        if getattr(self, "swagger_fake_view", False):
+            return ProductOption.objects.none()
+        return selectors.photos(self.member)
+
+    @extend_schema(
+        parameters=[
+            OpenApiParameter("room", OpenApiTypes.UUID, description="Photos of this room."),
+            OpenApiParameter(
+                "state", OpenApiTypes.STR, enum=selectors.PHOTO_STATES, description="Only these."
+            ),
+        ]
+    )
+    def list(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        rows = self.get_queryset()
+        if state := request.query_params.get("state"):
+            if state not in selectors.PHOTO_STATES:
+                raise ValidationError({"state": ["Unknown state."]})
+            rows = [row for row in rows if row["state"] == state]
+        if room_id := request.query_params.get("room"):
+            room = _visible_room(self.member, room_id).id
+            rows = [
+                row
+                for row in rows
+                if room in (row["taken_for"], *(place["room"] for place in row["places"]))
+            ]
+        page = self.paginate_queryset(rows) or []
+        return self.get_paginated_response(self.get_serializer(page, many=True).data)
+
+    @extend_schema(responses={200: PhotoSummarySerializer})
+    def summary(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        return Response(selectors.photo_summary(self.get_queryset()))

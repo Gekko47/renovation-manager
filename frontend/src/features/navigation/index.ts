@@ -12,7 +12,7 @@ export {
   type BreadcrumbItem,
   type BreadcrumbNames,
 } from "./breadcrumbs";
-export { AddMenu } from "./components/add-menu";
+export { AddButton } from "./components/add-button";
 export { AppHeader } from "./components/app-header";
 export { AppShell } from "./components/app-shell";
 export { AvatarMenu } from "./components/avatar-menu";
@@ -40,11 +40,10 @@ export {
 } from "./landing";
 export {
   ACCOUNT_NAV_ITEMS,
-  ADD_MENU_ITEMS,
   BOTTOM_TAB_ORDER,
-  buildAddMenuItems,
   buildBottomTabs,
   buildNavGroups,
+  canAdd,
   isPathActive,
   itemIsVisible,
   NAV_GROUPS,
@@ -54,8 +53,8 @@ export {
   ROUTE_METADATA,
   routeTitle,
   SIGN_OUT_NAV_ITEM,
-  type AddMenuConfig,
   type BottomTabConfig,
+  type NavBadges,
   type NavGroupConfig,
   type NavItemConfig,
   type NavMembership,

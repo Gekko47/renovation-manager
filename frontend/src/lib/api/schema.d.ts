@@ -1089,6 +1089,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_id}/photos/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Photos with the room, item and alternative they belong to (ADR 0071). */
+        get: operations["projects_photos_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_id}/photos/summary/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Photos with the room, item and alternative they belong to (ADR 0071). */
+        get: operations["projects_photos_summary_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_id}/purchase-orders/": {
         parameters: {
             query?: never;
@@ -1339,7 +1373,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Everything planned in one room, as shown on the room screen. */
+        /** @description Everything planned, in one room or in all rooms, as shown on the item tiles. */
         get: operations["projects_room_items_list"];
         put?: never;
         post?: never;
@@ -1820,6 +1854,7 @@ export interface components {
             readonly sort_order: number;
             /** @default false */
             readonly is_cover: boolean;
+            readonly needs_place: boolean;
             /** Format: date-time */
             readonly created_at: string;
             /** Format: date-time */
@@ -1833,6 +1868,8 @@ export interface components {
             sort_order: number;
             /** @default false */
             is_cover: boolean;
+            /** @default false */
+            needs_place: boolean;
         };
         AuditEvent: {
             /** Format: uuid */
@@ -1952,6 +1989,7 @@ export interface components {
             /** Format: uuid */
             readonly project: string;
             name: string;
+            kind?: components["schemas"]["Kind1b0Enum"];
             /** Format: int64 */
             sort_order?: number;
             /** Format: date-time */
@@ -1963,6 +2001,33 @@ export interface components {
             /** Format: date-time */
             readonly updated_at: string;
         };
+        /**
+         * @description * `flooring` - Flooring
+         *     * `tiles` - Tiles
+         *     * `paint` - Paint
+         *     * `wallpaper` - Wallpaper
+         *     * `lighting` - Lighting
+         *     * `sockets` - Sockets and switches
+         *     * `heating` - Heating
+         *     * `doors` - Doors
+         *     * `windows` - Windows
+         *     * `curtains` - Curtains and blinds
+         *     * `units` - Kitchen units
+         *     * `worktop` - Worktop
+         *     * `sink` - Sink and tap
+         *     * `appliance` - Appliances
+         *     * `bath` - Bath
+         *     * `shower` - Shower
+         *     * `toilet` - Toilet
+         *     * `basin` - Basin and tap
+         *     * `bed` - Bed
+         *     * `sofa` - Sofa and chairs
+         *     * `storage` - Storage
+         *     * `garden` - Garden
+         *     * `other` - Other
+         * @enum {string}
+         */
+        CategoryKindEnum: "flooring" | "tiles" | "paint" | "wallpaper" | "lighting" | "sockets" | "heating" | "doors" | "windows" | "curtains" | "units" | "worktop" | "sink" | "appliance" | "bath" | "shower" | "toilet" | "basin" | "bed" | "sofa" | "storage" | "garden" | "other";
         Comment: {
             /** Format: uuid */
             readonly id: string;
@@ -2013,6 +2078,8 @@ export interface components {
             /** Format: decimal */
             readonly depth: string | null;
             readonly dimension_unit: components["schemas"]["DimensionUnitEnum"];
+            /** Format: uuid */
+            readonly cover_asset_id: string | null;
             /** Format: uuid */
             readonly preferred_offer_id: string | null;
             readonly supplier: components["schemas"]["SupplierSummary"] | null;
@@ -2075,7 +2142,7 @@ export interface components {
             /** Format: decimal */
             quantity?: string;
             /** @default proposed */
-            readonly state: components["schemas"]["StateEnum"];
+            readonly state: components["schemas"]["DecisionStateEnum"];
             /** @default true */
             readonly is_exclusive: boolean;
             /** Format: uuid */
@@ -2099,6 +2166,15 @@ export interface components {
             /** @default  */
             reason: string;
         };
+        /**
+         * @description * `proposed` - Proposed
+         *     * `approved` - Approved
+         *     * `declined` - Declined
+         *     * `superseded` - Superseded
+         *     * `revoked` - Revoked
+         * @enum {string}
+         */
+        DecisionStateEnum: "proposed" | "approved" | "declined" | "superseded" | "revoked";
         Delivery: {
             /** Format: uuid */
             readonly id: string;
@@ -2254,6 +2330,33 @@ export interface components {
             /** Format: date-time */
             readonly expires_at: string;
         };
+        /**
+         * @description * `flooring` - Flooring
+         *     * `tiles` - Tiles
+         *     * `paint` - Paint
+         *     * `wallpaper` - Wallpaper
+         *     * `lighting` - Lighting
+         *     * `sockets` - Sockets and switches
+         *     * `heating` - Heating
+         *     * `doors` - Doors
+         *     * `windows` - Windows
+         *     * `curtains` - Curtains and blinds
+         *     * `units` - Kitchen units
+         *     * `worktop` - Worktop
+         *     * `sink` - Sink and tap
+         *     * `appliance` - Appliances
+         *     * `bath` - Bath
+         *     * `shower` - Shower
+         *     * `toilet` - Toilet
+         *     * `basin` - Basin and tap
+         *     * `bed` - Bed
+         *     * `sofa` - Sofa and chairs
+         *     * `storage` - Storage
+         *     * `garden` - Garden
+         *     * `other` - Other
+         * @enum {string}
+         */
+        Kind1b0Enum: "flooring" | "tiles" | "paint" | "wallpaper" | "lighting" | "sockets" | "heating" | "doors" | "windows" | "curtains" | "units" | "worktop" | "sink" | "appliance" | "bath" | "shower" | "toilet" | "basin" | "bed" | "sofa" | "storage" | "garden" | "other";
         LineInput: {
             /** Format: uuid */
             decision: string;
@@ -2307,7 +2410,7 @@ export interface components {
             readonly size_bytes: number;
             readonly width: number | null;
             readonly height: number | null;
-            readonly status: components["schemas"]["MediaAssetStatusEnum"];
+            readonly status: components["schemas"]["StatusD9eEnum"];
             readonly reject_reason: components["schemas"]["RejectReasonEnum"];
             readonly visibility: components["schemas"]["VisibilityEnum"];
             /** Format: uuid */
@@ -2333,14 +2436,6 @@ export interface components {
          * @enum {string}
          */
         MediaAssetKindEnum: "photo" | "technical_sheet" | "quotation" | "receipt" | "business_card" | "schedule_export" | "other";
-        /**
-         * @description * `pending_scan` - Pending scan
-         *     * `ready` - Ready
-         *     * `rejected` - Rejected
-         *     * `deleted` - Deleted
-         * @enum {string}
-         */
-        MediaAssetStatusEnum: "pending_scan" | "ready" | "rejected" | "deleted";
         Membership: {
             /** Format: uuid */
             readonly id: string;
@@ -2688,6 +2783,21 @@ export interface components {
             previous?: string | null;
             results: components["schemas"]["OfferPrice"][];
         };
+        PaginatedPhotoList: {
+            /** @example 123 */
+            count: number;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=400&limit=100
+             */
+            next?: string | null;
+            /**
+             * Format: uri
+             * @example http://api.example.org/accounts/?offset=200&limit=100
+             */
+            previous?: string | null;
+            results: components["schemas"]["Photo"][];
+        };
         PaginatedProductOptionList: {
             /** @example 123 */
             count: number;
@@ -2943,6 +3053,7 @@ export interface components {
             /** Format: uuid */
             readonly project?: string;
             name?: string;
+            kind?: components["schemas"]["Kind1b0Enum"];
             /** Format: int64 */
             sort_order?: number;
             /** Format: date-time */
@@ -2981,7 +3092,7 @@ export interface components {
             readonly size_bytes?: number;
             readonly width?: number | null;
             readonly height?: number | null;
-            readonly status?: components["schemas"]["MediaAssetStatusEnum"];
+            readonly status?: components["schemas"]["StatusD9eEnum"];
             readonly reject_reason?: components["schemas"]["RejectReasonEnum"];
             readonly visibility?: components["schemas"]["VisibilityEnum"];
             /** Format: uuid */
@@ -3295,18 +3406,63 @@ export interface components {
             /** Format: date-time */
             readonly updated_at?: string;
         };
+        Photo: {
+            /** Format: uuid */
+            readonly asset: string;
+            readonly label: string;
+            readonly status: components["schemas"]["StatusD9eEnum"];
+            /** Format: date-time */
+            readonly created_at: string;
+            readonly state: components["schemas"]["PhotoStateEnum"];
+            /** Format: uuid */
+            readonly taken_for: string | null;
+            /** Format: uuid */
+            readonly draft: string | null;
+            readonly draft_name: string;
+            readonly places: components["schemas"]["PhotoPlace"][];
+        };
+        PhotoPlace: {
+            /** Format: uuid */
+            readonly link: string;
+            /** Format: uuid */
+            readonly room: string | null;
+            readonly room_name: string;
+            /** Format: uuid */
+            readonly item: string | null;
+            readonly item_name: string;
+            readonly category_kind: (components["schemas"]["CategoryKindEnum"] | components["schemas"]["NullEnum"]) | null;
+            /** Format: uuid */
+            readonly option: string | null;
+            readonly option_name: string;
+        };
+        /**
+         * @description * `placed` - placed
+         *     * `unplaced` - unplaced
+         *     * `several_rooms` - several_rooms
+         * @enum {string}
+         */
+        PhotoStateEnum: "placed" | "unplaced" | "several_rooms";
+        PhotoSummary: {
+            readonly unplaced: number;
+            readonly several_rooms: number;
+            readonly rooms: components["schemas"]["RoomPhotoCount"][];
+        };
         PlacedPhoto: {
             /** Format: uuid */
             photo: string;
             index: number;
         };
-        /** @description An existing alternative, or a new one with or without an item. */
+        /** @description An existing alternative, a new one of an item, or a new one of a new item. */
         Placement: {
             photos: components["schemas"]["PlacedPhoto"][];
             /** Format: uuid */
             option?: string | null;
             /** Format: uuid */
             requirement?: string | null;
+            /** Format: uuid */
+            room?: string | null;
+            /** Format: uuid */
+            category?: string | null;
             /** Format: uuid */
             supplier?: string | null;
             name?: string;
@@ -3350,7 +3506,7 @@ export interface components {
             /** Format: uuid */
             requirement?: string | null;
             is_draft?: boolean;
-            name: string;
+            name?: string;
             description?: string;
             manufacturer?: string;
             model_number?: string;
@@ -3568,7 +3724,7 @@ export interface components {
             room?: string | null;
             /** Format: uuid */
             category: string;
-            name: string;
+            name?: string;
             description?: string;
             /** Format: decimal */
             quantity: string;
@@ -3632,7 +3788,11 @@ export interface components {
             readonly name: string;
             /** Format: uuid */
             readonly room: string | null;
+            readonly room_name: string | null;
+            /** Format: uuid */
+            readonly category: string;
             readonly category_name: string;
+            readonly category_kind: components["schemas"]["CategoryKindEnum"];
             /** Format: decimal */
             readonly quantity: string;
             readonly unit: components["schemas"]["UnitEnum"];
@@ -3653,6 +3813,12 @@ export interface components {
             /** Format: decimal */
             readonly converted_unit_price: string | null;
             readonly unpriced: boolean;
+        };
+        RoomPhotoCount: {
+            /** Format: uuid */
+            readonly room: string | null;
+            readonly placed: number;
+            readonly unplaced: number;
         };
         /**
          * @description * `bedroom` - Bedroom
@@ -3741,6 +3907,9 @@ export interface components {
             names: string[];
             prices: string[];
             kind: string;
+            category_kind: components["schemas"]["CategoryKindEnum"] | components["schemas"]["BlankEnum"];
+            /** Format: uuid */
+            room: string | null;
             /** Format: uuid */
             supplier: string | null;
             places: components["schemas"]["SortPlace"][];
@@ -3762,6 +3931,8 @@ export interface components {
             readonly id: string;
             /** Format: uuid */
             asset: string;
+            /** Format: uuid */
+            room?: string | null;
             /** Format: uuid */
             supplier?: string | null;
             /** Format: uuid */
@@ -3804,15 +3975,6 @@ export interface components {
          */
         SourceEnum: "manual" | "quote" | "website" | "in_store" | "other";
         /**
-         * @description * `proposed` - Proposed
-         *     * `approved` - Approved
-         *     * `declined` - Declined
-         *     * `superseded` - Superseded
-         *     * `revoked` - Revoked
-         * @enum {string}
-         */
-        StateEnum: "proposed" | "approved" | "declined" | "superseded" | "revoked";
-        /**
          * @description * `active` - Active
          *     * `archived` - Archived
          * @enum {string}
@@ -3835,6 +3997,14 @@ export interface components {
          * @enum {string}
          */
         StatusBeforePauseEnum: "to_research" | "researching" | "options_available" | "shortlisted" | "awaiting_decision" | "approved" | "ready_to_purchase" | "ordered" | "partially_delivered" | "delivered" | "installed" | "on_hold" | "cancelled";
+        /**
+         * @description * `pending_scan` - Pending scan
+         *     * `ready` - Ready
+         *     * `rejected` - Rejected
+         *     * `deleted` - Deleted
+         * @enum {string}
+         */
+        StatusD9eEnum: "pending_scan" | "ready" | "rejected" | "deleted";
         StoreOffer: {
             /** Format: uuid */
             readonly offer_id: string;
@@ -5863,7 +6033,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody: {
+        requestBody?: {
             content: {
                 "application/json": components["schemas"]["ProductOption"];
                 "application/x-www-form-urlencoded": components["schemas"]["ProductOption"];
@@ -6299,6 +6469,57 @@ export interface operations {
             };
         };
     };
+    projects_photos_list: {
+        parameters: {
+            query?: {
+                /** @description Number of results to return per page. */
+                limit?: number;
+                /** @description The initial index from which to return the results. */
+                offset?: number;
+                /** @description Photos of this room. */
+                room?: string;
+                /** @description Only these. */
+                state?: "placed" | "several_rooms" | "unplaced";
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedPhotoList"];
+                };
+            };
+        };
+    };
+    projects_photos_summary_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoSummary"];
+                };
+            };
+        };
+    };
     projects_purchase_orders_list: {
         parameters: {
             query?: {
@@ -6619,7 +6840,10 @@ export interface operations {
     projects_requirements_create: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Optional client-generated key. Repeating the same request with the same key returns the first response; a different body returns 409 idempotency_conflict. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 project_id: string;
             };
@@ -6886,6 +7110,8 @@ export interface operations {
     projects_room_items_list: {
         parameters: {
             query?: {
+                /** @description Also cancelled items. */
+                cancelled?: boolean;
                 /** @description Number of results to return per page. */
                 limit?: number;
                 /** @description The initial index from which to return the results. */

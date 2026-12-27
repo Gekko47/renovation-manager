@@ -9,12 +9,18 @@ from django.core.cache import cache
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from apps.accounts.tests.helpers import post
+from apps.accounts.tests.helpers import csrf_token, post
 from apps.audit.models import AuditEvent
 from apps.projects.services import Conflict
 from apps.projects.tests.helpers import add_member, client_for, make_project, make_user, patch
 from apps.requirements import services, workflow
-from apps.requirements.models import Category, Requirement, RequirementStatusEvent, Room
+from apps.requirements.models import (
+    Category,
+    CategoryKind,
+    Requirement,
+    RequirementStatusEvent,
+    Room,
+)
 from apps.requirements.tests.helpers import first_category, make_requirement, make_room
 
 
@@ -33,7 +39,7 @@ def _setup() -> tuple[Any, Any, Any]:
 
 # --- Seeding ---
 @pytest.mark.django_db
-def test_new_project_seeded_16_categories_in_appendix_b_order() -> None:
+def test_new_project_gets_one_type_of_every_kind_in_order() -> None:
     _owner, project, _client = _setup()
     names = list(
         Category.objects.filter(project=project)
@@ -41,7 +47,8 @@ def test_new_project_seeded_16_categories_in_appendix_b_order() -> None:
         .values_list("name", flat=True)
     )
     assert names == services.DEFAULT_CATEGORIES
-    assert len(names) == 16
+    kinds = Category.objects.filter(project=project).order_by("sort_order")
+    assert [category.kind for category in kinds] == CategoryKind.values
 
 
 @pytest.mark.django_db
@@ -49,7 +56,7 @@ def test_seed_hook_idempotent() -> None:
     _owner, project, _client = _setup()
     services.seed_default_categories(project, _owner)
     services.seed_default_categories(project, _owner)
-    assert Category.objects.filter(project=project).count() == 16
+    assert Category.objects.filter(project=project).count() == len(CategoryKind)
 
 
 # --- Transitions: every ordered pair of 13 statuses (169) ---
@@ -637,6 +644,73 @@ def test_f4_backfill_migration_seeds_pre_phase3_project_idempotently() -> None:
         )
         assert names == EXPECTED_DEFAULT_CATEGORIES
     finally:
-        MigrationExecutor(connection).migrate(
-            [("requirements", "0002_backfill_default_categories")]
+        MigrationExecutor(connection).migrate([("requirements", "0004_category_kinds")])
+
+
+# --- ADR 0071: kinds for existing types ---
+@pytest.mark.django_db(transaction=True)
+def test_existing_types_get_a_kind_and_nothing_is_renamed() -> None:
+    from django.db.migrations.executor import MigrationExecutor
+
+    owner = make_user("kinds@example.com")
+    before = [("requirements", "0003_room_first")]
+    after = [("requirements", "0004_category_kinds")]
+    executor = MigrationExecutor(connection)
+    try:
+        executor.migrate(before)
+        executor.loader.build_graph()
+        old = executor.loader.project_state(before).apps
+        project = old.get_model("projects", "Project").objects.create(
+            name="Legacy", created_by_id=owner.id
         )
+        OldCategory = old.get_model("requirements", "Category")
+        for index, name in enumerate([*EXPECTED_DEFAULT_CATEGORIES, "Garden shed"]):
+            OldCategory.objects.create(project_id=project.id, name=name, sort_order=index)
+        OldCategory.objects.create(
+            project_id=project.id, name="Bed", archived_at="2026-01-01T00:00:00Z"
+        )
+        executor.migrate(after)
+        found = {c.name: c for c in Category.objects.filter(project_id=project.id)}
+        assert {*EXPECTED_DEFAULT_CATEGORIES, "Garden shed"} <= set(found)
+        assert {
+            name: found[name].kind for name in ("Tiling", "Electrical", "Kitchen", "Garden shed")
+        } == {
+            "Tiling": "tiles",
+            "Electrical": "sockets",
+            "Kitchen": "other",
+            "Garden shed": "other",
+        }
+        assert found["Kitchen units"].kind == "units" and found["Toilet"].kind == "toilet"
+        # One of each kind is enough, and a type that was archived stays away.
+        assert "Tiles" not in found
+        assert Category.objects.filter(project_id=project.id, name="Bed").count() == 1
+        count = Category.objects.filter(project_id=project.id).count()
+        MigrationExecutor(connection).migrate(before)
+        MigrationExecutor(connection).migrate(after)
+        assert Category.objects.filter(project_id=project.id).count() == count
+    finally:
+        MigrationExecutor(connection).migrate(after)
+
+
+@pytest.mark.django_db
+def test_an_item_sent_twice_with_the_same_key_is_made_once() -> None:
+    owner = make_user("twice@example.com")
+    project = make_project(owner)
+    room = make_room(project)
+    category = Category.objects.filter(project=project, kind="flooring").get()
+    body = {"room": str(room.id), "category": str(category.id), "quantity": "1"}
+    client = client_for(owner)
+    url = f"/api/v1/projects/{project.id}/requirements/"
+    first, again = (
+        client.post(
+            url,
+            body,
+            format="json",
+            HTTP_X_CSRFTOKEN=csrf_token(client),
+            HTTP_IDEMPOTENCY_KEY="c:item",
+        )
+        for _ in range(2)
+    )
+    assert (first.status_code, again.status_code) == (201, 201), first.content
+    assert first.json()["id"] == again.json()["id"]
+    assert Requirement.objects.filter(project=project).count() == 1

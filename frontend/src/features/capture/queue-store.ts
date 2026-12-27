@@ -26,7 +26,7 @@ export class QueueFullError extends Error {}
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === "undefined") {
-      reject(new Error("This browser cannot keep products on the device."));
+      reject(new Error("This browser cannot keep photos on the device."));
       return;
     }
     const request = indexedDB.open(DB_NAME, DB_VERSION);
@@ -86,12 +86,15 @@ export async function addQueued(item: QueuedCapture): Promise<void> {
     (other) => other.projectId === item.projectId && other.id !== item.id,
   );
   const bytes = [...same, item].reduce(
-    (total, { capture }) => total + (capture.photo?.size ?? 0),
+    (total, { capture }) =>
+      total +
+      (capture.photo?.size ?? 0) +
+      (capture.morePhotos ?? []).reduce((sum, photo) => sum + photo.size, 0),
     0,
   );
   if (same.length >= MAX_ITEMS || bytes > MAX_BYTES) {
     throw new QueueFullError(
-      "This device is already holding as many unsent products as it can. Retry or discard some first.",
+      "This device is already holding as much unsent work as it can. Retry or discard some first.",
     );
   }
   await putQueued(item);

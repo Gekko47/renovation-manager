@@ -318,3 +318,69 @@ def test_archived_records_take_no_photos(scene: dict[str, Any]) -> None:
     assert _place(scene, {"photos": refs, "name": "Harbour Oak"}).status_code in (400, 409)
     assert not AssetLink.objects.exists()
     assert ProductOption.objects.count() == 1
+
+
+# --- Room first (ADR 0071) ---
+
+
+def test_the_chosen_room_limits_the_places_and_keeps_the_photo_findable(
+    scene: dict[str, Any],
+) -> None:
+    kitchen = Room.objects.create(project=scene["project"], name="Kitchen")
+    other = Requirement.objects.create(
+        project=scene["project"],
+        room=kitchen,
+        category=scene["floor"].category,
+        name="Kitchen floor",
+        quantity=1,
+    )
+    _add(scene, LABEL, room=str(kitchen.id))
+    group = _groups(scene)[0]
+    assert group["room"] == str(kitchen.id) and group["category_kind"] == "flooring"
+    assert [place["requirement"] for place in group["places"]] == [str(other.id)]
+    link = AssetLink.objects.get()
+    assert (link.target_type, link.target_id, link.needs_place) == ("room", kitchen.id, True)
+
+    assert _place(scene, {"photos": _refs(group), "requirement": str(other.id)}).status_code == 200
+    assert set(AssetLink.objects.values_list("target_type", flat=True)) == {"product_option"}
+
+
+def test_new_products_of_one_type_become_one_new_item(scene: dict[str, Any]) -> None:
+    kitchen = Room.objects.create(project=scene["project"], name="Kitchen")
+    _add(scene, ROW, room=str(kitchen.id))
+    tiles = Category.objects.get(project=scene["project"], kind="tiles")
+    new = {"room": str(kitchen.id), "category": str(tiles.id)}
+    groups = _groups(scene)
+    assert len(groups) == 2
+    resp = _place(scene, *({"photos": _refs(group), **new} for group in groups))
+    assert resp.status_code == 200, resp.content
+    item = Requirement.objects.get(room=kitchen)
+    assert item.name == "Tiles"
+    assert sorted(item.product_options.values_list("name", flat=True)) == ["Tiles 1", "Tiles 2"]
+    # One photo of two products serves both alternatives.
+    assert AssetLink.objects.filter(target_type="product_option").count() == 2
+
+
+def test_one_photo_cannot_serve_two_rooms(scene: dict[str, Any]) -> None:
+    kitchen = Room.objects.create(project=scene["project"], name="Kitchen")
+    tiles = Category.objects.get(project=scene["project"], kind="tiles")
+    _add(scene, ROW)
+    first, second = _groups(scene)
+    resp = _place(
+        scene,
+        {"photos": _refs(first), "requirement": str(scene["floor"].id)},
+        {"photos": _refs(second), "room": str(kitchen.id), "category": str(tiles.id)},
+    )
+    assert resp.status_code == 400
+    assert not AssetLink.objects.exists() and not ProductOption.objects.exists()
+
+
+def test_a_photo_placed_by_hand_leaves_the_list(scene: dict[str, Any]) -> None:
+    _add(scene, LABEL)
+    AssetLink.objects.create(
+        project=scene["project"],
+        asset=MediaAsset.objects.get(),
+        target_type="requirement",
+        target_id=scene["floor"].id,
+    )
+    assert _groups(scene) == []

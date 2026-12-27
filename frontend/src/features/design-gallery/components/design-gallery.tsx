@@ -7,7 +7,7 @@ import {
   CircleUser,
   ClipboardList,
   Ellipsis,
-  Folder,
+  Images,
   History,
   LayoutDashboard,
   LayoutGrid,
@@ -48,11 +48,7 @@ import {
 } from "@/components/ui/menu";
 import { PageContainer } from "@/components/ui/page-container";
 import { PageHeader } from "@/components/ui/page-header";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Progress } from "@/components/ui/progress";
 import { Select } from "@/components/ui/select";
 import { Sheet } from "@/components/ui/sheet";
@@ -99,14 +95,14 @@ const PALETTE = [
 
 const ICONS = [
   { label: "Rooms", Icon: LayoutGrid },
-  { label: "Renovation items", Icon: ClipboardList },
+  { label: "Items", Icon: ClipboardList },
   { label: "Stores", Icon: Store },
   { label: "Store visits", Icon: MapPinCheck },
   { label: "Budget", Icon: Wallet },
   { label: "Orders", Icon: Package },
   { label: "Schedules", Icon: CalendarRange },
   { label: "Overview", Icon: LayoutDashboard },
-  { label: "Files", Icon: Folder },
+  { label: "Photos", Icon: Images },
   { label: "Members", Icon: Users },
   { label: "Settings", Icon: Settings },
   { label: "Audit log", Icon: History },
@@ -135,10 +131,7 @@ function Section({
 }) {
   return (
     <section aria-labelledby={id} className="space-y-4">
-      <h2
-        id={id}
-        className="text-section-title font-[620] [font-stretch:106%] text-ink"
-      >
+      <h2 id={id} className="text-section-title font-[620] [font-stretch:106%] text-ink">
         {title}
       </h2>
       {children}
@@ -200,8 +193,8 @@ function GalleryContent() {
               Item and row title 16/22
             </p>
             <p className="max-w-[68ch] text-body text-ink">
-              Body and inputs 16/24. One family, Archivo variable with width and
-              weight axes, self-hosted with font-src self.
+              Body and inputs 16/24. One family, Archivo variable with width and weight
+              axes, self-hosted with font-src self.
             </p>
             <p className="text-secondary text-slate">
               Secondary 14/20 for supporting detail.
@@ -251,8 +244,8 @@ function GalleryContent() {
               ))}
             </div>
             <p className="text-secondary text-slate">
-              {ROOM_TYPE_SWATCHES.kitchen.hex} sage swatch for a kitchen; swatch
-              derives from RoomType only.
+              {ROOM_TYPE_SWATCHES.kitchen.hex} sage swatch for a kitchen; swatch derives
+              from RoomType only.
             </p>
           </div>
         </Section>
@@ -359,24 +352,18 @@ function GalleryContent() {
               description="The member will immediately lose access."
               footer={
                 <>
-                  <Button
-                    variant="secondary"
-                    onClick={() => setDialogOpen(false)}
-                  >
+                  <Button variant="secondary" onClick={() => setDialogOpen(false)}>
                     Cancel
                   </Button>
-                  <Button
-                    variant="destructive"
-                    onClick={() => setDialogOpen(false)}
-                  >
+                  <Button variant="destructive" onClick={() => setDialogOpen(false)}>
                     Revoke access
                   </Button>
                 </>
               }
             >
               <p className="text-secondary text-ink">
-                Focus stays trapped inside, Escape closes, and focus returns to
-                the trigger.
+                Focus stays trapped inside, Escape closes, and focus returns to the
+                trigger.
               </p>
             </Dialog>
 
@@ -388,10 +375,7 @@ function GalleryContent() {
               description="Bottom sheet under 768 px, centred dialog above it."
               footer={
                 <>
-                  <Button
-                    variant="secondary"
-                    onClick={() => setSheetOpen(false)}
-                  >
+                  <Button variant="secondary" onClick={() => setSheetOpen(false)}>
                     Cancel
                   </Button>
                   <Button onClick={() => setSheetOpen(false)}>Add room</Button>
@@ -410,7 +394,7 @@ function GalleryContent() {
               <MenuContent>
                 <MenuLabel>Room actions</MenuLabel>
                 <MenuItem>Edit room</MenuItem>
-                <MenuItem>Add renovation item</MenuItem>
+                <MenuItem>Add</MenuItem>
                 <MenuSeparator />
                 <MenuItem>Archive room</MenuItem>
               </MenuContent>
@@ -462,9 +446,7 @@ function GalleryContent() {
               <p className="text-secondary text-ink">Items tab content.</p>
             </TabsContent>
             <TabsContent value="files">
-              <p className="text-secondary text-ink">
-                Photos and files tab content.
-              </p>
+              <p className="text-secondary text-ink">Photos and files tab content.</p>
             </TabsContent>
             <TabsContent value="notes">
               <p className="text-secondary text-ink">Notes tab content.</p>
@@ -478,10 +460,8 @@ function GalleryContent() {
               <ListRow
                 leading={<Swatch roomType="kitchen" />}
                 title="Kitchen"
-                subtitle="4 of 6 items decided"
-                trailing={
-                  <Progress value={4} max={6} label="Kitchen progress" />
-                }
+                subtitle="4 of 6 items chosen"
+                trailing={<Progress value={4} max={6} label="Kitchen progress" />}
               />
               <ListRow
                 title="Bathroom"
@@ -499,7 +479,7 @@ function GalleryContent() {
               </Card>
               <Card className="flex flex-wrap gap-6">
                 <Stat label="Rooms" value="5" hint="1 without items" />
-                <Stat label="Items decided" value="12/18" hint="67% complete" />
+                <Stat label="Items chosen" value="12/18" hint="67% complete" />
               </Card>
               <Stepper
                 steps={[

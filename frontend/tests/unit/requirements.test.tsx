@@ -15,13 +15,18 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
 
 import { ItemDetail } from "@/features/requirements";
 import { requirementSchema, roomSchema } from "@/features/requirements/schemas";
+import { ToastProvider } from "@/components/ui/toast";
 import { formatDecimalString, formatMoney } from "@/lib/money";
 
 afterEach(() => cleanup());
 
 function wrapper({ children }: { children: ReactNode }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <QueryClientProvider client={client}>
+      <ToastProvider>{children}</ToastProvider>
+    </QueryClientProvider>
+  );
 }
 
 function ok(data: unknown) {
@@ -43,6 +48,8 @@ function mockApi(capabilities: string[], requirement: Record<string, unknown>) {
         }),
       );
     }
+    if (route.endsWith("/comparison/"))
+      return Promise.resolve(ok({ project_currency: "EUR", options: [], where_to_buy: [] }));
     if (route.includes("/requirements/{id}/history/")) return Promise.resolve(ok([]));
     if (route.includes("/requirements/{id}/")) return Promise.resolve(ok(requirement));
     if (route.includes("/categories/") || route.includes("/rooms/")) {
@@ -88,7 +95,9 @@ describe("requirement/room zod schemas", () => {
     expect(requirementSchema.safeParse({ ...base, estimated_unit_cost: "-5" }).success).toBe(false);
   });
 
-  it("room level max 40 and room_type enum", () => {
+  it("room level max 40 and room_type enum; the name may be left out", () => {
+    expect(roomSchema.safeParse({ name: "", room_type: "kitchen" }).success).toBe(true);
+    expect(roomSchema.safeParse({ name: "R", room_type: "" }).success).toBe(false);
     expect(roomSchema.safeParse({ name: "R", room_type: "kitchen", level: "x".repeat(40) }).success).toBe(true);
     expect(roomSchema.safeParse({ name: "R", room_type: "kitchen", level: "x".repeat(41) }).success).toBe(false);
     expect(roomSchema.safeParse({ name: "R", room_type: "bogus" }).success).toBe(false);
@@ -111,7 +120,10 @@ describe("requirement detail capability gating + transitions + redaction", () =>
   it("catalog.write sees transition options from allowed_transitions only", async () => {
     mockApi(["project.view", "catalog.write", "internal.view"], baseRequirement);
     render(<ItemDetail projectId="project-1" reqId="req-1" />, { wrapper });
-    fireEvent.click(await screen.findByRole("button", { name: "Change status" }));
+    fireEvent.keyDown(await screen.findByRole("button", { name: "Item options" }), {
+      key: "Enter",
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Change status" }));
     expect(await screen.findByLabelText("Move to status")).toBeTruthy();
     const select = screen.getByLabelText("Move to status") as HTMLSelectElement;
     const options = Array.from(select.options).map((o) => o.value);

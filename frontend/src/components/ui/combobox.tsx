@@ -2,7 +2,7 @@
 
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Check, ChevronDown, X } from "lucide-react";
-import { useId, useMemo, useRef, useState } from "react";
+import { Fragment, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { controlClassName } from "./input";
 import { cn } from "@/lib/utils";
@@ -11,6 +11,9 @@ export interface ComboboxOption {
   value: string;
   label: string;
   description?: string;
+  icon?: ReactNode;
+  /** Options with the same group stand together under this heading. */
+  group?: string;
 }
 
 export interface ComboboxProps {
@@ -26,6 +29,11 @@ export interface ComboboxProps {
   disabled?: boolean;
   className?: string;
   name?: string;
+  /** A last entry that changes the list instead of choosing something. */
+  more?: { label: string; onSelect: () => void };
+  /** Set both to open the list from outside, such as after the field before it. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 /**
@@ -45,6 +53,9 @@ export function Combobox({
   disabled = false,
   className,
   name,
+  more,
+  open: openFromOutside,
+  onOpenChange,
 }: ComboboxProps) {
   const autoId = useId().replace(/:/g, "");
   const fieldId = id ?? `combobox-${autoId}`;
@@ -53,7 +64,12 @@ export function Combobox({
   const hintId = hint ? `${fieldId}-hint` : undefined;
   const errorId = error ? `${fieldId}-error` : undefined;
   const describedBy = [hintId, errorId].filter(Boolean).join(" ") || undefined;
-  const [open, setOpen] = useState(false);
+  const [openHere, setOpenHere] = useState(false);
+  const open = openFromOutside ?? openHere;
+  const setOpen = (next: boolean) => {
+    setOpenHere(next);
+    onOpenChange?.(next);
+  };
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -107,8 +123,11 @@ export function Combobox({
               disabled && "cursor-not-allowed opacity-60",
             )}
           >
-            <span className={cn("truncate", !selected && "text-slate")}>
-              {selected?.label ?? placeholder}
+            <span className="flex min-w-0 items-center gap-3">
+              {selected?.icon}
+              <span className={cn("truncate", !selected && "text-slate")}>
+                {selected?.label ?? placeholder}
+              </span>
             </span>
             <ChevronDown
               aria-hidden="true"
@@ -181,45 +200,55 @@ export function Combobox({
                 id={listboxId}
                 role="listbox"
                 aria-label={label}
-                className="mt-2 max-h-64 overflow-y-auto rounded-field border border-line bg-surface"
+                className="mt-2 max-h-[45dvh] overflow-y-auto rounded-field border border-line bg-surface"
               >
                 {filtered.map((option, index) => {
                   const isSelected = option.value === value;
                   const isActive = index === activeIndex;
                   return (
-                    <li
-                      key={option.value}
-                      id={`${fieldId}-option-${index}`}
-                      role="option"
-                      aria-selected={isSelected}
-                      className={cn(
-                        "flex min-h-11 cursor-pointer items-center gap-2 px-3 py-2 text-secondary",
-                        isActive
-                          ? "bg-blueprint-tint text-blueprint"
-                          : "text-ink hover:bg-plaster",
-                      )}
-                      onMouseEnter={() => setActiveIndex(index)}
-                      onMouseDown={(event) => {
-                        event.preventDefault();
-                        selectOption(option);
-                      }}
-                    >
-                      <span className="min-w-0 flex-1">
-                        <span className="block">{option.label}</span>
-                        {option.description ? (
-                          <span className="block text-caption text-slate">
-                            {option.description}
-                          </span>
-                        ) : null}
-                      </span>
-                      {isSelected ? (
-                        <Check
-                          aria-hidden="true"
-                          className="h-4 w-4 shrink-0"
-                          strokeWidth={1.75}
-                        />
+                    <Fragment key={option.value}>
+                      {option.group && option.group !== filtered[index - 1]?.group ? (
+                        <li
+                          role="presentation"
+                          className="px-3 pb-1 pt-3 text-caption font-medium text-slate"
+                        >
+                          {option.group}
+                        </li>
                       ) : null}
-                    </li>
+                      <li
+                        id={`${fieldId}-option-${index}`}
+                        role="option"
+                        aria-selected={isSelected}
+                        className={cn(
+                          "flex min-h-11 cursor-pointer items-center gap-2 px-3 py-2 text-secondary",
+                          isActive
+                            ? "bg-blueprint-tint text-blueprint"
+                            : "text-ink hover:bg-plaster",
+                        )}
+                        onMouseEnter={() => setActiveIndex(index)}
+                        onMouseDown={(event) => {
+                          event.preventDefault();
+                          selectOption(option);
+                        }}
+                      >
+                        {option.icon}
+                        <span className="min-w-0 flex-1">
+                          <span className="block">{option.label}</span>
+                          {option.description ? (
+                            <span className="block text-caption text-slate">
+                              {option.description}
+                            </span>
+                          ) : null}
+                        </span>
+                        {isSelected ? (
+                          <Check
+                            aria-hidden="true"
+                            className="h-4 w-4 shrink-0"
+                            strokeWidth={1.75}
+                          />
+                        ) : null}
+                      </li>
+                    </Fragment>
                   );
                 })}
               </ul>
@@ -228,6 +257,18 @@ export function Combobox({
                 No matches.
               </p>
             )}
+            {more ? (
+              <button
+                type="button"
+                onClick={() => {
+                  more.onSelect();
+                  inputRef.current?.focus();
+                }}
+                className="mt-2 inline-flex min-h-11 items-center rounded-field px-3 text-secondary font-medium text-blueprint hover:bg-blueprint-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blueprint"
+              >
+                {more.label}
+              </button>
+            ) : null}
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>

@@ -220,7 +220,7 @@ describe("Badge, StatusChip and Swatch", () => {
         <Swatch roomType="kitchen" />
       </div>,
     );
-    expect(screen.getByText("Awaiting decision")).toBeTruthy();
+    expect(screen.getByText("Waiting for a decision")).toBeTruthy();
     expect(screen.getByText("Rejected")).toBeTruthy();
     expect(screen.getByText("Approved")).toBeTruthy();
     const swatch = screen.getByText("Kitchen");

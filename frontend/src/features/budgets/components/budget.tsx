@@ -87,8 +87,8 @@ function Warnings({ summary }: { summary: BudgetSummary }) {
 function Breakdown({ summary }: { summary: BudgetSummary }) {
   const row = summary.project;
   const figures: Array<[string, string, string | null | undefined]> = [
-    ["Estimated", "Items without an approved product", row.estimated],
-    ["Approved", "Chosen products, not ordered yet", row.approved],
+    ["Estimated", "Items with nothing chosen yet", row.estimated],
+    ["Approved", "Chosen, not ordered yet", row.approved],
     ["Committed", "Orders placed", row.committed],
     ["Paid", "Actual totals entered on orders", row.actual],
     ["Reserve", "Kept back for surprises", row.contingency_amount],
@@ -102,7 +102,9 @@ function Breakdown({ summary }: { summary: BudgetSummary }) {
           <div key={label} className="flex items-baseline justify-between gap-4 py-2">
             <dt className="text-secondary text-ink">
               {label}
-              {hint ? <span className="block text-caption text-slate">{hint}</span> : null}
+              {hint ? (
+                <span className="block text-caption text-slate">{hint}</span>
+              ) : null}
             </dt>
             <dd className="numeric text-secondary font-semibold text-ink">
               {formatMoney(value)}
@@ -170,7 +172,11 @@ function BudgetRows({
                         aria-label={`Set budget for ${target.name}`}
                         onClick={() => onEdit(target, row.allocation_id)}
                       >
-                        <Pencil aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
+                        <Pencil
+                          aria-hidden="true"
+                          className="h-5 w-5"
+                          strokeWidth={1.75}
+                        />
                       </Button>
                     ) : null}
                   </>
@@ -202,7 +208,9 @@ export function BudgetPage({ projectId }: { projectId: string }) {
     return <ForbiddenState message="The budget has not been shared with you." />;
   if (summary.error)
     return (
-      <ErrorState message={apiErrorMessage(summary.error, "Could not load the budget.")} />
+      <ErrorState
+        message={apiErrorMessage(summary.error, "Could not load the budget.")}
+      />
     );
   if (!summary.data) return <LoadingState label="Loading budget…" />;
 
@@ -252,7 +260,7 @@ export function BudgetPage({ projectId }: { projectId: string }) {
         onEdit={edit}
       />
       <BudgetRows
-        title="By renovation type"
+        title="By type"
         empty="Types appear here once they have items or a budget."
         rows={data.categories}
         targetOf={(row) => ({

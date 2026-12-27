@@ -11,6 +11,7 @@ from rest_framework.response import Response
 
 from apps.accounts.models import User
 from apps.core.edit_version import IF_MATCH_PARAMETER, etag_for
+from apps.core.idempotency import OPTIONAL_KEY_PARAMETER, execute_with_optional_key
 from apps.projects.scoping import ProjectScopedViewSet
 from apps.requirements import selectors, services
 from apps.requirements.models import Category, Requirement, Room
@@ -219,13 +220,17 @@ class RequirementViewSet(ProjectScopedViewSet):
         qs = selectors.visible_to(self.member, Requirement)
         return _archived_filter(self.request, qs, getattr(self, "action", None))
 
+    @extend_schema(parameters=[OPTIONAL_KEY_PARAMETER])
     def create(self, request: Request, *args: Any, **kwargs: Any) -> Response:
-        serializer = self.get_serializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        obj = services.create_requirement(
-            _user(request), self.project, dict(serializer.validated_data), _request_id(request)
-        )
-        return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+        def _do() -> Response:
+            serializer = self.get_serializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            obj = services.create_requirement(
+                _user(request), self.project, dict(serializer.validated_data), _request_id(request)
+            )
+            return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
+
+        return execute_with_optional_key(request, _do)
 
     def retrieve(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         obj = self.get_object()

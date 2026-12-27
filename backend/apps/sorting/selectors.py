@@ -2,13 +2,23 @@
 
 from typing import Any
 
-from django.db.models import Prefetch, QuerySet
+from django.db.models import Exists, OuterRef, Prefetch, QuerySet
 
+from apps.media.models import AssetLink
+from apps.media.targets import place_types
 from apps.products.models import OptionStatus, ProductOption
 from apps.requirements.models import Requirement, RequirementStatus
 from apps.sorting.grouping import Group, Seen, group
 from apps.sorting.models import SortPhoto, SortStatus
-from apps.sorting.ranking import Alternative, Item, Place, Product, is_sure, rank_places
+from apps.sorting.ranking import (
+    Alternative,
+    Item,
+    Place,
+    Product,
+    is_sure,
+    rank_places,
+    type_of,
+)
 
 _DECIDED = {
     RequirementStatus.APPROVED,
@@ -45,6 +55,7 @@ def _items(project_id: Any) -> list[Item]:
             id=str(item.id),
             name=item.name,
             room=item.room.name if item.room else "",
+            room_id=str(item.room_id or ""),
             category=item.category.name,
             is_decided=item.status in _DECIDED,
             alternatives=[
@@ -125,6 +136,9 @@ def _describe(
                 values.update({key: seen.values[key] for key in keys if key in seen.values})
     kinds = _kinds(found)
     chosen = [photos[seen.photo] for seen in found.seen]
+    room = next((str(photo.room_id) for photo in chosen if photo.room_id), None)
+    if room:
+        items = [item for item in items if item.room_id == room]
     places = rank_places(
         Product(
             name=values.get("name", ""),
@@ -161,6 +175,8 @@ def _describe(
         "names": _unique([seen.names for seen in by_detail]),
         "prices": _unique([seen.prices for seen in by_detail]),
         "kind": kinds[0] if kinds else "",
+        "category_kind": type_of(kinds),
+        "room": room,
         "supplier": next((str(p.supplier_id) for p in chosen if p.supplier_id), None),
         "places": [_place(place) for place in places],
     }
@@ -168,7 +184,17 @@ def _describe(
 
 def arrange(member: Any) -> dict[str, Any]:
     """Worked out afresh each time, so it always fits the current items."""
-    photos = list(visible_to(member).order_by("taken_at", "created_at"))
+    has_place = AssetLink.objects.filter(
+        asset_id=OuterRef("asset_id"), target_type__in=place_types(), needs_place=False
+    )
+    photos: list[SortPhoto] = [
+        photo
+        for photo in visible_to(member)
+        .annotate(has_place=Exists(has_place))
+        .order_by("taken_at", "created_at")
+        # Given a place by hand on the Photos page meanwhile.
+        if photo.placed or not photo.has_place
+    ]
     groups = group(_seen(photos))
     items = _items(member.project_id) if groups else []
     by_id = {str(photo.id): photo for photo in photos}

@@ -37,6 +37,7 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
 });
 
 import { ToastProvider } from "@/components/ui/toast";
+import { AddProvider } from "@/features/capture/add-context";
 import { StoresHome, VisitSession } from "@/features/visits";
 import { finishVisitSchema, visitActionSchema, visitSchema } from "@/features/visits/schemas";
 
@@ -382,14 +383,26 @@ describe("VisitSession", () => {
     expect(screen.queryByRole("button", { name: "Finish visit" })).toBeNull();
   });
 
-  it("opens the product form with the only item already chosen", async () => {
-    await open();
-    await screen.findByRole("link", { name: "Kitchen flooring" });
-    fireEvent.click(screen.getByRole("button", { name: "Add product" }));
-    const item = (await screen.findByRole("radio", {
-      name: "Kitchen flooring",
-    })) as HTMLInputElement;
-    expect(item.checked).toBe(true);
+  it("opens the Add sheet with the visit, its store and the only item", async () => {
+    mockApi(["internal.view", "catalog.write", "media.upload"]);
+    const opened = vi.fn();
+    render(
+      <AddProvider
+        sheet={({ start }) => {
+          if (start) opened(start);
+          return null;
+        }}
+      >
+        <VisitSession projectId="project-1" visitId="visit-1" addNow />
+      </AddProvider>,
+      { wrapper },
+    );
+    const start = { visitId: "visit-1", supplierId: "supplier-1", itemId: "req-1" };
+    // At once after starting a visit, and again from the button.
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(start));
+    opened.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(opened).toHaveBeenCalledWith(start);
   });
 
   it("finishes with a note and a follow-up one week away", async () => {

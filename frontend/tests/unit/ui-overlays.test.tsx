@@ -106,6 +106,31 @@ describe("Dialog and Sheet", () => {
   });
 });
 
+describe("Sheet opened from elsewhere", () => {
+  it("returns focus to the button that opened it", async () => {
+    function Page() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Add</button>
+          <Sheet open={open} onOpenChange={setOpen} title="Add something">
+            <input aria-label="Name" />
+          </Sheet>
+        </>
+      );
+    }
+    render(<Page />);
+    const button = screen.getByRole("button", { name: "Add" });
+    button.focus();
+    fireEvent.click(button);
+    await screen.findByRole("dialog");
+    expect(document.activeElement).not.toBe(button);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(button));
+  });
+});
+
 describe("Combobox", () => {
   const options = [
     { value: "kitchen", label: "Kitchen" },

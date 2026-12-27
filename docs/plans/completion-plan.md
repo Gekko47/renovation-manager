@@ -167,6 +167,11 @@ Photos and files (5) >     Notes >
 - One button saves everything that fits. Unsure photos, and photos of several products, become questions with the likeliest place first.
 - Same switch as R7. A trained model can later replace one function; it is not part of v1.0.0.
 
+### R7C. Room first (added by the owner on 2026-12-27, ADR 0071)
+
+- One Add sheet that asks for the photo, the room and the type. One place per photo. Plain words and an icon per type.
+- Goals, and how each one is checked: `docs/plans/room-first-goals.md`. Released as `v1.0.0-rc4`.
+
 ### R8. Quality and v1.0.0 (U9, U10)
 
 - Accessibility, performance, wording, home-screen manifest and print stylesheet.

@@ -2,32 +2,22 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getMock, postMock, uploadMock } = vi.hoisted(() => ({
+const { getMock, postMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
   postMock: vi.fn(),
-  uploadMock: vi.fn(),
 }));
 
 vi.mock("@/lib/api/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api/client")>();
   return { ...actual, api: { GET: getMock, POST: postMock, PATCH: vi.fn(), DELETE: vi.fn() } };
 });
-vi.mock("@/features/media/api", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/features/media/api")>();
-  return { ...actual, uploadAssetXhr: uploadMock };
-});
-// jsdom cannot decode images; resizing is covered by the browser journey.
-vi.mock("@/features/media/photo", () => ({
-  PHOTO_ACCEPT: "image/jpeg",
-  preparePhoto: async (file: File) => file,
-}));
 
 import { ToastProvider } from "@/components/ui/toast";
-import { CapturePage } from "@/features/capture/components/capture-page";
 import { SortPhotos } from "@/features/sorting";
+import type { Category } from "@/features/requirements";
 import type { SortGroup } from "@/features/sorting/api";
-import { inOrder } from "@/features/sorting/components/photo-adder";
-import { firstChoice, toPlacement } from "@/features/sorting/placement";
+import { inOrder } from "@/features/media/components/photo-picker";
+import { firstChoice, hasPlace, toPlacement } from "@/features/sorting/placement";
 
 const LIST = "/api/v1/projects/{project_id}/sort-photos/";
 const PLACE = `${LIST}place/`;
@@ -37,7 +27,7 @@ const ok = (data: unknown) => ({ data, error: undefined, response: { ok: true, s
 
 const FLOOR = {
   requirement: "floor",
-  item_name: "Hall floor",
+  item_name: "Flooring",
   room_name: "Hall",
   option: null,
   option_name: "",
@@ -51,12 +41,13 @@ const group = (update: Partial<SortGroup>): SortGroup => ({
   names: ["Harbour Oak"],
   prices: ["23.99"],
   kind: "flooring",
+  category_kind: "flooring",
+  room: "hall",
   supplier: "store",
   places: [FLOOR],
   ...update,
 });
 
-let enabled: boolean;
 let list: { waiting: number; groups: SortGroup[] };
 
 beforeEach(() => {
@@ -66,12 +57,10 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () {
     this.open = false;
   };
-  enabled = true;
   list = { waiting: 0, groups: [] };
-  uploadMock.mockImplementation(async (_project: string, file: File) => ({ id: `up-${file.size}` }));
   postMock.mockResolvedValue(ok({ id: "x" }));
   getMock.mockImplementation(async (route: string) => {
-    if (route === "/api/v1/auth/me/") return ok({ id: "u", features: { ocr_import: enabled } });
+    if (route === "/api/v1/auth/me/") return ok({ id: "u", features: { ocr_import: true } });
     if (route === "/api/v1/projects/{id}/")
       return ok({
         id: "project-1",
@@ -84,6 +73,10 @@ beforeEach(() => {
         },
       });
     if (route === LIST) return ok(list);
+    if (route.endsWith("/rooms/"))
+      return ok({ count: 1, results: [{ id: "hall", name: "Hall", room_type: "hallway" }] });
+    if (route.endsWith("/categories/"))
+      return ok({ count: 1, results: [{ id: "type-paint", name: "Paint", kind: "paint" }] });
     return ok({ count: 0, next: null, previous: null, results: [] });
   });
 });
@@ -127,44 +120,31 @@ describe("what is saved for one product", () => {
     expect(sent).not.toHaveProperty("requirement");
   });
 
-  it("leaves the price out without a store, and the item out when undecided", () => {
-    const start = group({ supplier: null, places: [] });
-    const sent = toPlacement(start, firstChoice(start, "GBP"));
-    expect(sent).not.toHaveProperty("amount");
-    expect(sent.requirement).toBeNull();
+  it("leaves the price out without a store", () => {
+    const start = group({ supplier: null });
+    expect(toPlacement(start, firstChoice(start, "GBP"))).not.toHaveProperty("amount");
+  });
+
+  it("proposes a new item of the type that was read, but only in the chosen room", () => {
+    const types = [
+      { id: "type-paint", kind: "paint" },
+      { id: "type-floor", kind: "flooring" },
+    ] as Category[];
+    const start = group({ places: [] });
+    const choice = firstChoice(start, "GBP", "", types);
+    expect(hasPlace(choice)).toBe(true);
+    expect(toPlacement(start, choice)).toMatchObject({ room: "hall", category: "type-floor" });
+    expect(hasPlace(firstChoice(group({ places: [], room: null }), "GBP", "", types))).toBe(
+      false,
+    );
   });
 });
 
-describe("adding many photos", () => {
-  it("sends them in the order they were taken", async () => {
-    const file = (name: string, size: number, lastModified: number) =>
-      new File(["x".repeat(size)], name, { type: "image/jpeg", lastModified });
-    const files = [file("b10.jpg", 3, 2_000), file("b9.jpg", 2, 2_000), file("a.jpg", 1, 1_000)];
+describe("photos from the gallery", () => {
+  it("are put in the order they were taken", () => {
+    const file = (name: string, lastModified: number) => new File(["x"], name, { lastModified });
+    const files = [file("b10.jpg", 2_000), file("b9.jpg", 2_000), file("a.jpg", 1_000)];
     expect(inOrder(files).map(({ name }) => name)).toEqual(["a.jpg", "b9.jpg", "b10.jpg"]);
-
-    show(<SortPhotos projectId="project-1" supplierId="store" />);
-    fireEvent.change(screen.getByLabelText("Choose photos"), { target: { files } });
-    await waitFor(() => expect(posted(LIST)).toHaveLength(3));
-    expect(posted(LIST).map(({ body }) => body)).toEqual([
-      { asset: "up-1", supplier: "store", requirement: null, taken_at: "1970-01-01T00:00:01.000Z" },
-      { asset: "up-2", supplier: "store", requirement: null, taken_at: "1970-01-01T00:00:02.000Z" },
-      { asset: "up-3", supplier: "store", requirement: null, taken_at: "1970-01-01T00:00:02.000Z" },
-    ]);
-    const keys = posted(LIST).map(({ headers }) => headers["Idempotency-Key"]);
-    expect(new Set(keys).size).toBe(3);
-    await screen.findByText(/Photos added/);
-  });
-
-  it("names a photo that cannot be used and still sends the others", async () => {
-    uploadMock.mockRejectedValueOnce(new Error("No answer from the server."));
-    show(<SortPhotos projectId="project-1" />);
-    const file = (name: string) => new File(["x"], name, { lastModified: 1 });
-    fireEvent.change(screen.getByLabelText("Choose photos"), {
-      target: { files: [file("a.jpg"), file("b.jpg")] },
-    });
-    // This page has no device queue here, so the first photo cannot be kept.
-    expect((await screen.findByRole("alert")).textContent).toContain("a.jpg");
-    await waitFor(() => expect(posted(LIST)).toHaveLength(1));
   });
 });
 
@@ -172,9 +152,9 @@ describe("photos to sort", () => {
   it("saves everything that fits together with one button", async () => {
     list.groups = [group({}), group({ id: "g2", question: "place", values: { name: "Lamp" } })];
     show(<SortPhotos projectId="project-1" />);
-    expect(await screen.findByText(/New in Hall floor, Hall/)).toBeTruthy();
-    expect(screen.getByText(/Perhaps Hall floor, Hall/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Save 1 product" }));
+    expect(await screen.findByText(/New for Flooring, Hall/)).toBeTruthy();
+    expect(screen.getByText(/Perhaps Flooring, Hall/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save 1 alternative" }));
     await waitFor(() => expect(posted(PLACE)).toHaveLength(1));
     const { placements } = posted(PLACE)[0].body;
     expect(placements).toHaveLength(1);
@@ -184,21 +164,26 @@ describe("photos to sort", () => {
   it("warns before prices are lost for want of a store", async () => {
     list.groups = [group({ supplier: null })];
     show(<SortPhotos projectId="project-1" />);
-    expect(await screen.findByText(/Choose the store above/)).toBeTruthy();
+    expect(await screen.findByText(/Without a store, the prices are not saved/)).toBeTruthy();
+    expect(screen.getByLabelText("Store")).toBeTruthy();
   });
 
-  it("asks about each product in a photo of several", async () => {
+  it("asks about each thing in a photo of several", async () => {
     const photo = { photo: "p1", index: 1, asset: "a1", products_on_photo: 2 };
     const wall = { ...FLOOR, requirement: "wall", item_name: "Kitchen wall" };
     list.groups = [group({ question: "several_products", photos: [photo], places: [FLOOR, wall] })];
     show(<SortPhotos projectId="project-1" />);
-    expect(await screen.findByText(/One of 2 products in this photo/)).toBeTruthy();
+    expect(await screen.findByText(/One of 2 things in this photo/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Choose Harbour Oak" }));
     const sheet = await screen.findByRole("dialog");
     const places = within(sheet).getAllByRole("radio");
-    expect(places.map((radio) => (radio as HTMLInputElement).value)).toEqual(["floor:", "wall:"]);
+    expect(places.map((radio) => (radio as HTMLInputElement).value)).toEqual([
+      "floor:",
+      "wall:",
+      "else",
+    ]);
     fireEvent.click(places[1]);
-    fireEvent.click(within(sheet).getByRole("button", { name: "Save product" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(posted(PLACE)).toHaveLength(1));
     expect(posted(PLACE)[0].body.placements[0]).toMatchObject({
       photos: [{ photo: "p1", index: 1 }],
@@ -206,7 +191,7 @@ describe("photos to sort", () => {
     });
   });
 
-  it("takes a photo out of a product and needs a name", async () => {
+  it("takes a photo out, and a name is not needed", async () => {
     const photos = ["p1", "p2"].map((photo) => ({
       photo,
       index: 0,
@@ -215,14 +200,10 @@ describe("photos to sort", () => {
     }));
     list.groups = [group({ question: "same_product", photos, values: {} })];
     show(<SortPhotos projectId="project-1" />);
-    fireEvent.click(await screen.findByRole("button", { name: "Choose Unknown product" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Choose No name read" }));
     const sheet = await screen.findByRole("dialog");
     fireEvent.click(within(sheet).getByRole("button", { name: "Take out photo 1" }));
-    fireEvent.click(within(sheet).getByRole("button", { name: "Save product" }));
-    expect(await within(sheet).findByText("Enter a name.")).toBeTruthy();
-    expect(posted(PLACE)).toHaveLength(0);
-    fireEvent.change(within(sheet).getByLabelText("Product name"), { target: { value: "Oak" } });
-    fireEvent.click(within(sheet).getByRole("button", { name: "Save product" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(posted(PLACE)).toHaveLength(1));
     expect(posted(PLACE)[0].body.placements[0].photos).toEqual([{ photo: "p2", index: 0 }]);
   });
@@ -239,15 +220,33 @@ describe("photos to sort", () => {
   });
 });
 
-describe("the Add product page", () => {
-  it("offers many photos only where photos can be read", async () => {
-    show(<CapturePage projectId="project-1" context={{}} manyPhotos />);
-    expect(await screen.findByRole("tab", { name: "Many photos", selected: true })).toBeTruthy();
-    expect(screen.getByLabelText("Choose photos")).toBeTruthy();
-    cleanup();
-    enabled = false;
-    show(<CapturePage projectId="project-1" context={{}} manyPhotos />);
-    expect(await screen.findByLabelText("Product name")).toBeTruthy();
-    expect(screen.queryByRole("tab")).toBeNull();
+describe("choosing somewhere else", () => {
+  it("asks room and type, and cannot be saved without both", async () => {
+    list.groups = [group({ question: "place", places: [], room: null })];
+    show(<SortPhotos projectId="project-1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Choose Harbour Oak" }));
+    const sheet = await screen.findByRole("dialog");
+    const save = within(sheet).getByRole("button", { name: "Save" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    fireEvent.click(within(sheet).getByLabelText("Room"));
+    fireEvent.mouseDown(await screen.findByRole("option", { name: /Hall/ }));
+    expect(save.disabled).toBe(true);
+    fireEvent.click(within(sheet).getByLabelText("Type"));
+    fireEvent.mouseDown(await screen.findByRole("option", { name: /Paint/ }));
+    await waitFor(() => expect(save.disabled).toBe(false));
+    fireEvent.click(save);
+    await waitFor(() => expect(posted(PLACE)).toHaveLength(1));
+    expect(posted(PLACE)[0].body.placements[0]).toMatchObject({
+      room: "hall",
+      category: "type-paint",
+      name: "Harbour Oak",
+    });
+  });
+
+  it("shows only the photos of the chosen room", async () => {
+    list.groups = [group({}), group({ id: "g2", room: "bath", values: { name: "Tile" } })];
+    show(<SortPhotos projectId="project-1" roomId="bath" />);
+    expect(await screen.findByText("Tile")).toBeTruthy();
+    expect(screen.queryByText("Harbour Oak")).toBeNull();
   });
 });

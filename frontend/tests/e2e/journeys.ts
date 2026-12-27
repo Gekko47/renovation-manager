@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /** Steps that several journeys share. Each one starts and ends on a settled page. */
 
@@ -90,17 +90,73 @@ export async function addStore(
   await expect(page.getByRole("link", { name })).toBeVisible();
 }
 
-/** Adds a product to the open item. */
+async function send<T>(page: Page, path: string, data?: object): Promise<T> {
+  const csrf = (await page.context().cookies()).find(({ name }) => name === "csrftoken");
+  const response = await page.request.fetch(`/api/v1/projects/${path}`, {
+    method: data ? "POST" : "GET",
+    data,
+    headers: { "X-CSRFToken": csrf?.value ?? "", Referer: page.url() },
+  });
+  expect(response.ok(), `${path}: ${await response.text()}`).toBe(true);
+  return (await response.json()) as T;
+}
+
+/**
+ * Puts a named item in the first room and opens it. This is preparation: adding
+ * on screen has journeys of its own (a-rooms, a-requirements, a-capture).
+ */
+export async function addItem(
+  page: Page,
+  projectId: string,
+  name: string,
+  quantity = "1",
+): Promise<string> {
+  type List = { results: { id: string }[] };
+  const { results: rooms } = await send<List>(page, `${projectId}/rooms/`);
+  const { results: types } = await send<List>(page, `${projectId}/categories/`);
+  const room =
+    rooms[0] ??
+    (await send(page, `${projectId}/rooms/`, { name: "Kitchen", room_type: "kitchen" }));
+  const { id } = await send<{ id: string }>(page, `${projectId}/requirements/`, {
+    name,
+    room: room.id,
+    category: types[0].id,
+    quantity,
+    unit: "each",
+  });
+  await page.goto(`/projects/${projectId}/requirements/${id}`);
+  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Alternatives" })).toBeVisible();
+  return id;
+}
+
+/** Chooses a room or type in the Add form; `scope` is its sheet or the page. */
+export async function pick(
+  scope: Page | Locator,
+  label: "Room" | "Type" | "Store (optional)",
+  option: string,
+): Promise<void> {
+  const page = "page" in scope ? scope.page() : scope;
+  const list = page.getByRole("option", { name: option }).first();
+  // Choosing a room opens the types at once.
+  if (!(await list.isVisible())) {
+    await scope.getByRole("button", { name: label, exact: true }).click();
+  }
+  await list.click();
+  if (label !== "Room") await expect(page.getByRole("listbox")).toHaveCount(0);
+}
+
+/** Adds an alternative to the open item, whose room and type are filled in already. */
 export async function addAlternative(page: Page, name: string): Promise<void> {
   await page.getByRole("button", { name: "Add alternative" }).click();
-  const sheet = page.getByRole("dialog", { name: "Add alternative" });
-  await sheet.getByLabel("Product name").fill(name);
-  await sheet.getByRole("button", { name: "Add alternative" }).click();
+  const sheet = page.getByRole("dialog", { name: "Add", exact: true });
+  await sheet.getByLabel("Name (optional)", { exact: true }).fill(name);
+  await sheet.getByRole("button", { name: /^Save to / }).click();
   await expect(sheet).toBeHidden();
   await expect(page.getByRole("link", { name })).toBeVisible();
 }
 
-/** Adds a store with its price to the open product. */
+/** Adds a store with its price to the open alternative. */
 export async function addStorePrice(
   page: Page,
   store: string,
@@ -118,18 +174,13 @@ export async function addStorePrice(
   await expect(page.getByText(/^Seen /)).toBeVisible();
 }
 
-/** Chooses a product for the open item, as someone who may approve. */
-export async function approveProduct(page: Page, name: string): Promise<void> {
-  await page.getByRole("button", { name: "Choose a product" }).click();
-  const sheet = page.getByRole("dialog", { name: "Choose a product" });
-  await sheet
-    .getByLabel("Product", { exact: true })
-    .selectOption({ label: name });
-  await sheet.getByRole("button", { name: "Approve this product" }).click();
-  await expect(sheet).toBeHidden();
-  const decision = page.getByRole("region", { name: "Decision" });
-  await expect(decision.getByRole("link", { name })).toBeVisible();
-  await expect(decision.getByText("Approved", { exact: true })).toBeVisible();
+/** Chooses an alternative of the open item, as someone who may decide. */
+export async function chooseAlternative(page: Page, name: string): Promise<void> {
+  await page.getByRole("button", { name: `Choose this one: ${name}` }).click();
+  await expect(page.getByText(`${name} is chosen.`)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: `Undo the choice of ${name}` }),
+  ).toBeVisible();
 }
 
 /** Uploads a photo from an open "Photos" section and waits until it is processed. */

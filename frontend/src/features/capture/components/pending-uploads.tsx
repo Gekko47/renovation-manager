@@ -9,8 +9,9 @@ import { ConfirmDialog } from "@/features/projects";
 
 import { useCaptureQueue } from "../queue";
 import type { QueuedCapture } from "../queue-store";
+import { captureTitle } from "../send";
 
-/** Products kept on this device until they reach the server. Empty when none. */
+/** Everything kept on this device until they reach the server. Empty when none. */
 export function PendingUploads({ projectId }: { projectId: string }) {
   const { items, sendingId, retry, discard } = useCaptureQueue();
   const [discarding, setDiscarding] = useState<QueuedCapture | null>(null);
@@ -25,16 +26,16 @@ export function PendingUploads({ projectId }: { projectId: string }) {
             className="text-section-title font-[620] text-ink"
           >
             {waiting.length === 1
-              ? "1 product waiting to upload"
-              : `${waiting.length} products waiting to upload`}
+              ? "1 waiting to upload"
+              : `${waiting.length} waiting to upload`}
           </h2>
           <p className="text-secondary text-slate">
-            Saved on this device. Uploads when the connection returns and this
-            app is open.
+            Saved on this device. Uploads when the connection returns and this app is
+            open.
           </p>
           <RowGroup>
             {waiting.map((item) => {
-              const name = item.capture.fields.name;
+              const name = captureTitle(item.capture);
               return (
                 <ListRow
                   key={item.id}
@@ -86,8 +87,8 @@ export function PendingUploads({ projectId }: { projectId: string }) {
       ) : null}
       <ConfirmDialog
         open={discarding !== null}
-        title="Discard this product?"
-        description={`${discarding?.capture.fields.name ?? "It"} and its photo are removed from this device. This cannot be undone.`}
+        title="Discard this?"
+        description={`${discarding ? captureTitle(discarding.capture) : "It"} is removed, with its photos, from this device. This cannot be undone.`}
         confirmLabel="Discard"
         onCancel={() => setDiscarding(null)}
         onConfirm={() => {

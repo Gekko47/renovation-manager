@@ -37,14 +37,14 @@ afterEach(() => {
 });
 
 describe("default project landing", () => {
-  it("sends phones to Stores only for internal.view members", () => {
+  it("opens phones on Rooms, where every plan starts", () => {
     expect(
       defaultProjectLanding({
         projectId: "p1",
         viewportWidth: 390,
         membership: internal,
       }),
-    ).toBe("/projects/p1/visits");
+    ).toBe("/projects/p1/rooms");
     expect(
       defaultProjectLanding({
         projectId: "p1",
@@ -103,9 +103,25 @@ describe("default project landing", () => {
         projectId: "p1",
         viewportWidth: 390,
         membership: internal,
-        rememberedTab: "invalid-tab",
+        rememberedTab: "stores",
       }),
     ).toBe("/projects/p1/visits");
+    expect(
+      defaultProjectLanding({
+        projectId: "p1",
+        viewportWidth: 390,
+        membership: internal,
+        rememberedTab: "photos",
+      }),
+    ).toBe("/projects/p1/files");
+    expect(
+      defaultProjectLanding({
+        projectId: "p1",
+        viewportWidth: 390,
+        membership: internal,
+        rememberedTab: "invalid-tab",
+      }),
+    ).toBe("/projects/p1/rooms");
     expect(
       defaultProjectLanding({
         projectId: "p1",
@@ -138,12 +154,19 @@ describe("default project landing", () => {
     expect(tabForProjectPath("/projects/p1/requirements", "p1")).toBe(
       "items",
     );
+    expect(tabForProjectPath("/projects/p1/files", "p1")).toBe("photos");
     expect(tabForProjectPath("/projects/p1/", "p1")).toBe("home");
     expect(tabForProjectPath("/projects/p1/suppliers", "p1")).toBeNull();
   });
 
   it("recognises only the accepted remembered tab values", () => {
-    expect(REMEMBERED_TABS).toEqual(["rooms", "stores", "items", "home"]);
+    expect(REMEMBERED_TABS).toEqual([
+      "rooms",
+      "stores",
+      "items",
+      "photos",
+      "home",
+    ]);
     expect(isRememberedTab("rooms")).toBe(true);
     expect(isRememberedTab("settings")).toBe(false);
     expect(isRememberedTab(null)).toBe(false);

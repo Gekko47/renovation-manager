@@ -2,13 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { clickMenuLink, createProject } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
-import {
-  addAlternative,
-  approveProduct,
-  inviteBuilder,
-  joinAsBuilder,
-  removeMember,
-} from "./journeys";
+import { addAlternative, addItem, chooseAlternative, inviteBuilder, joinAsBuilder, removeMember } from "./journeys";
 
 // Journey 6 (plan §13): issue a revision, invite a builder, builder accepts
 // and sees only shared content, owner revokes, builder is denied.
@@ -48,24 +42,11 @@ test("phase 12 journey 6: shared revision, builder portal, revoke denies; axe de
 
   // Approved requirement + option (shared content) and a candidate
   // requirement that must stay invisible to the builder.
-  await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByRole("button", { name: "Add item" }).click();
-  await page.getByLabel("Renovation item").fill(reqName);
-  await page.locator("#req-category").selectOption({ index: 1 });
-  await page.getByLabel("Quantity").fill("1");
-  await page.getByRole("button", { name: "Create item" }).click();
-  await expect(page.getByRole("link", { name: reqName })).toBeVisible();
-  await page.getByRole("link", { name: reqName }).click();
+  await addItem(page, projectId, reqName);
   await addAlternative(page, optionName);
-  await approveProduct(page, optionName);
+  await chooseAlternative(page, optionName);
 
-  await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByRole("button", { name: "Add item" }).click();
-  await page.getByLabel("Renovation item").fill(hiddenReqName);
-  await page.locator("#req-category").selectOption({ index: 1 });
-  await page.getByLabel("Quantity").fill("1");
-  await page.getByRole("button", { name: "Create item" }).click();
-  await expect(page.getByRole("link", { name: hiddenReqName })).toBeVisible();
+  await addItem(page, projectId, hiddenReqName);
 
   // Issue a shared (no-prices) revision.
   await page.goto(`/projects/${projectId}/schedules`);
@@ -116,7 +97,7 @@ test("phase 12 journey 6: shared revision, builder portal, revoke denies; axe de
     builderPage.getByRole("heading", { name: "Approved selections" }),
   ).toBeVisible();
   await expect(
-    builderPage.getByText(/Shared with you: only approved selections/),
+    builderPage.getByText(/Shared with you: only what has been chosen is shown/),
   ).toBeVisible();
   await expect(builderPage.getByRole("link", { name: reqName })).toBeVisible();
   await expect(

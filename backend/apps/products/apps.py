@@ -15,12 +15,14 @@ class ProductsConfig(AppConfig):
             "products",
             "ProductOption",
             visible_hook=_product_option_visible,
+            room_hook=lambda option: option.requirement and option.requirement.room_id,
         )
         register_target(
             "offer",
             "products",
             "Offer",
             visible_hook=_offer_visible,
+            room_hook=lambda offer: offer.option.requirement and offer.option.requirement.room_id,
         )
 
 

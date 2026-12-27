@@ -4,12 +4,21 @@ import { IDBFactory } from "fake-indexeddb";
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getMock, postMock, patchMock, uploadMock, ponyfillFormats, ponyfillDetectMock } =
+const {
+  getMock,
+  postMock,
+  patchMock,
+  uploadMock,
+  pushMock,
+  ponyfillFormats,
+  ponyfillDetectMock,
+} =
   vi.hoisted(() => ({
     getMock: vi.fn(),
     postMock: vi.fn(),
     patchMock: vi.fn(),
     uploadMock: vi.fn(),
+    pushMock: vi.fn(),
     ponyfillFormats: [] as string[][],
     ponyfillDetectMock: vi.fn(),
   }));
@@ -43,15 +52,20 @@ vi.mock("@/features/media/photo", () => ({
   preparePhoto: async (file: File) => file,
 }));
 
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: pushMock, replace: vi.fn() }),
+  usePathname: () => "/projects/project-1/capture/",
+}));
+
 import { ToastProvider } from "@/components/ui/toast";
 import {
-  CaptureForm,
   CapturePage,
   CaptureQueueProvider,
   useCaptureQueue,
   useSignOutGuard,
-  type CaptureContext,
 } from "@/features/capture";
+import type { AddStart } from "@/features/capture/add-context";
+import { AddForm } from "@/features/capture/components/add-form";
 import { retryDelay } from "@/features/capture/queue";
 import {
   addQueued,
@@ -68,6 +82,7 @@ import { BarcodeField } from "@/features/products";
 import { ApiError } from "@/lib/api/client";
 
 const OPTIONS = "/api/v1/projects/{project_id}/options/";
+const ITEMS = "/api/v1/projects/{project_id}/requirements/";
 const OFFLINE = new TypeError("Failed to fetch");
 const ALL = ["project.view", "catalog.write", "media.upload", "internal.view", "prices.view"];
 
@@ -86,7 +101,33 @@ function rejected(status: number, details: Record<string, string[]> = {}) {
   });
 }
 
-let drafts: Record<string, unknown>[];
+const ROOMS = [
+  { id: "room-1", name: "Kitchen", room_type: "kitchen" },
+  { id: "room-2", name: "Bathroom", room_type: "bathroom" },
+];
+const TYPES = [
+  { id: "type-floor", name: "Flooring", kind: "flooring" },
+  { id: "type-top", name: "Worktop", kind: "worktop" },
+  { id: "type-shower", name: "Shower", kind: "shower" },
+];
+const WORKTOP = {
+  id: "req-1",
+  name: "Worktop",
+  room: "room-1",
+  category: "type-top",
+  category_name: "Worktop",
+  category_kind: "worktop",
+  group: "needs_decision",
+  status: "options_available",
+  alternatives: 1,
+  chosen: [],
+};
+
+interface Query {
+  params?: { query?: Record<string, unknown> };
+}
+
+let rooms: typeof ROOMS;
 /** Path fragment -> errors to throw, one per call. */
 let failures: Record<string, unknown[]>;
 
@@ -96,9 +137,9 @@ function failure(route: string): unknown {
 }
 
 function setupApi(capabilities = ALL, role = "owner") {
-  drafts = [];
+  rooms = ROOMS.slice(0, 1);
   failures = {};
-  getMock.mockImplementation(async (route: string) => {
+  getMock.mockImplementation(async (route: string, options?: Query) => {
     if (route === "/api/v1/projects/{id}/")
       return ok({
         id: "project-1",
@@ -107,13 +148,14 @@ function setupApi(capabilities = ALL, role = "owner") {
         price_basis: "inclusive",
         my_membership: { id: "m1", role, capabilities },
       });
-    if (route === OPTIONS) return page(drafts);
-    if (route.endsWith("/rooms/")) return page([{ id: "room-1", name: "Kitchen" }]);
-    if (route.endsWith("/requirements/"))
-      return page([
-        { id: "req-1", name: "Worktop", room: "room-1", status: "researching" },
-        { id: "req-2", name: "Basin", room: null, status: "researching" },
-      ]);
+    if (route.endsWith("/rooms/")) return page(rooms);
+    if (route.endsWith("/categories/")) return page(TYPES);
+    if (route.endsWith("/dashboard/")) return ok({ by_room: [] });
+    if (route.endsWith("/room-items/"))
+      return page(options?.params?.query?.room === "room-1" ? [WORKTOP] : []);
+    if (route.endsWith("/requirements/{id}/")) return ok(WORKTOP);
+    if (route.endsWith("/options/{id}/"))
+      return ok({ id: "draft-1", name: "Mystery tap", description: "Nice", barcode: "" });
     if (route.endsWith("/suppliers/")) return page([{ id: "sup-1", name: "Acme Supplies" }]);
     if (route.endsWith("/visits/{id}/"))
       return ok({ id: "visit-1", options: ["old-option"], requirements: ["req-1"] });
@@ -122,6 +164,7 @@ function setupApi(capabilities = ALL, role = "owner") {
   postMock.mockImplementation(async (route: string) => {
     const error = failure(route);
     if (error) throw error;
+    if (route === ITEMS) return ok({ id: "req-new" });
     if (route === OPTIONS) return ok({ id: "option-1" });
     if (route.endsWith("/offers/")) return ok({ id: "offer-1" });
     return ok({ id: "x" });
@@ -154,15 +197,40 @@ function wrapper({ children }: { children: ReactNode }) {
   );
 }
 
-function showPage(context: CaptureContext = {}) {
-  return render(<CapturePage projectId="project-1" context={context} />, { wrapper });
+function showPage(start: AddStart = {}) {
+  return render(<CapturePage projectId="project-1" start={start} />, { wrapper });
 }
 
-async function enterName(value = "Oak tap") {
-  fireEvent.change(await screen.findByLabelText("Product name"), { target: { value } });
+async function pick(label: string, option: RegExp) {
+  if (screen.queryAllByRole("option").length === 0)
+    fireEvent.click(await screen.findByLabelText(label));
+  fireEvent.mouseDown(await screen.findByRole("option", { name: option }));
+}
+const pickRoom = (option = /Kitchen/) => pick("Room", option);
+const pickType = (option = /Flooring/) => pick("Type", option);
+
+const typeIn = (label: string, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+async function addPhotos(count = 1) {
+  const files = Array.from(
+    { length: count },
+    (_, index) =>
+      new File([new Uint8Array([index])], `p${index}.jpg`, {
+        type: "image/jpeg",
+        lastModified: index,
+      }),
+  );
+  fireEvent.change(await screen.findByLabelText("Choose photos"), { target: { files } });
+  await screen.findAllByRole("button", { name: /^Remove photo/ });
 }
 
-const save = () => fireEvent.click(screen.getByRole("button", { name: "Save" }));
+async function save() {
+  const button = await screen.findByRole("button", { name: /^Save/ });
+  await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(button);
+}
+const steps = () => postMock.mock.calls.map(([route]) => String(route).split("/").at(-2));
 
 function queued(overrides: Partial<QueuedCapture> = {}): QueuedCapture {
   const id = overrides.id ?? newCaptureId();
@@ -307,116 +375,212 @@ describe("Phase 13 barcode scanner", () => {
   });
 });
 
-describe("adding a product", () => {
-  it("sends product, photo, store, price and item in order, each with its own key", async () => {
-    showPage({ requirementId: "req-1", supplierId: "sup-1" });
-    await enterName();
-    const photo = new File([new Uint8Array([1])], "p.jpg", { type: "image/jpeg" });
-    fireEvent.change(screen.getByLabelText("Choose photo"), { target: { files: [photo] } });
-    expect(await screen.findByAltText("Selected photo")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Price (optional)"), {
-      target: { value: "120.50" },
+describe("adding", () => {
+  it("needs only a room and a type, and then plans the item", async () => {
+    rooms = ROOMS;
+    showPage();
+    const button = (await screen.findByRole("button", { name: "Save" })) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    await pickRoom();
+    expect(button.disabled).toBe(true);
+    await pickType();
+    await save();
+    expect(await screen.findByText("Flooring added to Kitchen.")).toBeTruthy();
+    expect(steps()).toEqual(["requirements"]);
+    expect(posts("/requirements/")[0][1].body).toEqual({
+      room: "room-1",
+      category: "type-floor",
+      quantity: "1",
     });
-    save();
-    expect(await screen.findByText("Saved Oak tap.")).toBeTruthy();
+    expect(pushMock).toHaveBeenCalledWith("/projects/project-1/requirements/req-new");
+  });
 
-    expect(postMock.mock.calls.map(([route]) => String(route).split("/").at(-2))).toEqual([
-      "options",
-      "offers",
-      "prices",
-      "complete",
-    ]);
+  it("offers only what the chosen room has or usually needs", async () => {
+    rooms = ROOMS;
+    showPage();
+    await pickRoom();
+    const list = await screen.findByRole("listbox");
+    expect(within(list).getByRole("option", { name: /Worktop/ })).toBeTruthy();
+    expect(within(list).queryByRole("option", { name: /Shower/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show all types" }));
+    expect(await screen.findByRole("option", { name: /Shower/ })).toBeTruthy();
+    // Another room starts over: the type belonged to the first one.
+    await pickType(/Worktop/);
+    await pick("Room", /Bathroom/);
+    expect(screen.queryByRole("option", { name: /Worktop/ })).toBeNull();
+  });
+
+  it("makes the item, then the alternative with photos, store and price, each with its own key", async () => {
+    showPage({ supplierId: "sup-1" });
+    await addPhotos(2);
+    await pickType();
+    typeIn("Price (optional)", "120.50");
+    await save();
+    expect(await screen.findByText("Flooring saved in Kitchen.")).toBeTruthy();
+    expect(steps()).toEqual(["requirements", "options", "offers", "prices"]);
+    // No name typed: the server names it.
     expect(posts("/options/")[0][1].body).toEqual({
-      name: "Oak tap",
       description: "",
       barcode: "",
-      is_draft: true,
+      requirement: "req-new",
     });
-    expect(uploadMock.mock.calls[0][2]).toMatchObject({
-      link_type: "product_option",
-      link_id: "option-1",
-      visibility: "internal",
-    });
+    expect(uploadMock).toHaveBeenCalledTimes(2);
+    for (const call of uploadMock.mock.calls)
+      expect(call[2]).toMatchObject({
+        link_type: "product_option",
+        link_id: "option-1",
+        visibility: "internal",
+      });
     expect(posts("/prices/")[0][1].body).toMatchObject({
       amount: "120.50",
       currency: "EUR",
       tax_basis: "inclusive",
     });
-    expect(posts("/complete/")[0][1].body).toEqual({ requirement: "req-1" });
-    const keys = [...postMock.mock.calls.map(keyOf), uploadMock.mock.calls[0][4]];
-    expect(new Set(keys).size).toBe(5);
+    const keys = [
+      ...postMock.mock.calls.map(keyOf),
+      ...uploadMock.mock.calls.map((call) => call[4]),
+    ];
+    expect(new Set(keys).size).toBe(6);
     expect(new Set(keys.map((key) => key.split(":")[0])).size).toBe(1);
-    // Ready for the next one, for the same item and store.
-    expect((screen.getByLabelText("Product name") as HTMLInputElement).value).toBe("");
-    expect(screen.getByLabelText("For which item?").textContent).toContain("Worktop");
-    expect(screen.getByLabelText("Store (optional)").textContent).toContain("Acme Supplies");
   });
 
-  it("only needs a name, and offers to choose the item later", async () => {
-    drafts = [{ id: "draft-1", name: "Mystery tap", description: "Nice", barcode: "" }];
-    showPage();
-    await enterName();
-    save();
-    await screen.findByText("Saved Oak tap.");
-    expect(postMock).toHaveBeenCalledTimes(1);
+  it("adds to the item that is open, without asking room or type again", async () => {
+    showPage({ itemId: "req-1" });
+    expect((await screen.findByLabelText("Room")).textContent).toContain("Kitchen");
+    expect((await screen.findByLabelText("Type")).textContent).toContain("Worktop");
+    expect(await screen.findByLabelText("Alternative 2")).toBeTruthy();
+    typeIn("Name (optional)", "Oak top");
+    await save();
+    await screen.findByText("Oak top saved in Kitchen.");
+    expect(steps()).toEqual(["options"]);
+    expect(posts("/options/")[0][1].body).toMatchObject({
+      name: "Oak top",
+      requirement: "req-1",
+    });
+  });
 
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Choose item for Mystery tap" }),
-    );
-    const sheet = await screen.findByRole("dialog", { name: "Mystery tap" });
-    fireEvent.click(await within(sheet).findByLabelText("For which item?"));
-    fireEvent.mouseDown(await screen.findByRole("option", { name: /Worktop/ }));
-    fireEvent.click(within(sheet).getByRole("button", { name: "Save" }));
+  it("can start a separate item of the same type", async () => {
+    showPage({ itemId: "req-1" });
+    fireEvent.click(await screen.findByLabelText("Separate item"));
+    typeIn("Name of the item (optional)", "Island");
+    await save();
+    await waitFor(() => expect(posts("/requirements/")).toHaveLength(1));
+    expect(posts("/requirements/")[0][1].body).toMatchObject({ name: "Island" });
+  });
+
+  it("lets only a photo wait for its type, and keeps its room", async () => {
+    showPage();
+    await screen.findByLabelText("Room");
+    expect(screen.queryByRole("button", { name: "Choose the place later" })).toBeNull();
+    await addPhotos();
+    fireEvent.click(await screen.findByRole("button", { name: "Choose the place later" }));
+    await screen.findByText("Photo saved under Photos, without a place.");
+    expect(postMock).not.toHaveBeenCalled();
+    expect(uploadMock.mock.calls[0][2]).toMatchObject({
+      link_type: "room",
+      link_id: "room-1",
+      needs_place: true,
+    });
+  });
+
+  it("gives a photo that is on the server its place, without a second upload", async () => {
+    showPage({ roomId: "room-1", photo: { assetId: "asset-9" } });
+    await screen.findByAltText("The photo to place");
+    await pickType(/Worktop/);
+    await save();
+    await waitFor(() => expect(posts("/links/")).toHaveLength(1));
+    expect(uploadMock).not.toHaveBeenCalled();
+    expect(posts("/links/")[0][1]).toMatchObject({
+      params: { path: { id: "asset-9" } },
+      body: { target_type: "product_option", target_id: "option-1", needs_place: false },
+    });
+  });
+
+  it("gives an alternative from an older version its item", async () => {
+    showPage({ photo: { assetId: "", draftId: "draft-1", draftName: "Mystery tap" } });
+    await pickType(/Worktop/);
+    await save();
     await waitFor(() => expect(posts("/complete/")).toHaveLength(1));
     expect(posts("/complete/")[0][1].params.path.id).toBe("draft-1");
+    expect(posts("/complete/")[0][1].body).toEqual({ requirement: "req-1" });
     expect(patchMock.mock.calls[0][1].body).toMatchObject({ name: "Mystery tap" });
-    expect(posts("/options/")).toHaveLength(1);
+    expect(posts("/options/")).toHaveLength(0);
   });
 
-  it("adds the product to its visit without dropping what is there", async () => {
+  it("sends photos of different things one by one, all for the chosen room", async () => {
+    showPage();
+    await addPhotos(3);
+    fireEvent.click(await screen.findByLabelText("Different products"));
+    expect(screen.queryByLabelText("Type")).toBeNull();
+    await save();
+    await screen.findByText(/^3 photos saved in Kitchen/);
+    expect(uploadMock).toHaveBeenCalledTimes(3);
+    for (const call of uploadMock.mock.calls)
+      expect(call[2]).toMatchObject({ link_id: "room-1", needs_place: true });
+    expect(posts("/requirements/")).toHaveLength(0);
+  });
+
+  it("adds to its visit without dropping what is there", async () => {
     render(
-      <CaptureForm
+      <AddForm
         projectId="project-1"
-        context={{ visitId: "visit-1", supplierId: "sup-1", visitItemIds: ["req-1"] }}
+        start={{ visitId: "visit-1", supplierId: "sup-1" }}
+        onSaved={() => {}}
       />,
       { wrapper },
     );
-    await enterName();
+    await pickType();
+    // The visit fixes the store.
     expect(screen.queryByLabelText("Store (optional)")).toBeNull();
-    fireEvent.click(await screen.findByRole("button", { name: "Another item" }));
-    fireEvent.click(screen.getByLabelText("For which item?"));
-    fireEvent.mouseDown(await screen.findByRole("option", { name: /Basin/ }));
-    save();
-    await screen.findByText("Saved Oak tap.");
+    typeIn("Name (optional)", "Oak tap");
+    await save();
+    await waitFor(() => expect(patchMock).toHaveBeenCalled());
     expect(patchMock.mock.calls.at(-1)?.[1].body).toEqual({
       options: ["old-option", "option-1"],
-      requirements: ["req-1", "req-2"],
+      requirements: ["req-1", "req-new"],
     });
+  });
+
+  it("can add the store of a price on the way, and saves only the store then", async () => {
+    showPage();
+    await pickType();
+    fireEvent.click(await screen.findByRole("button", { name: "Store (optional)" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add a store" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Add store" }));
+    fireEvent.change(sheet.getByLabelText("Store name"), { target: { value: "Tile Depot" } });
+    postMock.mockResolvedValueOnce(ok({ id: "sup-1", name: "Acme Supplies" }));
+    fireEvent.click(sheet.getByRole("button", { name: "Add store" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Store (optional)" }).textContent,
+      ).toContain("Acme Supplies"),
+    );
+    expect(steps()).toEqual(["suppliers"]);
   });
 
   it("rejects a wrong barcode and a price without a store before sending anything", async () => {
     showPage();
-    await enterName();
-    fireEvent.change(screen.getByLabelText("Barcode (optional)"), {
-      target: { value: "5901234123450" },
-    });
-    fireEvent.change(screen.getByLabelText("Price (optional)"), { target: { value: "5" } });
-    save();
+    await pickType();
+    typeIn("Barcode (optional)", "5901234123450");
+    typeIn("Price (optional)", "5");
+    await save();
     expect(await screen.findByText("Choose the store this price is from.")).toBeTruthy();
     expect(postMock).not.toHaveBeenCalled();
   });
 
-  it("shows a server refusal in the form, and a corrected save continues the same product", async () => {
+  it("shows a server refusal in the form, and a corrected save continues the same one", async () => {
     failures["/prices/"] = [rejected(400, { amount: ["Too many decimals."] })];
     showPage({ supplierId: "sup-1" });
-    await enterName();
-    fireEvent.change(screen.getByLabelText("Price (optional)"), { target: { value: "5" } });
-    save();
+    await pickType();
+    typeIn("Name (optional)", "Oak tap");
+    typeIn("Price (optional)", "5");
+    await save();
     expect(await screen.findByText("Too many decimals.")).toBeTruthy();
     expect(await listQueued("user-1")).toEqual([]);
-    await enterName("Better tap");
-    save();
-    expect(await screen.findByText("Saved Better tap.")).toBeTruthy();
+    typeIn("Name (optional)", "Better tap");
+    await save();
+    expect(await screen.findByText("Better tap saved in Kitchen.")).toBeTruthy();
+    expect(posts("/requirements/")).toHaveLength(1);
     expect(posts("/options/")).toHaveLength(1);
     expect(posts("/offers/")).toHaveLength(1);
     expect(posts("/prices/")).toHaveLength(2);
@@ -427,26 +591,32 @@ describe("adding a product", () => {
   it("is closed to external members and fires no other request", async () => {
     setupApi(["project.view"], "builder");
     showPage();
-    expect(await screen.findByText("Your role cannot add products.")).toBeTruthy();
+    expect(await screen.findByText("Your role cannot add anything.")).toBeTruthy();
     expect(getMock.mock.calls.map(([route]) => route)).toEqual(["/api/v1/projects/{id}/"]);
   });
 });
 
-describe("products waiting on the device", () => {
-  it("keeps a product when the connection fails, then uploads it once with the same key", async () => {
+describe("waiting on the device", () => {
+  /** A named alternative of the worktop that exists already. */
+  async function enterTap() {
+    await pickType(/Worktop/);
+    typeIn("Name (optional)", "Oak tap");
+  }
+
+  it("keeps it when the connection fails, then uploads it once with the same key", async () => {
     failures["/options/"] = [OFFLINE];
     showPage();
-    await enterName();
-    save();
+    await enterTap();
+    await save();
     expect(
       await screen.findByText(
-        "Oak tap is saved on this device. Uploading when connection returns.",
+        "Kitchen, Worktop is saved on this device. Uploading when connection returns.",
       ),
     ).toBeTruthy();
-    expect(await screen.findByText("1 product waiting to upload")).toBeTruthy();
+    expect(await screen.findByText("1 waiting to upload")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Retry Oak tap" }));
     await waitFor(() =>
-      expect(screen.queryByText("1 product waiting to upload")).toBeNull(),
+      expect(screen.queryByText("1 waiting to upload")).toBeNull(),
     );
     expect(posts("/options/")).toHaveLength(2);
     expect(keyOf(posts("/options/")[0])).toBe(keyOf(posts("/options/")[1]));
@@ -456,11 +626,9 @@ describe("products waiting on the device", () => {
   it("continues after the last confirmed step when the photo failed", async () => {
     failures.photo = [new Error("Upload failed.")];
     showPage();
-    await enterName();
-    const photo = new File([new Uint8Array([1])], "p.jpg", { type: "image/jpeg" });
-    fireEvent.change(screen.getByLabelText("Choose photo"), { target: { files: [photo] } });
-    await screen.findByAltText("Selected photo");
-    save();
+    await addPhotos();
+    await enterTap();
+    await save();
     fireEvent.click(await screen.findByRole("button", { name: "Retry Oak tap" }));
     await waitFor(() => expect(uploadMock).toHaveBeenCalledTimes(2));
     expect(posts("/options/")).toHaveLength(1);
@@ -474,6 +642,38 @@ describe("products waiting on the device", () => {
     await waitFor(async () => expect(await listQueued("user-1")).toEqual([]));
   });
 
+  it("sends what the version before kept with exactly the same requests and keys", async () => {
+    const kept = queued();
+    kept.capture.fields = {
+      ...kept.capture.fields,
+      requirementId: "req-1",
+      supplierId: "sup-1",
+      amount: "5",
+    };
+    kept.capture.photo = new Blob([new Uint8Array([1])], { type: "image/jpeg" });
+    // Half sent when the app was updated.
+    kept.capture.progress.optionId = "option-1";
+    await addQueued(kept);
+    showPage();
+    await waitFor(() => expect(posts("/complete/")).toHaveLength(1));
+    expect(steps()).toEqual(["offers", "prices", "complete"]);
+    expect(postMock.mock.calls.map(keyOf)).toEqual(
+      ["offer", "price", "complete"].map((step) => `${kept.id}:${step}`),
+    );
+    expect(uploadMock.mock.calls[0][4]).toBe(`${kept.id}:photo`);
+    const fresh = queued();
+    await addQueued(fresh);
+    window.dispatchEvent(new Event("online"));
+    await waitFor(() => expect(posts("/options/")).toHaveLength(1));
+    expect(posts("/options/")[0][1].body).toEqual({
+      name: "Queued tap",
+      description: "",
+      barcode: "",
+      is_draft: true,
+    });
+    expect(keyOf(posts("/options/")[0])).toBe(`${fresh.id}:product`);
+  });
+
   it("stops at a refusal and says so instead of repeating it", async () => {
     failures["/options/"] = [rejected(400)];
     await addQueued(queued());
@@ -484,22 +684,22 @@ describe("products waiting on the device", () => {
     expect(posts("/options/")).toHaveLength(1);
   });
 
-  it("does not try the next product while the connection is down", async () => {
+  it("does not try the next one while the connection is down", async () => {
     failures["/options/"] = [OFFLINE];
     await addQueued(queued({ createdAt: Date.now() - 2 }));
     await addQueued(queued({ createdAt: Date.now() - 1 }));
     showPage();
-    await screen.findByText("2 products waiting to upload");
+    await screen.findByText("2 waiting to upload");
     await waitFor(async () =>
       expect((await listQueued("user-1"))[0].attempts).toBe(2),
     );
     expect(posts("/options/")).toHaveLength(1);
   });
 
-  it("never shows or sends another user's products", async () => {
+  it("never shows or sends another user's work", async () => {
     await addQueued(queued({ userId: "user-2" }));
     showPage();
-    await screen.findByLabelText("Product name");
+    await screen.findByLabelText("Type");
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByText(/waiting to upload/)).toBeNull();
     expect(postMock).not.toHaveBeenCalled();
@@ -539,10 +739,10 @@ describe("products waiting on the device", () => {
     globalThis.indexedDB = undefined as unknown as IDBFactory;
     failures["/options/"] = [OFFLINE];
     showPage();
-    await enterName();
-    save();
+    await enterTap();
+    await save();
     expect(await screen.findByText(/^Not saved:/)).toBeTruthy();
-    expect((screen.getByLabelText("Product name") as HTMLInputElement).value).toBe("Oak tap");
+    expect((screen.getByLabelText("Name (optional)") as HTMLInputElement).value).toBe("Oak tap");
   });
 
   it("waits longer after each failure, up to five minutes", () => {
@@ -550,7 +750,7 @@ describe("products waiting on the device", () => {
   });
 });
 
-describe("signing out with unsent products", () => {
+describe("signing out with unsent work", () => {
   function SignOut({ onAnswer }: { onAnswer: (answer: boolean) => void }) {
     const { confirmSignOut, signOutDialog } = useSignOutGuard();
     const { items } = useCaptureQueue();

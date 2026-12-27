@@ -609,7 +609,7 @@ function buildRoutes(fixtures: Fixtures): {
           page.getByRole("heading", { name: "Budget", exact: true }),
         ).toBeVisible();
         await expect(
-          page.getByRole("heading", { name: "By renovation type" }),
+          page.getByRole("heading", { name: "By type" }),
         ).toBeVisible();
       },
     },
@@ -620,10 +620,10 @@ function buildRoutes(fixtures: Fixtures): {
       path: `/projects/${pid}/capture/`,
       ready: async (page) => {
         await expect(
-          page.getByRole("heading", { name: "Add product" }),
+          page.getByRole("heading", { name: "Add", exact: true }),
         ).toBeVisible();
         await expect(
-          page.getByRole("button", { name: "For which item?" }),
+          page.getByRole("button", { name: "Room", exact: true }),
         ).toBeVisible();
       },
     },
@@ -634,7 +634,7 @@ function buildRoutes(fixtures: Fixtures): {
       path: `/projects/${pid}/files/`,
       ready: async (page) => {
         await expect(
-          page.getByRole("heading", { name: "Files", exact: true }),
+          page.getByRole("heading", { name: "Photos", exact: true }),
         ).toBeVisible();
       },
     },
@@ -700,7 +700,7 @@ function buildRoutes(fixtures: Fixtures): {
       path: `/projects/${pid}/requirements/`,
       ready: async (page) => {
         await expect(
-          page.getByRole("heading", { name: "Renovation items", exact: true }),
+          page.getByRole("heading", { name: "All items", exact: true }),
         ).toBeVisible();
         await expect(
           page.getByRole("link", { name: REQUIREMENT_NAME }),
@@ -812,7 +812,7 @@ function buildRoutes(fixtures: Fixtures): {
           page.getByRole("heading", { name: "Project settings" }),
         ).toBeVisible();
         await expect(
-          page.getByRole("heading", { name: "Renovation types" }),
+          page.getByRole("heading", { name: "Types" }),
         ).toBeVisible();
       },
     },

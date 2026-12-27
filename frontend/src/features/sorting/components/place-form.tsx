@@ -8,44 +8,49 @@ import { ChipGroup } from "@/components/ui/chip-group";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { NO_ROOM, roomOptions, typeOptions } from "@/features/capture/place-options";
 import { contentUrl } from "@/features/media/api";
 import { useOptions } from "@/features/products";
 import { apiErrorMessage } from "@/features/projects/api";
+import { useRoomItems, type Category, type Room } from "@/features/requirements";
 
 import type { SortGroup, SortPlace } from "../api";
 import { usePlacePhotos } from "../hooks";
-import { toPlacement, type Choice } from "../placement";
+import { hasPlace, toPlacement, type Choice } from "../placement";
 
-const placeValue = (place: SortPlace) =>
-  `${place.requirement}:${place.option ?? ""}`;
+const placeValue = (place: SortPlace) => `${place.requirement}:${place.option ?? ""}`;
+
+const SOMEWHERE_ELSE = "else";
 
 const QUESTIONS: Record<string, string> = {
   several_products:
-    "This photo shows several products. Save the ones you want, one by one.",
-  same_product: "Are these photos of the same product? Take out any that are not.",
+    "This photo shows several things. Save the ones you want, one by one.",
+  same_product: "Do these photos show the same thing? Take out any that do not.",
   place: "Where does this belong?",
   name: "Check the name. The label was hard to read.",
 };
 
-/** Everything about one product before it is saved. */
+/** Everything about one alternative before it is saved. */
 export function PlaceForm({
   projectId,
   group,
   start,
   stores,
-  items,
+  rooms,
+  categories,
   onSaved,
 }: {
   projectId: string;
   group: SortGroup;
   start: Choice;
   stores: ComboboxOption[];
-  items: ComboboxOption[];
+  rooms: Room[];
+  categories: Category[];
   onSaved: (name: string) => void;
 }) {
   const [choice, setChoice] = useState(start);
   const [elsewhere, setElsewhere] = useState(group.places.length === 0);
-  const [missingName, setMissingName] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const save = usePlacePhotos(projectId);
   const { data: options } = useOptions(
     projectId,
@@ -55,16 +60,30 @@ export function PlaceForm({
   const change = (update: Partial<Choice>) => setChoice({ ...choice, ...update });
   const chosen = `${choice.requirementId}:${choice.optionId}`;
   const existing = options?.results ?? [];
+  const { data: roomItems } = useRoomItems(
+    projectId,
+    choice.roomId === NO_ROOM ? { unassigned: true } : { room: choice.roomId },
+    elsewhere && Boolean(choice.roomId),
+  );
+  const items = roomItems?.results ?? [];
+  const { options: types, hidden } = typeOptions({
+    room: rooms.find((room) => room.id === choice.roomId),
+    items,
+    categories,
+    withPhoto: false,
+    showAll,
+  });
+  const sameType = items.filter((item) => item.category === choice.categoryId);
+  const itemsKnown = !elsewhere || Boolean(roomItems);
 
   async function submit() {
-    if (!choice.optionId && !choice.name.trim()) {
-      setMissingName(true);
-      return;
-    }
+    if (!hasPlace(choice) || !itemsKnown) return;
     try {
       await save.mutateAsync([toPlacement(group, choice)]);
       onSaved(
-        existing.find(({ id }) => id === choice.optionId)?.name ?? choice.name.trim(),
+        existing.find(({ id }) => id === choice.optionId)?.name ||
+          choice.name.trim() ||
+          "it",
       );
     } catch {
       // Shown below; the entries stay as they are.
@@ -115,42 +134,81 @@ export function PlaceForm({
           </li>
         ))}
       </ul>
-      {elsewhere ? (
-        <Combobox
-          id="place-item"
-          label="Item"
-          options={items}
-          value={choice.requirementId}
-          onValueChange={(requirementId) => change({ requirementId, optionId: "" })}
-          searchPlaceholder="Search items"
-          hint="Without an item, the product waits on the Add product page."
-        />
-      ) : (
-        <div>
-          <ChipGroup
-            label="Where does it go?"
-            options={group.places.map((place) => ({
+      {group.places.length > 0 ? (
+        <ChipGroup
+          label="Where does it go?"
+          options={[
+            ...group.places.map((place) => ({
               value: placeValue(place),
-              label: place.option ? `${place.option_name}` : place.item_name,
+              label: place.option ? place.option_name : `New for ${place.item_name}`,
               description: [
                 place.option ? place.item_name : null,
                 place.room_name || "No room",
                 place.reason,
               ]
                 .filter(Boolean)
-                .join(" · "),
-            }))}
-            value={chosen}
-            onChange={(value) => {
-              const [requirementId, optionId] = value.split(":");
-              change({ requirementId, optionId });
+                .join(", "),
+            })),
+            { value: SOMEWHERE_ELSE, label: "Somewhere else" },
+          ]}
+          value={elsewhere ? SOMEWHERE_ELSE : chosen}
+          onChange={(value) => {
+            setElsewhere(value === SOMEWHERE_ELSE);
+            const [requirementId, optionId] =
+              value === SOMEWHERE_ELSE ? ["", ""] : value.split(":");
+            change({ requirementId, optionId, categoryId: "" });
+          }}
+        />
+      ) : null}
+      {elsewhere ? (
+        <>
+          <Combobox
+            id="place-room"
+            label="Room"
+            options={roomOptions(rooms, false)}
+            value={choice.roomId}
+            onValueChange={(roomId) => {
+              setShowAll(false);
+              change({ roomId, categoryId: "", requirementId: "", optionId: "" });
             }}
+            placeholder="Choose a room"
+            searchPlaceholder="Search rooms"
           />
-          <Button variant="ghost" onClick={() => setElsewhere(true)}>
-            Another item
-          </Button>
-        </div>
-      )}
+          <Combobox
+            id="place-type"
+            label="Type"
+            options={types}
+            value={choice.categoryId}
+            onValueChange={(categoryId) =>
+              change({
+                categoryId,
+                requirementId:
+                  items.find((item) => item.category === categoryId)?.id ?? "",
+                optionId: "",
+              })
+            }
+            disabled={!choice.roomId}
+            placeholder={choice.roomId ? "Choose a type" : "Choose a room first"}
+            searchPlaceholder="Search types"
+            more={
+              hidden > 0
+                ? { label: "Show all types", onSelect: () => setShowAll(true) }
+                : undefined
+            }
+          />
+          {sameType.length > 0 ? (
+            <ChipGroup
+              label="Add it to"
+              options={[
+                ...sameType.map(({ id, name }) => ({ value: id, label: name })),
+                { value: "", label: "Separate item" },
+              ]}
+              value={choice.requirementId}
+              onChange={(requirementId) => change({ requirementId, optionId: "" })}
+            />
+          ) : null}
+        </>
+      ) : null}
       {choice.requirementId && existing.length > 0 ? (
         <Combobox
           id="place-option"
@@ -166,11 +224,7 @@ export function PlaceForm({
       ) : null}
       {choice.optionId ? null : (
         <>
-          <Field
-            id="place-name"
-            label="Product name"
-            error={missingName && !choice.name.trim() ? "Enter a name." : undefined}
-          >
+          <Field id="place-name" label="Name (optional)">
             <Input
               maxLength={200}
               autoComplete="off"
@@ -216,7 +270,7 @@ export function PlaceForm({
       ) : null}
       <Combobox
         id="place-store"
-        label="Store"
+        label="Store (optional)"
         options={stores}
         value={choice.supplierId}
         onValueChange={(supplierId) => change({ supplierId })}
@@ -229,11 +283,15 @@ export function PlaceForm({
       />
       {save.error ? (
         <p role="alert" className="text-secondary font-medium text-danger">
-          {apiErrorMessage(save.error, "Could not save this product.")}
+          {apiErrorMessage(save.error, "Could not save this.")}
         </p>
       ) : null}
-      <Button type="submit" disabled={save.isPending} className="w-full">
-        {choice.optionId ? "Add to this alternative" : "Save product"}
+      <Button
+        type="submit"
+        disabled={save.isPending || !hasPlace(choice) || !itemsKnown}
+        className="w-full"
+      >
+        {choice.optionId ? "Add to this alternative" : "Save"}
       </Button>
     </form>
   );

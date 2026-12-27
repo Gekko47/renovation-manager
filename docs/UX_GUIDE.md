@@ -26,24 +26,24 @@ help text. Code/API names stay unchanged.
 
 | Interface term | Code model/field | Notes |
 |---|---|---|
-| Renovation item | `Requirement` | Never “requirement” in user-facing copy |
-| Renovation type | `Category` | Seeded defaults; manage under project Settings |
-| Alternative | `ProductOption` | Do not say “option” |
-| Product | `ProductOption` | Only where something is being logged in a store (“Add product”, “Products seen”). On an item it is an alternative |
+| Room | `Room` | |
+| Item | `Requirement` | Something to choose for a room. Never “requirement” or “renovation item” |
+| Type | `Category` | Flooring, tiles, sofa and so on, each with its own icon (`Category.kind`). Never “category” |
+| Alternative | `ProductOption` | One way to fill an item. Never “option”, “product” or “candidate”. Only the question “One product / Different products” uses that word, because it is about a photo |
+| Photo | `Asset` of kind photo | Has one place: a room, an item or an alternative (ADR 0071). Papers are “quotes, receipts and other files” |
 | Store | `Supplier` | Show the store type as a badge; menu name is **Stores** |
 | Branch | `SupplierBranch` | |
 | Store visit | `SupplierVisit` | Menu name is **Store visits** |
 | Price | `Offer` / `OfferPrice` | Copy such as “Price at {store}” |
-| Decision | `Decision` | “Choose a product”, “Approve this product”, “Undo approval”. States: Proposed, Approved, Declined, Replaced, Undone |
+| Decision | `Decision` | “Choose this one”, “Propose this one”, “Undo”. An alternative is then “Chosen”. States in the history: Proposed, Approved, Declined, Replaced, Undone |
 | Schedule | `ScheduleRevision` | Numbered; never “revision” or “issue” |
 | Order | `PurchaseOrder` | Never “purchase order” |
-| Room | `Room` | |
 | Project | `Project` | |
 | Account | account pages | Account settings open from avatar/side menus only |
 
 External builder/viewer copy uses **Approved selections** where the internal
-label is **Renovation items**. External navigation/capabilities follow ADR 0025
-(Overview, Rooms, Approved selections, Files, Schedules, optional Orders/Budget),
+label is **Items**. External navigation/capabilities follow ADR 0025
+(Overview, Rooms, Approved selections, Photos, Schedules, optional Orders/Budget),
 not a reduced fixed list (Q-02 default accepted).
 
 ## 2. Design tokens and typography
@@ -127,9 +127,10 @@ The server puts every item in one group (`backend/apps/requirements/workflow.py`
 | On the way | ordered, partially delivered |
 | Done | delivered, installed |
 
-Items still being researched or on hold appear under **All** only. Cancelled
-items are hidden and not counted. “4 of 6 decided” counts To buy, On the way and
-Done.
+A room shows two parts: **To choose** (still looking, on hold or needs a decision) and
+**Chosen** (the other groups). “4 of 6 chosen” counts To buy, On the way and Done.
+Cancelled items are hidden and not counted; the list of all items shows them when it
+is grouped by status.
 
 ### 2.3 Room swatches
 
@@ -179,9 +180,9 @@ labels or eyebrow text; running text ≤68 characters.
 `lucide-react` pinned in U1-T3; 24 px in navigation, 20 px inline, 1.75 px
 stroke. Always paired with a text label except universally known controls
 (menu, close, camera, plus, back), which require `aria-label`. Suggested
-mapping: Rooms `layout-grid`, Renovation items `clipboard-list`, Stores `store`,
+mapping: Rooms `layout-grid`, Items `clipboard-list`, Stores `store`,
 Store visits `map-pin-check`, Budget `wallet`, Orders `package`, Schedules
-`calendar-range`, Overview `layout-dashboard`, Files `folder`, Members `users`,
+`calendar-range`, Overview `layout-dashboard`, Photos `images`, Members `users`,
 Settings `settings`, Audit log `history`, Account `circle-user`, Sign out
 `log-out`, Add `plus`, Camera `camera`, Scan card `scan-text`, Barcode
 `scan-barcode`, Menu `menu`, Close `x`, Back `arrow-left`, More `ellipsis`,
@@ -242,9 +243,8 @@ live in `frontend/src/components/`. Each route renders one
 `<main id="main-content" tabIndex={-1}>` (including `/change-password`, the
 route-less gallery and `/`); `ProjectShell` was removed. Breadcrumbs use route
 metadata plus TanStack Query cached data only (no fetches). Default landing:
-external builder/viewer → Approved selections; phone internal with
-`internal.view` → Stores/visits unless a valid remembered tab exists; desktop
-→ Rooms; deep links are never overridden. External members get no Add
+external builder/viewer → Approved selections; everyone else → Rooms, unless a
+valid remembered tab exists; deep links are never overridden. External members get no Add
 controls. `/` is a
 client-side auth-aware redirect (`HomeRedirect`; ADR 0061).
 
@@ -255,7 +255,8 @@ room, or the first; `/rooms?unassigned=1` lists items without a room.
 `StoreSheet` and the Add alternative sheet share `useSubmit` and `FormFooter`
 (`frontend/src/components/form-submit.tsx`), so save errors behave the same
 everywhere. The Add menu opens room, item and store sheets in place; store visit
-and product photo still open their own screens until R4.
+and product photo still open their own screens until R4. ADR 0071 replaced the
+Add menu and these sheets for adding with the one Add sheet below.
 `components/ui/disclosure.tsx` holds secondary content such as files and history.
 
 **R5 implementation (2026-12-27):** every screen uses these parts, and
@@ -277,6 +278,24 @@ on success, focus return; autofocus only on desktop. Drafts for long forms use
 **Edit conflicts (R6, ADR 0067):** `useSubmit` takes a `loadLatest` function for forms that edit a
 shared record. When someone else saved first, `FormFooter` replaces the save button with "Show their
 version" and "Save mine anyway". Nothing is merged automatically.
+
+**Room first (ADR 0071, 2026-12-27):** goals and checks are in
+`docs/plans/room-first-goals.md`.
+
+- **One Add sheet.** `AddProvider` (`features/capture/add-context.tsx`) opens it from the round button,
+  the header, a room, an item, a visit and a photo without a place. The page tells it what is known with
+  `useAddStart`, so the room and item are filled in.
+- **Order of the form:** photo, room, type, then what is optional: price, store, name, and under a fold
+  barcode, currency and notes. The save button names the place: “Save to Kitchen, Flooring”.
+- **Types follow the room.** `place-options.tsx` offers the types already in the room, then the usual
+  ones for that kind of room (`lib/ui/item-types.ts`). “Show all types” shows the rest.
+- **Choose the place later** appears only with a photo. Such photos are counted on the Photos tab and on
+  their room, and come first on Photos.
+- **Rooms** are tabs in the colour of the room above picture tiles. A tile without a photo shows the icon
+  of its type.
+- **An item** starts with its alternatives as large pictures. Status, editing and archiving are in the menu.
+- **Bottom bar:** Rooms, Items, Add, Photos, Stores.
+- `tests/unit/ui-words.test.ts` fails when an old word returns to the interface.
 
 ## 5. Local storage, preferences and durable queue keys
 
@@ -327,9 +346,10 @@ the same change. U7 OCR feature state comes from `/auth/me/`
   nothing saves until the user saves the form.
   Failure copy: “We couldn't read this photo. Try again closer to the label, or
   type the details.” Manual entry is always available.
-- A product waiting on the device is never read. Photos added under "Many photos" are read
+- A photo waiting on the device is never read. Photos added as "Different products" are read
   after their upload, because the user asked for that.
-- **Many photos** (ADR 0070) is a tab on Add product, shown only when OCR is on. "Ready to save" has one button for
+- **Several photos of different things** (ADR 0070, 0071) go through the Add sheet: choose the photos, "Different
+  products" and the room. Suggestions stay in that room and wait on Photos. "Ready to save" has one button for
   everything that fits together. "Needs your choice" opens one product with its photos, the places as radio
   buttons (likeliest first, with the reason) and the read values to correct. Nothing is saved before
   that. Copy says "Perhaps" and "Looks like", never that the app is certain.

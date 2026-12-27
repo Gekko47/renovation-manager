@@ -42,7 +42,6 @@ export {
 } from "./api";
 export { ComparisonView } from "./components/comparison";
 export { WhereToBuy } from "./components/where-to-buy";
-export { RequirementOptionsSection } from "./components/alternatives";
 export { OptionDetail } from "./components/option-page";
 export { OptionForm } from "./components/option-form";
 export { ProductUrlLink } from "./components/product-link";

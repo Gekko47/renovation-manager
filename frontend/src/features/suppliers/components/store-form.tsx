@@ -139,20 +139,17 @@ export function StoreSheet({
   open,
   onOpenChange,
   onSaved,
-  onCloseAutoFocus,
 }: {
   projectId: string;
   store?: Supplier;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved?: (supplier: Supplier) => void;
-  onCloseAutoFocus?: (event: Event) => void;
 }) {
   return (
     <Sheet
       open={open}
       onOpenChange={onOpenChange}
-      onCloseAutoFocus={onCloseAutoFocus}
       title={store ? "Edit store" : "Add store"}
     >
       <StoreForm

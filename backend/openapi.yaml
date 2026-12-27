@@ -2178,7 +2178,6 @@ paths:
           multipart/form-data:
             schema:
               $ref: '#/components/schemas/ProductOption'
-        required: true
       security:
       - sessionAuth: []
       responses:
@@ -2807,6 +2806,79 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProductOption'
           description: ''
+  /api/v1/projects/{project_id}/photos/:
+    get:
+      operationId: projects_photos_list
+      description: Photos with the room, item and alternative they belong to (ADR
+        0071).
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: room
+        schema:
+          type: string
+          format: uuid
+        description: Photos of this room.
+      - in: query
+        name: state
+        schema:
+          type: string
+          enum:
+          - placed
+          - several_rooms
+          - unplaced
+        description: Only these.
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPhotoList'
+          description: ''
+  /api/v1/projects/{project_id}/photos/summary/:
+    get:
+      operationId: projects_photos_summary_retrieve
+      description: Photos with the room, item and alternative they belong to (ADR
+        0071).
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PhotoSummary'
+          description: ''
   /api/v1/projects/{project_id}/purchase-orders/:
     get:
       operationId: projects_purchase_orders_list
@@ -3269,6 +3341,12 @@ paths:
     post:
       operationId: projects_requirements_create
       parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+        description: Optional client-generated key. Repeating the same request with
+          the same key returns the first response; a different body returns 409 idempotency_conflict.
       - in: path
         name: project_id
         schema:
@@ -3639,8 +3717,14 @@ paths:
   /api/v1/projects/{project_id}/room-items/:
     get:
       operationId: projects_room_items_list
-      description: Everything planned in one room, as shown on the room screen.
+      description: Everything planned, in one room or in all rooms, as shown on the
+        item tiles.
       parameters:
+      - in: query
+        name: cancelled
+        schema:
+          type: boolean
+        description: Also cancelled items.
       - name: limit
         required: false
         in: query
@@ -5231,6 +5315,9 @@ components:
           type: boolean
           readOnly: true
           default: false
+        needs_place:
+          type: boolean
+          readOnly: true
         created_at:
           type: string
           format: date-time
@@ -5244,6 +5331,7 @@ components:
       - created_at
       - id
       - is_cover
+      - needs_place
       - project
       - sort_order
       - target_id
@@ -5261,6 +5349,9 @@ components:
           type: integer
           default: 0
         is_cover:
+          type: boolean
+          default: false
+        needs_place:
           type: boolean
           default: false
       required:
@@ -5566,6 +5657,8 @@ components:
         name:
           type: string
           maxLength: 150
+        kind:
+          $ref: '#/components/schemas/Kind1b0Enum'
         sort_order:
           type: integer
           maximum: 9223372036854775807
@@ -5597,6 +5690,56 @@ components:
       - name
       - project
       - updated_at
+    CategoryKindEnum:
+      enum:
+      - flooring
+      - tiles
+      - paint
+      - wallpaper
+      - lighting
+      - sockets
+      - heating
+      - doors
+      - windows
+      - curtains
+      - units
+      - worktop
+      - sink
+      - appliance
+      - bath
+      - shower
+      - toilet
+      - basin
+      - bed
+      - sofa
+      - storage
+      - garden
+      - other
+      type: string
+      description: |-
+        * `flooring` - Flooring
+        * `tiles` - Tiles
+        * `paint` - Paint
+        * `wallpaper` - Wallpaper
+        * `lighting` - Lighting
+        * `sockets` - Sockets and switches
+        * `heating` - Heating
+        * `doors` - Doors
+        * `windows` - Windows
+        * `curtains` - Curtains and blinds
+        * `units` - Kitchen units
+        * `worktop` - Worktop
+        * `sink` - Sink and tap
+        * `appliance` - Appliances
+        * `bath` - Bath
+        * `shower` - Shower
+        * `toilet` - Toilet
+        * `basin` - Basin and tap
+        * `bed` - Bed
+        * `sofa` - Sofa and chairs
+        * `storage` - Storage
+        * `garden` - Garden
+        * `other` - Other
     Comment:
       type: object
       properties:
@@ -5743,6 +5886,11 @@ components:
           allOf:
           - $ref: '#/components/schemas/DimensionUnitEnum'
           readOnly: true
+        cover_asset_id:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
         preferred_offer_id:
           type: string
           format: uuid
@@ -5782,6 +5930,7 @@ components:
       - barcode
       - branch
       - converted_unit_price
+      - cover_asset_id
       - depth
       - dimension_unit
       - height
@@ -5921,7 +6070,7 @@ components:
           pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
         state:
           allOf:
-          - $ref: '#/components/schemas/StateEnum'
+          - $ref: '#/components/schemas/DecisionStateEnum'
           readOnly: true
           default: proposed
         is_exclusive:
@@ -5987,6 +6136,20 @@ components:
           type: string
           default: ''
           maxLength: 500
+    DecisionStateEnum:
+      enum:
+      - proposed
+      - approved
+      - declined
+      - superseded
+      - revoked
+      type: string
+      description: |-
+        * `proposed` - Proposed
+        * `approved` - Approved
+        * `declined` - Declined
+        * `superseded` - Superseded
+        * `revoked` - Revoked
     Delivery:
       type: object
       properties:
@@ -6363,6 +6526,56 @@ components:
       - project_name
       - require_mfa
       - role
+    Kind1b0Enum:
+      enum:
+      - flooring
+      - tiles
+      - paint
+      - wallpaper
+      - lighting
+      - sockets
+      - heating
+      - doors
+      - windows
+      - curtains
+      - units
+      - worktop
+      - sink
+      - appliance
+      - bath
+      - shower
+      - toilet
+      - basin
+      - bed
+      - sofa
+      - storage
+      - garden
+      - other
+      type: string
+      description: |-
+        * `flooring` - Flooring
+        * `tiles` - Tiles
+        * `paint` - Paint
+        * `wallpaper` - Wallpaper
+        * `lighting` - Lighting
+        * `sockets` - Sockets and switches
+        * `heating` - Heating
+        * `doors` - Doors
+        * `windows` - Windows
+        * `curtains` - Curtains and blinds
+        * `units` - Kitchen units
+        * `worktop` - Worktop
+        * `sink` - Sink and tap
+        * `appliance` - Appliances
+        * `bath` - Bath
+        * `shower` - Shower
+        * `toilet` - Toilet
+        * `basin` - Basin and tap
+        * `bed` - Bed
+        * `sofa` - Sofa and chairs
+        * `storage` - Storage
+        * `garden` - Garden
+        * `other` - Other
     LineInput:
       type: object
       properties:
@@ -6501,7 +6714,7 @@ components:
           nullable: true
         status:
           allOf:
-          - $ref: '#/components/schemas/MediaAssetStatusEnum'
+          - $ref: '#/components/schemas/StatusD9eEnum'
           readOnly: true
         reject_reason:
           allOf:
@@ -6574,18 +6787,6 @@ components:
         * `business_card` - Business card
         * `schedule_export` - Schedule export
         * `other` - Other
-    MediaAssetStatusEnum:
-      enum:
-      - pending_scan
-      - ready
-      - rejected
-      - deleted
-      type: string
-      description: |-
-        * `pending_scan` - Pending scan
-        * `ready` - Ready
-        * `rejected` - Rejected
-        * `deleted` - Deleted
     Membership:
       type: object
       properties:
@@ -7254,6 +7455,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/OfferPrice'
+    PaginatedPhotoList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Photo'
     PaginatedProductOptionList:
       type: object
       required:
@@ -7667,6 +7891,8 @@ components:
         name:
           type: string
           maxLength: 150
+        kind:
+          $ref: '#/components/schemas/Kind1b0Enum'
         sort_order:
           type: integer
           maximum: 9223372036854775807
@@ -7762,7 +7988,7 @@ components:
           nullable: true
         status:
           allOf:
-          - $ref: '#/components/schemas/MediaAssetStatusEnum'
+          - $ref: '#/components/schemas/StatusD9eEnum'
           readOnly: true
         reject_reason:
           allOf:
@@ -8501,6 +8727,130 @@ components:
           type: string
           format: date-time
           readOnly: true
+    Photo:
+      type: object
+      properties:
+        asset:
+          type: string
+          format: uuid
+          readOnly: true
+        label:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusD9eEnum'
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        state:
+          allOf:
+          - $ref: '#/components/schemas/PhotoStateEnum'
+          readOnly: true
+        taken_for:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        draft:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        draft_name:
+          type: string
+          readOnly: true
+        places:
+          type: array
+          items:
+            $ref: '#/components/schemas/PhotoPlace'
+          readOnly: true
+      required:
+      - asset
+      - created_at
+      - draft
+      - draft_name
+      - label
+      - places
+      - state
+      - status
+      - taken_for
+    PhotoPlace:
+      type: object
+      properties:
+        link:
+          type: string
+          format: uuid
+          readOnly: true
+        room:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        room_name:
+          type: string
+          readOnly: true
+        item:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        item_name:
+          type: string
+          readOnly: true
+        category_kind:
+          readOnly: true
+          nullable: true
+          oneOf:
+          - $ref: '#/components/schemas/CategoryKindEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        option:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        option_name:
+          type: string
+          readOnly: true
+      required:
+      - category_kind
+      - item
+      - item_name
+      - link
+      - option
+      - option_name
+      - room
+      - room_name
+    PhotoStateEnum:
+      enum:
+      - placed
+      - unplaced
+      - several_rooms
+      type: string
+      description: |-
+        * `placed` - placed
+        * `unplaced` - unplaced
+        * `several_rooms` - several_rooms
+    PhotoSummary:
+      type: object
+      properties:
+        unplaced:
+          type: integer
+          readOnly: true
+        several_rooms:
+          type: integer
+          readOnly: true
+        rooms:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoomPhotoCount'
+          readOnly: true
+      required:
+      - rooms
+      - several_rooms
+      - unplaced
     PlacedPhoto:
       type: object
       properties:
@@ -8515,7 +8865,8 @@ components:
       - photo
     Placement:
       type: object
-      description: An existing alternative, or a new one with or without an item.
+      description: An existing alternative, a new one of an item, or a new one of
+        a new item.
       properties:
         photos:
           type: array
@@ -8526,6 +8877,14 @@ components:
           format: uuid
           nullable: true
         requirement:
+          type: string
+          format: uuid
+          nullable: true
+        room:
+          type: string
+          format: uuid
+          nullable: true
+        category:
           type: string
           format: uuid
           nullable: true
@@ -8727,7 +9086,6 @@ components:
       - archived_by
       - created_at
       - id
-      - name
       - preferred_offer
       - project
       - rejection_reason
@@ -9272,7 +9630,6 @@ components:
       - category
       - created_at
       - id
-      - name
       - option_counts
       - project
       - quantity
@@ -9360,8 +9717,20 @@ components:
           format: uuid
           readOnly: true
           nullable: true
+        room_name:
+          type: string
+          readOnly: true
+          nullable: true
+        category:
+          type: string
+          format: uuid
+          readOnly: true
         category_name:
           type: string
+          readOnly: true
+        category_kind:
+          allOf:
+          - $ref: '#/components/schemas/CategoryKindEnum'
           readOnly: true
         quantity:
           type: string
@@ -9395,6 +9764,8 @@ components:
           nullable: true
       required:
       - alternatives
+      - category
+      - category_kind
       - category_name
       - chosen
       - cover_asset_id
@@ -9403,6 +9774,7 @@ components:
       - name
       - quantity
       - room
+      - room_name
       - status
       - unit
     RoomItemProduct:
@@ -9440,6 +9812,24 @@ components:
       - supplier_id
       - supplier_name
       - unpriced
+    RoomPhotoCount:
+      type: object
+      properties:
+        room:
+          type: string
+          format: uuid
+          readOnly: true
+          nullable: true
+        placed:
+          type: integer
+          readOnly: true
+        unplaced:
+          type: integer
+          readOnly: true
+      required:
+      - placed
+      - room
+      - unplaced
     RoomTypeEnum:
       enum:
       - bedroom
@@ -9635,6 +10025,14 @@ components:
             type: string
         kind:
           type: string
+        category_kind:
+          oneOf:
+          - $ref: '#/components/schemas/CategoryKindEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        room:
+          type: string
+          format: uuid
+          nullable: true
         supplier:
           type: string
           format: uuid
@@ -9644,6 +10042,7 @@ components:
           items:
             $ref: '#/components/schemas/SortPlace'
       required:
+      - category_kind
       - id
       - kind
       - names
@@ -9651,6 +10050,7 @@ components:
       - places
       - prices
       - question
+      - room
       - supplier
       - values
     SortGroupPhoto:
@@ -9693,6 +10093,10 @@ components:
         asset:
           type: string
           format: uuid
+        room:
+          type: string
+          format: uuid
+          nullable: true
         supplier:
           type: string
           format: uuid
@@ -9782,20 +10186,6 @@ components:
         * `website` - Website
         * `in_store` - In store
         * `other` - Other
-    StateEnum:
-      enum:
-      - proposed
-      - approved
-      - declined
-      - superseded
-      - revoked
-      type: string
-      description: |-
-        * `proposed` - Proposed
-        * `approved` - Approved
-        * `declined` - Declined
-        * `superseded` - Superseded
-        * `revoked` - Revoked
     Status244Enum:
       enum:
       - active
@@ -9834,6 +10224,18 @@ components:
         * `installed` - Installed
         * `on_hold` - On hold
         * `cancelled` - Cancelled
+    StatusD9eEnum:
+      enum:
+      - pending_scan
+      - ready
+      - rejected
+      - deleted
+      type: string
+      description: |-
+        * `pending_scan` - Pending scan
+        * `ready` - Ready
+        * `rejected` - Rejected
+        * `deleted` - Deleted
     StoreOffer:
       type: object
       properties:

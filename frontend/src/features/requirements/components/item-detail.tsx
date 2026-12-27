@@ -17,10 +17,12 @@ import { Select } from "@/components/ui/select";
 import { Sheet } from "@/components/ui/sheet";
 import { ErrorState, LoadingState } from "@/components/ui/states";
 import { StatusChip } from "@/components/ui/status-chip";
+import { TypeChip } from "@/components/ui/type-icon";
+import { useAddStart } from "@/features/capture/add-context";
 import { CommentThread } from "@/features/comments";
-import { DecisionSection } from "@/features/decisions";
+import { AlternativeCards, DecisionSection } from "@/features/decisions";
 import { AssetUploader, PhotoGallery, useAssetsForTarget } from "@/features/media";
-import { RequirementOptionsSection, WhereToBuy } from "@/features/products";
+import { WhereToBuy } from "@/features/products";
 import {
   ConfirmDialog,
   getMyMembership,
@@ -31,10 +33,12 @@ import { SeenAt } from "@/features/visits";
 import { formatMoney } from "@/lib/money";
 import { plainQuantity, unitLabel } from "@/lib/quantity";
 import { REQUIREMENT_STATUS_TONES, type RequirementStatusValue } from "@/lib/ui/tone";
+import { cn } from "@/lib/utils";
 
 import { apiErrorMessage, type Requirement, type TimelineItem } from "../api";
 import {
   useArchiveRequirement,
+  useCategories,
   useRequirement,
   useRequirementHistory,
   useRestoreRequirement,
@@ -42,6 +46,7 @@ import {
   useTransitionRequirement,
 } from "../hooks";
 import { transitionSchema, type TransitionValues } from "../schemas";
+import { roomSwatch } from "../labels";
 import { ItemSheet } from "./item-form";
 
 function statusLabel(status: string): string {
@@ -155,6 +160,7 @@ function ItemContent({ projectId, item }: { projectId: string; item: Requirement
   const canUpload = hasCapability(membership, "media.upload");
   const isInternal = hasCapability(membership, "internal.view");
   const { data: rooms } = useRooms(projectId);
+  const { data: types } = useCategories(projectId);
   const { assets } = useAssetsForTarget(projectId, "requirement", item.id);
   const archiveItem = useArchiveRequirement(projectId);
   const restoreItem = useRestoreRequirement(projectId);
@@ -163,6 +169,10 @@ function ItemContent({ projectId, item }: { projectId: string; item: Requirement
 
   const archived = Boolean(item.archived_at);
   const room = rooms?.results.find((entry) => entry.id === item.room);
+  const type = types?.results.find((entry) => entry.id === item.category);
+  const swatch = roomSwatch(room?.room_type);
+  const open = canWrite && !archived && item.status !== "cancelled";
+  useAddStart(open ? { roomId: item.room ?? undefined, itemId: item.id } : {});
   const closeDialog = (open: boolean) => {
     if (!open) setDialog(null);
   };
@@ -195,75 +205,110 @@ function ItemContent({ projectId, item }: { projectId: string; item: Requirement
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title={item.name}
-        subtitle={archived ? "This item is archived." : undefined}
-        actions={
-          !canWrite ? undefined : archived ? (
-            <Button
-              variant="secondary"
-              disabled={restoreItem.isPending}
-              onClick={() =>
-                void run(
-                  () => restoreItem.mutateAsync(item.id),
-                  "Could not restore the item.",
-                )
+      <div
+        className={cn(
+          "-mx-page -mt-6 space-y-3 px-page py-5 md:-mx-page-md md:px-page-md",
+          swatch,
+        )}
+      >
+        <div className="flex items-start gap-3">
+          <TypeChip kind={type?.kind} className="mt-0.5 bg-surface" />
+          <div className="min-w-0 flex-1">
+            <PageHeader
+              title={item.name}
+              subtitle={
+                archived
+                  ? "This item is archived."
+                  : type && type.name !== item.name
+                    ? type.name
+                    : undefined
               }
+              actions={
+                !canWrite ? undefined : archived ? (
+                  <Button
+                    variant="secondary"
+                    disabled={restoreItem.isPending}
+                    onClick={() =>
+                      void run(
+                        () => restoreItem.mutateAsync(item.id),
+                        "Could not restore the item.",
+                      )
+                    }
+                  >
+                    Restore item
+                  </Button>
+                ) : undefined
+              }
+              menu={
+                canWrite && !archived ? (
+                  <Menu>
+                    <MenuTrigger asChild>
+                      <Button variant="ghost" iconOnly aria-label="Item options">
+                        <MoreHorizontal
+                          aria-hidden="true"
+                          className="h-5 w-5"
+                          strokeWidth={1.75}
+                        />
+                      </Button>
+                    </MenuTrigger>
+                    <MenuContent align="end">
+                      {isInternal ? (
+                        <MenuItem asChild>
+                          <Link
+                            href={`/projects/${projectId}/visits?requirement=${item.id}`}
+                          >
+                            Shop for this
+                          </Link>
+                        </MenuItem>
+                      ) : null}
+                      <MenuItem onSelect={() => setDialog("edit")}>Edit item</MenuItem>
+                      <MenuItem onSelect={() => setDialog("status")}>
+                        Change status
+                      </MenuItem>
+                      <MenuItem onSelect={() => setDialog("archive")}>
+                        Archive item
+                      </MenuItem>
+                    </MenuContent>
+                  </Menu>
+                ) : undefined
+              }
+            />
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-body text-ink">
+          {room ? (
+            <Link
+              href={`/projects/${projectId}/rooms/${room.id}`}
+              className="inline-flex min-h-11 items-center font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blueprint"
             >
-              Restore item
-            </Button>
-          ) : (
-            <Button variant="secondary" onClick={() => setDialog("status")}>
-              Change status
-            </Button>
-          )
-        }
-        menu={
-          canWrite && !archived ? (
-            <Menu>
-              <MenuTrigger asChild>
-                <Button variant="ghost" iconOnly aria-label="Item options">
-                  <MoreHorizontal
-                    aria-hidden="true"
-                    className="h-5 w-5"
-                    strokeWidth={1.75}
-                  />
-                </Button>
-              </MenuTrigger>
-              <MenuContent align="end">
-                {isInternal ? (
-                  <MenuItem asChild>
-                    <Link href={`/projects/${projectId}/visits?requirement=${item.id}`}>
-                      Shop for this
-                    </Link>
-                  </MenuItem>
-                ) : null}
-                <MenuItem onSelect={() => setDialog("edit")}>Edit item</MenuItem>
-                <MenuItem onSelect={() => setDialog("archive")}>Archive item</MenuItem>
-              </MenuContent>
-            </Menu>
-          ) : undefined
-        }
-      />
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-body text-ink">
-        <StatusChip status={item.status} />
-        <span className="numeric">
-          {plainQuantity(item.quantity ?? "1")} {unitLabel(item.unit)}
-        </span>
-        {room ? (
-          <Link
-            href={`/projects/${projectId}/rooms/${room.id}`}
-            className="inline-flex min-h-11 items-center text-blueprint underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blueprint"
-          >
-            {room.name}
-          </Link>
-        ) : null}
+              {room.name}
+            </Link>
+          ) : item.room ? null : (
+            <span>No room</span>
+          )}
+          <span className="numeric">
+            {plainQuantity(item.quantity ?? "1")} {unitLabel(item.unit)}
+          </span>
+          <StatusChip status={item.status} />
+        </div>
       </div>
       {actionError ? (
         <p role="alert" className="text-secondary font-medium text-danger">
           {actionError}
         </p>
       ) : null}
+      <AlternativeCards
+        projectId={projectId}
+        item={item}
+        kind={type?.kind}
+        swatch={swatch}
+      />
+      <DecisionSection projectId={projectId} requirementId={item.id} />
+      <WhereToBuy
+        projectId={projectId}
+        requirementId={item.id}
+        unit={unitLabel(item.unit)}
+      />
       {shownFacts.length > 0 ? (
         <dl className="grid grid-cols-1 gap-3 text-secondary sm:grid-cols-2">
           {shownFacts.map(([label, value]) => (
@@ -274,18 +319,6 @@ function ItemContent({ projectId, item }: { projectId: string; item: Requirement
           ))}
         </dl>
       ) : null}
-
-      <DecisionSection
-        projectId={projectId}
-        requirementId={item.id}
-        defaultQuantity={item.quantity}
-      />
-      <RequirementOptionsSection projectId={projectId} reqId={item.id} />
-      <WhereToBuy
-        projectId={projectId}
-        requirementId={item.id}
-        unit={unitLabel(item.unit)}
-      />
       {isInternal ? <SeenAt projectId={projectId} requirementId={item.id} /> : null}
       <CommentThread projectId={projectId} requirementId={item.id} />
       <Disclosure title="Photos and files" count={assets.length}>

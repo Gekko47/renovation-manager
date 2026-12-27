@@ -96,14 +96,16 @@ export function OrdersList({ projectId }: { projectId: string }) {
     <div className="space-y-6">
       <PageHeader title="Orders" actions={add} />
       {orders.error ? (
-        <ErrorState message={apiErrorMessage(orders.error, "Could not load the orders.")} />
+        <ErrorState
+          message={apiErrorMessage(orders.error, "Could not load the orders.")}
+        />
       ) : !orders.data ? (
         <LoadingState label="Loading orders…" />
       ) : orders.data.results.length === 0 ? (
         <EmptyState
           message={
             canWrite
-              ? "No orders yet. Once products are approved, order them here, one store at a time."
+              ? "No orders yet. Once something is chosen, order it here, one store at a time."
               : "No orders yet."
           }
         />

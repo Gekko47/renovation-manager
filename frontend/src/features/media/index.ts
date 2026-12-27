@@ -24,16 +24,18 @@ export {
   type UploadFields,
 } from "./api";
 export { AssetUploader } from "./components/asset-uploader";
-export { FilesLibrary } from "./components/files-library";
 export { PhotoField } from "./components/photo-field";
-export { PhotoGallery, type LinkTargetOption } from "./components/photo-gallery";
+export { PhotoPicker, type PickedPhoto } from "./components/photo-picker";
+export { AssetSheet, PhotoGallery } from "./components/photo-gallery";
 export {
   mediaKeys,
+  useAsset,
   useAssets,
   useAssetsForTarget,
   useCreateAssetLink,
   useDeleteAsset,
   useDeleteAssetLink,
+  useOtherFiles,
   useShareAsset,
   useUnshareAsset,
   useUpdateAsset,
@@ -43,9 +45,7 @@ export {
   assetKindSchema,
   assetKinds,
   assetPatchSchema,
-  linkSchema,
   uploadSchema,
   type AssetPatchValues,
-  type LinkValues,
   type UploadValues,
 } from "./schemas";

@@ -2,12 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { clickMenuLink, createProject } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
-import {
-  addAlternative,
-  approveProduct,
-  inviteBuilder,
-  joinAsBuilder,
-} from "./journeys";
+import { addAlternative, addItem, chooseAlternative, inviteBuilder, joinAsBuilder } from "./journeys";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
 const EMAIL = process.env.E2E_EMAIL ?? "e2e@example.com";
@@ -43,21 +38,11 @@ test("phase 8 journey: propose -> approve -> approved visible; builder sees appr
   const projectId = await createProject(page, projectName);
 
   // Requirement + option.
-  await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByRole("button", { name: "Add item" }).click();
-  await page.getByLabel("Renovation item").fill(reqName);
-  await page.locator("#req-category").selectOption({ index: 1 });
-  await page.getByLabel("Quantity").fill("1");
-  await page.getByRole("button", { name: "Create item" }).click();
-  await expect(page.getByRole("link", { name: reqName })).toBeVisible();
-  await page.getByRole("link", { name: reqName }).click();
-  await expect(
-    page.getByRole("heading", { name: "Alternatives" }),
-  ).toBeVisible();
+  await addItem(page, projectId, reqName);
   await addAlternative(page, optionName);
 
-  // Choosing says which product, and takes effect in one step for an approver.
-  await approveProduct(page, optionName);
+  // Choosing takes one tap for someone who may decide.
+  await chooseAlternative(page, optionName);
   await expectNoAxeViolations(page);
 
   // Internal + shared comments on the requirement.
@@ -79,12 +64,12 @@ test("phase 8 journey: propose -> approve -> approved visible; builder sees appr
   // 360px viewport: requirement detail still usable + axe clean.
   await page.setViewportSize({ width: 360, height: 740 });
   await expect(
-    page.getByRole("heading", { name: "Decision", exact: true }),
+    page.getByRole("button", { name: `Undo the choice of ${optionName}` }),
   ).toBeVisible();
   await expectNoAxeViolations(page);
   await page.setViewportSize({ width: 1280, height: 800 });
 
-  // Builder: sees approved selection + shared comment only, no Decisions section.
+  // Builder: sees approved selection + shared comment only, no buttons to decide.
   await clickMenuLink(page, "Members");
   const invitePath = await inviteBuilder(page, builderEmail);
 
@@ -99,8 +84,9 @@ test("phase 8 journey: propose -> approve -> approved visible; builder sees appr
   await builderPage.goto(`/projects/${projectId}/requirements`);
   await expect(builderPage.getByRole("link", { name: reqName })).toBeVisible();
   await builderPage.getByRole("link", { name: reqName }).click();
+  await expect(builderPage.getByText("Chosen", { exact: true }).first()).toBeVisible();
   await expect(
-    builderPage.getByRole("heading", { name: "Decision", exact: true }),
+    builderPage.getByRole("button", { name: /Choose this one|Propose this one|^Undo/ }),
   ).toHaveCount(0);
   await builderPage.getByRole("heading", { name: "Comments" }).click();
   await expect(builderPage.getByText(sharedComment)).toBeVisible();

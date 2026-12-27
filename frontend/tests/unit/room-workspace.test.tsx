@@ -10,15 +10,14 @@ import {
 import type { ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
-const { getMock, postMock, patchMock, pushMock, replaceMock, query } =
-  vi.hoisted(() => ({
-    getMock: vi.fn(),
-    postMock: vi.fn(),
-    patchMock: vi.fn(),
-    pushMock: vi.fn(),
-    replaceMock: vi.fn(),
-    query: { current: "" },
-  }));
+const { getMock, postMock, patchMock, pushMock, replaceMock, query } = vi.hoisted(() => ({
+  getMock: vi.fn(),
+  postMock: vi.fn(),
+  patchMock: vi.fn(),
+  pushMock: vi.fn(),
+  replaceMock: vi.fn(),
+  query: { current: "" },
+}));
 
 const router = { push: pushMock, replace: replaceMock };
 vi.mock("next/navigation", () => ({
@@ -35,7 +34,9 @@ vi.mock("@/lib/api/client", async (importOriginal) => {
   };
 });
 
-import { RoomsHome, RoomWorkspace } from "@/features/requirements";
+import { ToastProvider } from "@/components/ui/toast";
+import { AddProvider } from "@/features/capture/add-context";
+import { ItemsList, RoomsHome, RoomWorkspace } from "@/features/requirements";
 
 const ROOMS = "/api/v1/projects/{project_id}/rooms/";
 const WRITER = ["project.view", "catalog.write", "internal.view", "prices.view"];
@@ -71,7 +72,10 @@ function item(name: string, group: string, extra: object = {}) {
     id: name.toLowerCase().replaceAll(" ", "-"),
     name,
     room: "kitchen",
+    room_name: "Kitchen",
+    category: "cat-1",
     category_name: "Walls",
+    category_kind: "tiles",
     quantity: "12.000",
     unit: "square_metre",
     status: "shortlisted",
@@ -108,6 +112,7 @@ function mockApi({
   items = kitchenItems,
   loose = [] as object[],
   roomsResponse,
+  photos = {},
 }: {
   capabilities?: string[];
   rooms?: object[];
@@ -115,6 +120,7 @@ function mockApi({
   items?: object[];
   loose?: object[];
   roomsResponse?: unknown;
+  photos?: object;
 } = {}) {
   getMock.mockImplementation(
     (path: string, init?: { params?: { query?: Record<string, unknown> } }) => {
@@ -130,9 +136,7 @@ function mockApi({
           }),
         );
       if (path === ROOMS)
-        return Promise.resolve(
-          roomsResponse ?? ok(page(params.archived ? [] : rooms)),
-        );
+        return Promise.resolve(roomsResponse ?? ok(page(params.archived ? [] : rooms)));
       if (path === `${ROOMS}{id}/`) return Promise.resolve(ok(room));
       if (path === "/api/v1/projects/{project_id}/room-items/")
         return Promise.resolve(ok(page(params.unassigned ? loose : items)));
@@ -141,24 +145,55 @@ function mockApi({
           ok({
             by_status: {},
             by_room: [
-              { room_id: "kitchen", room_name: "Kitchen", count: 2, total: 2, decided: 1, needs_decision: 1 },
-              { room_id: null, room_name: "", count: loose.length, total: loose.length, decided: 0, needs_decision: 0 },
+              {
+                room_id: "kitchen",
+                room_name: "Kitchen",
+                count: 2,
+                total: 2,
+                decided: 1,
+                needs_decision: 1,
+              },
+              {
+                room_id: null,
+                room_name: "",
+                count: loose.length,
+                total: loose.length,
+                decided: 0,
+                needs_decision: 0,
+              },
             ],
           }),
         );
       if (path === "/api/v1/projects/{project_id}/categories/")
         return Promise.resolve(ok(page([{ id: "cat-1", name: "Walls" }])));
+      if (path === "/api/v1/projects/{project_id}/photos/summary/")
+        return Promise.resolve(
+          ok({ unplaced: 0, several_rooms: 0, rooms: [], ...photos }),
+        );
       return Promise.resolve(ok(page([])));
     },
   );
 }
+
+const opened = vi.fn();
 
 function show(ui: ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
-    <QueryClientProvider client={client}>{ui}</QueryClientProvider>,
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <AddProvider
+          sheet={({ start }) => {
+            if (start) opened(start);
+            return null;
+          }}
+        >
+          {ui}
+        </AddProvider>
+      </ToastProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -185,7 +220,7 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  for (const mock of [getMock, postMock, patchMock, pushMock, replaceMock])
+  for (const mock of [getMock, postMock, patchMock, pushMock, replaceMock, opened])
     mock.mockReset();
   query.current = "";
   window.localStorage.clear();
@@ -220,64 +255,117 @@ it("ignores a last-used room that no longer exists", async () => {
   );
 });
 
-it("shows every item in the room with its choice, price and store", async () => {
+it("shows every item in the room as a picture, first what still has to be chosen", async () => {
   mockApi();
   show(<RoomWorkspace projectId="p1" roomId="kitchen" />);
 
-  const list = await screen.findByRole("list", { name: "Items" });
-  const [tiles, worktop] = within(list).getAllByRole("listitem");
-  expect(tiles.textContent).toContain("3 alternatives");
-  expect(tiles.textContent).toContain("12 m²");
-  expect(worktop.textContent).toContain("Oak 40mm, Tile Depot");
-  expect(worktop.textContent).toContain("42.00 EUR / m²");
+  const open = await screen.findByRole("region", { name: "To choose 1" });
+  const tile = within(open).getAllByRole("listitem")[0];
+  expect(tile.textContent).toContain("3 alternatives");
+  // Without a photo the icon of the type stands in.
+  expect(tile.querySelector("[data-kind=tiles]")).toBeTruthy();
   expect(
-    within(tiles).getByRole("link", { name: "Wall tiles" }).getAttribute("href"),
+    within(tile).getByRole("link", { name: "Wall tiles" }).getAttribute("href"),
   ).toBe("/projects/p1/requirements/wall-tiles");
+
+  const chosen = screen.getByRole("region", { name: "Chosen 1" });
+  expect(chosen.textContent).toContain("Oak 40mm, 42.00 EUR / m²");
+  expect(chosen.querySelector("img")?.getAttribute("src")).toContain("asset-1");
+  expect(chosen.querySelector("[data-kind=tiles]")).toBeTruthy();
 
   const nav = screen.getByRole("navigation", { name: "Choose a room" });
   const current = await within(nav).findByRole("link", {
-    name: /Kitchen.*1 of 2 decided/,
+    name: /Kitchen.*1 of 2 chosen/,
   });
   expect(current.getAttribute("aria-current")).toBe("page");
   expect(
-    within(nav).getByRole("link", { name: "Bathroom" }).getAttribute("href"),
+    within(nav)
+      .getByRole("link", { name: /^Bathroom/ })
+      .getAttribute("href"),
   ).toBe("/projects/p1/rooms/bathroom");
   expect(within(nav).queryByRole("link", { name: /No room/ })).toBeNull();
 });
 
-it("filters by the server's group", async () => {
-  mockApi();
+it("adds to the open room", async () => {
+  mockApi({ items: [] });
   show(<RoomWorkspace projectId="p1" roomId="kitchen" />);
-  fireEvent.click(await screen.findByRole("radio", { name: /To buy/ }));
-  expect(screen.getByRole("link", { name: "Worktop" })).toBeTruthy();
-  expect(screen.queryByRole("link", { name: "Wall tiles" })).toBeNull();
-  fireEvent.click(screen.getByRole("radio", { name: /Done/ }));
-  expect(screen.getByText("Nothing here right now.")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "Add to Kitchen" }));
+  expect(opened).toHaveBeenCalledWith({ roomId: "kitchen" });
 });
 
-it("adds an item to the open room", async () => {
-  mockApi({ items: [] });
-  postMock.mockResolvedValue(ok({ id: "new" }));
+it("says how many photos of this room have no place, and leads to them", async () => {
+  mockApi({ photos: { rooms: [{ room: "kitchen", placed: 0, unplaced: 2 }] } });
   show(<RoomWorkspace projectId="p1" roomId="kitchen" />);
-  fireEvent.click(await screen.findByRole("button", { name: "Add item" }));
-  const sheet = await screen.findByRole("dialog", { name: "Add item" });
-  fireEvent.change(await within(sheet).findByLabelText("Renovation item"), {
-    target: { value: "  Splashback " },
-  });
-  fireEvent.change(within(sheet).getByLabelText("Renovation type"), {
-    target: { value: "cat-1" },
-  });
-  expect(
-    (within(sheet).getByLabelText("Room") as HTMLSelectElement).value,
-  ).toBe("kitchen");
-  fireEvent.click(within(sheet).getByRole("button", { name: "Create item" }));
+  const link = await screen.findByRole("link", { name: "2 photos without a place" });
+  expect(link.getAttribute("href")).toBe("/projects/p1/files?room=kitchen");
+});
+
+it("adds a room with only its type", async () => {
+  mockApi();
+  postMock.mockResolvedValue(ok({ ...bathroom, id: "bathroom-2" }));
+  show(<RoomWorkspace projectId="p1" roomId="kitchen" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Add room" }));
+  const sheet = within(await screen.findByRole("dialog", { name: "Add room" }));
+  fireEvent.click(sheet.getByRole("button", { name: "Add room" }));
+  expect(await sheet.findByText("Choose a room type.")).toBeTruthy();
+  fireEvent.change(sheet.getByLabelText("Room type"), { target: { value: "bathroom" } });
+  fireEvent.click(sheet.getByRole("button", { name: "Add room" }));
   await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+  // There is a Bathroom already.
   expect(postMock.mock.calls[0][1].body).toMatchObject({
-    name: "Splashback",
-    category: "cat-1",
-    room: "kitchen",
+    name: "Bathroom 2",
+    room_type: "bathroom",
   });
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("groups all items by room, type or status, and filters them", async () => {
+  const items = [
+    ...kitchenItems,
+    item("Basin", "other", {
+      room: "bathroom",
+      room_name: "Bathroom",
+      category: "cat-2",
+      category_name: "Basin",
+      category_kind: "basin",
+    }),
+    item("Old lamp", "other", { status: "cancelled" }),
+  ];
+  mockApi({ items });
+  const headings = () =>
+    screen.getAllByRole("heading", { level: 2 }).map((entry) => entry.textContent);
+  const byRoom = show(<ItemsList projectId="p1" />);
+  await screen.findByRole("link", { name: "Basin" });
+  expect(headings()).toEqual(["Kitchen 2", "Bathroom 1"]);
+  expect(screen.queryByText("Old lamp")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "By type" }));
+  expect(replaceMock.mock.calls[0][0]).toBe("/projects/p1/requirements?group=type");
+  byRoom.unmount();
+
+  query.current = "group=type";
+  const byType = show(<ItemsList projectId="p1" />);
+  await screen.findByRole("link", { name: "Basin" });
+  expect(headings()).toEqual(["Basin 1", "Walls 2"]);
+  byType.unmount();
+
+  query.current = "group=status";
+  const byStatus = show(<ItemsList projectId="p1" />);
+  await screen.findByRole("link", { name: "Basin" });
+  expect(headings()).toEqual([
+    "Ready to choose 1",
+    "Still looking 1",
+    "To buy 1",
+    "Cancelled 1",
+  ]);
+  byStatus.unmount();
+
+  query.current = "room=bathroom";
+  show(<ItemsList projectId="p1" />);
+  await screen.findByRole("link", { name: "Basin" });
+  expect(headings()).toEqual(["Bathroom 1"]);
+  // Only types of this room, so that no choice ends in an empty list.
+  expect(
+    [...(screen.getByLabelText("Type") as HTMLSelectElement).options].map((o) => o.text),
+  ).toEqual(["Any type", "Basin"]);
 });
 
 it("keeps the form and shows the server message when saving fails", async () => {
@@ -287,7 +375,7 @@ it("keeps the form and shows the server message when saving fails", async () => 
   await openMenu("Room options");
   fireEvent.click(await screen.findByRole("menuitem", { name: "Edit room" }));
   const sheet = await screen.findByRole("dialog", { name: "Edit room" });
-  const name = within(sheet).getByLabelText("Room name") as HTMLInputElement;
+  const name = within(sheet).getByLabelText("Name (optional)") as HTMLInputElement;
   fireEvent.change(name, { target: { value: "Bathroom" } });
   fireEvent.click(within(sheet).getByRole("button", { name: "Save room" }));
   expect((await within(sheet).findByRole("alert")).textContent).toBe(
@@ -303,9 +391,7 @@ it("archives after confirmation and restores an archived room", async () => {
   await openMenu("Room options");
   fireEvent.click(await screen.findByRole("menuitem", { name: "Archive room" }));
   fireEvent.click(await screen.findByRole("button", { name: "Archive room" }));
-  expect((await screen.findByRole("alert")).textContent).toBe(
-    "Cannot archive room.",
-  );
+  expect((await screen.findByRole("alert")).textContent).toBe("Cannot archive room.");
   active.unmount();
 
   mockApi({ room: { ...kitchen, archived_at: "2026-01-01T00:00:00Z" } });
@@ -313,12 +399,9 @@ it("archives after confirmation and restores an archived room", async () => {
   show(<RoomWorkspace projectId="p1" roomId="kitchen" />);
   fireEvent.click(await screen.findByRole("button", { name: "Restore room" }));
   await waitFor(() =>
-    expect(postMock).toHaveBeenLastCalledWith(
-      `${ROOMS}{id}/restore/`,
-      expect.anything(),
-    ),
+    expect(postMock).toHaveBeenLastCalledWith(`${ROOMS}{id}/restore/`, expect.anything()),
   );
-  expect(screen.queryByRole("button", { name: "Add item" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Add to/ })).toBeNull();
 });
 
 it("reorders rooms by numbering only the ones that moved", async () => {
@@ -327,15 +410,10 @@ it("reorders rooms by numbering only the ones that moved", async () => {
   show(<RoomWorkspace projectId="p1" roomId="kitchen" />);
   await openMenu("Room options");
   fireEvent.click(await screen.findByRole("menuitem", { name: "Manage rooms" }));
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Move Bathroom up" }),
-  );
+  fireEvent.click(await screen.findByRole("button", { name: "Move Bathroom up" }));
   await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(2));
   expect(
-    patchMock.mock.calls.map(([, init]) => [
-      init.params.path.id,
-      init.body.sort_order,
-    ]),
+    patchMock.mock.calls.map(([, init]) => [init.params.path.id, init.body.sort_order]),
   ).toEqual([
     ["kitchen", 1],
     ["hall", 2],
@@ -347,7 +425,7 @@ it("assigns a room to an item that has none", async () => {
   mockApi({ loose: [item("Door handles", "other", { room: null })] });
   patchMock.mockResolvedValue(ok({}));
   show(<RoomsHome projectId="p1" />);
-  await openMenu("Assign room to Door handles");
+  await openMenu("Choose a room for Door handles");
   fireEvent.click(await screen.findByRole("menuitem", { name: "Bathroom" }));
   await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
   expect(patchMock.mock.calls[0][1].params.path.id).toBe("door-handles");
@@ -401,18 +479,16 @@ it("is read-only without catalog.write and hides prices it was not given", async
     ],
   });
   show(<RoomWorkspace projectId="p1" roomId="kitchen" />);
-  const list = await screen.findByRole("list", { name: "Items" });
+  const list = await screen.findByRole("region", { name: "Chosen 1" });
   expect(list.textContent).toContain("Oak 40mm");
   expect(list.textContent).not.toContain("EUR");
-  expect(list.textContent).not.toContain("No price yet");
-  for (const name of ["Add item", "Add room", "Room options"])
+  expect(list.textContent).not.toMatch(/no price yet/i);
+  for (const name of [/^Add/, "Room options"])
     expect(screen.queryByRole("button", { name })).toBeNull();
 });
 
 it("reports load errors", async () => {
   mockApi({ roomsResponse: fail(500, "Rooms unavailable") });
   show(<RoomsHome projectId="p1" />);
-  expect((await screen.findByRole("alert")).textContent).toContain(
-    "Rooms unavailable",
-  );
+  expect((await screen.findByRole("alert")).textContent).toContain("Rooms unavailable");
 });

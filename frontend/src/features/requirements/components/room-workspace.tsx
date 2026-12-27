@@ -11,6 +11,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
 import { AssetUploader, PhotoGallery, useAssetsForTarget } from "@/features/media";
+import { useAdd, useAddStart } from "@/features/capture/add-context";
 import { readProjectUiState, writeLastRoom } from "@/features/navigation/storage";
 import {
   ConfirmDialog,
@@ -18,6 +19,8 @@ import {
   hasCapability,
   useProject,
 } from "@/features/projects";
+import { UnplacedBar } from "@/features/photos/components/unplaced-bar";
+import { cn } from "@/lib/utils";
 
 import { apiErrorMessage, type Room } from "../api";
 import {
@@ -25,16 +28,15 @@ import {
   useDashboard,
   useRestoreRoom,
   useRoom,
-  useRoomItems,
   useRooms,
 } from "../hooks";
-import { roomTypeLabel } from "../labels";
-import { ItemSheet } from "./item-form";
+import { roomSwatch, roomTypeLabel } from "../labels";
 import { ManageRoomsSheet } from "./manage-rooms";
 import { RoomSheet } from "./room-form";
-import { RoomItems } from "./room-items";
+import { LooseItems } from "./room-items";
 import { RoomStarter } from "./room-starter";
 import { RoomSwitcher } from "./room-switcher";
+import { RoomTiles } from "./room-tiles";
 
 function useCanWrite(projectId: string) {
   const { data: project } = useProject(projectId);
@@ -137,13 +139,8 @@ function UnassignedItems({ projectId, rooms }: { projectId: string; rooms: Room[
   return (
     <div className="space-y-5">
       <RoomBar projectId={projectId} rooms={rooms} currentRoomId={null} />
-      <PageHeader title="No room" subtitle="Items that do not belong to a room yet." />
-      <RoomItems
-        projectId={projectId}
-        scope={{ unassigned: true }}
-        assignTo={canWrite ? rooms : undefined}
-        emptyMessage="Every item has a room."
-      />
+      <PageHeader title="No room" subtitle="Choose a room for each of these items." />
+      <LooseItems projectId={projectId} rooms={canWrite ? rooms : undefined} />
     </div>
   );
 }
@@ -171,22 +168,27 @@ export function RoomsHome({ projectId }: { projectId: string }) {
   return <NoRooms projectId={projectId} />;
 }
 
-type RoomDialog = "item" | "edit" | "manage" | "archive" | null;
+type RoomDialog = "edit" | "manage" | "archive" | null;
 
 function RoomContent({ projectId, room }: { projectId: string; room: Room }) {
   const { data: project } = useProject(projectId);
   const membership = getMyMembership(project);
   const canWrite = hasCapability(membership, "catalog.write");
   const canUpload = hasCapability(membership, "media.upload");
+  const openAdd = useAdd();
   const { data: dashboard } = useDashboard(projectId);
-  const { data: items } = useRoomItems(projectId, { room: room.id });
-  const { assets } = useAssetsForTarget(projectId, "room", room.id);
+  const linked = useAssetsForTarget(projectId, "room", room.id);
+  // Photos that only wait for a type are under Photos.
+  const assets = linked.assets.filter(
+    (asset) => !(asset.links ?? []).some((link) => link.needs_place),
+  );
   const archiveRoom = useArchiveRoom(projectId);
   const restoreRoom = useRestoreRoom(projectId);
   const [dialog, setDialog] = useState<RoomDialog>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const archived = Boolean(room.archived_at);
+  useAddStart({ roomId: archived ? undefined : room.id });
   const progress = dashboard?.by_room.find((row) => row.room_id === room.id);
   const closeDialog = (open: boolean) => {
     if (!open) setDialog(null);
@@ -204,80 +206,77 @@ function RoomContent({ projectId, room }: { projectId: string; room: Room }) {
 
   return (
     <>
-      <PageHeader
-        title={room.name}
-        subtitle={
-          archived
-            ? "This room is archived."
-            : progress && progress.total > 0
-              ? `${progress.decided} of ${progress.total} decided`
-              : undefined
-        }
-        actions={
-          !canWrite ? undefined : archived ? (
-            <Button
-              variant="secondary"
-              disabled={restoreRoom.isPending}
-              onClick={() =>
-                void run(
-                  () => restoreRoom.mutateAsync(room.id),
-                  "Could not restore the room.",
-                )
-              }
-            >
-              Restore room
-            </Button>
-          ) : (
-            <>
-              {items && items.results.length > 0 ? (
-                <Button onClick={() => setDialog("item")}>Add item</Button>
-              ) : null}
-            </>
-          )
-        }
-        menu={
-          canWrite && !archived ? (
-            <Menu>
-              <MenuTrigger asChild>
-                <Button variant="ghost" iconOnly aria-label="Room options">
-                  <MoreHorizontal
-                    aria-hidden="true"
-                    className="h-5 w-5"
-                    strokeWidth={1.75}
-                  />
-                </Button>
-              </MenuTrigger>
-              <MenuContent align="end">
-                <MenuItem onSelect={() => setDialog("edit")}>Edit room</MenuItem>
-                <MenuItem onSelect={() => setDialog("manage")}>Manage rooms</MenuItem>
-                <MenuItem onSelect={() => setDialog("archive")}>Archive room</MenuItem>
-              </MenuContent>
-            </Menu>
-          ) : undefined
-        }
-      />
+      <div
+        className={cn(
+          "-mx-page -mt-5 space-y-4 px-page py-5 md:-mx-page-md md:px-page-md",
+          roomSwatch(room.room_type),
+        )}
+      >
+        <PageHeader
+          title={room.name}
+          subtitle={
+            archived
+              ? "This room is archived."
+              : progress && progress.total > 0
+                ? `${progress.decided} of ${progress.total} chosen`
+                : undefined
+          }
+          actions={
+            !canWrite ? undefined : archived ? (
+              <Button
+                variant="secondary"
+                disabled={restoreRoom.isPending}
+                onClick={() =>
+                  void run(
+                    () => restoreRoom.mutateAsync(room.id),
+                    "Could not restore the room.",
+                  )
+                }
+              >
+                Restore room
+              </Button>
+            ) : undefined
+          }
+          menu={
+            canWrite && !archived ? (
+              <Menu>
+                <MenuTrigger asChild>
+                  <Button variant="ghost" iconOnly aria-label="Room options">
+                    <MoreHorizontal
+                      aria-hidden="true"
+                      className="h-5 w-5"
+                      strokeWidth={1.75}
+                    />
+                  </Button>
+                </MenuTrigger>
+                <MenuContent align="end">
+                  <MenuItem onSelect={() => setDialog("edit")}>Edit room</MenuItem>
+                  <MenuItem onSelect={() => setDialog("manage")}>Manage rooms</MenuItem>
+                  <MenuItem onSelect={() => setDialog("archive")}>Archive room</MenuItem>
+                </MenuContent>
+              </Menu>
+            ) : undefined
+          }
+        />
+        {canWrite ? <UnplacedBar projectId={projectId} roomId={room.id} /> : null}
+      </div>
       {actionError ? (
         <p role="alert" className="text-secondary font-medium text-danger">
           {actionError}
         </p>
       ) : null}
-      <RoomItems
+      <RoomTiles
         projectId={projectId}
-        scope={{ room: room.id }}
-        emptyMessage={
-          canWrite
-            ? "Nothing planned here yet. Add the first thing this room needs."
-            : "Nothing has been shared for this room yet."
-        }
-        onAdd={canWrite && !archived ? () => setDialog("item") : undefined}
+        room={room}
+        onAdd={canWrite && !archived ? () => openAdd({ roomId: room.id }) : undefined}
       />
-      <Disclosure title="Photos and files" count={assets.length}>
+      <Disclosure title="Photos of the room itself" count={assets.length}>
         <PhotoGallery
           projectId={projectId}
           assets={assets}
           canUpload={canUpload}
           canCatalog={canWrite}
-          emptyMessage="No photos or files for this room yet."
+          emptyMessage="No photos of the room itself yet."
         />
         {canUpload && canWrite && !archived ? (
           <AssetUploader projectId={projectId} linkType="room" linkId={room.id} />
@@ -305,12 +304,6 @@ function RoomContent({ projectId, room }: { projectId: string; room: Room }) {
       </Disclosure>
       {canWrite ? (
         <>
-          <ItemSheet
-            projectId={projectId}
-            roomId={room.id}
-            open={dialog === "item"}
-            onOpenChange={closeDialog}
-          />
           <RoomSheet
             projectId={projectId}
             room={room}
@@ -342,7 +335,7 @@ function RoomContent({ projectId, room }: { projectId: string; room: Room }) {
   );
 }
 
-/** One room: switcher on top, its renovation items directly below. */
+/** One room: switcher on top, its items directly below. */
 export function RoomWorkspace({
   projectId,
   roomId,

@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { addAlternative, approveProduct } from "./journeys";
+import { addAlternative, addItem, chooseAlternative } from "./journeys";
 
 import { createProject } from "./navigation";
 
@@ -36,16 +36,9 @@ test("phase 11 journey: approve selection -> issue revision -> ready + downloads
   const projectId = await createProject(page, projectName);
 
   // Requirement + option + approved decision (snapshot source).
-  await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByRole("button", { name: "Add item" }).click();
-  await page.getByLabel("Renovation item").fill(reqName);
-  await page.locator("#req-category").selectOption({ index: 1 });
-  await page.getByLabel("Quantity").fill("1");
-  await page.getByRole("button", { name: "Create item" }).click();
-  await expect(page.getByRole("link", { name: reqName })).toBeVisible();
-  await page.getByRole("link", { name: reqName }).click();
+  await addItem(page, projectId, reqName);
   await addAlternative(page, optionName);
-  await approveProduct(page, optionName);
+  await chooseAlternative(page, optionName);
 
   // Schedules: create the first one.
   await page.goto(`/projects/${projectId}/schedules`);

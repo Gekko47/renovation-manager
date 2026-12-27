@@ -64,7 +64,7 @@ function RoomProgress({ projectId, room }: { projectId: string; room: RoomCounts
       trailing={<Chevron />}
     >
       {room.total > 0 ? (
-        <Progress className="mt-1" label="Decided" value={room.decided} max={room.total} />
+        <Progress className="mt-1" label="Chosen" value={room.decided} max={room.total} />
       ) : (
         <p className="mt-0.5 text-secondary text-slate">No items yet</p>
       )}
@@ -72,20 +72,23 @@ function RoomProgress({ projectId, room }: { projectId: string; room: RoomCounts
   );
 }
 
-/** Where the renovation stands: what is decided, what is due, what changed. */
+/** Where the renovation stands: what is chosen, what is due, what changed. */
 export function DashboardSummary({ projectId }: { projectId: string }) {
   const { data, isLoading, error } = useDashboard(projectId);
   const { data: project } = useProject(projectId);
   const membership = getMyMembership(project);
   if (isLoading) return <LoadingState label="Loading overview…" />;
   if (error || !data)
-    return <ErrorState message={apiErrorMessage(error, "Could not load the overview.")} />;
+    return (
+      <ErrorState message={apiErrorMessage(error, "Could not load the overview.")} />
+    );
 
   const rooms = data.by_room;
   const sum = (key: "total" | "decided" | "needs_decision") =>
     rooms.reduce((total, room) => total + room[key], 0);
   const total = sum("total");
-  const onTheWay = (data.by_status.ordered ?? 0) + (data.by_status.partially_delivered ?? 0);
+  const onTheWay =
+    (data.by_status.ordered ?? 0) + (data.by_status.partially_delivered ?? 0);
   const deliveries = (data.upcoming_deliveries ?? []) as unknown as UpcomingDelivery[];
   const recent = (data.recent_audit_events ?? []) as unknown as RecentEvent[];
 
@@ -97,9 +100,9 @@ export function DashboardSummary({ projectId }: { projectId: string }) {
       />
       {total > 0 ? (
         <Card className="grid grid-cols-3 gap-4">
-          <Stat label="Decided" value={`${sum("decided")} of ${total}`} />
+          <Stat label="Chosen" value={`${sum("decided")} of ${total}`} />
           {isExternalRole(membership?.role) ? null : (
-            <Stat label="To decide" value={sum("needs_decision")} />
+            <Stat label="Ready to choose" value={sum("needs_decision")} />
           )}
           <Stat label="On the way" value={onTheWay} />
         </Card>
@@ -119,7 +122,11 @@ export function DashboardSummary({ projectId }: { projectId: string }) {
         ) : (
           <RowGroup>
             {rooms.map((room) => (
-              <RoomProgress key={room.room_id ?? "none"} projectId={projectId} room={room} />
+              <RoomProgress
+                key={room.room_id ?? "none"}
+                projectId={projectId}
+                room={room}
+              />
             ))}
           </RowGroup>
         )}
@@ -141,7 +148,11 @@ export function DashboardSummary({ projectId }: { projectId: string }) {
                 key={delivery.id}
                 className="relative hover:bg-plaster"
                 leading={
-                  <Truck aria-hidden="true" className="h-5 w-5 text-slate" strokeWidth={1.75} />
+                  <Truck
+                    aria-hidden="true"
+                    className="h-5 w-5 text-slate"
+                    strokeWidth={1.75}
+                  />
                 }
                 title={
                   <Link

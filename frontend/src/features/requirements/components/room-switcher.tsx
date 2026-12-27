@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 import type { DashboardRoom, Room } from "../api";
+import { roomSwatch } from "../labels";
 
 function RoomLink({
   href,
@@ -15,9 +16,12 @@ function RoomLink({
   progress,
   count,
   current,
+  swatch,
 }: {
   href: string;
   label: string;
+  /** The colour of the room, behind the chosen one. */
+  swatch: string;
   progress?: DashboardRoom;
   count?: number;
   current: boolean;
@@ -34,33 +38,18 @@ function RoomLink({
       href={href}
       aria-current={current ? "page" : undefined}
       className={cn(
-        "inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-chip border px-3 text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blueprint",
-        current
-          ? "border-blueprint bg-blueprint-tint font-medium text-blueprint"
-          : "border-edge bg-surface text-ink hover:bg-plaster",
+        "flex min-h-14 flex-col justify-center whitespace-nowrap rounded-t-field px-4 py-1.5 text-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blueprint",
+        current ? cn(swatch, "font-semibold text-ink") : "text-slate hover:bg-plaster",
       )}
     >
       <span className="max-w-48 truncate">{label}</span>
-      {progress && progress.total > 0 ? (
-        <>
-          <span aria-hidden="true" className="numeric text-caption">
-            {progress.decided}/{progress.total}
-          </span>
-          <span className="sr-only">
-            {progress.decided} of {progress.total} decided
-          </span>
-        </>
-      ) : null}
-      {count !== undefined ? (
-        <>
-          <span aria-hidden="true" className="numeric text-caption">
-            {count}
-          </span>
-          <span className="sr-only">
-            {count} {count === 1 ? "item" : "items"}
-          </span>
-        </>
-      ) : null}
+      <span className="numeric text-caption font-normal">
+        {count !== undefined
+          ? `${count} ${count === 1 ? "item" : "items"}`
+          : progress && progress.total > 0
+            ? `${progress.decided} of ${progress.total} chosen`
+            : "Nothing yet"}
+      </span>
     </Link>
   );
 }
@@ -84,14 +73,18 @@ export function RoomSwitcher({
   const unassigned = byRoom.get(null)?.total ?? 0;
   const base = `/projects/${projectId}/rooms`;
   return (
-    <nav aria-label="Choose a room">
-      <ul className="flex items-center gap-2 overflow-x-auto py-1">
+    <nav
+      aria-label="Choose a room"
+      className="-mx-page -mt-6 border-b border-line bg-surface px-2 pt-2 md:-mx-page-md md:px-4"
+    >
+      <ul className="flex items-end gap-1 overflow-x-auto">
         {rooms.map((room) => (
           <li key={room.id} className="shrink-0">
             <RoomLink
               href={`${base}/${room.id}`}
               label={room.name}
               progress={byRoom.get(room.id)}
+              swatch={roomSwatch(room.room_type)}
               current={room.id === currentRoomId}
             />
           </li>
@@ -102,13 +95,14 @@ export function RoomSwitcher({
               href={`${base}?unassigned=1`}
               label="No room"
               count={unassigned}
+              swatch={roomSwatch("other")}
               current={currentRoomId === null}
             />
           </li>
         ) : null}
         {onAdd ? (
-          <li className="shrink-0">
-            <Button variant="add" iconOnly aria-label="Add room" onClick={onAdd}>
+          <li className="shrink-0 self-center">
+            <Button variant="ghost" iconOnly aria-label="Add room" onClick={onAdd}>
               <Plus aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
             </Button>
           </li>

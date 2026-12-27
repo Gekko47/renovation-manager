@@ -12,11 +12,11 @@ function CapturePageInner({ id }: { id: string }) {
   return (
     <CapturePage
       projectId={id}
-      context={{
-        requirementId: query.get("requirement") ?? undefined,
+      start={{
+        roomId: query.get("room") ?? undefined,
+        itemId: query.get("requirement") ?? undefined,
         supplierId: query.get("supplier") ?? undefined,
       }}
-      manyPhotos={query.get("photos") === "1"}
     />
   );
 }

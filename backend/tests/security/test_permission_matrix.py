@@ -43,6 +43,7 @@ from apps.products.models import Offer, OfferPrice, ProductOption
 from apps.products.views import (
     OfferPriceViewSet,
     OfferViewSet,
+    PhotoViewSet,
     ProductOptionViewSet,
     RequirementComparisonViewSet,
     RoomItemViewSet,
@@ -140,6 +141,8 @@ EXPECTED_TEMPLATES = {
     "/api/v1/projects/{id}/options/{option_id}/offers/{offer_id}/prices/",
     "/api/v1/projects/{id}/requirements/{id}/comparison/",
     "/api/v1/projects/{id}/room-items/",
+    "/api/v1/projects/{id}/photos/",
+    "/api/v1/projects/{id}/photos/summary/",
     "/api/v1/projects/{id}/supplier-overviews/",
     "/api/v1/projects/{id}/suppliers/{supplier_id}/products/",
     "/api/v1/projects/{id}/visits/",
@@ -269,6 +272,8 @@ ROUTE_TEMPLATES: dict[str, str] = {
     "price_create": "/api/v1/projects/{id}/options/{option_id}/offers/{offer_id}/prices/",
     "comparison": "/api/v1/projects/{id}/requirements/{id}/comparison/",
     "room_items": "/api/v1/projects/{id}/room-items/",
+    "photos": "/api/v1/projects/{id}/photos/",
+    "photo_summary": "/api/v1/projects/{id}/photos/summary/",
     "supplier_overviews": "/api/v1/projects/{id}/supplier-overviews/",
     "supplier_products": "/api/v1/projects/{id}/suppliers/{supplier_id}/products/",
     "visits_list": "/api/v1/projects/{id}/visits/",
@@ -408,6 +413,8 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "price_create": (OfferPriceViewSet, "create", 201),
     "comparison": (RequirementComparisonViewSet, "retrieve", 200),
     "room_items": (RoomItemViewSet, "list", 200),
+    "photos": (PhotoViewSet, "list", 200),
+    "photo_summary": (PhotoViewSet, "summary", 200),
     "supplier_overviews": (SupplierOverviewViewSet, "list", 200),
     "supplier_products": (SupplierProductViewSet, "list", 200),
     "visits_list": (SupplierVisitViewSet, "list", 200),
@@ -1850,6 +1857,34 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
         },
     ),
     (
+        "photos",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "photo_summary",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 200,
+            "viewer": 200,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
         "comparison",
         "GET",
         {
@@ -2998,6 +3033,10 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
             f"/api/v1/projects/{pid}/options/{scenario['option'].id}/offers/{scenario['offer'].id}/prices/",
             {"amount": "11.0000", "currency": "GBP", "captured_on": "2026-01-02"},
         )
+    if route_key == "photos":
+        return client.get(f"/api/v1/projects/{pid}/photos/")
+    if route_key == "photo_summary":
+        return client.get(f"/api/v1/projects/{pid}/photos/summary/")
     if route_key == "room_items":
         return client.get(f"/api/v1/projects/{pid}/room-items/?unassigned=true")
     if route_key == "comparison":

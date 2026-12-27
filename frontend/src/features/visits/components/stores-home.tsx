@@ -32,7 +32,11 @@ export interface StartVisitRequest {
   optionId?: string;
 }
 
-function newDraft({ supplierId, requirementId, optionId }: StartVisitRequest): VisitDraft {
+function newDraft({
+  supplierId,
+  requirementId,
+  optionId,
+}: StartVisitRequest): VisitDraft {
   return {
     step: supplierId ? "items" : "store",
     supplier: supplierId ?? "",
@@ -65,9 +69,7 @@ function StoresHomeContent({
   useEffect(() => writeVisitDraft(userId, projectId, draft), [draft, projectId, userId]);
 
   if (error)
-    return (
-      <ErrorState message={apiErrorMessage(error, "Could not load visits.")} />
-    );
+    return <ErrorState message={apiErrorMessage(error, "Could not load visits.")} />;
   if (isLoading || !visits) return <LoadingState label="Loading visits…" />;
 
   const today = visits.results.filter((visit) => visit.visited_on === todayIso());
@@ -93,7 +95,7 @@ function StoresHomeContent({
     <div className="space-y-6">
       <PageHeader
         title="Store visits"
-        subtitle="Keep the products, prices and photos from each store together."
+        subtitle="Everything you found in each store, with prices and photos."
         actions={
           canWrite ? (
             <Button onClick={() => setDraft(newDraft({}))}>Start a store visit</Button>

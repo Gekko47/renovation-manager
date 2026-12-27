@@ -27,7 +27,7 @@ import {
   URL_IMPORT_DISABLED_MESSAGE,
   type ImportSuggestionResult,
 } from "@/features/imports";
-import { OptionForm, RequirementOptionsSection, type ProductOption } from "@/features/products";
+import { OptionForm, type ProductOption } from "@/features/products";
 
 afterEach(() => cleanup());
 
@@ -150,7 +150,7 @@ function mockProject(capabilities: string[], role = "owner") {
 }
 
 async function submitImportUrl() {
-  fireEvent.change(screen.getByLabelText("Address of the product page"), {
+  fireEvent.change(screen.getByLabelText("Address of the web page"), {
     target: { value: "https://example.com/tap" },
   });
   fireEvent.click(screen.getByText("Get suggestions"));
@@ -230,7 +230,7 @@ describe("import URL schema and result parsing", () => {
     };
     const suggestions = buildImportSuggestions(result);
     expect(suggestions.fields).toEqual([
-      { field: "name", label: "Product name", value: "Page title" },
+      { field: "name", label: "Name", value: "Page title" },
       { field: "manufacturer", label: "Manufacturer", value: "Maker" },
     ]);
     expect(suggestions.price).toEqual({ amount: "0129.9900", currency: "USD" });
@@ -240,7 +240,7 @@ describe("import URL schema and result parsing", () => {
       ...result,
       product: { ...result.product, brand: "" },
     });
-    expect(ogFallback.fields[0]).toEqual({ field: "name", label: "Product name", value: "Page title" });
+    expect(ogFallback.fields[0]).toEqual({ field: "name", label: "Name", value: "Page title" });
   });
 });
 
@@ -251,22 +251,11 @@ describe("Import from URL panel integration", () => {
     patchMock.mockReset();
   });
 
-  it("is hidden without catalog.write and fires no import requests", async () => {
-    mockProject(["project.view"], "builder");
-    render(<RequirementOptionsSection projectId="project-1" reqId="req-1" />, { wrapper });
-    expect(await screen.findByText("No products to show yet.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Add alternative" })).toBeNull();
-    expect(screen.queryByText("Fill in from a web page")).toBeNull();
-    expect(screen.queryByText("Get suggestions")).toBeNull();
-    expect(getMock.mock.calls.some((call) => String(call[0]).includes("/imports/"))).toBe(false);
-    expect(postMock).not.toHaveBeenCalled();
-  });
-
   it("validates the URL client-side before POSTing", async () => {
     mockProject(["project.view", "internal.view", "catalog.write", "prices.view"]);
     render(<OptionForm projectId="project-1" />, { wrapper });
     expect(await screen.findByText("Fill in from a web page")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Address of the product page"), {
+    fireEvent.change(screen.getByLabelText("Address of the web page"), {
       target: { value: "not a url" },
     });
     fireEvent.click(screen.getByText("Get suggestions"));
@@ -299,9 +288,9 @@ describe("Import from URL panel integration", () => {
     render(<OptionForm projectId="project-1" />, { wrapper });
     expect(await screen.findByText("Fill in from a web page")).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText("Product name"), { target: { value: "Typed Name" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Typed Name" } });
     fireEvent.change(screen.getByLabelText("Manufacturer"), { target: { value: "Typed Maker" } });
-    fireEvent.change(screen.getByLabelText("Product code (SKU)"), { target: { value: "TYPED-SKU" } });
+    fireEvent.change(screen.getByLabelText("Article code (SKU)"), { target: { value: "TYPED-SKU" } });
     await submitImportUrl();
 
     expect(await screen.findByText("Reading the page…")).toBeTruthy();
@@ -312,9 +301,9 @@ describe("Import from URL panel integration", () => {
     expect(detailCalls).toBeGreaterThanOrEqual(2);
 
     // Entered fields stay untouched after suggestions arrive.
-    expect((screen.getByLabelText("Product name") as HTMLInputElement).value).toBe("Typed Name");
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Typed Name");
     expect((screen.getByLabelText("Manufacturer") as HTMLInputElement).value).toBe("Typed Maker");
-    expect((screen.getByLabelText("Product code (SKU)") as HTMLInputElement).value).toBe("TYPED-SKU");
+    expect((screen.getByLabelText("Article code (SKU)") as HTMLInputElement).value).toBe("TYPED-SKU");
     expect(postMock.mock.calls.some((call) => String(call[0]).endsWith("/options/"))).toBe(false);
     expect(patchMock).not.toHaveBeenCalled();
 
@@ -325,9 +314,9 @@ describe("Import from URL panel integration", () => {
     // Using one suggestion fills only that field.
     fireEvent.click(screen.getByRole("button", { name: "Use this for Barcode", hidden: true }));
     expect((screen.getByLabelText("Barcode") as HTMLInputElement).value).toBe("5901234123457");
-    expect((screen.getByLabelText("Product name") as HTMLInputElement).value).toBe("Typed Name");
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Typed Name");
     expect((screen.getByLabelText("Manufacturer") as HTMLInputElement).value).toBe("Typed Maker");
-    expect((screen.getByLabelText("Product code (SKU)") as HTMLInputElement).value).toBe("TYPED-SKU");
+    expect((screen.getByLabelText("Article code (SKU)") as HTMLInputElement).value).toBe("TYPED-SKU");
     expect(screen.getByText(/Barcode is filled in below/)).toBeTruthy();
     expect(postMock.mock.calls.some((call) => String(call[0]).endsWith("/options/"))).toBe(false);
     expect(patchMock).not.toHaveBeenCalled();
@@ -353,22 +342,22 @@ describe("Import from URL panel integration", () => {
 
     render(<OptionForm projectId="project-1" initial={baseOption} />, { wrapper });
     expect(await screen.findByText("Fill in from a web page")).toBeTruthy();
-    expect((screen.getByLabelText("Product name") as HTMLInputElement).value).toBe("Oak Worktop");
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Oak Worktop");
     expect((screen.getByLabelText("Manufacturer") as HTMLInputElement).value).toBe("Acme Timber");
 
     await submitImportUrl();
     expect(
       await screen.findByRole("button", { name: "Use this for Manufacturer", hidden: true }, { timeout: 5000 }),
     ).toBeTruthy();
-    expect((screen.getByLabelText("Product name") as HTMLInputElement).value).toBe("Oak Worktop");
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Oak Worktop");
     expect((screen.getByLabelText("Manufacturer") as HTMLInputElement).value).toBe("Acme Timber");
-    expect((screen.getByLabelText("Product code (SKU)") as HTMLInputElement).value).toBe("SKU-1");
+    expect((screen.getByLabelText("Article code (SKU)") as HTMLInputElement).value).toBe("SKU-1");
     expect(patchMock).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Use this for Manufacturer", hidden: true }));
     expect((screen.getByLabelText("Manufacturer") as HTMLInputElement).value).toBe("Brushed Brand");
-    expect((screen.getByLabelText("Product name") as HTMLInputElement).value).toBe("Oak Worktop");
-    expect((screen.getByLabelText("Product code (SKU)") as HTMLInputElement).value).toBe("SKU-1");
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Oak Worktop");
+    expect((screen.getByLabelText("Article code (SKU)") as HTMLInputElement).value).toBe("SKU-1");
     expect(patchMock).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
@@ -446,7 +435,7 @@ describe("Import from URL panel integration", () => {
     expect(await screen.findByText("Fill in from a web page")).toBeTruthy();
     await submitImportUrl();
     expect(await screen.findByText(URL_IMPORT_DISABLED_MESSAGE)).toBeTruthy();
-    expect(screen.getByLabelText("Product name")).toBeTruthy();
+    expect(screen.getByLabelText("Name")).toBeTruthy();
     expect(getMock.mock.calls.some((call) => String(call[0]).includes("/imports/"))).toBe(false);
   });
 
@@ -458,6 +447,6 @@ describe("Import from URL panel integration", () => {
     expect(await screen.findByText("Fill in from a web page")).toBeTruthy();
     await submitImportUrl();
     expect(await screen.findByText("Too many attempts. Please try again later.")).toBeTruthy();
-    expect(screen.getByLabelText("Product name")).toBeTruthy();
+    expect(screen.getByLabelText("Name")).toBeTruthy();
   });
 });

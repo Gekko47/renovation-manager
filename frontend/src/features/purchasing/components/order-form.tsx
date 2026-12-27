@@ -11,7 +11,6 @@ import { useProject } from "@/features/projects";
 import { useSuppliers } from "@/features/suppliers";
 import { plainQuantity, unitLabel } from "@/lib/quantity";
 
-
 import { apiErrorMessage, type ApprovedItem, type PurchaseOrder } from "../api";
 import { useApprovedItems, useCreateOrder } from "../hooks";
 import { createOrderSchema, positiveDecimal, unitPriceSchema } from "../schemas";
@@ -67,7 +66,9 @@ function ItemLine({
         <div className="grid grid-cols-2 gap-3 pl-8">
           <Field
             id={`qty-${id}`}
-            label={item.unit === "each" ? "Quantity" : `Quantity (${unitLabel(item.unit)})`}
+            label={
+              item.unit === "each" ? "Quantity" : `Quantity (${unitLabel(item.unit)})`
+            }
             error={errors.quantity}
           >
             <Input
@@ -113,14 +114,17 @@ export function OrderForm({
   const [charge, setCharge] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  if (approved.isLoading || stores.isLoading) return <LoadingState label="Loading items…" />;
+  if (approved.isLoading || stores.isLoading)
+    return <LoadingState label="Loading items…" />;
   const loadError = approved.error ?? stores.error;
   if (loadError)
-    return <ErrorState message={apiErrorMessage(loadError, "Could not load the items.")} />;
+    return (
+      <ErrorState message={apiErrorMessage(loadError, "Could not load the items.")} />
+    );
   const items = approved.data ?? [];
   if (items.length === 0)
     return (
-      <EmptyState message="Nothing to order. Approve a product for an item first; it then shows up here." />
+      <EmptyState message="Nothing to order. Choose an alternative for an item first; it then shows up here." />
     );
 
   const currency = project?.currency ?? "";
@@ -130,7 +134,8 @@ export function OrderForm({
   const draftOf = (item: ApprovedItem): Required<LineDraft> => ({
     included: fromStore(item),
     quantity: plainQuantity(item.remaining_quantity),
-    price: (fromStore(item) && item.unit_price ? plainQuantity(item.unit_price) : "") || "",
+    price:
+      (fromStore(item) && item.unit_price ? plainQuantity(item.unit_price) : "") || "",
     ...drafts[item.decision],
   });
   const sorted = [...items].sort((a, b) => Number(fromStore(b)) - Number(fromStore(a)));
@@ -142,7 +147,8 @@ export function OrderForm({
       key: string,
       result: { success: boolean; error?: { issues: { message: string }[] } },
     ) => {
-      if (!result.success) found[key] = result.error?.issues[0]?.message ?? "Check this value.";
+      if (!result.success)
+        found[key] = result.error?.issues[0]?.message ?? "Check this value.";
     };
     check("store", createOrderSchema.shape.supplier.safeParse(storeId));
     if (charge.trim()) check("charge", unitPriceSchema.safeParse(charge));
@@ -204,7 +210,9 @@ export function OrderForm({
       {storeId ? (
         <>
           <fieldset>
-            <legend className="text-secondary font-medium text-ink">Items to order</legend>
+            <legend className="text-secondary font-medium text-ink">
+              Items to order
+            </legend>
             <ul className="divide-y divide-line">
               {sorted.map((item) => (
                 <ItemLine

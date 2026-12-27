@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { ITEM_KINDS, type ItemKind } from "@/lib/ui/item-types";
+
 export const roomTypes = [
   "bedroom", "bathroom", "kitchen", "living_room", "dining_room", "hallway",
   "utility", "office", "garage", "loft", "basement", "external", "whole_house", "other",
@@ -33,8 +35,9 @@ const nonNegativeDecimal = z
   .refine((v) => Number(v) >= 0, "Must be zero or greater.");
 
 export const roomSchema = z.object({
-  name: z.string().trim().min(1, "Enter a room name."),
-  room_type: roomTypeSchema,
+  /** Empty: the room is named after its type. */
+  name: z.string().trim().max(150, "Use 150 characters or fewer."),
+  room_type: z.enum(roomTypes, { error: "Choose a room type." }),
   level: z.string().max(40, "Level must be 40 characters or fewer.").optional(),
   description: z.string().optional(),
   internal_notes: z.string().optional(),
@@ -43,12 +46,13 @@ export type RoomValues = z.infer<typeof roomSchema>;
 
 export const categorySchema = z.object({
   name: z.string().trim().min(1, "Enter a name for the type."),
+  kind: z.custom<ItemKind>((value) => typeof value === "string" && value in ITEM_KINDS),
 });
 export type CategoryValues = z.infer<typeof categorySchema>;
 
 export const requirementSchema = z.object({
-  name: z.string().trim().min(1, "Enter a requirement name."),
-  category: z.string().min(1, "Choose a category."),
+  name: z.string().trim().min(1, "Enter a name for the item."),
+  category: z.string().min(1, "Choose a type."),
   room: z.string().optional(),
   description: z.string().optional(),
   quantity: positiveDecimal,

@@ -48,7 +48,7 @@ function Facts({ option }: { option: ProductOption }) {
     ["Style", option.style],
     ["Range", option.range_name],
     ["Variant", option.variant],
-    ["Product code (SKU)", option.sku],
+    ["Article code (SKU)", option.sku],
     ["Barcode", option.barcode],
     ...asSpecifications(option.specifications).map((entry): [string, string] => [
       entry.name,
@@ -175,14 +175,6 @@ function OptionContent({
               >
                 Restore alternative
               </Button>
-            ) : can("shortlisted") ? (
-              <Button
-                variant="secondary"
-                disabled={changeStatus.isPending}
-                onClick={() => void run(() => move("shortlisted"), fallback)}
-              >
-                Shortlist
-              </Button>
             ) : undefined
           }
           menu={
@@ -204,6 +196,13 @@ function OptionContent({
                       Log a visit
                     </Link>
                   </MenuItem>
+                  {can("shortlisted") ? (
+                    <MenuItem
+                      onSelect={() => void run(() => move("shortlisted"), fallback)}
+                    >
+                      Shortlist
+                    </MenuItem>
+                  ) : null}
                   {can("candidate") ? (
                     <MenuItem
                       onSelect={() => void run(() => move("candidate"), fallback)}
@@ -261,7 +260,7 @@ function OptionContent({
           ]}
           canUpload={canUpload}
           canCatalog={canWrite}
-          emptyMessage="No photos of this product yet."
+          emptyMessage="No photos of this alternative yet."
         />
         {canUpload && canWrite && !archived ? (
           <AssetUploader

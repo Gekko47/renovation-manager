@@ -7,10 +7,11 @@ from django.db.models import Case, F, Q, QuerySet, Value, When
 
 from apps.core.money import convert, line_total
 from apps.media import selectors as media_selectors
+from apps.media.models import AssetKind, AssetLink, AssetStatus, MediaAsset
 from apps.products.models import Offer, OfferPrice, ProductOption
 from apps.requirements import selectors as req_selectors
 from apps.requirements import workflow as req_workflow
-from apps.requirements.models import Requirement
+from apps.requirements.models import Requirement, Room
 
 _STATUS_RANK = {"approved": 0, "shortlisted": 1, "candidate": 2, "rejected": 3}
 
@@ -210,6 +211,7 @@ def comparison(
             {o.preferred_offer_id for o in options if o.preferred_offer_id} | {o.id for o in offers}
         )
     )
+    covers = media_selectors.cover_asset_ids(member, {"product_option": [o.id for o in options]})
     show_prices = not member.is_external or "prices.view" in _capabilities(member)
     foreign_count = 0
     entries: list[dict[str, Any]] = []
@@ -222,6 +224,7 @@ def comparison(
             foreign_count += 1
         entry: dict[str, Any] = {
             "option": option,
+            "cover_asset_id": covers.get(("product_option", option.id)),
             "supplier": _supplier_summary(
                 option.preferred_offer.supplier if option.preferred_offer else None
             ),
@@ -311,8 +314,8 @@ def _where_to_buy(
 _GROUP_ORDER = ("needs_decision", "other", "to_buy", "on_the_way", "done")
 
 
-def room_items_queryset(member: Any, room_id: Any | None) -> QuerySet[Any]:
-    """Live items of one room (``None``: items without a room), next action first."""
+def items_queryset(member: Any, with_cancelled: bool = False) -> QuerySet[Any]:
+    """Live items, the ones that need an action first."""
     rank = Case(
         *[
             When(status__in=statuses, then=Value(_GROUP_ORDER.index(group)))
@@ -323,25 +326,31 @@ def room_items_queryset(member: Any, room_id: Any | None) -> QuerySet[Any]:
     qs: QuerySet[Any] = req_selectors.visible_to(member, Requirement).filter(
         archived_at__isnull=True
     )
-    qs = qs.filter(room__isnull=True) if room_id is None else qs.filter(room_id=room_id)
-    qs = qs.exclude(status="cancelled").annotate(_rank=rank)
+    if not with_cancelled:
+        qs = qs.exclude(status="cancelled")
+    qs = qs.annotate(_rank=rank)
     return qs.order_by("_rank", "name", "id")
 
 
 def room_items(member: Any, project: Any, requirements: list[Any]) -> list[dict[str, Any]]:
     """One row per item with the chosen products, their price and a picture."""
     chosen: dict[Any, list[Any]] = {}
-    options = list(
+    others: dict[Any, list[Any]] = {}
+    live = list(
         visible_to(member, ProductOption)
         .filter(
             requirement__in=[r.id for r in requirements],
-            status="approved",
             is_draft=False,
             archived_at__isnull=True,
         )
+        .exclude(status="rejected")
         .select_related("preferred_offer__supplier")
         .order_by("created_at")
     )
+    options = [option for option in live if option.status == "approved"]
+    for option in live:
+        if option.status != "approved":
+            others.setdefault(option.requirement_id, []).append(option)
     for option in options:
         chosen.setdefault(option.requirement_id, []).append(option)
     show_prices = "prices.view" in _capabilities(member)
@@ -354,7 +363,7 @@ def room_items(member: Any, project: Any, requirements: list[Any]) -> list[dict[
         member,
         {
             "requirement": [r.id for r in requirements],
-            "product_option": [o.id for o in options],
+            "product_option": [o.id for o in live],
         },
     )
 
@@ -378,7 +387,11 @@ def room_items(member: Any, project: Any, requirements: list[Any]) -> list[dict[
     for requirement in requirements:
         picked = chosen.get(requirement.id, [])
         # The chosen product is what will be in the room, so its photo wins.
-        keys = [("product_option", o.id) for o in picked] + [("requirement", requirement.id)]
+        keys = [
+            *(("product_option", o.id) for o in picked),
+            ("requirement", requirement.id),
+            *(("product_option", o.id) for o in others.get(requirement.id, [])),
+        ]
         rows.append(
             {
                 "requirement": requirement,
@@ -393,6 +406,138 @@ def room_items(member: Any, project: Any, requirements: list[Any]) -> list[dict[
             }
         )
     return rows
+
+
+# --- Photos by place (ADR 0071) ---
+
+PHOTO_STATES = ("placed", "unplaced", "several_rooms")
+_LAST = 1_000_000
+
+
+def _photo_places(member: Any, links: list[AssetLink]) -> dict[Any, dict[str, Any]]:
+    """What each link points to, by link id. One query per kind of place."""
+    ids: dict[str, set[Any]] = {}
+    for link in links:
+        ids.setdefault(link.target_type, set()).add(link.target_id)
+    offers = dict(
+        visible_to(member, Offer)
+        .filter(id__in=ids.get("offer", ()), archived_at__isnull=True)
+        .values_list("id", "option_id")
+    )
+    options = {
+        option.id: option
+        for option in visible_to(member, ProductOption).filter(
+            id__in=ids.get("product_option", set()) | set(offers.values()),
+            archived_at__isnull=True,
+        )
+    }
+    items = {
+        item.id: item
+        for item in req_selectors.visible_to(member, Requirement)
+        .filter(
+            id__in=ids.get("requirement", set())
+            | {option.requirement_id for option in options.values() if option.requirement_id},
+            archived_at__isnull=True,
+        )
+        .select_related("room", "category")
+    }
+    rooms = {
+        room.id: room
+        for room in req_selectors.visible_to(member, Room).filter(id__in=ids.get("room", ()))
+    }
+    found: dict[Any, dict[str, Any]] = {}
+    for link in links:
+        option = options.get(
+            offers.get(link.target_id) if link.target_type == "offer" else link.target_id
+        )
+        item = items.get(option.requirement_id if option else link.target_id)
+        room = item.room if item else rooms.get(link.target_id)
+        if option is None and item is None and room is None:
+            continue
+        found[link.id] = {
+            "link": link.id,
+            "room": room.id if room else None,
+            "room_name": room.name if room else "",
+            "item": item.id if item else None,
+            "item_name": item.name if item else "",
+            "category_kind": item.category.kind if item else None,
+            "option": option.id if option else None,
+            "option_name": option.name if option else "",
+            "_order": (room.sort_order, room.name) if room else (_LAST, ""),
+        }
+    return found
+
+
+def photos(member: Any) -> list[dict[str, Any]]:
+    """Every photo this member may see, with its place, in the order of the rooms.
+
+    shortcut: works out all photos of the project for each request. Fine for the
+    thousands of a household; needs a stored place for tens of thousands.
+    """
+    assets = list(
+        media_selectors.visible_to(member, MediaAsset).filter(
+            kind=AssetKind.PHOTO, status__in=(AssetStatus.READY, AssetStatus.PENDING_SCAN)
+        )
+    )
+    places = _photo_places(member, [link for asset in assets for link in asset.links.all()])
+    rows = []
+    for asset in assets:
+        links = list(asset.links.all())
+        known = [(link, places[link.id]) for link in links if link.id in places]
+        settled = [
+            place
+            for link, place in known
+            if not link.needs_place and (place["room"] or place["item"])
+        ]
+        # A photo of an archived item, a store, a visit or an order is not lost.
+        elsewhere = any(link.id not in places for link in links)
+        if elsewhere and not known and any(link.target_type in _PLACES for link in links):
+            continue
+        state = "placed" if settled or (elsewhere and not known) else "unplaced"
+        if len({place["room"] for place in settled}) > 1:
+            state = "several_rooms"
+        draft = next((p for _, p in known if p["option"] and not p["item"]), None)
+        rows.append(
+            {
+                "asset": asset.id,
+                "label": asset.label,
+                "status": asset.status,
+                "created_at": asset.created_at,
+                "state": state,
+                "taken_for": next((p["room"] for link, p in known if link.needs_place), None),
+                "draft": draft["option"] if draft else None,
+                "draft_name": draft["option_name"] if draft else "",
+                "places": settled,
+            }
+        )
+    rows.sort(key=lambda row: row["created_at"], reverse=True)
+    rows.sort(key=lambda row: _photo_order(row["places"]))
+    return rows
+
+
+_PLACES = ("room", "requirement", "product_option", "offer")
+
+
+def _photo_order(found: list[dict[str, Any]]) -> tuple[Any, ...]:
+    if not found:
+        return ((_LAST + 1, ""), "")
+    return (found[0]["_order"], found[0]["item_name"].lower())
+
+
+def photo_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    counts: dict[Any, dict[str, int]] = {}
+    for row in rows:
+        if row["state"] == "unplaced":
+            rooms, key = {row["taken_for"]}, "unplaced"
+        else:
+            rooms, key = {place["room"] for place in row["places"]}, "placed"
+        for room in rooms:
+            counts.setdefault(room, {"placed": 0, "unplaced": 0})[key] += 1
+    return {
+        "unplaced": sum(row["state"] == "unplaced" for row in rows),
+        "several_rooms": sum(row["state"] == "several_rooms" for row in rows),
+        "rooms": [{"room": room, **count} for room, count in counts.items()],
+    }
 
 
 def _capabilities(member: Any) -> list[str]:

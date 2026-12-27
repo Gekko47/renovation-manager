@@ -85,7 +85,8 @@ export function ImportFromUrlPanel({
   const result = status === "succeeded" ? parseImportResult(job?.result) : null;
   const suggestions = result ? buildImportSuggestions(result) : null;
   const hasSuggestions = Boolean(
-    suggestions && (suggestions.fields.length > 0 || suggestions.price !== null || suggestions.imageUrl),
+    suggestions &&
+    (suggestions.fields.length > 0 || suggestions.price !== null || suggestions.imageUrl),
   );
 
   const switchedOff =
@@ -96,8 +97,8 @@ export function ImportFromUrlPanel({
       <form className="space-y-4" noValidate onSubmit={handleSubmit(onImport)}>
         <Field
           id={inputId}
-          label="Address of the product page"
-          hint="This only suggests values. Nothing is saved until you save the product."
+          label="Address of the web page"
+          hint="This only suggests values. Nothing is saved until you save."
           error={errors.url?.message}
         >
           <Input type="url" inputMode="url" maxLength={2048} {...register("url")} />
@@ -123,10 +124,12 @@ export function ImportFromUrlPanel({
       {pollError && !switchedOff ? (
         <ErrorState message={apiErrorMessage(pollError, "Could not check the import.")} />
       ) : null}
-      {job?.status === "failed" ? <ErrorState message={importErrorMessage(job.error_code)} /> : null}
+      {job?.status === "failed" ? (
+        <ErrorState message={importErrorMessage(job.error_code)} />
+      ) : null}
       {job?.status === "succeeded" && !hasSuggestions ? (
         <p role="status" className="text-secondary text-slate">
-          No product details were found on that page.
+          No details were found on that page.
         </p>
       ) : null}
       {suggestions && hasSuggestions ? (
@@ -157,8 +160,8 @@ export function ImportFromUrlPanel({
           {suggestions.price ? (
             <p className="break-words text-secondary text-slate">
               Price on the page: {suggestions.price.amount}
-              {suggestions.price.currency ? ` ${suggestions.price.currency}` : ""}. Add it with
-              the store after saving.
+              {suggestions.price.currency ? ` ${suggestions.price.currency}` : ""}. Add it
+              with the store after saving.
             </p>
           ) : null}
           {suggestions.imageUrl ? (
@@ -168,7 +171,7 @@ export function ImportFromUrlPanel({
           ) : null}
           {appliedLabel ? (
             <p role="status" className="text-secondary text-ink">
-              {appliedLabel} is filled in below. Save the product to keep it.
+              {appliedLabel} is filled in below. Save to keep it.
             </p>
           ) : null}
         </div>

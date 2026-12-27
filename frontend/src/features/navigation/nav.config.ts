@@ -1,10 +1,9 @@
 import {
   CalendarRange,
-  Camera,
   CircleUser,
   ClipboardList,
-  Folder,
   History,
+  Images,
   LayoutDashboard,
   LayoutGrid,
   LogOut,
@@ -45,20 +44,15 @@ export interface NavGroupConfig {
   items: readonly NavItemConfig[];
 }
 
+/** Counts to show beside links, by link id. */
+export type NavBadges = Partial<Record<string, number>>;
+
 export interface BottomTabConfig {
   id: string;
   label: string;
   icon: LucideIcon;
   href: (projectId: string) => string;
   exact?: boolean;
-}
-
-export interface AddMenuConfig {
-  id: string;
-  label: string;
-  icon: LucideIcon;
-  href: (projectId: string) => string;
-  capabilities: readonly string[];
 }
 
 export interface RouteMetadata {
@@ -84,13 +78,20 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
       },
       {
         id: "items",
-        label: "Renovation items",
+        label: "Items",
         externalLabel: "Approved selections",
         icon: ClipboardList,
         href: (projectId) => `${base(projectId)}/requirements`,
         surfaces: ["sidebar", "drawer", "bottom"],
         bottomLabel: "Items",
         externalBottomLabel: "Approved selections",
+      },
+      {
+        id: "photos",
+        label: "Photos",
+        icon: Images,
+        href: (projectId) => `${base(projectId)}/files`,
+        surfaces: ["sidebar", "drawer", "bottom"],
       },
       {
         id: "stores",
@@ -151,14 +152,6 @@ export const NAV_GROUPS: readonly NavGroupConfig[] = [
         icon: LayoutDashboard,
         href: (projectId) => base(projectId),
         exact: true,
-        surfaces: ["sidebar", "drawer", "bottom"],
-        bottomLabel: "Home",
-      },
-      {
-        id: "files",
-        label: "Files",
-        icon: Folder,
-        href: (projectId) => `${base(projectId)}/files`,
         surfaces: ["sidebar", "drawer"],
       },
       {
@@ -215,50 +208,12 @@ export const PROJECTS_NAV_ITEM: NavItemConfig = {
   surfaces: ["sidebar", "drawer"],
 };
 
-/** Bottom tab order for phones (<768px): Stores, Items, +, Rooms, Home. */
-export const BOTTOM_TAB_ORDER = ["visits", "items", "rooms", "overview"] as const;
-
-export const ADD_MENU_ITEMS: readonly AddMenuConfig[] = [
-  {
-    id: "store-visit",
-    label: "Store visit",
-    icon: MapPinCheck,
-    href: (projectId) => `${base(projectId)}/visits?start=1`,
-    capabilities: ["catalog.write", "internal.view"],
-  },
-  {
-    id: "product-photo",
-    label: "Product",
-    icon: Camera,
-    href: (projectId) => `${base(projectId)}/capture`,
-    capabilities: ["catalog.write"],
-  },
-  {
-    id: "renovation-item",
-    label: "Renovation item",
-    icon: ClipboardList,
-    href: (projectId) => `${base(projectId)}/requirements`,
-    capabilities: ["catalog.write"],
-  },
-  {
-    id: "room",
-    label: "Room",
-    icon: LayoutGrid,
-    href: (projectId) => `${base(projectId)}/rooms`,
-    capabilities: ["catalog.write"],
-  },
-  {
-    id: "store",
-    label: "Store",
-    icon: Store,
-    href: (projectId) => `${base(projectId)}/suppliers`,
-    capabilities: ["catalog.write", "internal.view"],
-  },
-] as const;
+/** Bottom tab order for phones (<768px): Rooms, Items, +, Photos, Stores. */
+export const BOTTOM_TAB_ORDER = ["rooms", "items", "photos", "visits"] as const;
 
 /**
  * Route metadata for all 30 exported route shapes. Breadcrumbs, navigation
- * active state, AddMenu and default landing all read this shared shape table.
+ * active state and default landing all read this shared shape table.
  */
 export const ROUTE_METADATA: readonly RouteMetadata[] = [
   { pattern: "/", title: "Home" },
@@ -271,14 +226,14 @@ export const ROUTE_METADATA: readonly RouteMetadata[] = [
   { pattern: "/projects/{id}/", title: "Overview" },
   { pattern: "/projects/{id}/audit/", title: "Audit log" },
   { pattern: "/projects/{id}/budget/", title: "Budget" },
-  { pattern: "/projects/{id}/capture/", title: "Add product" },
-  { pattern: "/projects/{id}/files/", title: "Files" },
+  { pattern: "/projects/{id}/capture/", title: "Add" },
+  { pattern: "/projects/{id}/files/", title: "Photos" },
   { pattern: "/projects/{id}/members/", title: "Members" },
   { pattern: "/projects/{id}/options/{optId}/", title: "Alternative" },
   { pattern: "/projects/{id}/orders/", title: "Orders" },
   { pattern: "/projects/{id}/orders/{oid}/", title: "Order" },
-  { pattern: "/projects/{id}/requirements/", title: "Renovation items" },
-  { pattern: "/projects/{id}/requirements/{reqId}/", title: "Renovation item" },
+  { pattern: "/projects/{id}/requirements/", title: "Items" },
+  { pattern: "/projects/{id}/requirements/{reqId}/", title: "Item" },
   { pattern: "/projects/{id}/requirements/{reqId}/compare/", title: "Compare" },
   { pattern: "/projects/{id}/rooms/", title: "Rooms" },
   { pattern: "/projects/{id}/rooms/{roomId}/", title: "Room" },
@@ -431,17 +386,10 @@ export function buildBottomTabs(
   });
 }
 
-export function buildAddMenuItems(
-  membership: NavMembership | null | undefined,
-): AddMenuConfig[] {
-  if (!membership) return [];
-  if (isExternalRole(membership.role)) return [];
-  const view = {
-    role: membership.role,
-    capabilities: membership.capabilities ?? [],
-  };
-  if (!hasCapability(view, "catalog.write")) return [];
-  return ADD_MENU_ITEMS.filter((item) =>
-    item.capabilities.every((capability) => hasCapability(view, capability)),
+/** Only members who may change the plan see the Add button. */
+export function canAdd(membership: NavMembership | null | undefined): boolean {
+  return (
+    !isExternalRole(membership?.role) &&
+    itemIsVisible({ capabilities: ["catalog.write"] }, membership)
   );
 }

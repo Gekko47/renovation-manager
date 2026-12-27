@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { clickMenuLink, createProject } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
-import { addPhoto, addStore, inviteBuilder, joinAsBuilder } from "./journeys";
+import { addItem, addPhoto, addStore, inviteBuilder, joinAsBuilder } from "./journeys";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
 const EMAIL = process.env.E2E_EMAIL ?? "e2e@example.com";
@@ -42,17 +42,7 @@ test("phase 7 journey: start a visit from the store page, survive reload, photo,
   await addStore(page, projectId, supplierName);
 
   // Something to look for.
-  await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByRole("button", { name: "Add item" }).click();
-  await page.getByLabel("Renovation item").fill(reqName);
-  await page.locator("#req-category").selectOption({ index: 1 });
-  await page.getByLabel("Quantity").fill("1");
-  await page.getByRole("button", { name: "Create item" }).click();
-  await expect(page.getByRole("link", { name: reqName })).toBeVisible();
-  await page.getByRole("link", { name: reqName }).click();
-  await expect(
-    page.getByRole("heading", { name: "Alternatives" }),
-  ).toBeVisible();
+  await addItem(page, projectId, reqName);
   // Log a visit via the supplier-page shortcut (prefills ?supplier=).
   await page.goto(`/projects/${projectId}/suppliers`);
   await page.getByRole("link", { name: supplierName }).click();
@@ -76,10 +66,12 @@ test("phase 7 journey: start a visit from the store page, survive reload, photo,
   await expect(page).toHaveURL(
     new RegExp(`/projects/${projectId}/visits/[0-9a-f-]{36}`),
   );
-  const productForm = page.getByRole("dialog", { name: "Add product" });
-  await expect(productForm.getByRole("radio", { name: reqName })).toBeChecked();
+  const addSheet = page.getByRole("dialog", { name: "Add", exact: true });
+  await expect(
+    addSheet.getByRole("radio", { name: `${reqName}: alternative 1` }),
+  ).toBeChecked();
   await expectNoAxeViolations(page);
-  await productForm.getByRole("button", { name: "Close" }).click();
+  await addSheet.getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("heading", { name: supplierName })).toBeVisible();
   await expect(page.getByText("15 Jan 2026").first()).toBeVisible();
   await expect(
@@ -118,7 +110,7 @@ test("phase 7 journey: start a visit from the store page, survive reload, photo,
   await archiveDialog.getByRole("button", { name: "Archive visit" }).click();
   await page.getByRole("button", { name: "Restore visit" }).click();
   await expect(
-    page.getByRole("button", { name: "Add product", exact: true }),
+    page.getByRole("main").getByRole("button", { name: "Add", exact: true }),
   ).toBeVisible();
 
   // Builder denial in a second context (invite pattern from a-suppliers).

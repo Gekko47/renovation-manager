@@ -170,14 +170,16 @@ function StoreProducts({
   return (
     <section aria-labelledby="store-products-title" className="space-y-4">
       <h2 id="store-products-title" className="text-section-title font-[620] text-ink">
-        Products here
+        Alternatives here
       </h2>
       {error ? (
-        <ErrorState message={apiErrorMessage(error, "Could not load the products.")} />
+        <ErrorState
+          message={apiErrorMessage(error, "Could not load the alternatives.")}
+        />
       ) : isLoading ? (
-        <LoadingState label="Loading products…" />
+        <LoadingState label="Loading alternatives…" />
       ) : rooms.length === 0 ? (
-        <EmptyState message="Products you see or price at this store are listed here, room by room." />
+        <EmptyState message="What you see or price at this store is listed here, room by room." />
       ) : (
         rooms.map((room) => (
           <div key={room.key} className="space-y-2">
@@ -197,7 +199,7 @@ function StoreProducts({
       )}
       {data && data.count > data.results.length ? (
         <p className="text-secondary text-slate">
-          Showing the first {data.results.length} of {data.count} products.
+          Showing the first {data.results.length} of {data.count} alternatives.
         </p>
       ) : null}
     </section>
