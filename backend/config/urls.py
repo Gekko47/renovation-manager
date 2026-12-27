@@ -23,6 +23,7 @@ urlpatterns = [
     path("api/v1/", include("apps.exports.urls")),
     path("api/v1/", include("apps.imports.urls")),
     path("api/v1/", include("apps.ocr.urls")),
+    path("api/v1/", include("apps.sorting.urls")),
     # Phase 6A.3 (ADR 0048): /healthz is a liveness JSON alias for
     # /api/v1/health/live; the canonical readiness path stays
     # /api/v1/health/ready (no /health/ready alias).

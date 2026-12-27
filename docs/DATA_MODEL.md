@@ -113,6 +113,10 @@ Verified field-for-field against `apps/imports/migrations/0001_initial.py` and `
 
 - **OcrResult** (not archivable, no PATCH/DELETE): `project`, `asset`, `requested_by`, `target` (`product | store`), `status` (`pending | running | succeeded | failed`), `suggestions` (JSON list of `kind`, `values`, `source_text`, `confidence`), `error_code` (code only), `completed_at`, `redacted_at`. Rows stay; `suggestions` is cleared and `redacted_at` set when the photo is deleted or after 7 days. The full text of a photo is never stored.
 
+### sorting (layer 7 sub-layer above visits, ADR 0070)
+
+- **SortPhoto** (not archivable, no PATCH/DELETE): `project`, `asset` (one row per photo), `added_by`, `supplier` and `requirement` (both optional, chosen by the user or read from the label), `taken_at`, `status` (`waiting | read | failed | done`), `products` (JSON list of what the labels say), `matches` (earlier photos that show the same thing), `placed` (which products were saved), `redacted_at`. Rows stay; the text is cleared when the photo is sorted or deleted, and after 7 days. Groups and suggested places are worked out on request and never stored.
+
 ### core (layer 0)
 
 - **IdempotencyKey:** `user`, `key` (≤ 100 chars), `method`, `path`, `request_hash`, `response_status`, `response_body` (JSON), `created_at`. Unique `(user, key, method, path)`. Purged after 8 days (ADR 0066).

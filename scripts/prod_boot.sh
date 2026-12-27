@@ -313,6 +313,14 @@ case "$READ_OUTPUT" in
   *) echo "prod-boot: ERROR: the reader did not find the price on the test tag: $READ_OUTPUT" >&2; exit 1 ;;
 esac
 log "text reader found the price on the test tag inside the image"
+# Comparing pictures uses another library in a child of its own (ADR 0070).
+compose exec -T app python manage.py shell -c '
+from apps.ocr import sandbox
+photo = open("/tmp/read/tag.jpg", "rb").read()
+points, zoom = sandbox.compare(photo, [photo])[0]
+assert points > 100 and 0.99 < zoom < 1.01, (points, zoom)
+'
+log "a photo was matched with itself inside the image"
 
 # --- Data survives new containers (ADR 0064) --------------------------------
 photo_status() {

@@ -14,7 +14,8 @@ Scope: `docs/plans/completion-plan.md` (ADR 0064). Everything under "Phases" and
 | R5 Remaining screens | Done | 2026-12-27 | Every screen on the new layout; old styles and the `check-ui-tokens` allowlist are gone. Room progress no longer counts an item once per alternative |
 | R6 Accounts and data safety | Done | 2026-12-27 | Lockout, password rules, required two-factor, edit conflicts, project export, archive closes guest access (ADR 0067). Three additive migrations |
 | R7 Read text from photos | Done, switched off | 2026-12-27 | Suggestions only, S46–S49 (ADR 0068). A trial on 39 real photos led to a reader made for photos instead of Tesseract (ADR 0069): 22 of 24 prices and 20 of 29 names right first time (`docs/ux/OCR_EVAL.md`) |
-| Release `v1.0.0-rc3` | Prepared | 2026-12-27 | R3–R7. Waiting for the tag |
+| Release `v1.0.0-rc3` | Published | 2026-12-27 | R3–R7, for the owner to try |
+| R7B Sort many photos | Done, switched off | 2026-12-27 | Requested by the owner for a later rc4. Photos are read in the background, put together per product and matched to items; a person confirms (ADR 0070) |
 | R8 Quality and `v1.0.0` | Next | | Licence chosen: AGPL-3.0-only. Still open for it: a link to the source code in the app |
 
 ## Tool versions (preflight, 2026-12-13)

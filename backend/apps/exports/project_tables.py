@@ -419,6 +419,7 @@ NOT_EXPORTED = {
     "projects.Invitation": "open invitations and their link secrets",
     "imports.ImportJob": "temporary import results",
     "ocr.OcrResult": "temporary suggestions read from a photo",
+    "sorting.SortPhoto": "photos still waiting to be sorted; the images are in files.csv",
     "exports.ProjectExport": "the exports themselves",
     "media.MediaAsset": "written as files.csv together with the images",
 }

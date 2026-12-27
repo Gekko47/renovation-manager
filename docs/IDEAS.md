@@ -61,3 +61,7 @@ Post-v1 ideas live in plan section 17. Nothing here is implemented in Phase 0.
 
 - **Opt-in SMTP through an operator relay (ADR 0063):** a `compose.smtp.yaml`
   overlay for automatic invitation and password-reset email. Not built.
+
+- **A trained model that recognises products (ADR 0070):** a second opinion for photos without a label, behind
+  `rank_places`. SigLIP 2 base named the right kind in its first three for 30 of 39 photos. Try it against
+  photos the household already confirmed before adding it. Not built.

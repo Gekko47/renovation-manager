@@ -69,6 +69,8 @@ from apps.purchasing.models import Delivery, DeliveryLine, PurchaseOrder, Purcha
 from apps.purchasing.views import DeliveryViewSet, PurchaseOrderViewSet
 from apps.requirements.models import Category, Requirement, Room
 from apps.requirements.views import CategoryViewSet, RequirementViewSet, RoomViewSet
+from apps.sorting.models import SortPhoto
+from apps.sorting.views import SortPhotoViewSet
 from apps.suppliers.models import Supplier, SupplierBranch
 from apps.suppliers.views import SupplierBranchViewSet, SupplierViewSet
 from apps.visits.models import SupplierVisit, VisitAction
@@ -178,6 +180,9 @@ EXPECTED_TEMPLATES = {
     "/api/v1/projects/{id}/imports/{id}/",
     "/api/v1/projects/{id}/ocr-jobs/",
     "/api/v1/projects/{id}/ocr-jobs/{id}/",
+    "/api/v1/projects/{id}/sort-photos/",
+    "/api/v1/projects/{id}/sort-photos/place/",
+    "/api/v1/projects/{id}/sort-photos/dismiss/",
 }
 
 PUBLIC_TEMPLATES = {
@@ -317,6 +322,10 @@ ROUTE_TEMPLATES: dict[str, str] = {
     "import_detail": "/api/v1/projects/{id}/imports/{id}/",
     "ocr_create": "/api/v1/projects/{id}/ocr-jobs/",
     "ocr_detail": "/api/v1/projects/{id}/ocr-jobs/{id}/",
+    "sort_list": "/api/v1/projects/{id}/sort-photos/",
+    "sort_create": "/api/v1/projects/{id}/sort-photos/",
+    "sort_place": "/api/v1/projects/{id}/sort-photos/place/",
+    "sort_dismiss": "/api/v1/projects/{id}/sort-photos/dismiss/",
 }
 
 # route_key -> (viewset class, action, success status) for capability linkage.
@@ -452,6 +461,10 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "import_detail": (ImportJobViewSet, "retrieve", 200),
     "ocr_create": (OcrJobViewSet, "create", 202),
     "ocr_detail": (OcrJobViewSet, "retrieve", 200),
+    "sort_list": (SortPhotoViewSet, "list", 200),
+    "sort_create": (SortPhotoViewSet, "create", 201),
+    "sort_place": (SortPhotoViewSet, "place", 200),
+    "sort_dismiss": (SortPhotoViewSet, "dismiss", 204),
 }
 
 
@@ -690,6 +703,12 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
     ocr_job = OcrResult.objects.create(
         project=project, asset=asset, requested_by=owner, target="product", status="succeeded"
     )
+    sort_photo = SortPhoto.objects.create(
+        project=project, asset=asset, added_by=owner, taken_at=timezone.now(), status="read"
+    )
+    unsorted_asset = MediaAsset.objects.create(
+        project=project, kind="photo", status="ready", uploaded_by=owner
+    )
     import_job = ImportJob.objects.create(
         project=project,
         requested_by=owner,
@@ -746,6 +765,8 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
         "schedule_revision": schedule_revision,
         "import_job": import_job,
         "ocr_job": ocr_job,
+        "sort_photo": sort_photo,
+        "unsorted_asset": unsorted_asset,
     }
 
 
@@ -2585,6 +2606,62 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
             "expired": 404,
         },
     ),
+    (
+        "sort_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "sort_create",
+        "POST",
+        {
+            "owner": 201,
+            "editor": 201,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "sort_place",
+        "POST",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "sort_dismiss",
+        "POST",
+        {
+            "owner": 204,
+            "editor": 204,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
 ]
 
 ACTORS = ["owner", "editor", "builder", "viewer", "anonymous", "nonmember", "revoked", "expired"]
@@ -3197,6 +3274,34 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
         )
     if route_key == "ocr_detail":
         return client.get(f"/api/v1/projects/{pid}/ocr-jobs/{scenario['ocr_job'].id}/")
+    if route_key == "sort_list":
+        return client.get(f"/api/v1/projects/{pid}/sort-photos/")
+    if route_key == "sort_create":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/sort-photos/",
+            {"asset": str(scenario["unsorted_asset"].id)},
+        )
+    if route_key == "sort_place":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/sort-photos/place/",
+            {
+                "placements": [
+                    {
+                        "photos": [{"photo": str(scenario["sort_photo"].id), "index": 0}],
+                        "requirement": str(scenario["requirement"].id),
+                        "name": "Sorted",
+                    }
+                ]
+            },
+        )
+    if route_key == "sort_dismiss":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/sort-photos/dismiss/",
+            {"photos": [str(scenario["sort_photo"].id)]},
+        )
     raise AssertionError(route_key)
 
 
@@ -3370,7 +3475,7 @@ def test_s04_permission_matrix(
         # Matrix exercises the routes with the optional feature enabled; the
         # feature-off fail-closed policy is pinned separately (S26).
         settings.FEATURE_URL_IMPORT = True
-    if route_key in ("ocr_create", "ocr_detail"):
+    if route_key.startswith(("ocr_", "sort_")):
         settings.FEATURE_OCR_IMPORT = True
     scenario = _scenario(f"{route_key}-{actor}")
     client = _client_for(scenario, actor)

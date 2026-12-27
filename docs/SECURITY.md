@@ -919,7 +919,7 @@ Limitations and follow-ups recorded honestly:
   (`apps/projects/scoping.py`), so they cover every project route. Tests:
   `apps/projects/tests/test_access_rules.py`.
 
-## Reading text from photos (ADR 0068, ADR 0069, S46-S49)
+## Reading text from photos (ADR 0068, ADR 0069, ADR 0070, S46-S49)
 
 - **Off by default.** Checked when a job is created, before it is read and before the result is kept.
 - **Input:** only the re-encoded display copy. The reader runs in a child process without app settings
@@ -931,4 +931,8 @@ Limitations and follow-ups recorded honestly:
   process refuses every connection before any library is loaded.
 - **Kept briefly:** suggestions are cleared with the photo and after 7 days. They are not in logs,
   audit entries or exports. Builders and viewers get 403.
-- Tests: `tests/security/test_s46_photo_text.py`, `apps/ocr/tests/test_mapper.py`.
+- **Sorting many photos** follows the same rules. Suggested products and places are not records: a person
+  confirms them, and the normal services save them after checking access again. Pictures are compared in
+  a second child process with the same limits and no network (`apps/ocr/sandbox_match.py`).
+- Tests: `tests/security/test_s46_photo_text.py`, `apps/ocr/tests/test_mapper.py`,
+  `apps/sorting/tests/test_sorting_api.py`.

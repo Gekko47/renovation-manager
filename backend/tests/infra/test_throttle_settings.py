@@ -12,5 +12,5 @@ def test_test_only_throttle_overrides_keep_production_and_scoped_rates() -> None
     assert production_rates["anon"] == "60/min"
     assert test_rates["user"] == "6000/min"
     assert test_rates["anon"] == "6000/min"
-    for scope in ("uploads", "exports", "imports", "ocr"):
+    for scope in ("uploads", "exports", "imports", "ocr", "sorting"):
         assert test_rates[scope] == production_rates[scope], scope

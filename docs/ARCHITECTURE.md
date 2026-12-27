@@ -49,7 +49,7 @@ Django apps live in `backend/apps/`. They are strictly layered. A higher layer m
 | 10 | `exports` | Schedule revisions and exports (Phase 11, ADR 0024; Phase 1A ADR 0042: immutable `ScheduleRevision` snapshots; worker renders CSV from the snapshot only into system-generated `schedule_export` assets; legacy PDF assets remain read-only attachments; live CSV reports reuse budgets/products selectors) |
 | 9 | `budgets` | Budget allocations and server-side budget summary (Phase 10, ADR 0023: `BudgetAllocation` with partial uniques per scope; `selectors.budget_summary` bulk-fetches requirements/decisions/orders/prices and computes in Python `Decimal` via `core/money.py` — never SQL money aggregation; dashboard lazy-imports it for the `budget.view` headline block) |
 | 8 | `purchasing` | Purchase orders, lines, deliveries (Phase 9, ADR 0022: guards registered from `PurchasingConfig.ready()` — real `decision_in_use`, requirement/supplier archive guards, requirement manual-transition guard, media `purchase_order` target with fail-closed external hook) |
-| 7 | `decisions`, `comments`, `visits` | Approvals, comments, supplier visits (visits implemented Phase 7, ADR 0020) |
+| 7 | `decisions`, `comments`, `sorting`, `visits` | Approvals, comments, sorting many photos into alternatives (ADR 0070), supplier visits (visits implemented Phase 7, ADR 0020) |
 | 6 | `products` | Product options, offers, prices, option status |
 | 5 | `requirements`, `suppliers`, `imports`, `ocr` | Categories, rooms, requirements; suppliers and branches; URL import (Phase 14); text suggestions from photos, which reads store names (ADR 0068, ADR 0069) |
 | 4 | `media` | Assets, links, upload pipeline |

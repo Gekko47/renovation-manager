@@ -327,7 +327,12 @@ the same change. U7 OCR feature state comes from `/auth/me/`
   nothing saves until the user saves the form.
   Failure copy: “We couldn't read this photo. Try again closer to the label, or
   type the details.” Manual entry is always available.
-- OCR never runs from a queued item automatically.
+- A product waiting on the device is never read. Photos added under "Many photos" are read
+  after their upload, because the user asked for that.
+- **Many photos** (ADR 0070) is a tab on Add product, shown only when OCR is on. "Ready to save" has one button for
+  everything that fits together. "Needs your choice" opens one product with its photos, the places as radio
+  buttons (likeliest first, with the reason) and the read values to correct. Nothing is saved before
+  that. Copy says "Perhaps" and "Looks like", never that the app is certain.
 
 ### 6.2 HEIC / iPhone conversion flow
 

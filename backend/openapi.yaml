@@ -3987,6 +3987,157 @@ paths:
               schema:
                 $ref: '#/components/schemas/ScheduleRevision'
           description: ''
+  /api/v1/projects/{project_id}/sort-photos/:
+    get:
+      operationId: projects_sort_photos_list
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SortList'
+          description: ''
+    post:
+      operationId: projects_sort_photos_create
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+        description: Optional client-generated key. Repeating the same request with
+          the same key returns the first response; a different body returns 409 idempotency_conflict.
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SortPhoto'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SortPhoto'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SortPhoto'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SortPhoto'
+          description: ''
+  /api/v1/projects/{project_id}/sort-photos/dismiss/:
+    post:
+      operationId: projects_sort_photos_dismiss_create
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SortDismiss'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SortDismiss'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SortDismiss'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '204':
+          description: No response body
+  /api/v1/projects/{project_id}/sort-photos/place/:
+    post:
+      operationId: projects_sort_photos_place_create
+      parameters:
+      - in: header
+        name: Idempotency-Key
+        schema:
+          type: string
+        description: Optional client-generated key. Repeating the same request with
+          the same key returns the first response; a different body returns 409 idempotency_conflict.
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SortPlaceRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SortPlaceRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SortPlaceRequest'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SortPlaced'
+          description: ''
   /api/v1/projects/{project_id}/supplier-overviews/:
     get:
       operationId: projects_supplier_overviews_list
@@ -5178,6 +5329,9 @@ components:
         * `in_stock` - In stock
         * `to_order` - To order
         * `discontinued` - Discontinued
+    BlankEnum:
+      enum:
+      - ''
     BranchSummary:
       type: object
       properties:
@@ -8347,6 +8501,77 @@ components:
           type: string
           format: date-time
           readOnly: true
+    PlacedPhoto:
+      type: object
+      properties:
+        photo:
+          type: string
+          format: uuid
+        index:
+          type: integer
+          minimum: 0
+      required:
+      - index
+      - photo
+    Placement:
+      type: object
+      description: An existing alternative, or a new one with or without an item.
+      properties:
+        photos:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlacedPhoto'
+        option:
+          type: string
+          format: uuid
+          nullable: true
+        requirement:
+          type: string
+          format: uuid
+          nullable: true
+        supplier:
+          type: string
+          format: uuid
+          nullable: true
+        name:
+          type: string
+          maxLength: 200
+        sku:
+          type: string
+          maxLength: 200
+        model_number:
+          type: string
+          maxLength: 200
+        barcode:
+          type: string
+          maxLength: 64
+        width:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          nullable: true
+        height:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          nullable: true
+        depth:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,9}(?:\.\d{0,3})?$
+          nullable: true
+        dimension_unit:
+          $ref: '#/components/schemas/DimensionUnitEnum'
+        amount:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,4})?$
+          nullable: true
+        currency:
+          type: string
+          pattern: ^[A-Za-z]{3}$
+      required:
+      - photos
     PreferredOffer:
       type: object
       properties:
@@ -8893,6 +9118,18 @@ components:
         * `partially_delivered` - Partially delivered
         * `delivered` - Delivered
         * `cancelled` - Cancelled
+    QuestionEnum:
+      enum:
+      - several_products
+      - same_product
+      - place
+      - name
+      type: string
+      description: |-
+        * `several_products` - several_products
+        * `same_product` - same_product
+        * `place` - place
+        * `name` - name
     Receive:
       type: object
       properties:
@@ -9360,6 +9597,177 @@ components:
         * `project` - Project
         * `category` - Category
         * `room` - Room
+    SortDismiss:
+      type: object
+      properties:
+        photos:
+          type: array
+          items:
+            type: string
+            format: uuid
+          maxItems: 50
+      required:
+      - photos
+    SortGroup:
+      type: object
+      properties:
+        id:
+          type: string
+        photos:
+          type: array
+          items:
+            $ref: '#/components/schemas/SortGroupPhoto'
+        question:
+          oneOf:
+          - $ref: '#/components/schemas/QuestionEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        values:
+          type: object
+          additionalProperties:
+            type: string
+        names:
+          type: array
+          items:
+            type: string
+        prices:
+          type: array
+          items:
+            type: string
+        kind:
+          type: string
+        supplier:
+          type: string
+          format: uuid
+          nullable: true
+        places:
+          type: array
+          items:
+            $ref: '#/components/schemas/SortPlace'
+      required:
+      - id
+      - kind
+      - names
+      - photos
+      - places
+      - prices
+      - question
+      - supplier
+      - values
+    SortGroupPhoto:
+      type: object
+      properties:
+        photo:
+          type: string
+          format: uuid
+        index:
+          type: integer
+        asset:
+          type: string
+          format: uuid
+        products_on_photo:
+          type: integer
+      required:
+      - asset
+      - index
+      - photo
+      - products_on_photo
+    SortList:
+      type: object
+      properties:
+        waiting:
+          type: integer
+        groups:
+          type: array
+          items:
+            $ref: '#/components/schemas/SortGroup'
+      required:
+      - groups
+      - waiting
+    SortPhoto:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        asset:
+          type: string
+          format: uuid
+        supplier:
+          type: string
+          format: uuid
+          nullable: true
+        requirement:
+          type: string
+          format: uuid
+          nullable: true
+        taken_at:
+          type: string
+          format: date-time
+        status:
+          allOf:
+          - $ref: '#/components/schemas/SortPhotoStatusEnum'
+          readOnly: true
+      required:
+      - asset
+      - id
+      - status
+    SortPhotoStatusEnum:
+      enum:
+      - waiting
+      - read
+      - failed
+      - done
+      type: string
+      description: |-
+        * `waiting` - Waiting to be read
+        * `read` - Read
+        * `failed` - Could not be read
+        * `done` - Sorted
+    SortPlace:
+      type: object
+      properties:
+        requirement:
+          type: string
+          format: uuid
+        item_name:
+          type: string
+        room_name:
+          type: string
+        option:
+          type: string
+          format: uuid
+          nullable: true
+        option_name:
+          type: string
+        reason:
+          type: string
+      required:
+      - item_name
+      - option
+      - option_name
+      - reason
+      - requirement
+      - room_name
+    SortPlaceRequest:
+      type: object
+      properties:
+        placements:
+          type: array
+          items:
+            $ref: '#/components/schemas/Placement'
+      required:
+      - placements
+    SortPlaced:
+      type: object
+      properties:
+        options:
+          type: array
+          items:
+            type: string
+            format: uuid
+      required:
+      - options
     SourceEnum:
       enum:
       - manual

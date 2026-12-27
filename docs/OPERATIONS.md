@@ -255,7 +255,8 @@ errors instead of treating the count as zero:
 
 - anonymous: 60/min per IP;
 - authenticated: 600/min per user;
-- uploads: 60/hour per user;
+- uploads: 300/hour per user;
+- adding photos to sort: 300/hour per user;
 - exports/reports/downloads: 30/hour per user;
 - reading text from photos, POST: 60/hour per user;
 - URL import POST: 20/hour per user (GET detail unthrottled; when the feature is disabled
@@ -560,6 +561,11 @@ stores of the project are used for that.
 Reading needs about 400 MB of memory for a few seconds. Keep `mem_limit: 1g` or more on `app`. "We
 couldn't read this photo" on every photo usually means too little memory: look for a stopped process
 with `docker stats` and in the host log. Results are cleared with their photo and after 7 days (task `redact-ocr-results`).
+
+"Many photos" on the Add product page uses the same reader. Photos are read one at a time in the background,
+about 5 to 8 seconds each on one processor core, and other jobs are not held up. A photo that cannot be
+read stays on the list to be sorted by eye. Text of photos that nobody sorted is cleared after 7 days
+(task `redact-sort-photos`).
 
 ## Consolidation Phase 3 operations notes
 

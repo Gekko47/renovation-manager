@@ -7,6 +7,7 @@ import {
   updateOption,
   type OfferPrice,
 } from "@/features/products/api";
+import { addSortPhoto } from "@/features/sorting/api";
 import { getVisit, updateVisit } from "@/features/visits/api";
 import { ApiError } from "@/lib/api/client";
 
@@ -26,6 +27,8 @@ export interface CaptureFields {
 
 /** Steps the server has confirmed, so a retry continues where it stopped. */
 export interface CaptureProgress {
+  /** Only for a photo to sort: the uploaded photo. */
+  assetId?: string | null;
   optionId: string | null;
   /** The product exists but its text still has to be updated. */
   textChanged: boolean;
@@ -43,6 +46,8 @@ export interface Capture {
   fields: CaptureFields;
   photo: Blob | null;
   progress: CaptureProgress;
+  /** Not a product yet: a photo that the server sorts first. */
+  sort?: { takenAt: string };
 }
 
 export function newProgress(): CaptureProgress {
@@ -121,6 +126,36 @@ export async function sendCapture(
     Object.assign(progress, update);
     await onStep?.({ ...capture, progress: { ...progress } });
   };
+  if (capture.sort && photo) {
+    if (!progress.assetId) {
+      const asset = await withTimeout(
+        uploadAssetXhr(
+          projectId,
+          new File([photo], photoName(photo), { type: photo.type }),
+          { kind: "photo", label: fields.name, visibility: "internal" },
+          onPhotoProgress,
+          key("photo"),
+        ),
+        PHOTO_TIMEOUT_MS,
+      );
+      await done({ assetId: asset.id });
+    }
+    const added = await withTimeout(
+      addSortPhoto(
+        projectId,
+        {
+          asset: progress.assetId as string,
+          supplier: fields.supplierId || null,
+          requirement: fields.requirementId || null,
+          taken_at: capture.sort.takenAt,
+        },
+        key("sort"),
+      ),
+      STEP_TIMEOUT_MS,
+    );
+    return added.id;
+  }
+
   const text = {
     name: fields.name,
     description: fields.description,

@@ -329,6 +329,11 @@ your server only and needs about 400 MB of memory while reading. In a trial on 3
 22 of 24 prices and 20 of 29 names were right first time, so check every suggestion before you
 save.
 
+**Many photos at once:** open Add product and choose "Many photos". Take photos in the shop, or choose
+them later from your gallery or computer. The app reads them in the background, puts photos of the
+same product together and suggests the item and room. You save what fits with one button and choose the
+place for the rest.
+
 ## Troubleshooting
 
 Start with `docker compose ps` and `docker compose logs app`.
