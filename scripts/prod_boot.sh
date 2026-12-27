@@ -16,7 +16,7 @@ export PATH="$ROOT/.tools/security/bin:$ROOT/.tools/node/bin:$ROOT/.tools/bin:$P
 
 PORT="${PROD_BOOT_PORT:-18080}"
 ORIGIN="http://127.0.0.1:${PORT}"
-VERSION="v1.0.0-rc2-prodboot"
+VERSION="v1.0.0-rc3-prodboot"
 REGISTRY="local-prodboot"
 WORKDIR="$(mktemp -d "$ROOT/.prod-boot-XXXXXX")"
 ENV_FILE="$WORKDIR/prod-boot.env"
@@ -564,15 +564,18 @@ if [ "$E013_RC" -eq 0 ] || ! printf '%s' "$E013_OUT" | grep -q 'core.E013'; then
 fi
 log "negative E013 check passed"
 
-# --- Folder storage (ADR 0064) ----------------------------------------------
+# --- Folder storage with the README example (ADR 0064) ----------------------
 compose down -v >/dev/null 2>&1
 mkdir -p "$WORKDIR/data" "$WORKDIR/postgres"
 chown_dir "$WORKDIR/data" "10001:10001"
 chown_dir "$WORKDIR/postgres" "70:70"
 printf 'DATA_LOCATION=%s\nDB_DATA_LOCATION=%s\n' "$WORKDIR/data" "$WORKDIR/postgres" >> "$ENV_FILE"
-compose up -d --no-build >/dev/null
+# The first YAML block in the README is the short file people copy.
+awk '/^```yaml$/ { on = 1; next } /^```$/ && on { exit } on' README.md > "$WORKDIR/compose.yaml"
+docker compose -p "$COMPOSE_PROJECT_NAME" --env-file "$ENV_FILE" -f "$WORKDIR/compose.yaml" \
+  up -d --no-build --wait --wait-timeout 180 >/dev/null
 wait_for_url "$ORIGIN/api/v1/health/ready"
 [ -d "$WORKDIR/data/media" ] || { echo "prod-boot: ERROR: data folder is not in use" >&2; exit 1; }
-log "folder storage starts with the documented ownership"
+log "README example starts healthy on folders with the documented ownership"
 
 log "prod-boot verification PASSED"

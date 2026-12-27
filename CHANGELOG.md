@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.0.0-rc3] - 2026-12-27
+
 - Added, off by default: the app can read a label, price tag or business card from a photo and suggest the name, price, codes, size or contact details. You choose what to use, and nothing is saved by itself. Photos are read on your own server. Tried on 39 real shop photos: 22 of 24 prices and 20 of 29 names were right first time. Switch it on with `FEATURE_OCR_IMPORT=true`.
 - API: `ocr-jobs/` on projects and `features.ocr_import` on `auth/me/`. One additive migration. The app image is about 350 MB larger for the reader.
 - Licence: Renovation Manager is now free software under the GNU AGPL, version 3 (`LICENSE`).
@@ -37,7 +39,10 @@
 - Fixed: the password reset link could not be used. The page removed the token from the address bar and then no longer had it, so "Set new password" stayed disabled.
 - Fixed: the note about foreign-currency lines on an order is no longer inside the totals list, which screen readers could misread.
 - API: `my_role` on projects. No database migration.
-- Changed: the image now contains its fixed settings and the full health check, so a compose file no longer has to repeat them. Without settings it starts in production mode, not development mode. Applies from the release after `v1.0.0-rc2`.
+- Changed: the image now contains its fixed settings and the full health check, so a compose file no longer has to repeat them. The example in the README is shorter for it. Existing compose files keep working. Without settings the image starts in production mode, not development mode.
+
+## [1.0.0-rc2] - 2026-12-26
+
 - Fixed: the first release run stopped after uploading the image, because the build record was labelled with the wrong SLSA version. `v1.0.0-rc2` is tagged again on the fixed commit, which replaces the unsigned image from the failed run (ADR 0065). Release candidates are now marked as pre-releases on GitHub.
 - Docs: rewrote the README around installing and using the app, with a complete example `compose.yaml` (kept in step with the release file by a test), an example `compose.override.yaml` and troubleshooting. The full settings table moved to `docs/CONFIGURATION.md`.
 - Added: the rooms screen. Pick a room at the top and everything planned in it is listed below, with status, chosen product, store and unit price. Filter by what needs a decision, what to buy, what is on the way and what is done. `/rooms` reopens the room you used last.

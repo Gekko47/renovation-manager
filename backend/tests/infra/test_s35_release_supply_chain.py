@@ -94,7 +94,7 @@ def test_s35_release_workflow_pins_checkout_v6_make_wrappers_and_excludes_legacy
     assert on["push"]["tags"] == ["v*.*.*"]
     dispatch = on["workflow_dispatch"]["inputs"]
     assert dispatch["version"]["required"] is True
-    assert dispatch["version"]["default"] == "v1.0.0-rc2"
+    assert dispatch["version"]["default"] == "v1.0.0-rc3"
     assert "dry_run" not in text
     assert "phase-15" in text and "v1.0.0-rc1" in text
     job = workflow["jobs"]["release"]
@@ -131,9 +131,9 @@ def test_s35_release_workflow_pins_checkout_v6_make_wrappers_and_excludes_legacy
     # No moving latest/release tag is published.
     assert "latest" not in (ROOT / "scripts" / "release.sh").read_text()
     assert ":latest" not in (ROOT / "compose.yaml").read_text()
-    # Next version is v1.0.0-rc2 everywhere.
+    # Next version is v1.0.0-rc3 everywhere.
     assert (
-        'APP_VERSION = env_str("APP_VERSION", "v1.0.0-rc2")'
+        'APP_VERSION = env_str("APP_VERSION", "v1.0.0-rc3")'
         in (ROOT / "backend" / "config" / "settings" / "base.py").read_text()
     )
     # Release job pins release mode, explicit version and cosign identity/issuer.
@@ -328,14 +328,14 @@ def test_s35_render_compose_bakes_version_and_rejects_legacy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     release = _release_module()
-    (tmp_path / "compose.yaml").write_text("image: x:v1.0.0-rc2\n")
-    (tmp_path / ".env.example").write_text("APP_NAME=demo\nAPP_VERSION=v1.0.0-rc2\n")
+    (tmp_path / "compose.yaml").write_text("image: x:v1.0.0-rc3\n")
+    (tmp_path / ".env.example").write_text("APP_NAME=demo\nAPP_VERSION=v1.0.0-rc3\n")
     (tmp_path / "README.md").write_text("# demo\n")
     monkeypatch.setattr(release, "ROOT", tmp_path)
-    out = release.render_compose("v1.0.0-rc2")
+    out = release.render_compose("v1.0.0-rc3")
     assert out == tmp_path / "release-artifacts" / "compose.yaml"
-    assert out.read_text() == "image: x:v1.0.0-rc2\n"
-    assert "APP_VERSION=v1.0.0-rc2" in (tmp_path / "release-artifacts" / ".env.example").read_text()
+    assert out.read_text() == "image: x:v1.0.0-rc3\n"
+    assert "APP_VERSION=v1.0.0-rc3" in (tmp_path / "release-artifacts" / ".env.example").read_text()
     assert (tmp_path / "release-artifacts" / "README.md").read_text() == "# demo\n"
     for legacy in ("phase-15", "v1.0.0-rc1"):
         with pytest.raises(ValueError):
@@ -389,7 +389,7 @@ class _Result:
 
 def test_s35_cosign_verify_local_skips_cleanly_without_registry_or_artifact() -> None:
     release = _release_module()
-    assert release.validate_tag("v1.0.0-rc2") == "v1.0.0-rc2"
+    assert release.validate_tag("v1.0.0-rc3") == "v1.0.0-rc3"
     for legacy in ("phase-15", "v1.0.0-rc1"):
         with pytest.raises(ValueError):
             release.validate_tag(legacy)
@@ -437,7 +437,7 @@ def test_s35_cosign_verify_local_skips_cleanly_without_registry_or_artifact() ->
         calls.append(args)
         return _Result(0)
 
-    identity = "https://github.com/example/repo/.github/workflows/release.yml@refs/tags/v1.0.0-rc2"
+    identity = "https://github.com/example/repo/.github/workflows/release.yml@refs/tags/v1.0.0-rc3"
     verified = release.verify_signature(
         "img@sha256:abc", runner=_ok, expected_identity=identity, env={}
     )
@@ -484,7 +484,7 @@ def test_s35_cosign_verify_local_skips_cleanly_without_registry_or_artifact() ->
 
 def test_s35_cosign_verify_release_mode_fails_closed() -> None:
     release = _release_module()
-    identity = "https://github.com/example/repo/.github/workflows/release.yml@refs/tags/v1.0.0-rc2"
+    identity = "https://github.com/example/repo/.github/workflows/release.yml@refs/tags/v1.0.0-rc3"
     calls: list[list[str]] = []
 
     def _ok(args: list[str], **_k: Any) -> Any:
@@ -617,7 +617,7 @@ def test_s35_cosign_verify_release_mode_fails_closed() -> None:
     ]
 
     # CLI exit codes: release fails, local skipped succeeds, validate-tag maps errors to 2.
-    assert release.main(["validate-tag", "v1.0.0-rc2"]) == 0
+    assert release.main(["validate-tag", "v1.0.0-rc3"]) == 0
     assert release.main(["validate-tag", "phase-15"]) == 2
     assert release.main(["validate-tag", "v1.0.0-rc1"]) == 2
     assert release.main(["validate-tag", "latest"]) == 2
@@ -628,7 +628,7 @@ def test_s35_release_cli_release_verify_requires_identity_and_ignores_skip_switc
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     release = _release_module()
-    identity = "https://github.com/example/repo/.github/workflows/release.yml@refs/tags/v1.0.0-rc2"
+    identity = "https://github.com/example/repo/.github/workflows/release.yml@refs/tags/v1.0.0-rc3"
     monkeypatch.setenv("RELEASE_SKIP_SIGNATURE_VERIFY", "1")
     # Even with the skip switch set, release mode refuses (no subprocess spawn).
     assert (
@@ -661,10 +661,10 @@ def test_s35_release_script_rejects_legacy_and_invalid_versions(tmp_path: Path) 
     )
     assert result.returncode == 2
     assert "not a supported v*.*.* version tag" in result.stderr
-    result = _run_release("bogus", RELEASE_VERSION="v1.0.0-rc2")
+    result = _run_release("bogus", RELEASE_VERSION="v1.0.0-rc3")
     assert result.returncode == 2
     assert "usage: scripts/release.sh" in result.stderr
-    result = _run_release("validate", RELEASE_MODE="yolo", RELEASE_VERSION="v1.0.0-rc2")
+    result = _run_release("validate", RELEASE_MODE="yolo", RELEASE_VERSION="v1.0.0-rc3")
     assert result.returncode == 1
     assert "RELEASE_MODE must be 'release' or 'local'" in result.stderr
 
@@ -673,7 +673,7 @@ def test_s35_release_script_login_requires_token_and_never_prints_it(tmp_path: P
     result = _run_release(
         "login",
         RELEASE_MODE="local",
-        RELEASE_VERSION="v1.0.0-rc2",
+        RELEASE_VERSION="v1.0.0-rc3",
         RELEASE_REPORT_DIR=str(tmp_path / "report"),
     )
     assert result.returncode == 1
@@ -687,7 +687,7 @@ def test_s35_release_script_requires_scan_evidence_and_matching_digests(tmp_path
     result = _run_release(
         "scan",
         RELEASE_MODE="local",
-        RELEASE_VERSION="v1.0.0-rc2",
+        RELEASE_VERSION="v1.0.0-rc3",
         RELEASE_REPORT_DIR=str(report),
     )
     assert result.returncode == 1
@@ -699,7 +699,7 @@ def test_s35_release_script_requires_scan_evidence_and_matching_digests(tmp_path
     result = _run_release(
         "push",
         RELEASE_MODE="local",
-        RELEASE_VERSION="v1.0.0-rc2",
+        RELEASE_VERSION="v1.0.0-rc3",
         RELEASE_REPORT_DIR=str(report),
     )
     assert result.returncode == 1
@@ -711,7 +711,7 @@ def test_s35_release_script_requires_scan_evidence_and_matching_digests(tmp_path
     local = _run_release(
         "verify",
         RELEASE_MODE="local",
-        RELEASE_VERSION="v1.0.0-rc2",
+        RELEASE_VERSION="v1.0.0-rc3",
         RELEASE_REPORT_DIR=str(report),
     )
     assert local.returncode == 0, local.stderr
@@ -719,7 +719,7 @@ def test_s35_release_script_requires_scan_evidence_and_matching_digests(tmp_path
     released = _run_release(
         "verify",
         RELEASE_MODE="release",
-        RELEASE_VERSION="v1.0.0-rc2",
+        RELEASE_VERSION="v1.0.0-rc3",
         RELEASE_REPORT_DIR=str(report),
     )
     assert released.returncode == 1
@@ -731,7 +731,7 @@ def test_s35_release_script_requires_scan_evidence_and_matching_digests(tmp_path
     (report / "digests.env").write_text(
         "\n".join(
             [
-                "APP_IMAGE=ghcr.io/example/renovation-app:v1.0.0-rc2",
+                "APP_IMAGE=ghcr.io/example/renovation-app:v1.0.0-rc3",
                 "APP_DIGEST=sha256:appdigest",
                 "APP_IMAGE_ID=sha256:aaa",
             ]
@@ -739,11 +739,11 @@ def test_s35_release_script_requires_scan_evidence_and_matching_digests(tmp_path
         + "\n"
     )
     (report / "scan-evidence.env").write_text("APP_SCANNED_IMAGE_ID=sha256:different\n")
-    identity = "https://github.com/example/repo/.github/workflows/release.yml@refs/tags/v1.0.0-rc2"
+    identity = "https://github.com/example/repo/.github/workflows/release.yml@refs/tags/v1.0.0-rc3"
     mismatch = _run_release(
         "verify",
         RELEASE_MODE="release",
-        RELEASE_VERSION="v1.0.0-rc2",
+        RELEASE_VERSION="v1.0.0-rc3",
         RELEASE_REPORT_DIR=str(report),
         RELEASE_COSIGN_CERTIFICATE_IDENTITY=identity,
     )
@@ -755,7 +755,7 @@ def test_s35_release_script_requires_scan_evidence_and_matching_digests(tmp_path
     no_identity = _run_release(
         "verify",
         RELEASE_MODE="release",
-        RELEASE_VERSION="v1.0.0-rc2",
+        RELEASE_VERSION="v1.0.0-rc3",
         RELEASE_REPORT_DIR=str(report),
     )
     assert no_identity.returncode == 1
@@ -769,7 +769,7 @@ def test_s35_release_script_verify_parses_json_result(tmp_path: Path) -> None:
     (report / "digests.env").write_text(
         "\n".join(
             [
-                "APP_IMAGE=ghcr.io/example/renovation-app:v1.0.0-rc2",
+                "APP_IMAGE=ghcr.io/example/renovation-app:v1.0.0-rc3",
                 "APP_DIGEST=sha256:appdigest",
                 "APP_IMAGE_ID=sha256:aaa",
             ]
@@ -777,14 +777,14 @@ def test_s35_release_script_verify_parses_json_result(tmp_path: Path) -> None:
         + "\n"
     )
     (report / "scan-evidence.env").write_text("APP_SCANNED_IMAGE_ID=sha256:aaa\n")
-    identity = "https://github.com/example/repo/.github/workflows/release.yml@refs/tags/v1.0.0-rc2"
+    identity = "https://github.com/example/repo/.github/workflows/release.yml@refs/tags/v1.0.0-rc3"
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fake_cosign = bin_dir / "cosign"
     fake_cosign.write_text("#!/bin/sh\nexit 0\n")
     fake_cosign.chmod(0o755)
     base_env = {
-        "RELEASE_VERSION": "v1.0.0-rc2",
+        "RELEASE_VERSION": "v1.0.0-rc3",
         "RELEASE_REPORT_DIR": str(report),
         "RELEASE_COSIGN_CERTIFICATE_IDENTITY": identity,
         "PATH": f"{bin_dir}:{os.environ.get('PATH', '')}",

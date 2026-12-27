@@ -408,7 +408,6 @@ README_OMITTED_ENV = {
     "DJANGO_SECRET_KEY",
     "DJANGO_SECRET_KEY_FILE",
     "ENABLE_HSTS",
-    "FEATURE_OCR_IMPORT",
     "FEATURE_URL_IMPORT",
     "FRONTEND_DIST_DIR",
     "GUNICORN_THREADS",
@@ -422,8 +421,21 @@ README_OMITTED_ENV = {
 }
 
 
+# Fixed values the image already contains, checked against compose.yaml by
+# test_s22_image_defaults_match_the_release_app_service.
+IMAGE_DEFAULT_ENV = {
+    "APP_ENV",
+    "APP_SERVICE_ROLE",
+    "DATA_DIR",
+    "DB_STATEMENT_TIMEOUT_MS",
+    "DJANGO_SETTINGS_MODULE",
+    "MEDIA_ROOT",
+    "RUN_BOOTSTRAP",
+}
+
+
 def test_s22_readme_compose_example_matches_release_file() -> None:
-    """The README example is compose.yaml minus the importer and optional env."""
+    """The README example is compose.yaml minus what the image or app defaults to."""
     blocks = re.findall(r"^```yaml\n(.*?)^```$", (ROOT / "README.md").read_text(), re.M | re.S)
     assert len(blocks) == 2
     example = yaml.load(blocks[0], Loader=_ComposeLoader)
@@ -436,9 +448,12 @@ def test_s22_readme_compose_example_matches_release_file() -> None:
     assert example["services"]["db"] == release["services"]["db"]
     app, release_app = example["services"]["app"], release["services"]["app"]
     env, release_env = app.pop("environment"), release_app.pop("environment")
+    # The image sets these two itself; its test compares them with compose.yaml.
+    assert not {"healthcheck", "user"} & set(app)
+    del release_app["healthcheck"], release_app["user"]
     assert app == release_app
     assert env == {key: release_env.get(key) for key in env}
-    assert set(release_env) - set(env) == README_OMITTED_ENV
+    assert set(release_env) - set(env) == README_OMITTED_ENV | IMAGE_DEFAULT_ENV
     assert example["volumes"] == release["volumes"]
     release["networks"].pop("egress")
     assert example["networks"] == release["networks"]
@@ -460,17 +475,12 @@ def test_s22_image_defaults_match_the_release_app_service() -> None:
         for pair in line.split()
     )
     app = _load("compose.yaml")["services"]["app"]
-    for key in (
-        "APP_ENV",
-        "APP_SERVICE_ROLE",
-        "DATA_DIR",
-        "DB_STATEMENT_TIMEOUT_MS",
-        "DJANGO_SETTINGS_MODULE",
-        "MEDIA_ROOT",
-        "RUN_BOOTSTRAP",
-    ):
+    for key in IMAGE_DEFAULT_ENV:
         release = re.sub(r"^\$\{\w+:-(.*)\}$", r"\1", app["environment"][key])
         assert baked[key] == release, key
+    assert app["user"] == "10001:10001"
+    assert "groupadd -r -g 10001 app && useradd -r -g app -u 10001 app" in dockerfile
+    assert re.findall(r"^USER (.+)$", dockerfile, re.M)[-1] == "app"
 
     health = app["healthcheck"]
     flags = " ".join(
@@ -633,7 +643,7 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
     for name, image in EXPECTED_IMAGES.items():
         assert base["services"][name]["image"] == image, name
     for name in APP_SERVICES:
-        assert ":${APP_VERSION:-v1.0.0-rc2}" in base["services"][name]["image"], name
+        assert ":${APP_VERSION:-v1.0.0-rc3}" in base["services"][name]["image"], name
         assert "ghcr.io/gekko47/renovation-app" in base["services"][name]["image"], name
     assert base["services"]["app"]["volumes"] == ["${DATA_LOCATION:-app-data}:/data"]
     assert base["services"]["db"]["volumes"] == [
