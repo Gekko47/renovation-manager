@@ -38,7 +38,7 @@ vi.mock("@/features/media/api", async (importOriginal) => {
 });
 
 // jsdom cannot decode images; resizing is covered by the browser journey.
-vi.mock("@/features/capture/photo", () => ({
+vi.mock("@/features/media/photo", () => ({
   PHOTO_ACCEPT: "image/jpeg",
   preparePhoto: async (file: File) => file,
 }));

@@ -29,11 +29,11 @@ afterEach(() => {
 });
 
 describe("check-ui-tokens", () => {
-  it("passes the repository tree with the U1 allowlist", () => {
+  it("passes the repository tree with an empty allowlist", () => {
     const result = checkUiTokens(process.cwd());
     expect(result.violations).toEqual([]);
     expect(result.scanned).toBeGreaterThan(0);
-    expect(DEFAULT_ALLOWLIST.length).toBeGreaterThan(0);
+    expect(DEFAULT_ALLOWLIST).toEqual([]);
   });
 
   it("fails on raw colour classes outside components/ui", () => {

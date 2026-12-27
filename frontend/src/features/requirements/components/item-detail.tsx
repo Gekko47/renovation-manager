@@ -19,11 +19,7 @@ import { ErrorState, LoadingState } from "@/components/ui/states";
 import { StatusChip } from "@/components/ui/status-chip";
 import { CommentThread } from "@/features/comments";
 import { DecisionSection } from "@/features/decisions";
-import {
-  AssetUploader,
-  PhotoGallery,
-  useAssetsForTarget,
-} from "@/features/media";
+import { AssetUploader, PhotoGallery, useAssetsForTarget } from "@/features/media";
 import { RequirementOptionsSection, WhereToBuy } from "@/features/products";
 import {
   ConfirmDialog,
@@ -33,10 +29,8 @@ import {
 } from "@/features/projects";
 import { SeenAt } from "@/features/visits";
 import { formatMoney } from "@/lib/money";
-import {
-  REQUIREMENT_STATUS_TONES,
-  type RequirementStatusValue,
-} from "@/lib/ui/tone";
+import { plainQuantity, unitLabel } from "@/lib/quantity";
+import { REQUIREMENT_STATUS_TONES, type RequirementStatusValue } from "@/lib/ui/tone";
 
 import { apiErrorMessage, type Requirement, type TimelineItem } from "../api";
 import {
@@ -47,7 +41,6 @@ import {
   useRooms,
   useTransitionRequirement,
 } from "../hooks";
-import { plainQuantity, unitLabel } from "../labels";
 import { transitionSchema, type TransitionValues } from "../schemas";
 import { ItemSheet } from "./item-form";
 
@@ -121,10 +114,8 @@ const optionStatusLabel = (status: string | null | undefined) =>
   String(status ?? "").replaceAll("_", " ");
 
 function historyText(event: TimelineItem): string {
-  if (event.kind === "decision")
-    return `Decision: ${optionStatusLabel(event.state)}`;
-  if (event.kind === "comment")
-    return `Comment (${event.visibility}): ${event.body}`;
+  if (event.kind === "decision") return `Decision: ${optionStatusLabel(event.state)}`;
+  if (event.kind === "comment") return `Comment (${event.visibility}): ${event.body}`;
   if (event.kind === "option_status")
     return `Alternative: ${optionStatusLabel(event.from_status)} → ${optionStatusLabel(event.to_status)}`;
   return `Item: ${statusLabel(String(event.from_status ?? ""))} → ${statusLabel(String(event.to_status ?? ""))}`;
@@ -133,9 +124,7 @@ function historyText(event: TimelineItem): string {
 function History({ projectId, itemId }: { projectId: string; itemId: string }) {
   const { data, error, isLoading } = useRequirementHistory(projectId, itemId);
   if (error)
-    return (
-      <ErrorState message={apiErrorMessage(error, "Could not load the history.")} />
-    );
+    return <ErrorState message={apiErrorMessage(error, "Could not load the history.")} />;
   if (isLoading) return <LoadingState label="Loading history…" />;
   if (!data || data.length === 0)
     return <p className="text-secondary text-slate">No changes yet.</p>;
@@ -224,36 +213,36 @@ function ItemContent({ projectId, item }: { projectId: string; item: Requirement
               Restore item
             </Button>
           ) : (
-            <>
-              <Button variant="secondary" onClick={() => setDialog("status")}>
-                Change status
-              </Button>
-              <Menu>
-                <MenuTrigger asChild>
-                  <Button variant="secondary" iconOnly aria-label="Item options">
-                    <MoreHorizontal
-                      aria-hidden="true"
-                      className="h-5 w-5"
-                      strokeWidth={1.75}
-                    />
-                  </Button>
-                </MenuTrigger>
-                <MenuContent align="end">
-                  {isInternal ? (
-                    <MenuItem asChild>
-                      <Link href={`/projects/${projectId}/visits?requirement=${item.id}`}>
-                        Shop for this
-                      </Link>
-                    </MenuItem>
-                  ) : null}
-                  <MenuItem onSelect={() => setDialog("edit")}>Edit item</MenuItem>
-                  <MenuItem onSelect={() => setDialog("archive")}>
-                    Archive item
-                  </MenuItem>
-                </MenuContent>
-              </Menu>
-            </>
+            <Button variant="secondary" onClick={() => setDialog("status")}>
+              Change status
+            </Button>
           )
+        }
+        menu={
+          canWrite && !archived ? (
+            <Menu>
+              <MenuTrigger asChild>
+                <Button variant="ghost" iconOnly aria-label="Item options">
+                  <MoreHorizontal
+                    aria-hidden="true"
+                    className="h-5 w-5"
+                    strokeWidth={1.75}
+                  />
+                </Button>
+              </MenuTrigger>
+              <MenuContent align="end">
+                {isInternal ? (
+                  <MenuItem asChild>
+                    <Link href={`/projects/${projectId}/visits?requirement=${item.id}`}>
+                      Shop for this
+                    </Link>
+                  </MenuItem>
+                ) : null}
+                <MenuItem onSelect={() => setDialog("edit")}>Edit item</MenuItem>
+                <MenuItem onSelect={() => setDialog("archive")}>Archive item</MenuItem>
+              </MenuContent>
+            </Menu>
+          ) : undefined
         }
       />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-body text-ink">
@@ -286,14 +275,18 @@ function ItemContent({ projectId, item }: { projectId: string; item: Requirement
         </dl>
       ) : null}
 
-      <RequirementOptionsSection projectId={projectId} reqId={item.id} />
-      <WhereToBuy projectId={projectId} requirementId={item.id} unit={unitLabel(item.unit)} />
-      {isInternal ? <SeenAt projectId={projectId} requirementId={item.id} /> : null}
       <DecisionSection
         projectId={projectId}
         requirementId={item.id}
         defaultQuantity={item.quantity}
       />
+      <RequirementOptionsSection projectId={projectId} reqId={item.id} />
+      <WhereToBuy
+        projectId={projectId}
+        requirementId={item.id}
+        unit={unitLabel(item.unit)}
+      />
+      {isInternal ? <SeenAt projectId={projectId} requirementId={item.id} /> : null}
       <CommentThread projectId={projectId} requirementId={item.id} />
       <Disclosure title="Photos and files" count={assets.length}>
         <PhotoGallery
@@ -304,11 +297,7 @@ function ItemContent({ projectId, item }: { projectId: string; item: Requirement
           emptyMessage="No photos or files for this item yet."
         />
         {canUpload && canWrite && !archived ? (
-          <AssetUploader
-            projectId={projectId}
-            linkType="requirement"
-            linkId={item.id}
-          />
+          <AssetUploader projectId={projectId} linkType="requirement" linkId={item.id} />
         ) : null}
       </Disclosure>
       {isInternal ? (
@@ -356,19 +345,11 @@ function ItemContent({ projectId, item }: { projectId: string; item: Requirement
   );
 }
 
-export function ItemDetail({
-  projectId,
-  reqId,
-}: {
-  projectId: string;
-  reqId: string;
-}) {
+export function ItemDetail({ projectId, reqId }: { projectId: string; reqId: string }) {
   const { data: item, isLoading, error } = useRequirement(projectId, reqId);
   if (isLoading) return <LoadingState label="Loading item…" />;
   if (error)
-    return (
-      <ErrorState message={apiErrorMessage(error, "Could not load this item.")} />
-    );
+    return <ErrorState message={apiErrorMessage(error, "Could not load this item.")} />;
   if (!item) return <ErrorState message="Item not found." />;
   return <ItemContent key={item.id} projectId={projectId} item={item} />;
 }

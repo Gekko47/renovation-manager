@@ -26,3 +26,8 @@ export function formatDate(iso: string): string {
     timeZone: "UTC",
   });
 }
+
+/** The local day of a timestamp, as "26 Dec 2026". */
+export function formatDay(timestamp: string): string {
+  return new Date(timestamp).toLocaleDateString("en-GB", { dateStyle: "medium" });
+}

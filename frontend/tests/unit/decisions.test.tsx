@@ -146,16 +146,16 @@ describe("decision/comment schemas", () => {
 });
 
 describe("DecisionSection", () => {
-  it("owner sees proposed decision and can approve via confirm dialog", async () => {
+  it("an owner sees a proposal and confirms before approving it", async () => {
     mockApi(["project.view", "internal.view", "decisions.propose", "decisions.approve"]);
     render(<DecisionSection projectId="project-1" requirementId="req-1" defaultQuantity="2" />, {
       wrapper,
     });
     expect((await screen.findAllByText(/Option A/)).length).toBeGreaterThan(0);
-    expect(screen.getByText(/proposed/)).toBeTruthy();
+    expect(screen.getByText("Proposed")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-    expect(await screen.findByText(/approved selection/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Approve decision" }));
+    expect(await screen.findByText(/becomes the approved product/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Approve this product" }));
     await waitFor(() => expect(postMock).toHaveBeenCalled());
     const approveCall = postMock.mock.calls.find((call) => String(call[0]).includes("/approve/"));
     expect(approveCall).toBeTruthy();
@@ -168,7 +168,7 @@ describe("DecisionSection", () => {
       { wrapper },
     );
     await waitFor(() => expect(getMock).toHaveBeenCalled());
-    expect(container.textContent).not.toContain("Decisions");
+    expect(container.textContent).not.toContain("Decision");
     const decisionCalls = getMock.mock.calls.filter((call) =>
       String(call[0]).includes("/decisions/"),
     );
@@ -177,21 +177,25 @@ describe("DecisionSection", () => {
 });
 
 describe("CommentThread", () => {
-  it("builder sees shared comment and only the shared visibility option", async () => {
+  it("a builder posts shared comments, with nothing to choose", async () => {
     mockApi(["project.view", "comments.write_shared"]);
     render(<CommentThread projectId="project-1" requirementId="req-1" />, { wrapper });
     expect(await screen.findByText("shared note")).toBeTruthy();
-    const select = screen.getByLabelText("Visibility") as HTMLSelectElement;
-    const values = Array.from(select.options).map((o) => o.value);
-    expect(values).toEqual(["shared"]);
+    expect(screen.queryByText("Only us")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Add a comment"), { target: { value: "Hello" } });
+    fireEvent.click(screen.getByText("Post comment"));
+    await waitFor(() => expect(postMock).toHaveBeenCalled());
+    expect(postMock.mock.calls[0]?.[1]?.body.visibility).toBe("shared");
   });
 
-  it("owner sees internal and shared visibility options", async () => {
+  it("an owner chooses who sees a comment, and it stays internal by default", async () => {
     mockApi(["project.view", "internal.view", "comments.write_shared"]);
     render(<CommentThread projectId="project-1" requirementId="req-1" />, { wrapper });
     expect(await screen.findByText("shared note")).toBeTruthy();
-    const select = screen.getByLabelText("Visibility") as HTMLSelectElement;
-    const values = Array.from(select.options).map((o) => o.value);
-    expect(values).toEqual(["internal", "shared"]);
+    expect(screen.getByText("Builders and viewers too")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Add a comment"), { target: { value: "Hello" } });
+    fireEvent.click(screen.getByText("Post comment"));
+    await waitFor(() => expect(postMock).toHaveBeenCalled());
+    expect(postMock.mock.calls[0]?.[1]?.body.visibility).toBe("internal");
   });
 });

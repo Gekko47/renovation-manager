@@ -19,6 +19,7 @@ export {
   type VisitAction,
   type VisitListParams,
 } from "./api";
+export { StoreVisits } from "./components/store-visits";
 export { SeenAt } from "./components/seen-at";
 export { StoresHome, type StartVisitRequest } from "./components/stores-home";
 export { VisitSession } from "./components/visit-session";

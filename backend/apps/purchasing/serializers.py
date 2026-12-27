@@ -24,6 +24,8 @@ class PurchasingRedactingMixin:
         if member is not None and getattr(member, "is_external", False):
             for field in INTERNAL_ONLY_FIELDS:
                 data.pop(field, None)
+            # Stores are internal records; external members only get the order.
+            data.pop("supplier_name", None)
             if "prices.view" not in set(caps_module.capabilities_for(member)):
                 for field in PRICE_FIELDS:
                     data.pop(field, None)
@@ -106,6 +108,7 @@ class DeliveryLineSerializer(PurchasingRedactingMixin, serializers.ModelSerializ
 
 class DeliverySerializer(PurchasingRedactingMixin, serializers.ModelSerializer[Any]):
     order = ProjectScopedPrimaryKeyRelatedField(read_only=True)
+    order_reference = serializers.CharField(source="order.reference", read_only=True)
     lines = DeliveryLineSerializer(many=True, read_only=True)
 
     class Meta:
@@ -114,6 +117,7 @@ class DeliverySerializer(PurchasingRedactingMixin, serializers.ModelSerializer[A
             "id",
             "project",
             "order",
+            "order_reference",
             "expected_on",
             "received_on",
             "status",
@@ -127,6 +131,7 @@ class DeliverySerializer(PurchasingRedactingMixin, serializers.ModelSerializer[A
 
 class PurchaseOrderSerializer(PurchasingRedactingMixin, serializers.ModelSerializer[Any]):
     supplier = ProjectScopedPrimaryKeyRelatedField(read_only=True)
+    supplier_name = serializers.CharField(source="supplier.name", read_only=True)
     created_by: Any = serializers.PrimaryKeyRelatedField(read_only=True)
     lines = PurchaseOrderLineSerializer(many=True, read_only=True)
     deliveries = DeliverySerializer(many=True, read_only=True)
@@ -142,6 +147,7 @@ class PurchaseOrderSerializer(PurchasingRedactingMixin, serializers.ModelSeriali
             "id",
             "project",
             "supplier",
+            "supplier_name",
             "reference",
             "status",
             "ordered_on",
@@ -286,7 +292,10 @@ class ApprovedItemSerializer(PurchasingRedactingMixin, serializers.Serializer[An
     option_name = serializers.CharField()
     quantity = serializers.DecimalField(max_digits=12, decimal_places=3)
     remaining_quantity = serializers.DecimalField(max_digits=12, decimal_places=3)
+    unit = serializers.CharField()
     offer = serializers.UUIDField(allow_null=True)
+    supplier = serializers.UUIDField(allow_null=True)
+    supplier_name = serializers.CharField(allow_null=True)
     unit_price = serializers.DecimalField(max_digits=12, decimal_places=4, allow_null=True)
     currency = serializers.CharField(allow_null=True)
     tax_basis = serializers.CharField(allow_null=True)

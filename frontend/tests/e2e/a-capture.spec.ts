@@ -2,6 +2,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { clickMenuLink, createProject } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
+import { inviteBuilder, joinAsBuilder } from "./journeys";
+
 // Journey 7 (plan §13 / §10.3): mobile draft capture, resume, complete, builder
 // denial. Filename sorts before auth.spec.ts (which enables MFA) for throttle
 // headroom and before the seeded user loses unflagged sign-in.
@@ -52,10 +54,14 @@ test("phase 13 journey 7: add product -> choose item later; builder denied; axe 
 
   // Add a product at 390px without an item, with photo, barcode and notes.
   await page.goto(`/projects/${projectId}/capture`);
-  await expect(page.getByRole("heading", { name: "Add product" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Add product" }),
+  ).toBeVisible();
   await page.getByLabel("Product name").fill(label);
   await page.getByText("Barcode and notes").click();
-  await page.getByLabel("Notes (optional)").fill("Captured on the showroom floor");
+  await page
+    .getByLabel("Notes (optional)")
+    .fill("Captured on the showroom floor");
   await page.getByLabel("Barcode (optional)").fill("5901234123457");
   await page.getByLabel("Choose photo").setInputFiles(FIXTURE_PHOTO);
   await expect(page.getByAltText("Selected photo")).toBeVisible();
@@ -72,7 +78,9 @@ test("phase 13 journey 7: add product -> choose item later; builder denied; axe 
   await finish.getByRole("button", { name: "Save", exact: true }).click();
   // The page behind an open sheet is hidden from roles, so wait for it to close.
   await expect(finish).toBeHidden();
-  await expect(page.getByRole("heading", { name: "Products without an item" })).toBeHidden();
+  await expect(
+    page.getByRole("heading", { name: "Products without an item" }),
+  ).toBeHidden();
 
   // The product is visible on the item.
   await page.goto(`/projects/${projectId}/requirements/${reqId}`);
@@ -83,7 +91,9 @@ test("phase 13 journey 7: add product -> choose item later; builder denied; axe 
   // Desktop: axe clean.
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/projects/${projectId}/capture`);
-  await expect(page.getByRole("heading", { name: "Add product" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Add product" }),
+  ).toBeVisible();
   await expectNoAxeViolations(page);
 
   // 360px: no horizontal overflow.
@@ -102,47 +112,27 @@ test("phase 13 journey 7: add product -> choose item later; builder denied; axe 
   // Builder denial: invite, accept in a second context, no Capture nav / forbidden page.
   await page.setViewportSize({ width: 1280, height: 900 });
   await clickMenuLink(page, "Members");
-  await page.getByLabel("Email address").fill(builderEmail);
-  await page.getByLabel("Role", { exact: true }).selectOption("builder");
-  await page.getByRole("button", { name: "Send invitation" }).click();
-  const linkBox = page.getByTestId("invitation-link");
-  await expect(linkBox).toBeVisible();
-  const linkText = (
-    (await linkBox.locator("p").nth(1).textContent()) ?? ""
-  ).trim();
-  const invitePath = linkText.match(/\/invite\/[^\s]+/)?.[0] ?? "";
-  expect(invitePath).toContain("/invite/");
+  const invitePath = await inviteBuilder(page, builderEmail);
 
   const builderContext = await browser.newContext();
   const builderPage = await builderContext.newPage();
-  await builderPage.goto(invitePath);
-  await expect(
-    builderPage.getByRole("heading", { name: "Accept invitation" }),
-  ).toBeVisible();
-  await builderPage.getByLabel("Display name").fill("E2E Capture Builder");
-  await builderPage.getByLabel("Password").fill(builderPassword);
-  await builderPage
-    .getByRole("button", { name: "Accept invitation and create account" })
-    .click();
-  await expect(builderPage).toHaveURL(/\/login\/?\?next=/);
-  await builderPage.getByLabel("Email").fill(builderEmail);
-  await builderPage.getByLabel("Password").fill(builderPassword);
-  await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(
-    new RegExp(`/projects/${projectId}/requirements/?$`),
-  );
+  await joinAsBuilder(builderPage, invitePath, {
+    email: builderEmail,
+    password: builderPassword,
+    name: "E2E Capture Builder",
+  });
 
   const builderNav = builderPage.getByRole("navigation", { name: "Project" });
-  await expect(
-    builderNav.getByRole("link", { name: "Product" }),
-  ).toHaveCount(0);
+  await expect(builderNav.getByRole("link", { name: "Product" })).toHaveCount(
+    0,
+  );
   await expect(
     builderPage
       .getByRole("banner")
       .getByRole("button", { name: "Add", exact: true }),
   ).toHaveCount(0);
   await builderPage.goto(`/projects/${projectId}/capture`);
-  await expect(builderPage.getByText(/403 — Access denied/)).toBeVisible();
+  await expect(builderPage.getByText("You cannot see this")).toBeVisible();
   await expect(
     builderPage.getByText("Your role cannot add products."),
   ).toBeVisible();

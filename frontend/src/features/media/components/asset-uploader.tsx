@@ -1,146 +1,149 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { ImagePlus } from "lucide-react";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 
+import { FormFooter, useSubmit } from "@/components/form-submit";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { Sheet } from "@/components/ui/sheet";
 
-import { apiErrorMessage } from "../api";
 import { useUploadAsset } from "../hooks";
+import { assetKindLabel } from "../labels";
 import { assetKinds, uploadSchema, type UploadValues } from "../schemas";
+import { PhotoField } from "./photo-field";
 
-const selectClass =
-  "flex h-11 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900";
+interface UploadTarget {
+  projectId: string;
+  /** What the photo belongs to; without it the photo waits under Files. */
+  linkType?: string;
+  linkId?: string;
+}
 
-export function AssetUploader({
+function UploadForm({
   projectId,
   linkType,
   linkId,
-  onUploaded,
-}: {
-  projectId: string;
-  linkType?: string;
-  linkId?: string;
-  onUploaded?: () => void;
-}) {
+  onDone,
+}: UploadTarget & { onDone: () => void }) {
   const upload = useUploadAsset(projectId);
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [progress, setProgress] = useState<number | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [missing, setMissing] = useState(false);
+  const [percent, setPercent] = useState<number | null>(null);
+  const { error, submit } = useSubmit(
+    "The photo could not be uploaded. Check your connection and try again.",
+  );
   const {
     register,
     handleSubmit,
-    reset,
-    formState: { errors },
+    getValues,
+    setValue,
+    formState: { errors, isSubmitting },
   } = useForm<UploadValues>({
     resolver: zodResolver(uploadSchema),
     defaultValues: { label: "", caption: "", kind: "photo", visibility: "internal" },
   });
 
-  async function onSubmit(values: UploadValues) {
-    setFormError(null);
-    const file = selectedFile;
+  const save = (values: UploadValues) => {
     if (!file) {
-      setFormError("Choose a file to upload.");
+      setMissing(true);
       return;
     }
-    setProgress(0);
-    try {
-      await upload.mutateAsync({
-        file,
-        fields: {
-          kind: values.kind,
-          label: values.label,
-          caption: values.caption ?? "",
-          visibility: values.visibility ?? "internal",
-          link_type: linkType,
-          link_id: linkId,
-        },
-        onProgress: setProgress,
-      });
-      reset();
-      setSelectedFile(null);
-      onUploaded?.();
-    } catch (err) {
-      setFormError(apiErrorMessage(err, "Upload failed."));
-    } finally {
-      setProgress(null);
-    }
-  }
+    return submit(async () => {
+      setPercent(0);
+      try {
+        await upload.mutateAsync({
+          file,
+          fields: {
+            kind: values.kind,
+            label: values.label,
+            caption: values.caption ?? "",
+            visibility: values.visibility ?? "internal",
+            link_type: linkType,
+            link_id: linkId,
+          },
+          onProgress: setPercent,
+        });
+        onDone();
+      } finally {
+        setPercent(null);
+      }
+    });
+  };
 
   return (
-    <Card>
-      <h3 className="font-semibold">Upload a file</h3>
-      <p className="mt-1 text-sm text-neutral-600">
-        Images only: JPEG, PNG or WebP up to 25 MB. Files are validated, scanned and re-encoded before they can be viewed.
-      </p>
-      <form className="mt-3 space-y-3" noValidate onSubmit={handleSubmit(onSubmit)}>
-        <div className="space-y-1">
-          <Label htmlFor="upload-file">File</Label>
-          <input
-            id="upload-file"
-            type="file"
-            accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
-            onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-            className="flex h-11 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
-          />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="upload-label">Label</Label>
-          <Input id="upload-label" maxLength={200} {...register("label")} />
-          {errors.label ? <p className="text-sm text-red-700">{errors.label.message}</p> : null}
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="upload-caption">Caption (optional)</Label>
-          <Input id="upload-caption" {...register("caption")} />
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="space-y-1">
-            <Label htmlFor="upload-kind">Kind</Label>
-            <select id="upload-kind" className={selectClass} {...register("kind")}>
-              {assetKinds.map((k) => (
-                <option key={k} value={k}>
-                  {k.replaceAll("_", " ")}
+    <form className="space-y-4" noValidate onSubmit={handleSubmit(save)}>
+      <PhotoField
+        value={file}
+        shrink={false}
+        onChange={(photo, name) => {
+          setFile(photo ? new File([photo], name ?? "photo", { type: photo.type }) : null);
+          setMissing(false);
+          // A file name is a start; the user can type something better.
+          if (photo && name && !getValues("label")) {
+            setValue("label", name.replace(/\.[^.]+$/, "").slice(0, 200));
+          }
+        }}
+      />
+      <Field id="upload-label" label="Name" error={errors.label?.message}>
+        <Input maxLength={200} {...register("label")} />
+      </Field>
+      <details>
+        <summary className="inline-flex min-h-11 cursor-pointer items-center text-secondary font-medium text-blueprint">
+          Type, sharing and caption
+        </summary>
+        <div className="space-y-4 pt-2">
+          <Field id="upload-kind" label="Type">
+            <Select {...register("kind")}>
+              {assetKinds.map((kind) => (
+                <option key={kind} value={kind}>
+                  {assetKindLabel(kind)}
                 </option>
               ))}
-            </select>
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="upload-visibility">Visibility</Label>
-            <select id="upload-visibility" className={selectClass} {...register("visibility")}>
-              <option value="internal">Internal only</option>
-              <option value="shared">Shared with external members</option>
-            </select>
-          </div>
+            </Select>
+          </Field>
+          <Field id="upload-visibility" label="Who can see it">
+            <Select {...register("visibility")}>
+              <option value="internal">Only the household and editors</option>
+              <option value="shared">Also builders and viewers</option>
+            </Select>
+          </Field>
+          <Field id="upload-caption" label="Caption (optional)">
+            <Input {...register("caption")} />
+          </Field>
         </div>
-        {progress !== null ? (
-          <div>
-            <div
-              role="progressbar"
-              aria-valuenow={progress}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label="Upload progress"
-              className="h-2 w-full rounded bg-neutral-200"
-            >
-              <div className="h-2 rounded bg-neutral-900" style={{ width: `${progress}%` }} />
-            </div>
-            <p className="mt-1 text-sm text-neutral-600">Uploading… {progress}%</p>
-          </div>
-        ) : null}
-        {formError ? (
-          <p role="alert" className="text-sm text-red-700">
-            {formError}
-          </p>
-        ) : null}
-        <Button type="submit" disabled={upload.isPending}>
-          {upload.isPending ? "Uploading…" : "Upload"}
-        </Button>
-      </form>
-    </Card>
+      </details>
+      <p role="status" className={percent === null ? "sr-only" : "text-secondary text-slate"}>
+        {percent === null ? "" : `Uploading: ${percent}%`}
+      </p>
+      <FormFooter
+        error={missing ? "Choose a photo first." : error}
+        label={isSubmitting ? "Uploading…" : "Upload"}
+        pending={isSubmitting}
+      />
+      <p className="text-caption text-slate">
+        JPEG, PNG or WebP, up to 25 MB. Location data is removed.
+      </p>
+    </form>
+  );
+}
+
+/** "Add photo" button that opens the upload form. */
+export function AssetUploader(target: UploadTarget) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button variant="secondary" onClick={() => setOpen(true)}>
+        <ImagePlus aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
+        Add photo
+      </Button>
+      <Sheet open={open} onOpenChange={setOpen} title="Add photo">
+        <UploadForm {...target} onDone={() => setOpen(false)} />
+      </Sheet>
+    </>
   );
 }

@@ -5,10 +5,13 @@ import { useId, useState } from "react";
 import { useForm } from "react-hook-form";
 
 import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { FormDetails } from "@/components/ui/form-details";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { ListRow, RowGroup } from "@/components/ui/list-row";
+import { ErrorState, LoadingState } from "@/components/ui/states";
 import { ApiError } from "@/lib/api/client";
-import { apiErrorMessage, ErrorState, LoadingState } from "@/features/projects";
+import { apiErrorMessage } from "@/features/projects";
 
 import type { ImportJob } from "../api";
 import { useCreateImportJob, useImportJob } from "../hooks";
@@ -23,11 +26,9 @@ import {
 } from "../schemas";
 
 /**
- * "Import from URL" panel for the option form (Phase 14; S26). It lives
- * outside the option's main <form> so it can own its own URL form and Enter
- * submission. Successful imports only render suggestions; calling
- * `onUseSuggestion` happens exclusively from a per-field "Use this" button and
- * never saves or overwrites saved data.
+ * Suggests values for the alternative form from a product page (S26). It lives
+ * outside the form it fills, so it can have its own submit. Values are only
+ * filled in by a "Use this" button, one field at a time, and never saved here.
  */
 export function ImportFromUrlPanel({
   projectId,
@@ -36,9 +37,7 @@ export function ImportFromUrlPanel({
   projectId: string;
   onUseSuggestion: (field: ImportSuggestionField, value: string) => void;
 }) {
-  const headingId = useId();
   const inputId = useId();
-  const urlErrorId = useId();
   const [jobId, setJobId] = useState<string | null>(null);
   const [createdJob, setCreatedJob] = useState<ImportJob | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -89,122 +88,91 @@ export function ImportFromUrlPanel({
     suggestions && (suggestions.fields.length > 0 || suggestions.price !== null || suggestions.imageUrl),
   );
 
+  const switchedOff =
+    featureOff || (pollError instanceof ApiError && pollError.status === 404);
+
   return (
-    <section aria-labelledby={headingId} className="rounded-md border border-neutral-200 p-3">
-      <h4 id={headingId} className="font-medium">
-        Import from URL
-      </h4>
-      <p className="mt-1 text-sm text-neutral-600">
-        Importing only suggests values. &ldquo;Use this&rdquo; fills one field in this form and nothing is saved
-        until you save the option.
-      </p>
-      <form className="mt-3 space-y-2" noValidate onSubmit={handleSubmit(onImport)}>
-        <div className="space-y-1">
-          <Label htmlFor={inputId}>Product page URL for import</Label>
-          <Input
-            id={inputId}
-            type="url"
-            inputMode="url"
-            maxLength={2048}
-            aria-invalid={errors.url ? true : undefined}
-            aria-describedby={errors.url ? urlErrorId : undefined}
-            {...register("url")}
-          />
-          {errors.url ? (
-            <p id={urlErrorId} className="text-sm text-red-700">
-              {errors.url.message}
-            </p>
-          ) : null}
-        </div>
-        <Button type="submit" disabled={createImport.isPending}>
-          Import from URL
+    <FormDetails summary="Fill in from a web page">
+      <form className="space-y-4" noValidate onSubmit={handleSubmit(onImport)}>
+        <Field
+          id={inputId}
+          label="Address of the product page"
+          hint="This only suggests values. Nothing is saved until you save the product."
+          error={errors.url?.message}
+        >
+          <Input type="url" inputMode="url" maxLength={2048} {...register("url")} />
+        </Field>
+        <Button type="submit" variant="secondary" disabled={createImport.isPending}>
+          Get suggestions
         </Button>
       </form>
 
-      {featureOff ? (
-        <p
-          role="status"
-          className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
-        >
+      {switchedOff ? (
+        <p role="status" className="text-secondary text-rust">
           {URL_IMPORT_DISABLED_MESSAGE}
         </p>
       ) : null}
       {submitError ? (
-        <p role="alert" className="mt-3 text-sm text-red-700">
+        <p role="alert" className="text-secondary font-medium text-danger">
           {submitError}
         </p>
       ) : null}
-      {createImport.isPending ? <LoadingState label="Starting import…" /> : null}
-      {isPolling ? (
-        <LoadingState label={status === "pending" ? "Waiting to import…" : "Importing page…"} />
+      {createImport.isPending || isPolling ? (
+        <LoadingState label="Reading the page…" rows={1} />
       ) : null}
-      {pollError && !featureOff ? (
-        pollError instanceof ApiError && pollError.status === 404 ? (
-          <p
-            role="status"
-            className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
-          >
-            {URL_IMPORT_DISABLED_MESSAGE}
-          </p>
-        ) : (
-          <ErrorState message={apiErrorMessage(pollError, "Could not check the import status.")} />
-        )
+      {pollError && !switchedOff ? (
+        <ErrorState message={apiErrorMessage(pollError, "Could not check the import.")} />
       ) : null}
       {job?.status === "failed" ? <ErrorState message={importErrorMessage(job.error_code)} /> : null}
-      {job?.status === "succeeded" ? (
-        hasSuggestions && suggestions ? (
-          <div className="mt-3 space-y-3">
-            {suggestions.fields.length > 0 ? (
-              <ul className="space-y-2">
-                {suggestions.fields.map((suggestion) => (
-                  <li key={suggestion.field} className="rounded-md border border-neutral-200 p-3">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="min-w-0 space-y-1">
-                        <p className="text-sm font-medium">{suggestion.label}</p>
-                        <p className="break-words text-sm text-neutral-700">{suggestion.value}</p>
-                      </div>
-                      <Button
-                        variant="outline"
-                        className="shrink-0"
-                        aria-label={`Use this for ${suggestion.label}`}
-                        onClick={() => {
-                          onUseSuggestion(suggestion.field, suggestion.value);
-                          setAppliedLabel(suggestion.label);
-                        }}
-                      >
-                        Use this
-                      </Button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-neutral-600">No product fields were found on that page.</p>
-            )}
-            {suggestions.price ? (
-              <p className="break-words text-sm text-neutral-700">
-                Suggested price (not saved automatically):{" "}
-                <span className="font-medium">
-                  {suggestions.price.amount}
-                  {suggestions.price.currency ? ` ${suggestions.price.currency}` : ""}
-                </span>
-              </p>
-            ) : null}
-            {suggestions.imageUrl ? (
-              <p className="break-all text-sm text-neutral-700">Image URL (not downloaded): {suggestions.imageUrl}</p>
-            ) : null}
-            {appliedLabel ? (
-              <p role="status" className="text-sm text-neutral-700">
-                Filled {appliedLabel} in this form. Save the option to keep it.
-              </p>
-            ) : null}
-          </div>
-        ) : (
-          <p role="status" className="mt-3 text-sm text-neutral-700">
-            No suggestions were found on that page.
-          </p>
-        )
+      {job?.status === "succeeded" && !hasSuggestions ? (
+        <p role="status" className="text-secondary text-slate">
+          No product details were found on that page.
+        </p>
       ) : null}
-    </section>
+      {suggestions && hasSuggestions ? (
+        <div className="space-y-3">
+          {suggestions.fields.length > 0 ? (
+            <RowGroup>
+              {suggestions.fields.map((suggestion) => (
+                <ListRow
+                  key={suggestion.field}
+                  title={suggestion.label}
+                  subtitle={<span className="break-words">{suggestion.value}</span>}
+                  trailing={
+                    <Button
+                      variant="secondary"
+                      aria-label={`Use this for ${suggestion.label}`}
+                      onClick={() => {
+                        onUseSuggestion(suggestion.field, suggestion.value);
+                        setAppliedLabel(suggestion.label);
+                      }}
+                    >
+                      Use this
+                    </Button>
+                  }
+                />
+              ))}
+            </RowGroup>
+          ) : null}
+          {suggestions.price ? (
+            <p className="break-words text-secondary text-slate">
+              Price on the page: {suggestions.price.amount}
+              {suggestions.price.currency ? ` ${suggestions.price.currency}` : ""}. Add it with
+              the store after saving.
+            </p>
+          ) : null}
+          {suggestions.imageUrl ? (
+            <p className="break-all text-secondary text-slate">
+              Photo on the page (not downloaded): {suggestions.imageUrl}
+            </p>
+          ) : null}
+          {appliedLabel ? (
+            <p role="status" className="text-secondary text-ink">
+              {appliedLabel} is filled in below. Save the product to keep it.
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </FormDetails>
   );
 }

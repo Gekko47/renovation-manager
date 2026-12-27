@@ -2,6 +2,13 @@ import AxeBuilder from "@axe-core/playwright";
 import { clickMenuLink, createProject } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
+import {
+  addAlternative,
+  approveProduct,
+  inviteBuilder,
+  joinAsBuilder,
+} from "./journeys";
+
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
 const EMAIL = process.env.E2E_EMAIL ?? "e2e@example.com";
 const PASSWORD = process.env.E2E_PASSWORD ?? "e2e-password-12345";
@@ -47,88 +54,55 @@ test("phase 8 journey: propose -> approve -> approved visible; builder sees appr
   await expect(
     page.getByRole("heading", { name: "Alternatives" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Add alternative" }).click();
-  await page.getByLabel("Alternative name").fill(optionName);
-  await page.getByRole("button", { name: "Create alternative" }).click();
-  await expect(page.getByRole("link", { name: optionName })).toBeVisible();
+  await addAlternative(page, optionName);
 
-  // Propose a decision for the option.
-  await expect(page.getByRole("heading", { name: "Decisions" })).toBeVisible();
-  await page.getByLabel("Option", { exact: true }).selectOption({ index: 1 });
-  await page.getByRole("button", { name: "Propose decision" }).click();
-  await expect(page.getByText(/proposed/).first()).toBeVisible();
-  await expectNoAxeViolations(page);
-
-  // Approve via the confirmation dialog.
-  await page.getByRole("button", { name: "Approve" }).click();
-  const approveDialog = page.getByRole("dialog");
-  await expect(approveDialog).toBeVisible();
-  await approveDialog.getByRole("button", { name: "Approve decision" }).click();
-  await expect(page.getByText(/approved/).first()).toBeVisible();
-  await expect(page.getByText("approved").first()).toBeVisible();
+  // Choosing says which product, and takes effect in one step for an approver.
+  await approveProduct(page, optionName);
   await expectNoAxeViolations(page);
 
   // Internal + shared comments on the requirement.
+  await page.getByRole("heading", { name: "Comments" }).click();
+  await expect(page.getByRole("radio", { name: "Only us" })).toBeChecked();
   await page.getByLabel("Add a comment").fill(internalComment);
-  await page
-    .getByRole("region", { name: "Comments" })
-    .getByLabel("Visibility")
-    .selectOption("internal");
   await page.getByRole("button", { name: "Post comment" }).click();
-  await expect(page.getByText(internalComment).first()).toBeVisible();
+  await expect(page.getByLabel("Add a comment")).toHaveValue("");
+  await expect(page.getByText(internalComment, { exact: true })).toBeVisible();
   await page.getByLabel("Add a comment").fill(sharedComment);
   await page
-    .getByRole("region", { name: "Comments" })
-    .getByLabel("Visibility")
-    .selectOption("shared");
+    .getByRole("radio", { name: "Builders and viewers too" })
+    .check({ force: true });
   await page.getByRole("button", { name: "Post comment" }).click();
-  await expect(page.getByText(sharedComment).first()).toBeVisible();
+  await expect(page.getByLabel("Add a comment")).toHaveValue("");
+  await expect(page.getByText(sharedComment, { exact: true })).toBeVisible();
   await expectNoAxeViolations(page);
 
   // 360px viewport: requirement detail still usable + axe clean.
   await page.setViewportSize({ width: 360, height: 740 });
-  await expect(page.getByRole("heading", { name: "Decisions" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Decision", exact: true }),
+  ).toBeVisible();
   await expectNoAxeViolations(page);
   await page.setViewportSize({ width: 1280, height: 800 });
 
   // Builder: sees approved selection + shared comment only, no Decisions section.
   await clickMenuLink(page, "Members");
-  await page.getByLabel("Email address").fill(builderEmail);
-  await page.getByLabel("Role", { exact: true }).selectOption("builder");
-  await page.getByRole("button", { name: "Send invitation" }).click();
-  const linkBox = page.getByTestId("invitation-link");
-  await expect(linkBox).toBeVisible();
-  const linkText = (
-    (await linkBox.locator("p").nth(1).textContent()) ?? ""
-  ).trim();
-  const invitePath = linkText.match(/\/invite\/[^\s]+/)?.[0] ?? "";
-  expect(invitePath).toContain("/invite/");
+  const invitePath = await inviteBuilder(page, builderEmail);
 
   const builderContext = await browser.newContext();
   const builderPage = await builderContext.newPage();
-  await builderPage.goto(invitePath);
-  await expect(
-    builderPage.getByRole("heading", { name: "Accept invitation" }),
-  ).toBeVisible();
-  await builderPage.getByLabel("Display name").fill("E2E Decision Builder");
-  await builderPage.getByLabel("Password").fill(builderPassword);
-  await builderPage
-    .getByRole("button", { name: "Accept invitation and create account" })
-    .click();
-  await expect(builderPage).toHaveURL(/\/login\/?\?next=/);
-  await builderPage.getByLabel("Email").fill(builderEmail);
-  await builderPage.getByLabel("Password").fill(builderPassword);
-  await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(
-    new RegExp(`/projects/${projectId}/requirements/?$`),
-  );
+  await joinAsBuilder(builderPage, invitePath, {
+    email: builderEmail,
+    password: builderPassword,
+    name: "E2E Decision Builder",
+  });
 
   await builderPage.goto(`/projects/${projectId}/requirements`);
   await expect(builderPage.getByRole("link", { name: reqName })).toBeVisible();
   await builderPage.getByRole("link", { name: reqName }).click();
   await expect(
-    builderPage.getByRole("heading", { name: "Decisions" }),
+    builderPage.getByRole("heading", { name: "Decision", exact: true }),
   ).toHaveCount(0);
+  await builderPage.getByRole("heading", { name: "Comments" }).click();
   await expect(builderPage.getByText(sharedComment)).toBeVisible();
   await expect(builderPage.getByText(internalComment)).toHaveCount(0);
   await expectNoAxeViolations(builderPage);

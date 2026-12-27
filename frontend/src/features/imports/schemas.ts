@@ -157,7 +157,7 @@ export function buildImportSuggestions(
     result.title,
   );
   if (name)
-    fields.push({ field: "name", label: "Alternative name", value: name });
+    fields.push({ field: "name", label: "Product name", value: name });
   const manufacturer = firstNonEmpty(result.product.brand);
   if (manufacturer)
     fields.push({
@@ -166,7 +166,7 @@ export function buildImportSuggestions(
       value: manufacturer,
     });
   const sku = firstNonEmpty(result.product.sku);
-  if (sku) fields.push({ field: "sku", label: "SKU", value: sku });
+  if (sku) fields.push({ field: "sku", label: "Product code (SKU)", value: sku });
   const barcode = firstNonEmpty(result.product.gtin);
   if (barcode)
     fields.push({ field: "barcode", label: "Barcode", value: barcode });

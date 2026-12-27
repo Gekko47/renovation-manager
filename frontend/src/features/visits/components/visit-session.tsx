@@ -106,7 +106,8 @@ function EditVisitForm({
       <Field id="edit-visit-branch" label="Branch">
         <Select {...register("branch")}>
           <option value="">No branch</option>
-          {visit.branch && !branches.results.some((entry) => entry.id === visit.branch) ? (
+          {visit.branch &&
+          !branches.results.some((entry) => entry.id === visit.branch) ? (
             <option value={visit.branch}>{visit.branch_name}</option>
           ) : null}
           {branches.results.map((branch) => (
@@ -239,9 +240,7 @@ function VisitContent({
   const productIds = visit.options ?? [];
   const onlyItem = itemIds.length === 1 ? itemIds[0] : "";
   // The item a product is being added for; "" while none is chosen yet.
-  const [capturing, setCapturing] = useState<string | null>(
-    addProduct ? onlyItem : null,
-  );
+  const [capturing, setCapturing] = useState<string | null>(addProduct ? onlyItem : null);
   const stopCapturing = () => {
     setCapturing(null);
     // Drop ?add so a reload does not open the form again.
@@ -287,28 +286,32 @@ function VisitContent({
               <Button variant="secondary" onClick={() => setDialog("finish")}>
                 Finish visit
               </Button>
-              <Menu>
-                <MenuTrigger asChild>
-                  <Button variant="secondary" iconOnly aria-label="Visit options">
-                    <MoreHorizontal
-                      aria-hidden="true"
-                      className="h-5 w-5"
-                      strokeWidth={1.75}
-                    />
-                  </Button>
-                </MenuTrigger>
-                <MenuContent align="end">
-                  <MenuItem onSelect={() => setDialog("edit")}>Edit visit</MenuItem>
-                  <MenuItem asChild>
-                    <Link href={`/projects/${projectId}/suppliers/${visit.supplier}`}>
-                      Open store
-                    </Link>
-                  </MenuItem>
-                  <MenuItem onSelect={() => setDialog("archive")}>Archive visit</MenuItem>
-                </MenuContent>
-              </Menu>
             </>
           )
+        }
+        menu={
+          canWrite && !archived ? (
+            <Menu>
+              <MenuTrigger asChild>
+                <Button variant="ghost" iconOnly aria-label="Visit options">
+                  <MoreHorizontal
+                    aria-hidden="true"
+                    className="h-5 w-5"
+                    strokeWidth={1.75}
+                  />
+                </Button>
+              </MenuTrigger>
+              <MenuContent align="end">
+                <MenuItem onSelect={() => setDialog("edit")}>Edit visit</MenuItem>
+                <MenuItem asChild>
+                  <Link href={`/projects/${projectId}/suppliers/${visit.supplier}`}>
+                    Open store
+                  </Link>
+                </MenuItem>
+                <MenuItem onSelect={() => setDialog("archive")}>Archive visit</MenuItem>
+              </MenuContent>
+            </Menu>
+          ) : undefined
         }
       />
       {error ? (
@@ -522,9 +525,7 @@ export function VisitSession({
     );
   if (isLoading) return <LoadingState label="Loading visit…" />;
   if (error)
-    return (
-      <ErrorState message={apiErrorMessage(error, "Could not load this visit.")} />
-    );
+    return <ErrorState message={apiErrorMessage(error, "Could not load this visit.")} />;
   if (!visit) return <ErrorState message="Visit not found." />;
   return (
     <VisitContent

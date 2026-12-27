@@ -33,6 +33,7 @@ test("phase 3 journey: seeded categories, room, requirement, transition, history
 
   // Categories seeded from Appendix B (visible in settings).
   await page.goto(`/projects/${projectId}/settings`);
+  await page.getByRole("heading", { name: "Renovation types" }).click();
   await expect(page.getByText("Flooring")).toBeVisible();
   await expect(page.getByText("External and landscaping")).toBeVisible();
   await expectNoAxeViolations(page);
@@ -83,9 +84,7 @@ test("phase 3 journey: seeded categories, room, requirement, transition, history
   await page.getByRole("menuitem", { name: "Archive item" }).click();
   const archiveDialog = page.getByRole("dialog");
   await expect(archiveDialog).toBeVisible();
-  await archiveDialog
-    .getByRole("button", { name: "Archive item" })
-    .click();
+  await archiveDialog.getByRole("button", { name: "Archive item" }).click();
   await expect(
     page.getByRole("button", { name: "Restore item" }),
   ).toBeVisible();
@@ -111,11 +110,11 @@ test("phase 3 journey: seeded categories, room, requirement, transition, history
     page.getByRole("button", { name: "Room options" }),
   ).toBeVisible();
 
-  // Dashboard counts reflect the transition.
+  // The overview names the project and shows progress per room.
   await page.goto(`/projects/${projectId}`);
-  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
-  await expect(page.getByText(/researching/)).toBeVisible();
-  await expect(page.getByText(roomName)).toBeVisible();
+  await expect(page.getByRole("heading", { name: projectName })).toBeVisible();
+  await expect(page.getByText("0 of 1").first()).toBeVisible();
+  await expect(page.getByRole("link", { name: roomName })).toBeVisible();
   await expectNoAxeViolations(page);
 
   // 360px viewport: requirements list remains usable and axe-clean.

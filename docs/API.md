@@ -29,6 +29,8 @@ All under `/api/v1/projects/{pid}/visits/`; reads `internal.view`, writes `catal
 - `GET/POST /visits/` — list (filters: `supplier`, `requirement`, `option`, `visited_from`, `visited_to`, `archived`; default excludes archived) / create (`supplier`, optional `branch`, `visited_on`, `internal_notes`, `requirements[]`, `options[]`; `visited_by` from actor).
 - `GET/PATCH /visits/{id}/` — retrieve (archived reachable internally) / partial update (archived -> 404 over HTTP via the list-path queryset; service raises 409).
 - `POST /visits/{id}/archive/` and `POST /visits/{id}/restore/` — double-archive / restore-of-active are 409.
+- `GET /projects/{pid}/supplier-overviews/` — stores with `visit_count`, `last_visited_on` and `product_count`; `internal.view`, no writes.
+- `GET /projects/{pid}/suppliers/{supplier_id}/products/` — products seen or priced at a store, with their item and room; `internal.view`, no writes. Prices need `prices.view`.
 - `GET/POST /visits/{visit_id}/actions/` — list / create (`description`, `due_on` required; 409 when the visit is archived).
 - `GET/PATCH /visits/{visit_id}/actions/{id}/` — retrieve / partial update (409 when completed or visit archived).
 - `POST /visits/{visit_id}/actions/{id}/complete/` — sets `completed_at`/`completed_by` under a row lock; double-complete 409; no reopen.
@@ -113,6 +115,8 @@ All routes are project-scoped; reads require `orders.view`, writes `orders.write
 | POST | `/projects/{pid}/deliveries/{id}/cancel/` | Cancel a scheduled delivery (received deliveries cannot be cancelled) |
 
 Dashboard `GET /projects/{pid}/dashboard/` gains `upcoming_deliveries` (scheduled, `expected_on` ≥ today) only for members with `orders.view`. External members with `orders.view` but without `prices.view` see orders with all price fields stripped.
+
+Read-only names for display: orders carry `supplier_name`, deliveries `order_reference`, and approved items `unit`, `supplier` and `supplier_name`. `supplier_name` is left out for external members. A line that was missing from a received delivery counts as 0, so it can be scheduled again.
 
 ## Phase 10: budgets (ADR 0023)
 

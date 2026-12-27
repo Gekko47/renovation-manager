@@ -15,9 +15,7 @@ import { useArchiveProject, useRestoreProject } from "../hooks";
 import { ConfirmDialog } from "./confirm-dialog";
 
 /**
- * Project Archive/Restore moved from the old shell into Project settings
- * (Danger zone). Only project managers see the controls; existing confirm
- * copy/consequences and API semantics are unchanged.
+ * Archive or restore the project, for project managers only.
  */
 export function ProjectDangerZone({ project }: { project: ProjectDetail }) {
   const membership = getMyMembership(project);
@@ -32,16 +30,17 @@ export function ProjectDangerZone({ project }: { project: ProjectDetail }) {
 
   return (
     <Card>
-      <section aria-labelledby="danger-zone-heading">
+      <section aria-labelledby="archive-heading">
         <h2
-          id="danger-zone-heading"
+          id="archive-heading"
           className="text-section-title font-[620] [font-stretch:106%] text-ink"
         >
-          Danger zone
+          {isArchived ? "Restore project" : "Archive project"}
         </h2>
         <p className="mt-1 max-w-[68ch] text-secondary text-slate">
-          Archiving makes this project read-only without deleting any data.
-          Restore it at any time.
+          {isArchived
+            ? "This project is archived and cannot be changed. Restore it to continue."
+            : "Finished? An archived project stays readable but cannot be changed. Nothing is deleted, and you can restore it."}
         </p>
         {actionError ? (
           <p role="alert" className="mt-3 text-secondary text-danger">
@@ -80,7 +79,7 @@ export function ProjectDangerZone({ project }: { project: ProjectDetail }) {
       <ConfirmDialog
         open={confirmArchive}
         title="Archive this project?"
-        description="Archiving makes this project read-only: it stays in your project lists, but writes are blocked until it is restored. Members keep their access when it is restored. This does not delete any data."
+        description="Nobody can change it until you restore it. Nothing is deleted."
         confirmLabel="Archive project"
         pending={archive.isPending}
         onCancel={() => setConfirmArchive(false)}

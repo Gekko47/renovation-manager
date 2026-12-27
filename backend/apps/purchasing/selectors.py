@@ -23,7 +23,7 @@ def visible_to(member: Any, model: type[Any] | None = None) -> QuerySet[Any]:
     qs = PurchaseOrder.objects.filter(project_id=member.project_id)
     return (
         qs.select_related("project", "supplier", "created_by")
-        .prefetch_related("lines", "deliveries", "deliveries__lines")
+        .prefetch_related("lines", "deliveries__order", "deliveries__lines")
         .order_by("-created_at")
     )
 
@@ -32,7 +32,7 @@ def approved_items(member: Any) -> list[dict[str, Any]]:
     """Approved decisions with remaining qty + price defaults (A11)."""
     decisions = list(
         Decision.objects.filter(project_id=member.project_id, state="approved")
-        .select_related("requirement", "option", "option__preferred_offer")
+        .select_related("requirement", "option", "option__preferred_offer__supplier")
         .order_by("created_at")
     )
     offer_ids = [
@@ -59,6 +59,7 @@ def approved_items(member: Any) -> list[dict[str, Any]]:
         remaining = Decimal(decision.quantity) - ordered
         if remaining <= 0:
             continue
+        offer = decision.option.preferred_offer
         price = prices.get(decision.option.preferred_offer_id)
         items.append(
             {
@@ -69,7 +70,10 @@ def approved_items(member: Any) -> list[dict[str, Any]]:
                 "option_name": decision.option.name,
                 "quantity": decision.quantity,
                 "remaining_quantity": remaining,
+                "unit": decision.requirement.unit,
                 "offer": decision.option.preferred_offer_id,
+                "supplier": offer.supplier_id if offer else None,
+                "supplier_name": offer.supplier.name if offer else None,
                 "unit_price": price.amount if price else None,
                 "currency": price.currency if price else None,
                 "tax_basis": price.tax_basis if price else None,

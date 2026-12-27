@@ -120,7 +120,9 @@ export async function revokeInvitation(projectId: string, invitationId: string):
 
 export async function listAuditEvents(projectId: string): Promise<Paginated<AuditEvent>> {
   return unwrap<Paginated<AuditEvent>>(
-    api.GET("/api/v1/projects/{project_id}/audit-events/", { params: { path: { project_id: projectId } } }),
+    api.GET("/api/v1/projects/{project_id}/audit-events/", {
+      params: { path: { project_id: projectId }, query: { limit: 200 } },
+    }),
   );
 }
 

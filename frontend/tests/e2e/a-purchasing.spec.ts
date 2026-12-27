@@ -2,6 +2,15 @@ import AxeBuilder from "@axe-core/playwright";
 import { clickMenuLink, createProject } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
+import {
+  addAlternative,
+  addStore,
+  addStorePrice,
+  approveProduct,
+  inviteBuilder,
+  joinAsBuilder,
+} from "./journeys";
+
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
 const EMAIL = process.env.E2E_EMAIL ?? "e2e@example.com";
 const PASSWORD = process.env.E2E_PASSWORD ?? "e2e-password-12345";
@@ -23,6 +32,24 @@ function isoDate(daysFromNow: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+async function scheduleDelivery(page: Page, day: string) {
+  await page.getByRole("button", { name: "Schedule delivery" }).click();
+  const sheet = page.getByRole("dialog", { name: "Schedule delivery" });
+  await sheet.getByLabel("Expected on").fill(day);
+  await sheet.getByRole("button", { name: "Schedule delivery" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText(/^Expected /)).toBeVisible();
+}
+
+/** Leaving the quantity alone means everything arrived. */
+async function receiveDelivery(page: Page, item: string, quantity?: string) {
+  await page.getByRole("button", { name: "Mark as received" }).click();
+  const sheet = page.getByRole("dialog", { name: "Mark as received" });
+  if (quantity) await sheet.getByLabel(item).fill(quantity);
+  await sheet.getByRole("button", { name: "Save delivery" }).click();
+  await expect(sheet).toBeHidden();
+}
+
 test("phase 9 journey: create -> place -> schedule -> partial receive -> full receive; builder gating; axe desktop+360px", async ({
   page,
   browser,
@@ -38,14 +65,7 @@ test("phase 9 journey: create -> place -> schedule -> partial receive -> full re
   const projectId = await createProject(page, projectName);
 
   // Supplier.
-  await page.goto(`/projects/${projectId}/suppliers`);
-  await page.getByRole("button", { name: "Add store" }).click();
-  await page.getByLabel("Supplier name").fill(supplierName);
-  await page
-    .getByLabel("Supplier type", { exact: true })
-    .selectOption("retailer");
-  await page.getByRole("button", { name: "Create supplier" }).click();
-  await expect(page.getByRole("link", { name: supplierName })).toBeVisible();
+  await addStore(page, projectId, supplierName);
 
   // Requirement (qty 2) + option + offer + price.
   await page.goto(`/projects/${projectId}/requirements`);
@@ -56,46 +76,34 @@ test("phase 9 journey: create -> place -> schedule -> partial receive -> full re
   await page.getByRole("button", { name: "Create item" }).click();
   await expect(page.getByRole("link", { name: reqName })).toBeVisible();
   await page.getByRole("link", { name: reqName }).click();
-  await page.getByRole("button", { name: "Add alternative" }).click();
-  await page.getByLabel("Alternative name").fill(optionName);
-  await page.getByRole("button", { name: "Create alternative" }).click();
-  await expect(page.getByRole("link", { name: optionName })).toBeVisible();
+  await addAlternative(page, optionName);
   await page.getByRole("link", { name: optionName }).click();
-  await page
-    .getByLabel("Supplier", { exact: true })
-    .selectOption({ label: supplierName });
-  await page.getByRole("button", { name: "Create offer" }).click();
-  await page.getByLabel("Amount").fill("10");
-  await page.getByLabel("Currency").fill("GBP");
-  await page.getByRole("button", { name: "Add price" }).click();
+  await addStorePrice(page, supplierName, "10");
 
-  // Propose + approve the decision.
+  // Approve the product.
   await page.goto(`/projects/${projectId}/requirements`);
   await page.getByRole("link", { name: reqName }).click();
-  await page.getByLabel("Option", { exact: true }).selectOption({ index: 1 });
-  await page.getByRole("button", { name: "Propose decision" }).click();
-  await expect(page.getByText(/proposed/).first()).toBeVisible();
-  await page.getByRole("button", { name: "Approve" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Approve decision" })
-    .click();
-  await expect(page.getByText(/approved/).first()).toBeVisible();
+  await approveProduct(page, optionName);
 
   // Create order from approved items.
   await page.goto(`/projects/${projectId}/orders`);
+  await page.getByRole("button", { name: "New order" }).click();
+  const newOrder = page.getByRole("dialog", { name: "New order" });
+  await newOrder.getByLabel("Store").selectOption({ label: supplierName });
+  // The items this store sells are ticked already, at its current price.
   await expect(
-    page.getByRole("heading", { name: "Purchase orders" }),
-  ).toBeVisible();
-  await page.getByLabel("Supplier").selectOption({ label: supplierName });
-  await page.getByRole("checkbox").first().check();
-  await page.getByRole("button", { name: "Create order" }).click();
+    newOrder.getByRole("checkbox", { name: new RegExp(reqName) }),
+  ).toBeChecked();
+  await expectNoAxeViolations(page);
+  await newOrder.getByRole("button", { name: "Create order" }).click();
   await expect(page).toHaveURL(
     new RegExp(`/projects/${projectId}/orders/[0-9a-f-]{36}`),
   );
   const orderUrl = page.url();
-  await expect(page.getByRole("heading", { name: "PO-0001" })).toBeVisible();
-  await expect(page.getByText(/Computed total/)).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: `${supplierName}, PO-0001` }),
+  ).toBeVisible();
+  await expect(page.getByText("Order total")).toBeVisible();
   await expectNoAxeViolations(page);
 
   // Place the order (confirmation dialog states consequences).
@@ -104,17 +112,15 @@ test("phase 9 journey: create -> place -> schedule -> partial receive -> full re
     .getByRole("dialog")
     .getByRole("button", { name: "Place order" })
     .click();
-  await expect(page.getByText(/Status: ordered/)).toBeVisible();
+  await expect(page.getByText("Ordered", { exact: true })).toBeVisible();
 
   // Schedule a delivery for the full quantity, receive half.
-  await page.getByLabel("Expected on").fill(isoDate(1));
-  await page.getByRole("button", { name: "Schedule delivery" }).click();
-  await expect(page.getByText(/Expected .*scheduled/)).toBeVisible();
-  await page.getByLabel("Received qty").fill("1");
-  await page.getByRole("button", { name: "Receive" }).click();
+  await scheduleDelivery(page, isoDate(1));
+  await receiveDelivery(page, optionName, "1");
   await expect(
-    page.getByText(/partially_delivered|partially delivered/).first(),
+    page.getByText("Partly delivered", { exact: true }),
   ).toBeVisible();
+  await expect(page.getByText(`${optionName}: 1 of 2`)).toBeVisible();
 
   // Requirement progression is visible on its page.
   await page.goto(`/projects/${projectId}/requirements`);
@@ -123,14 +129,11 @@ test("phase 9 journey: create -> place -> schedule -> partial receive -> full re
 
   // Schedule + receive the remainder -> delivered.
   await page.goto(`/projects/${projectId}/orders`);
-  await page.getByRole("link", { name: "PO-0001" }).click();
-  await page.getByLabel("Expected on").fill(isoDate(2));
-  await page.getByLabel(/Expected qty/).fill("1");
-  await page.getByRole("button", { name: "Schedule delivery" }).click();
-  await expect(page.getByText(/Expected .*scheduled/).first()).toBeVisible();
-  await page.getByLabel("Received qty").fill("1");
-  await page.getByRole("button", { name: "Receive" }).click();
-  await expect(page.getByText(/Status: delivered/)).toBeVisible();
+  await page.getByRole("link", { name: supplierName }).click();
+  // Only what is still missing is proposed.
+  await scheduleDelivery(page, isoDate(2));
+  await receiveDelivery(page, optionName);
+  await expect(page.getByText("Delivered", { exact: true })).toBeVisible();
   await expectNoAxeViolations(page);
 
   await page.goto(`/projects/${projectId}/requirements`);
@@ -143,46 +146,34 @@ test("phase 9 journey: create -> place -> schedule -> partial receive -> full re
   // 360px: order detail still usable + axe clean.
   await page.goto(orderUrl);
   await page.setViewportSize({ width: 360, height: 740 });
-  await expect(page.getByRole("heading", { name: "PO-0001" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: `${supplierName}, PO-0001` }),
+  ).toBeVisible();
   await expectNoAxeViolations(page);
   await page.setViewportSize({ width: 1280, height: 800 });
 
   // Builder WITH orders.view: read-only orders, prices hidden.
   await clickMenuLink(page, "Members");
   const builderEmail = `order-builder-${stamp}@example.com`;
-  await page.getByLabel("Email address").fill(builderEmail);
-  await page.getByLabel("Role", { exact: true }).selectOption("builder");
-  await page.getByLabel(/Can view orders/).check();
-  await page.getByRole("button", { name: "Send invitation" }).click();
-  const linkBox = page.getByTestId("invitation-link");
-  await expect(linkBox).toBeVisible();
-  const linkText = (
-    (await linkBox.locator("p").nth(1).textContent()) ?? ""
-  ).trim();
-  const invitePath = linkText.match(/\/invite\/[^\s]+/)?.[0] ?? "";
-  expect(invitePath).toContain("/invite/");
+  const invitePath = await inviteBuilder(page, builderEmail, [
+    "Can see orders",
+  ]);
 
   const builderContext = await browser.newContext();
   const builderPage = await builderContext.newPage();
-  await builderPage.goto(invitePath);
-  await builderPage.getByLabel("Display name").fill("E2E Order Builder");
-  await builderPage.getByLabel("Password").fill("builder-password-12345");
-  await builderPage
-    .getByRole("button", { name: "Accept invitation and create account" })
-    .click();
-  await expect(builderPage).toHaveURL(/\/login\/?\?next=/);
-  await builderPage.getByLabel("Email").fill(builderEmail);
-  await builderPage.getByLabel("Password").fill("builder-password-12345");
-  await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(
-    new RegExp(`/projects/${projectId}/requirements/?$`),
-  );
+  await joinAsBuilder(builderPage, invitePath, {
+    email: builderEmail,
+    password: "builder-password-12345",
+    name: "E2E Order Builder",
+  });
   await builderPage.goto(`/projects/${projectId}/orders`);
   await expect(
-    builderPage.getByRole("link", { name: "PO-0001" }),
+    builderPage.getByRole("link", { name: /PO-0001/ }),
   ).toBeVisible();
-  await builderPage.getByRole("link", { name: "PO-0001" }).click();
-  await expect(builderPage.getByText(/Prices are hidden/)).toBeVisible();
+  await builderPage.getByRole("link", { name: /PO-0001/ }).click();
+  await expect(
+    builderPage.getByText("Prices have not been shared with you."),
+  ).toBeVisible();
   await expect(
     builderPage.getByRole("button", { name: "Place order" }),
   ).toHaveCount(0);
@@ -192,33 +183,18 @@ test("phase 9 journey: create -> place -> schedule -> partial receive -> full re
   // Builder WITHOUT orders.view: no Orders nav link, direct visit denied.
   await clickMenuLink(page, "Members");
   const deniedEmail = `order-denied-${stamp}@example.com`;
-  await page.getByLabel("Email address").fill(deniedEmail);
-  await page.getByLabel("Role", { exact: true }).selectOption("builder");
-  const ordersFlag = page.getByLabel(/Can view orders/);
-  if (await ordersFlag.isChecked()) await ordersFlag.uncheck();
-  await page.getByRole("button", { name: "Send invitation" }).click();
-  const deniedBox = page.getByTestId("invitation-link");
-  await expect(deniedBox).toBeVisible();
-  const deniedText = (
-    (await deniedBox.locator("p").nth(1).textContent()) ?? ""
-  ).trim();
-  const deniedPath = deniedText.match(/\/invite\/[^\s]+/)?.[0] ?? "";
+  const deniedPath = await inviteBuilder(page, deniedEmail);
   const deniedContext = await browser.newContext();
   const deniedPage = await deniedContext.newPage();
-  await deniedPage.goto(deniedPath);
-  await deniedPage.getByLabel("Display name").fill("E2E Denied Builder");
-  await deniedPage.getByLabel("Password").fill("builder-password-12345");
-  await deniedPage
-    .getByRole("button", { name: "Accept invitation and create account" })
-    .click();
-  await deniedPage.getByLabel("Email").fill(deniedEmail);
-  await deniedPage.getByLabel("Password").fill("builder-password-12345");
-  await deniedPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(deniedPage).toHaveURL(
-    new RegExp(`/projects/${projectId}/requirements/?$`),
-  );
+  await joinAsBuilder(deniedPage, deniedPath, {
+    email: deniedEmail,
+    password: "builder-password-12345",
+    name: "E2E Denied Builder",
+  });
   await deniedPage.goto(`/projects/${projectId}/orders`);
-  await expect(deniedPage.getByText(/do not have permission/i)).toBeVisible();
+  await expect(
+    deniedPage.getByText("Orders have not been shared with you."),
+  ).toBeVisible();
   await expect(
     deniedPage
       .getByRole("navigation", { name: "Project" })

@@ -351,6 +351,15 @@ function mockApi(capabilities: string[], opts: { external?: boolean } = {}) {
   patchMock.mockResolvedValue(ok(currentOption));
 }
 
+/** Radix menus open on keyboard in jsdom, which has no pointer events. */
+function openMenu(name: string) {
+  fireEvent.keyDown(screen.getByRole("button", { name }), { key: "Enter" });
+}
+
+function submitSheet(name: string) {
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name }));
+}
+
 function fetchedPaths(): string[] {
   return getMock.mock.calls.map((call) => String(call[0] ?? ""));
 }
@@ -618,21 +627,20 @@ describe("option detail capability gating and price redaction", () => {
     ).toBeTruthy();
     expect(screen.getByText("internal only note")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Shortlist" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Reject" })).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Archive alternative" }),
-    ).toBeTruthy();
-    expect(screen.getByText("Acme Supplies")).toBeTruthy();
-    expect(screen.getByText(/120\.0000 EUR \(inc\. tax\)/)).toBeTruthy();
-    expect(screen.getByText(/captured 2026-01-10/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Add price" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Create offer" })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: "Acme Supplies, Acme Dublin" })).toBeTruthy();
+    expect(screen.getByText(/120\.00 EUR inc\. tax/)).toBeTruthy();
+    expect(screen.getByText(/Seen 10 Jan 2026/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "New price" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add store" })).toBeTruthy();
     expect(fetchedPaths().some((p) => p.includes("/prices/"))).toBe(true);
     const url = screen.getByRole("link", {
       name: "https://example.com/oak-worktop",
     });
     expect(url.getAttribute("rel")).toContain("noopener");
     expect(url.getAttribute("rel")).toContain("noreferrer");
+    openMenu("Alternative options");
+    for (const name of ["Edit", "Log a visit", "Reject", "Archive"])
+      expect(await screen.findByRole("menuitem", { name })).toBeTruthy();
   });
 
   it("external member without prices.view: no price data, no write actions, no price fetch", async () => {
@@ -643,16 +651,13 @@ describe("option detail capability gating and price redaction", () => {
     expect(
       await screen.findByRole("heading", { name: "Oak Worktop" }),
     ).toBeTruthy();
-    expect(screen.queryByText(/120\.0000/)).toBeNull();
-    expect(screen.queryByText("Price history")).toBeNull();
+    expect(screen.queryByText(/120\.00/)).toBeNull();
+    expect(screen.queryByText("No price yet")).toBeNull();
     expect(screen.queryByText("internal only note")).toBeNull();
     expect(screen.queryByRole("button", { name: "Shortlist" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Archive alternative" }),
-    ).toBeNull();
-    expect(screen.queryByRole("button", { name: "Add price" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Create offer" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /options/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New price" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add store" })).toBeNull();
     expect(screen.queryByLabelText("Supplier")).toBeNull();
     expect(fetchedPaths().some((p) => p.includes("/prices/"))).toBe(false);
   });
@@ -662,27 +667,32 @@ describe("option detail capability gating and price redaction", () => {
     render(<OptionDetail projectId="project-1" optionId="option-1" />, {
       wrapper,
     });
-    expect(await screen.findByText(/120\.0000 EUR \(inc\. tax\)/)).toBeTruthy();
+    expect(await screen.findByText(/120\.00 EUR inc\. tax/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Shortlist" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Add price" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Create offer" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New price" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add store" })).toBeNull();
   });
 
-  it("reject flow uses a confirmation dialog stating the consequence, then offers restore-to-candidate", async () => {
+  it("rejecting says what happens, takes a reason, and can be taken back", async () => {
     mockApi(["project.view", "internal.view", "catalog.write", "prices.view"]);
     render(<OptionDetail projectId="project-1" optionId="option-1" />, {
       wrapper,
     });
-    fireEvent.click(await screen.findByRole("button", { name: "Reject" }));
+    await screen.findByRole("heading", { name: "Oak Worktop" });
+    openMenu("Alternative options");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Reject" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("Reject this alternative?");
     expect(dialog.textContent).toContain(
-      "hides this alternative from comparisons by default",
+      "hidden from the list and the comparison",
     );
+    fireEvent.change(within(dialog).getByLabelText("Reason (optional)"), {
+      target: { value: "Too dark" },
+    });
     fireEvent.click(within(dialog).getByRole("button", { name: "Reject" }));
-    expect(
-      await screen.findByRole("button", { name: "Restore to candidate" }),
-    ).toBeTruthy();
+    expect(await screen.findByText(/Reason for rejecting: Too dark/)).toBeTruthy();
+    openMenu("Alternative options");
+    expect(await screen.findByRole("menuitem", { name: "Consider again" })).toBeTruthy();
     const statusCall = postMock.mock.calls.find((c) =>
       String(c[0]).includes("/status/"),
     );
@@ -706,28 +716,27 @@ describe("requirement options section and specifications editor", () => {
       await screen.findByRole("link", { name: "Oak Worktop" }),
     ).toBeTruthy();
     expect(screen.getByLabelText(/Show rejected alternatives/)).toBeTruthy();
-    expect(
-      screen.getByRole("link", { name: "Compare alternatives" }),
-    ).toBeTruthy();
+    // One alternative leaves nothing to compare.
+    expect(screen.queryByRole("link", { name: "Compare" })).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Add alternative" }));
     fireEvent.click(
-      await screen.findByRole("button", { name: "Add specification" }),
+      await screen.findByText("Add specification"),
     );
-    expect(await screen.findByLabelText("Specification name 1")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Specification name 1"), {
+    expect(await screen.findByLabelText("Specification 1")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Specification 1"), {
       target: { value: "Length" },
     });
-    fireEvent.change(screen.getByLabelText("Specification value 1"), {
+    fireEvent.change(screen.getByLabelText("Value 1"), {
       target: { value: "2000" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Add specification" }));
-    expect(await screen.findByLabelText("Specification name 2")).toBeTruthy();
+    fireEvent.click(screen.getByText("Add specification"));
+    expect(await screen.findByLabelText("Specification 2")).toBeTruthy();
     fireEvent.click(
-      screen.getByRole("button", { name: "Remove specification 1" }),
+      screen.getByRole("button", { name: "Remove specification 1", hidden: true }),
     );
     await waitFor(() =>
-      expect(screen.queryByLabelText("Specification name 2")).toBeNull(),
+      expect(screen.queryByLabelText("Specification 2")).toBeNull(),
     );
   });
 
@@ -739,14 +748,14 @@ describe("requirement options section and specifications editor", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Add alternative" }),
     );
-    expect(await screen.findByLabelText("Alternative name")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Alternative name"), {
+    expect(await screen.findByLabelText("Product name")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Product name"), {
       target: { value: "Bad GTIN" },
     });
-    fireEvent.change(screen.getByLabelText("Barcode (optional)"), {
+    fireEvent.change(screen.getByLabelText("Barcode"), {
       target: { value: "5901234123458" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Create alternative" }));
+    submitSheet("Add alternative");
     expect(await screen.findByText(/GTIN check digit must pass/)).toBeTruthy();
     expect(
       postMock.mock.calls.some((c) => String(c[0]).includes("/options/")),
@@ -779,16 +788,17 @@ describe("comparison rendering", () => {
     render(<ComparisonView projectId="project-1" reqId="req-1" />, { wrapper });
     expect(
       await screen.findByRole("heading", {
-        name: /Compare alternatives — Worktop/,
+        name: "Compare alternatives",
       }),
     ).toBeTruthy();
     // Unit-price row and current-price row both show the converted amount.
     expect(
-      screen.getAllByText(/120\.0000 EUR \(inc\. tax\)/).length,
+      screen.getAllByText(/120\.00 EUR inc\. tax/).length,
     ).toBeGreaterThan(0);
-    expect(screen.getByText(/240\.00 EUR \(inc\. tax\)/)).toBeTruthy();
-    expect(screen.getAllByText("Unpriced").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Foreign currency").length).toBeGreaterThan(0);
+    expect(screen.getByText("240.00 EUR")).toBeTruthy();
+    expect(screen.getByText("Worktop")).toBeTruthy();
+    expect(screen.getAllByText("No price yet").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Another currency/).length).toBeGreaterThan(0);
     const region = screen.getByRole("region", { name: "Comparison table" });
     expect(region.getAttribute("tabindex")).toBe("0");
     expect(screen.getByRole("link", { name: "Pine Worktop" })).toBeTruthy();
@@ -803,12 +813,12 @@ describe("comparison rendering", () => {
     render(<ComparisonView projectId="project-1" reqId="req-1" />, { wrapper });
     expect(
       await screen.findByText(
-        "Price information is not available for your role.",
+        "Prices have not been shared with you.",
       ),
     ).toBeTruthy();
-    expect(screen.queryByText(/120\.0000/)).toBeNull();
+    expect(screen.queryByText(/120\.00/)).toBeNull();
     expect(screen.queryByText(/240\.00/)).toBeNull();
-    expect(screen.queryByText("Foreign currency")).toBeNull();
+    expect(screen.queryByText(/Another currency/)).toBeNull();
   });
 });
 
@@ -837,12 +847,10 @@ describe("create alternative while the list is still loading", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Add alternative" }),
     );
-    fireEvent.change(await screen.findByLabelText("Alternative name"), {
+    fireEvent.change(await screen.findByLabelText("Product name"), {
       target: { value: "Oak Worktop" },
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Create alternative" }),
-    );
+    submitSheet("Add alternative");
     await waitFor(() => expect(postMock).toHaveBeenCalled());
     // Let the mutation's onSuccess run before the first list response lands.
     await new Promise((resolve) => setTimeout(resolve, 50));

@@ -35,9 +35,12 @@ function Preview({ photo }: { photo: Blob }) {
 export function PhotoField({
   value,
   onChange,
+  shrink = true,
 }: {
   value: Blob | null;
-  onChange: (photo: Blob | null) => void;
+  onChange: (photo: Blob | null, fileName?: string) => void;
+  /** Off for documents, where small print has to stay readable. */
+  shrink?: boolean;
 }) {
   const [error, setError] = useState<string | null>(null);
   const [preparing, setPreparing] = useState(false);
@@ -50,7 +53,7 @@ export function PhotoField({
     setError(null);
     setPreparing(true);
     try {
-      onChange(await preparePhoto(file));
+      onChange(shrink ? await preparePhoto(file) : file, file.name);
     } catch (err) {
       setError(err instanceof Error ? err.message : "This photo cannot be used.");
     } finally {

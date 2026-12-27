@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
+import { addAlternative, addStore, addStorePrice } from "./journeys";
+
 import { createProject } from "./navigation";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
@@ -34,14 +36,7 @@ test("phase 6 journey 2: add options, offer + price, compare, reject, restore, a
   const projectId = await createProject(page, projectName, { currency: "EUR" });
 
   // Supplier (needed for the offer form's supplier select).
-  await page.goto(`/projects/${projectId}/suppliers`);
-  await page.getByRole("button", { name: "Add store" }).click();
-  await page.getByLabel("Supplier name").fill(supplierName);
-  await page
-    .getByLabel("Supplier type", { exact: true })
-    .selectOption("retailer");
-  await page.getByRole("button", { name: "Create supplier" }).click();
-  await expect(page.getByRole("link", { name: supplierName })).toBeVisible();
+  await addStore(page, projectId, supplierName);
 
   // Requirement.
   await page.goto(`/projects/${projectId}/requirements`);
@@ -61,80 +56,76 @@ test("phase 6 journey 2: add options, offer + price, compare, reject, restore, a
     page.getByRole("heading", { name: "Alternatives" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Add alternative" }).click();
-  await page.getByLabel("Alternative name").fill(optionOne);
-  await page.getByLabel("Manufacturer (optional)").fill("Acme Timber");
-  await page.getByLabel("Barcode (optional)").fill("5901234123457");
-  await page.getByRole("button", { name: "Add specification" }).click();
-  await page.getByLabel("Specification name 1").fill("Length");
-  await page.getByLabel("Specification value 1").fill("2000");
-  await page.getByLabel("Specification unit 1 (optional)").fill("mm");
-  await page.getByRole("button", { name: "Create alternative" }).click();
+  const sheet = page.getByRole("dialog", { name: "Add alternative" });
+  await sheet.getByLabel("Product name").fill(optionOne);
+  await sheet.getByLabel("Manufacturer").fill("Acme Timber");
+  await sheet.getByText("Codes, colour and material").click();
+  await sheet.getByLabel("Barcode").fill("5901234123457");
+  await sheet.getByText("Size and specifications").click();
+  await sheet.getByRole("button", { name: "Add specification" }).click();
+  await sheet.getByLabel("Specification 1", { exact: true }).fill("Length");
+  await sheet.getByLabel("Value 1").fill("2000");
+  await sheet.getByLabel("Unit 1").fill("mm");
+  await expectNoAxeViolations(page);
+  await sheet.getByRole("button", { name: "Add alternative" }).click();
+  await expect(sheet).toBeHidden();
   await expect(page.getByRole("link", { name: optionOne })).toBeVisible();
   await expectNoAxeViolations(page);
 
-  await page.getByRole("button", { name: "Add alternative" }).click();
-  await page.getByLabel("Alternative name").fill(optionTwo);
-  await page.getByLabel("Manufacturer (optional)").fill("Pine Co");
-  await page.getByRole("button", { name: "Create alternative" }).click();
-  await expect(page.getByRole("link", { name: optionTwo })).toBeVisible();
+  await addAlternative(page, optionTwo);
 
   // Option detail: create an offer (first offer auto-preferred) and append a price.
   await page.getByRole("link", { name: optionOne }).click();
   await expect(page.getByRole("heading", { name: optionOne })).toBeVisible();
   const optId = page.url().match(/\/options\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(optId).toHaveLength(36);
-  await expect(page.getByText("Length: 2000 mm")).toBeVisible();
+  await expect(page.getByText("2000 mm")).toBeVisible();
   await expectNoAxeViolations(page);
 
-  await page
-    .getByLabel("Supplier", { exact: true })
-    .selectOption({ label: supplierName });
-  await page.getByLabel("Availability").selectOption("in_stock");
-  await page.getByRole("button", { name: "Create offer" }).click();
-  await expect(page.getByText("Preferred").first()).toBeVisible();
+  await addStorePrice(page, supplierName, "120");
+  await expect(page.getByText("120.00 EUR inc. tax")).toBeVisible();
   await expectNoAxeViolations(page);
 
-  await page.getByLabel("Amount").fill("120");
-  await page.getByLabel("Currency").fill("EUR");
-  await page.getByRole("button", { name: "Add price" }).click();
-  await expect(page.getByText(/120\.0000 EUR \(inc\. tax\)/)).toBeVisible();
-  await expect(page.getByText(/captured/)).toBeVisible();
+  // A new price takes over; the earlier one is kept.
+  await page.getByRole("button", { name: "New price" }).click();
+  const price = page.getByRole("dialog", { name: "New price" });
+  await price.getByLabel("Price per unit").fill("110");
   await expectNoAxeViolations(page);
+  await price.getByRole("button", { name: "Add price" }).click();
+  await expect(price).toBeHidden();
+  await expect(page.getByText("110.00 EUR inc. tax")).toBeVisible();
+  await page.getByText("Earlier prices (1)").click();
+  await expect(page.getByText("120.00 EUR inc. tax")).toBeVisible();
 
   // Comparison: backend-computed totals, unpriced badge for the second option.
   await page.goto(`/projects/${projectId}/requirements/${reqId}/compare`);
   await expect(
-    page.getByRole("heading", {
-      name: new RegExp(`Compare alternatives — ${reqName}`),
-    }),
+    page.getByRole("heading", { name: "Compare alternatives" }),
   ).toBeVisible();
   await expect(
     page.getByRole("region", { name: "Comparison table" }),
   ).toBeVisible();
-  await expect(page.getByText(/EUR \(inc\. tax\)/).first()).toBeVisible();
-  await expect(page.getByText("Unpriced").first()).toBeVisible();
+  await expect(page.getByText("220.00 EUR")).toBeVisible();
+  await expect(page.getByText("No price yet").first()).toBeVisible();
   await expectNoAxeViolations(page);
 
   // Reject the second option (reason dialog states the consequence), then restore it.
   await page.getByRole("link", { name: optionTwo }).click();
   await expect(page.getByRole("heading", { name: optionTwo })).toBeVisible();
-  await page.getByLabel("Reason (optional)").fill("too expensive");
-  await page.getByRole("button", { name: "Reject" }).click();
+  await page.getByRole("button", { name: "Alternative options" }).click();
+  await page.getByRole("menuitem", { name: "Reject" }).click();
   const rejectDialog = page.getByRole("dialog");
-  await expect(rejectDialog).toBeVisible();
   await expect(rejectDialog).toContainText(
-    "hides this alternative from comparisons by default",
+    "hidden from the list and the comparison",
   );
+  await rejectDialog.getByLabel("Reason (optional)").fill("too expensive");
   await rejectDialog.getByRole("button", { name: "Reject" }).click();
-  await expect(page.getByText("too expensive")).toBeVisible();
+  await expect(rejectDialog).toBeHidden();
+  await expect(page.getByText(/too expensive/)).toBeVisible();
   await expectNoAxeViolations(page);
 
-  await page.getByRole("button", { name: "Restore to candidate" }).click();
-  const restoreDialog = page.getByRole("dialog");
-  await expect(restoreDialog).toBeVisible();
-  await restoreDialog
-    .getByRole("button", { name: "Restore to candidate" })
-    .click();
+  await page.getByRole("button", { name: "Alternative options" }).click();
+  await page.getByRole("menuitem", { name: "Consider again" }).click();
   await expect(page.getByRole("button", { name: "Shortlist" })).toBeVisible();
   await expectNoAxeViolations(page);
 
@@ -142,17 +133,15 @@ test("phase 6 journey 2: add options, offer + price, compare, reject, restore, a
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto(`/projects/${projectId}/requirements/${reqId}/compare`);
   await expect(
-    page.getByRole("heading", {
-      name: new RegExp(`Compare alternatives — ${reqName}`),
-    }),
+    page.getByRole("heading", { name: "Compare alternatives" }),
   ).toBeVisible();
-  await expect(page.getByLabel(optionOne)).toBeVisible();
+  await expect(page.getByRole("link", { name: optionOne })).toBeVisible();
   await expect(
     page.getByRole("region", { name: "Comparison table" }),
   ).toBeVisible();
   await expectNoAxeViolations(page);
   await page.goto(`/projects/${projectId}/options/${optId}`);
   await expect(page.getByRole("heading", { name: optionOne })).toBeVisible();
-  await expect(page.getByText(/120\.0000 EUR \(inc\. tax\)/)).toBeVisible();
+  await expect(page.getByText("110.00 EUR inc. tax")).toBeVisible();
   await expectNoAxeViolations(page);
 });

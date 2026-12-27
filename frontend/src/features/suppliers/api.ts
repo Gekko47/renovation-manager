@@ -9,6 +9,8 @@ export type { Paginated };
 export type Supplier = components["schemas"]["Supplier"];
 export type PatchedSupplier = components["schemas"]["PatchedSupplier"];
 export type SupplierBranch = components["schemas"]["SupplierBranch"];
+export type StoreOverview = components["schemas"]["SupplierOverview"];
+export type StoreProduct = components["schemas"]["SupplierProduct"];
 export type PatchedSupplierBranch = components["schemas"]["PatchedSupplierBranch"];
 export type SupplierType = components["schemas"]["SupplierTypeEnum"];
 
@@ -33,6 +35,33 @@ export async function listSuppliers(projectId: string, params: SupplierListParam
   return unwrap<Paginated<Supplier>>(
     api.GET("/api/v1/projects/{project_id}/suppliers/", {
       params: { path: { project_id: projectId }, query: params },
+    }),
+  );
+}
+
+/** The store list: last visit and product count per store. */
+export async function listStoreOverviews(
+  projectId: string,
+  params: SupplierListParams = {},
+): Promise<Paginated<StoreOverview>> {
+  return unwrap<Paginated<StoreOverview>>(
+    api.GET("/api/v1/projects/{project_id}/supplier-overviews/", {
+      params: { path: { project_id: projectId }, query: params },
+    }),
+  );
+}
+
+/** Products offered or seen at one store, sorted by room. */
+export async function listStoreProducts(
+  projectId: string,
+  supplierId: string,
+): Promise<Paginated<StoreProduct>> {
+  return unwrap<Paginated<StoreProduct>>(
+    api.GET("/api/v1/projects/{project_id}/suppliers/{supplier_id}/products/", {
+      params: {
+        path: { project_id: projectId, supplier_id: supplierId },
+        query: { limit: 200 },
+      },
     }),
   );
 }

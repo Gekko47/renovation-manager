@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- Changed: the remaining screens follow the rooms layout: overview, stores, alternatives, compare, decisions, orders, schedules, budget, files, members, settings and the audit log. Lists show what matters first; forms open in a sheet; less common actions sit in one menu.
+- Changed: choosing a product for an item is one step when you may approve decisions. Others propose it, as before.
+- Changed: a store page lists the products you saw or priced there, room by room.
+- Changed: an order proposes the items its store sells, a delivery proposes what is still missing, and "Mark as received" fills in what was expected.
+- Changed: inviting someone shows what the role can see, and access can end after 30 or 90 days.
+- Fixed: progress per room counted an item once for every alternative it had, so rooms showed too many items. Rooms on the overview now follow your own order.
+- Fixed: an item missing from a received delivery stayed reserved and could not be scheduled again.
+- Fixed: receiving a delivery without touching the quantity recorded 1 instead of what was expected.
+- Fixed: a comment could default to "shared" for household members when the page was still loading. It now always starts as visible to the household only.
+- API: `GET /projects/{id}/supplier-overviews/` and `GET /projects/{id}/suppliers/{id}/products/` (internal members only); `supplier_name` on orders, `order_reference` on deliveries, and `unit`, `supplier` and `supplier_name` on approved items. Store names are left out for builders and viewers. No database migration.
 - Added: a phone-friendly store flow. "I'm here" at a store, choose what you are looking for, and the product form opens with the item already chosen. Logging a product with a photo and price at a known store takes six taps.
 - Added: products saved without signal stay on the phone (up to 20 per project, for 7 days) and upload once when the connection returns and the app is open. You can retry or discard them, and signing out asks first.
 - Changed: adding a product is one form with "Save" and "Save and add another". Products without an item are listed so you can choose the item later.

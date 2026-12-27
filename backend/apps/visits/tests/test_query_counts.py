@@ -4,6 +4,7 @@ from datetime import date, timedelta
 
 import pytest
 
+from apps.products.models import ProductOption
 from apps.products.tests.helpers import make_option
 from apps.projects.tests.helpers import client_for, make_project, make_user
 from apps.requirements.tests.helpers import make_requirement
@@ -76,3 +77,31 @@ def test_list_visit_actions_1000_rows_query_count_bounded() -> None:
         max_queries=15,
         label="visit actions list",
     )
+
+
+@pytest.mark.django_db
+def test_store_pages_1000_rows_query_count_bounded() -> None:
+    owner = make_user("qc-stores-owner@example.com")
+    project = make_project(owner)
+    client = client_for(owner)
+    stores = seed_rows(
+        Supplier, QUERY_ROW_COUNT, lambda i: {"project": project, "name": f"QC Store {i:04d}"}
+    )
+    requirement = make_requirement(project)
+    options = seed_rows(
+        ProductOption,
+        QUERY_ROW_COUNT,
+        lambda i: {"project": project, "requirement": requirement, "name": f"QC Option {i:04d}"},
+    )
+    visit = SupplierVisit.objects.create(
+        project=project, supplier=stores[0], visited_on=date(2026, 1, 1), visited_by=owner
+    )
+    visit.options.set(options)
+    for path in ("supplier-overviews/", f"suppliers/{stores[0].id}/products/"):
+        assert_paginated_list_bounded(
+            client,
+            f"/api/v1/projects/{project.id}/{path}",
+            expected_count=QUERY_ROW_COUNT,
+            max_queries=15,
+            label=path,
+        )

@@ -24,7 +24,7 @@ import {
   type CompleteOptionBody,
   type OfferCreateBody,
   type OfferListParams,
-  type OfferPrice,
+  type NewOfferPrice,
   type OptionCreateBody,
   type OptionListParams,
   type OptionStatusTransition,
@@ -184,7 +184,7 @@ export function useRestoreOffer(projectId: string) {
 export function useCreateOfferPrice(projectId: string) {
   const invalidate = useInvalidate(projectId);
   return useMutation({
-    mutationFn: ({ optionId, offerId, body }: { optionId: string; offerId: string; body: OfferPrice }) =>
+    mutationFn: ({ optionId, offerId, body }: { optionId: string; offerId: string; body: NewOfferPrice }) =>
       createOfferPrice(projectId, optionId, offerId, body),
     onSuccess: invalidate,
   });

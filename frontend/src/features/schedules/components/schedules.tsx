@@ -1,29 +1,31 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { ChevronRight, Download, Plus } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 
+import { FormFooter, useSubmit } from "@/components/form-submit";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { Disclosure } from "@/components/ui/disclosure";
+import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { ListRow, RowGroup } from "@/components/ui/list-row";
+import { PageHeader } from "@/components/ui/page-header";
+import { Select } from "@/components/ui/select";
+import { Sheet } from "@/components/ui/sheet";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/states";
+import { Textarea } from "@/components/ui/textarea";
 import {
-  ConfirmDialog,
-  EmptyState,
-  ErrorState,
   ForbiddenState,
-  LoadingState,
   getMyMembership,
   hasCapability,
   useProject,
 } from "@/features/projects";
-import {
-  useCategories,
-  useRequirements,
-  useRooms,
-} from "@/features/requirements";
+import { useCategories, useRooms } from "@/features/requirements";
+import { formatDay } from "@/lib/dates";
 
 import {
   apiErrorMessage,
@@ -34,15 +36,17 @@ import {
 import { useIssueRevision, useRevision, useRevisions } from "../hooks";
 import { issueRevisionSchema, type IssueRevisionValues } from "../schemas";
 
-const selectClass =
-  "flex h-11 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900";
-const textareaClass =
-  "flex w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900";
+const downloadClass =
+  "relative inline-flex min-h-11 items-center gap-2 rounded-field border border-edge bg-surface px-4 text-sm font-medium text-ink hover:bg-plaster focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blueprint";
+const checkboxClass = "h-5 w-5 shrink-0 accent-blueprint";
 
-function statusLabel(status: string): string {
-  if (status === "ready") return "Ready";
-  if (status === "failed") return "Failed";
-  return "Generating…";
+function DownloadLink({ href, children }: { href: string; children: string }) {
+  return (
+    <a className={downloadClass} href={href}>
+      <Download aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
+      {children}
+    </a>
+  );
 }
 
 export function RevisionDownloads({
@@ -52,41 +56,49 @@ export function RevisionDownloads({
   projectId: string;
   revision: ScheduleRevision;
 }) {
-  if (revision.status === "generating") {
+  if (revision.status === "generating")
     return (
-      <p role="status" className="text-sm text-neutral-700">
-        Generating files…
+      <p role="status" className="text-secondary text-slate">
+        Making the file…
       </p>
     );
-  }
-  if (revision.status === "failed") {
+  if (revision.status === "failed")
     return (
-      <p role="alert" className="text-sm text-red-700">
-        Generation failed. Issue a new revision to retry.
+      <p role="alert" className="text-secondary font-medium text-danger">
+        The file could not be made. Create a new schedule to try again.
       </p>
     );
-  }
+  return (
+    <DownloadLink href={revisionCsvUrl(projectId, revision.id)}>Download CSV</DownloadLink>
+  );
+}
+
+const issuedLine = (revision: ScheduleRevision) =>
+  `Created ${formatDay(revision.issued_at)} by ${revision.issued_by_name}`;
+
+function RevisionBadges({ revision }: { revision: ScheduleRevision }) {
   return (
     <div className="flex flex-wrap gap-2">
-      <a
-        className="inline-flex min-h-11 items-center rounded-md bg-neutral-900 px-4 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
-        href={revisionCsvUrl(projectId, revision.id)}
-      >
-        Download CSV
-      </a>
+      <Badge>{revision.include_prices ? "With prices" : "Without prices"}</Badge>
+      {revision.shared_with_external ? (
+        <Badge variant="blueprint">Shared with builders and viewers</Badge>
+      ) : null}
     </div>
   );
 }
 
-function IssueForm({ projectId }: { projectId: string }) {
+function IssueForm({ projectId, onDone }: { projectId: string; onDone: () => void }) {
   const issue = useIssueRevision(projectId);
   const rooms = useRooms(projectId);
-  const categories = useCategories(projectId);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [pending, setPending] = useState<IssueRevisionValues | null>(null);
-  const [idempotencyKey, setIdempotencyKey] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const form = useForm<IssueRevisionValues>({
+  const types = useCategories(projectId);
+  const { error, submit } = useSubmit("Could not create the schedule.");
+  // Sending the same form twice creates one schedule; changing it starts anew.
+  const [sent, setSent] = useState({ body: "", key: "" });
+  const {
+    register,
+    handleSubmit,
+    formState: { errors, isSubmitting },
+  } = useForm<IssueRevisionValues>({
     resolver: zodResolver(issueRevisionSchema),
     defaultValues: {
       title: "",
@@ -98,174 +110,78 @@ function IssueForm({ projectId }: { projectId: string }) {
     },
   });
 
-  async function doIssue(values: IssueRevisionValues) {
-    setError(null);
-    const scope_filter: Record<string, string[]> = {};
-    if (values.room_id) scope_filter.room_ids = [values.room_id];
-    if (values.category_id) scope_filter.category_ids = [values.category_id];
-    try {
-      await issue.mutateAsync({
-        body: {
-          title: values.title,
-          notes: values.notes || "",
-          scope_filter,
-          include_prices: values.include_prices,
-          shared_with_external: values.shared_with_external,
-        },
-        idempotencyKey,
-      });
-      form.reset();
-      setConfirmOpen(false);
-      setPending(null);
-    } catch (err) {
-      setError(apiErrorMessage(err, "Could not issue this revision."));
-    }
-  }
+  const save = (values: IssueRevisionValues) =>
+    submit(async () => {
+      const scope_filter: Record<string, string[]> = {};
+      if (values.room_id) scope_filter.room_ids = [values.room_id];
+      if (values.category_id) scope_filter.category_ids = [values.category_id];
+      const body = {
+        title: values.title,
+        notes: values.notes || "",
+        scope_filter,
+        include_prices: values.include_prices,
+        shared_with_external: values.shared_with_external,
+      };
+      const text = JSON.stringify(body);
+      const key = sent.body === text ? sent.key : crypto.randomUUID();
+      setSent({ body: text, key });
+      await issue.mutateAsync({ body, idempotencyKey: key });
+      onDone();
+    });
 
   return (
-    <form
-      className="space-y-3"
-      onSubmit={form.handleSubmit((values) => {
-        setPending(values);
-        setIdempotencyKey(crypto.randomUUID());
-        setConfirmOpen(true);
-      })}
-    >
-      <div>
-        <Label htmlFor="rev-title">Title</Label>
-        <Input id="rev-title" {...form.register("title")} />
-        {form.formState.errors.title ? (
-          <p className="text-sm text-red-700">
-            {form.formState.errors.title.message}
-          </p>
-        ) : null}
-      </div>
-      <div>
-        <Label htmlFor="rev-notes">Notes (internal)</Label>
-        <textarea
-          id="rev-notes"
-          className={textareaClass}
-          {...form.register("notes")}
-        />
-      </div>
-      <div>
-        <Label htmlFor="rev-room">Room filter (optional)</Label>
-        <select
-          id="rev-room"
-          className={selectClass}
-          {...form.register("room_id")}
-        >
+    <form className="space-y-4" noValidate onSubmit={handleSubmit(save)}>
+      <Field id="rev-title" label="Title" error={errors.title?.message}>
+        <Input placeholder="For the tiler" {...register("title")} />
+      </Field>
+      <Field id="rev-room" label="Room">
+        <Select {...register("room_id")}>
           <option value="">All rooms</option>
           {(rooms.data?.results ?? []).map((room) => (
             <option key={room.id} value={room.id}>
               {room.name}
             </option>
           ))}
-        </select>
-      </div>
-      <div>
-        <Label htmlFor="rev-category">Category filter (optional)</Label>
-        <select
-          id="rev-category"
-          className={selectClass}
-          {...form.register("category_id")}
-        >
-          <option value="">All categories</option>
-          {(categories.data?.results ?? []).map((category) => (
-            <option key={category.id} value={category.id}>
-              {category.name}
+        </Select>
+      </Field>
+      <Field id="rev-category" label="Renovation type">
+        <Select {...register("category_id")}>
+          <option value="">All types</option>
+          {(types.data?.results ?? []).map((type) => (
+            <option key={type.id} value={type.id}>
+              {type.name}
             </option>
           ))}
-        </select>
+        </Select>
+      </Field>
+      <div>
+        <label className="flex min-h-11 items-center gap-3 text-secondary text-ink">
+          <input type="checkbox" className={checkboxClass} {...register("include_prices")} />
+          Include prices
+        </label>
+        <label className="flex min-h-11 items-center gap-3 text-secondary text-ink">
+          <input
+            type="checkbox"
+            className={checkboxClass}
+            {...register("shared_with_external")}
+          />
+          Share with builders and viewers
+        </label>
       </div>
-      <div className="flex items-center gap-2">
-        <input
-          id="rev-prices"
-          type="checkbox"
-          className="h-5 w-5"
-          {...form.register("include_prices")}
-        />
-        <Label htmlFor="rev-prices">Include prices</Label>
-      </div>
-      <div className="flex items-center gap-2">
-        <input
-          id="rev-shared"
-          type="checkbox"
-          className="h-5 w-5"
-          {...form.register("shared_with_external")}
-        />
-        <Label htmlFor="rev-shared">Share with builder/viewer</Label>
-      </div>
-      {error ? (
-        <p role="alert" className="text-sm text-red-700">
-          {error}
-        </p>
-      ) : null}
-      <Button type="submit" disabled={issue.isPending}>
-        Issue revision
-      </Button>
-      <ConfirmDialog
-        open={confirmOpen}
-        title="Issue this schedule revision?"
-        description="This freezes the current approved selections into an immutable numbered revision and generates a CSV file. Corrections require a new revision."
-        confirmLabel="Issue revision"
-        pending={issue.isPending}
-        onCancel={() => setConfirmOpen(false)}
-        onConfirm={() => {
-          if (pending) void doIssue(pending);
-        }}
-      />
+      <Field
+        id="rev-notes"
+        label="Notes (optional)"
+        hint="Builders and viewers never see these."
+      >
+        <Textarea rows={3} {...register("notes")} />
+      </Field>
+      <FormFooter error={error} label="Create schedule" pending={isSubmitting} />
     </form>
   );
 }
 
-function ReportsSection({ projectId }: { projectId: string }) {
-  const requirements = useRequirements(projectId);
-  const [requirementId, setRequirementId] = useState("");
-  const linkClass =
-    "inline-flex min-h-11 items-center rounded-md border border-neutral-300 px-4 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900";
-  return (
-    <section aria-label="Reports" className="space-y-3">
-      <h2 className="text-lg font-semibold">Reports</h2>
-      <div className="flex flex-wrap gap-2">
-        <a className={linkClass} href={reportUrl(projectId, "budget-summary")}>
-          Budget summary CSV
-        </a>
-        <a className={linkClass} href={reportUrl(projectId, "requirements")}>
-          Requirements CSV
-        </a>
-      </div>
-      <div className="flex flex-wrap items-end gap-2">
-        <div>
-          <Label htmlFor="report-requirement">Requirement for comparison</Label>
-          <select
-            id="report-requirement"
-            className={selectClass}
-            value={requirementId}
-            onChange={(e) => setRequirementId(e.target.value)}
-          >
-            <option value="">Choose a requirement</option>
-            {(requirements.data?.results ?? []).map((req) => (
-              <option key={req.id} value={req.id}>
-                {req.name}
-              </option>
-            ))}
-          </select>
-        </div>
-        {requirementId ? (
-          <a
-            className={linkClass}
-            href={reportUrl(projectId, "comparison", requirementId)}
-          >
-            Comparison CSV
-          </a>
-        ) : null}
-      </div>
-    </section>
-  );
-}
-
 export function SchedulesPage({ projectId }: { projectId: string }) {
+  const [creating, setCreating] = useState(false);
   const { data: project } = useProject(projectId);
   const membership = getMyMembership(project);
   const canView = hasCapability(membership, "schedules.view");
@@ -273,67 +189,87 @@ export function SchedulesPage({ projectId }: { projectId: string }) {
   const canReport = hasCapability(membership, "reports.export");
   const revisions = useRevisions(projectId, {}, canView);
 
-  if (!canView) return <ForbiddenState />;
-  if (revisions.isLoading)
-    return <LoadingState label="Loading schedule revisions…" />;
-  if (revisions.error) {
-    return (
-      <ErrorState
-        message={apiErrorMessage(
-          revisions.error,
-          "Could not load schedule revisions.",
-        )}
-      />
-    );
-  }
+  if (!project) return <LoadingState label="Loading schedules…" />;
+  if (!canView)
+    return <ForbiddenState message="Schedules have not been shared with you." />;
   const results = revisions.data?.results ?? [];
+
   return (
     <div className="space-y-6">
-      <h2 className="text-xl font-semibold">Schedule revisions</h2>
-      {canReport ? <ReportsSection projectId={projectId} /> : null}
-      {canIssue ? (
-        <Card className="p-4">
-          <h3 className="mb-3 text-base font-semibold">Issue a new revision</h3>
-          <IssueForm projectId={projectId} />
-        </Card>
-      ) : null}
-      {results.length === 0 ? (
-        <EmptyState message="No schedule revisions yet. Issue the first revision to freeze the current approved selections." />
+      <PageHeader
+        title="Schedules"
+        subtitle="A schedule is a fixed list of the approved products, to hand to a builder."
+        actions={
+          canIssue ? (
+            <Button onClick={() => setCreating(true)}>
+              <Plus aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
+              New schedule
+            </Button>
+          ) : undefined
+        }
+      />
+      {revisions.error ? (
+        <ErrorState
+          message={apiErrorMessage(revisions.error, "Could not load the schedules.")}
+        />
+      ) : revisions.isLoading ? (
+        <LoadingState label="Loading schedules…" />
+      ) : results.length === 0 ? (
+        <EmptyState message="No schedules yet." />
       ) : (
-        <ul className="space-y-3">
+        <RowGroup>
           {results.map((revision) => (
-            <li key={revision.id}>
-              <Card className="p-4">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <Link
-                    className="font-medium underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
-                    href={`/projects/${projectId}/schedules/${revision.id}`}
-                  >
-                    Revision {revision.number}: {revision.title}
-                  </Link>
-                  <span className="text-sm text-neutral-600">
-                    {statusLabel(revision.status)}
-                  </span>
-                </div>
-                <p className="mt-1 text-sm text-neutral-600">
-                  Issued {revision.issued_at.slice(0, 10)} by{" "}
-                  {revision.issued_by_name}
-                  {revision.include_prices
-                    ? " · includes prices"
-                    : " · no prices"}
-                  {revision.shared_with_external ? " · shared" : ""}
-                </p>
-                <div className="mt-3">
-                  <RevisionDownloads
-                    projectId={projectId}
-                    revision={revision}
-                  />
-                </div>
-              </Card>
-            </li>
+            <ListRow
+              key={revision.id}
+              className="relative hover:bg-plaster"
+              title={
+                <Link
+                  className="break-words after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-blueprint"
+                  href={`/projects/${projectId}/schedules/${revision.id}`}
+                >
+                  {revision.number}. {revision.title}
+                </Link>
+              }
+              subtitle={issuedLine(revision)}
+              trailing={
+                <ChevronRight
+                  aria-hidden="true"
+                  className="h-5 w-5 text-slate"
+                  strokeWidth={1.75}
+                />
+              }
+            >
+              <div className="mt-2 space-y-3">
+                <RevisionBadges revision={revision} />
+                <RevisionDownloads projectId={projectId} revision={revision} />
+              </div>
+            </ListRow>
           ))}
-        </ul>
+        </RowGroup>
       )}
+      {canReport ? (
+        <Disclosure title="Download current data">
+          <p className="text-secondary text-slate">
+            Spreadsheets of the project as it is now, for your own use.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <DownloadLink href={reportUrl(projectId, "requirements")}>
+              All items (CSV)
+            </DownloadLink>
+            <DownloadLink href={reportUrl(projectId, "budget-summary")}>
+              Budget (CSV)
+            </DownloadLink>
+          </div>
+        </Disclosure>
+      ) : null}
+      <Sheet
+        open={creating}
+        onOpenChange={setCreating}
+        title="New schedule"
+        description="Saves a fixed copy of the products approved so far. It cannot be changed; create a new one when something changes."
+      >
+        <IssueForm projectId={projectId} onDone={() => setCreating(false)} />
+      </Sheet>
     </div>
   );
 }
@@ -346,45 +282,25 @@ export function ScheduleDetail({
   revisionId: string;
 }) {
   const { data: project } = useProject(projectId);
-  const membership = getMyMembership(project);
-  const canView = hasCapability(membership, "schedules.view");
-  const revision = useRevision(projectId, revisionId, canView);
+  const canView = hasCapability(getMyMembership(project), "schedules.view");
+  const { data: revision, error } = useRevision(projectId, revisionId, canView);
 
-  if (!canView) return <ForbiddenState />;
-  if (revision.isLoading) return <LoadingState label="Loading revision…" />;
-  if (revision.error) {
-    return (
-      <ErrorState
-        message={apiErrorMessage(
-          revision.error,
-          "Could not load this revision.",
-        )}
-      />
-    );
-  }
-  if (!revision.data) return <LoadingState label="Loading revision…" />;
-  const data = revision.data;
+  if (project && !canView)
+    return <ForbiddenState message="Schedules have not been shared with you." />;
+  if (error)
+    return <ErrorState message={apiErrorMessage(error, "Could not load this schedule.")} />;
+  if (!revision) return <LoadingState label="Loading schedule…" />;
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-semibold">
-        Revision {data.number}: {data.title}
-      </h2>
-      <p className="text-sm text-neutral-600">
-        Status: {statusLabel(data.status)} · Issued{" "}
-        {data.issued_at.slice(0, 10)} by {data.issued_by_name}
-        {data.include_prices ? " · includes prices" : " · no prices"}
-        {data.shared_with_external ? " · shared with builder/viewer" : ""}
-      </p>
-      {data.notes ? <p className="text-sm">{data.notes}</p> : null}
-      <RevisionDownloads projectId={projectId} revision={data} />
-      <p>
-        <Link
-          className="underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neutral-900"
-          href={`/projects/${projectId}/schedules`}
-        >
-          Back to schedule revisions
-        </Link>
-      </p>
+      <PageHeader
+        title={`${revision.number}. ${revision.title}`}
+        subtitle={issuedLine(revision)}
+      />
+      <RevisionBadges revision={revision} />
+      {revision.notes ? (
+        <p className="max-w-[68ch] whitespace-pre-line text-body text-ink">{revision.notes}</p>
+      ) : null}
+      <RevisionDownloads projectId={projectId} revision={revision} />
     </div>
   );
 }

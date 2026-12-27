@@ -35,10 +35,13 @@ export {
 } from "./api";
 export { AcceptInvitationForm } from "./components/accept-invitation-form";
 export { AuditEventList } from "./components/audit-event-list";
-export { ChangeMemberForm } from "./components/change-member-form";
 export { ConfirmDialog } from "./components/confirm-dialog";
-export { InviteForm } from "./components/invite-form";
-export { InvitationsList, MembersTable } from "./components/members-table";
+export {
+  InvitationsList,
+  InviteSheet,
+  MembersList,
+  MembersPage,
+} from "./components/members-page";
 export { ProjectDangerZone } from "./components/project-danger-zone";
 export { ProjectProvider } from "./components/project-provider";
 export { ProjectSettingsForm } from "./components/project-settings-form";
@@ -61,7 +64,7 @@ export {
   useUpdateProject,
   projectKeys,
 } from "./hooks";
-export { ROLE_LABELS } from "./labels";
+export { ROLE_LABELS, auditEventLabel } from "./labels";
 export {
   acceptInvitationSchema,
   acceptNewAccountSchema,

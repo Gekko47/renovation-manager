@@ -1,17 +1,13 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
+import { addPhoto } from "./journeys";
+
 import { createProject } from "./navigation";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
 const EMAIL = process.env.E2E_EMAIL ?? "e2e@example.com";
 const PASSWORD = process.env.E2E_PASSWORD ?? "e2e-password-12345";
-
-// 8x6 red PNG generated with Pillow (valid CRCs; verify() must pass).
-const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAGCAIAAABxZ0isAAAAEklEQVR4nGP8z4AdMOEQp4sEAJiFAQtsMIKbAAAAAElFTkSuQmCC",
-  "base64",
-);
 
 async function signIn(page: Page) {
   await page.goto("/login");
@@ -23,19 +19,6 @@ async function signIn(page: Page) {
 async function expectNoAxeViolations(page: Page) {
   const results = await new AxeBuilder({ page }).analyze();
   expect(results.violations).toEqual([]);
-}
-
-async function uploadPhoto(page: Page, label: string) {
-  await page
-    .getByLabel("File")
-    .setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: PNG });
-  await page.getByLabel("Label").fill(label);
-  await page.getByRole("button", { name: "Upload", exact: true }).click();
-  // Processed (ready) assets show a Download link; pending shows Processing…
-  await expect(page.getByText(label)).toBeVisible();
-  await expect(
-    page.getByRole("link", { name: "Download" }).first(),
-  ).toBeVisible({ timeout: 15_000 });
 }
 
 test("phase 4 journey 3: upload -> processed, room/requirement photos, files library", async ({
@@ -61,7 +44,7 @@ test("phase 4 journey 3: upload -> processed, room/requirement photos, files lib
   await roomDialog.getByRole("button", { name: "Create room" }).click();
   await expect(page.getByRole("heading", { name: roomName })).toBeVisible();
   await page.getByText("Photos and files").click();
-  await uploadPhoto(page, roomPhotoLabel);
+  await addPhoto(page, roomPhotoLabel);
   await expectNoAxeViolations(page);
 
   // Create a requirement in the room, upload a photo on its page.
@@ -75,7 +58,16 @@ test("phase 4 journey 3: upload -> processed, room/requirement photos, files lib
   await page.getByRole("link", { name: reqName }).click();
   await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
   await page.getByText("Photos and files").click();
-  await uploadPhoto(page, reqPhotoLabel);
+  await addPhoto(page, reqPhotoLabel);
+  // The original is one tap away in the photo's own sheet.
+  await page.getByRole("button", { name: reqPhotoLabel }).click();
+  const photo = page.getByRole("dialog", { name: reqPhotoLabel });
+  const href = await photo
+    .getByRole("link", { name: "Download" })
+    .getAttribute("href");
+  expect((await page.request.get(href ?? "")).status()).toBe(200);
+  await photo.getByRole("button", { name: "Close" }).click();
+  await expect(photo).toBeHidden();
   await expectNoAxeViolations(page);
 
   // Files library lists both processed uploads.

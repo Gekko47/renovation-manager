@@ -290,7 +290,9 @@ async function createFixtures(page: Page): Promise<Fixtures> {
     page,
     "POST",
     "/api/v1/projects/",
-    { name: projectName },
+    {
+      name: projectName,
+    },
   );
   const projectId = project.id;
 
@@ -528,7 +530,7 @@ function projectRoutes(fixtures: Fixtures): RouteCase[] {
       path: `/projects/${pid}/orders`,
       ready: async (page) => {
         await expect(
-          page.getByRole("heading", { name: "Purchase orders" }),
+          page.getByRole("heading", { name: "Orders", exact: true }),
         ).toBeVisible();
       },
     },
@@ -538,8 +540,7 @@ function projectRoutes(fixtures: Fixtures): RouteCase[] {
       ready: async (page) => {
         await expect(
           page.getByRole("heading", {
-            name: fixtures.orderReference,
-            exact: true,
+            name: `${fixtures.supplierName}, ${fixtures.orderReference}`,
           }),
         ).toBeVisible();
       },
@@ -597,7 +598,7 @@ function projectRoutes(fixtures: Fixtures): RouteCase[] {
       path: `/projects/${pid}/schedules`,
       ready: async (page) => {
         await expect(
-          page.getByRole("heading", { name: "Schedule revisions" }),
+          page.getByRole("heading", { name: "Schedules", exact: true }),
         ).toBeVisible();
       },
     },
@@ -607,7 +608,7 @@ function projectRoutes(fixtures: Fixtures): RouteCase[] {
       ready: async (page) => {
         await expect(
           page.getByRole("heading", {
-            name: `Revision ${fixtures.revisionNumber}: ${fixtures.revisionTitle}`,
+            name: `${fixtures.revisionNumber}. ${fixtures.revisionTitle}`,
           }),
         ).toBeVisible();
       },
@@ -626,7 +627,7 @@ function projectRoutes(fixtures: Fixtures): RouteCase[] {
       path: `/projects/${pid}/suppliers`,
       ready: async (page) => {
         await expect(
-          page.getByRole("heading", { name: "Suppliers", exact: true }),
+          page.getByRole("heading", { name: "Stores", exact: true }),
         ).toBeVisible();
       },
     },

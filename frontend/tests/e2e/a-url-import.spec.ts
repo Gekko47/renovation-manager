@@ -2,6 +2,13 @@ import AxeBuilder from "@axe-core/playwright";
 import { clickMenuLink, createProject } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
+import {
+  addAlternative,
+  approveProduct,
+  inviteBuilder,
+  joinAsBuilder,
+} from "./journeys";
+
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
 const EMAIL = process.env.E2E_EMAIL ?? "e2e@example.com";
 const PASSWORD = process.env.E2E_PASSWORD ?? "e2e-password-12345";
@@ -43,27 +50,28 @@ test("phase 14 journey: URL import suggestions, per-field Use this, no auto-save
   await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
 
   await page.getByRole("button", { name: "Add alternative" }).click();
-  await page.getByLabel("Alternative name", { exact: true }).fill(optionName);
-  await page
-    .getByLabel("Manufacturer (optional)", { exact: true })
-    .fill("Original Maker");
-  await page.getByLabel("SKU (optional)", { exact: true }).fill("ORIG-1");
-  await page.getByRole("button", { name: "Create alternative" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("Product name").fill(optionName);
+  await sheet.getByLabel("Manufacturer").fill("Original Maker");
+  await sheet.getByText("Codes, colour and material").click();
+  await sheet.getByLabel("Product code (SKU)").fill("ORIG-1");
+  await sheet.getByRole("button", { name: "Add alternative" }).click();
+  await expect(sheet).toBeHidden();
   await expect(page.getByRole("link", { name: optionName })).toBeVisible();
   await page.getByRole("link", { name: optionName }).click();
   await expect(page.getByRole("heading", { name: optionName })).toBeVisible();
   const optId = page.url().match(/\/options\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(optId).toHaveLength(36);
 
-  const optionNameInput = page.getByLabel("Alternative name", { exact: true });
-  const manufacturerInput = page.getByLabel("Manufacturer (optional)", {
-    exact: true,
-  });
-  const skuInput = page.getByLabel("SKU (optional)", { exact: true });
-  const barcodeInput = page.getByLabel("Barcode (optional)", { exact: true });
-  const importUrlInput = page.getByLabel("Product page URL for import", {
-    exact: true,
-  });
+  await page.getByRole("button", { name: "Alternative options" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await sheet.getByText("Fill in from a web page").click();
+  await sheet.getByText("Codes, colour and material").click();
+  const optionNameInput = sheet.getByRole("textbox", { name: "Product name" });
+  const manufacturerInput = sheet.getByLabel("Manufacturer", { exact: true });
+  const skuInput = sheet.getByLabel("Product code (SKU)", { exact: true });
+  const barcodeInput = sheet.getByLabel("Barcode", { exact: true });
+  const importUrlInput = sheet.getByLabel("Address of the product page");
 
   const optionWrites: string[] = [];
   page.on("request", (request) => {
@@ -76,9 +84,7 @@ test("phase 14 journey: URL import suggestions, per-field Use this, no auto-save
 
   // Feature-off (the default): backend returns 404; the UI explains it and stays usable.
   await importUrlInput.fill(mockUrl);
-  await page
-    .getByRole("button", { name: "Import from URL", exact: true })
-    .click();
+  await sheet.getByRole("button", { name: "Get suggestions" }).click();
   await expect(
     page.getByText("URL import is not enabled for this server."),
   ).toBeVisible();
@@ -155,10 +161,8 @@ test("phase 14 journey: URL import suggestions, per-field Use this, no auto-save
   );
 
   await importUrlInput.fill(mockUrl);
-  await page
-    .getByRole("button", { name: "Import from URL", exact: true })
-    .click();
-  await expect(page.getByText("Importing page…")).toBeVisible();
+  await sheet.getByRole("button", { name: "Get suggestions" }).click();
+  await expect(page.getByText("Reading the page…")).toBeVisible();
   await expect(page.getByText("Brushed Tap", { exact: true })).toBeVisible();
   expect(postedUrl).toBe(mockUrl);
   expect(importGetCalls).toBeGreaterThanOrEqual(2);
@@ -190,9 +194,7 @@ test("phase 14 journey: URL import suggestions, per-field Use this, no auto-save
   await expect(optionNameInput).toHaveValue(optionName);
   await expect(skuInput).toHaveValue("ORIG-1");
   await expect(barcodeInput).toHaveValue("");
-  await expect(
-    page.getByText(/Filled Manufacturer in this form/),
-  ).toBeVisible();
+  await expect(page.getByText(/Manufacturer is filled in below/)).toBeVisible();
   expect(optionWrites).toEqual([]);
 
   // 360px: suggestions and controls remain usable and axe-clean with no overflow.
@@ -211,9 +213,7 @@ test("phase 14 journey: URL import suggestions, per-field Use this, no auto-save
       new URL(response.url()).pathname ===
         `/api/v1/projects/${projectId}/options/${optId}/`,
   );
-  await page
-    .getByRole("button", { name: "Save alternative", exact: true })
-    .click();
+  await sheet.getByRole("button", { name: "Save changes" }).click();
   expect((await patchResponse).status()).toBe(200);
   await expect.poll(() => optionWrites.length).toBe(1);
 
@@ -221,8 +221,8 @@ test("phase 14 journey: URL import suggestions, per-field Use this, no auto-save
   await expect(
     page.getByRole("heading", { name: optionName, exact: true }),
   ).toBeVisible();
-  await expect(manufacturerInput).toHaveValue("Suggested Brand");
-  await expect(skuInput).toHaveValue("ORIG-1");
+  await expect(page.getByText("Suggested Brand")).toBeVisible();
+  await expect(page.getByText("ORIG-1")).toBeVisible();
 });
 
 test("phase 14: URL import UI is not exposed to external builder", async ({
@@ -252,30 +252,11 @@ test("phase 14: URL import UI is not exposed to external builder", async ({
   const reqId = page.url().match(/\/requirements\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(reqId).toHaveLength(36);
 
-  await page.getByRole("button", { name: "Add alternative" }).click();
-  await page.getByLabel("Alternative name", { exact: true }).fill(optionName);
-  await page.getByRole("button", { name: "Create alternative" }).click();
-  await expect(page.getByRole("link", { name: optionName })).toBeVisible();
-  await page.getByLabel("Option", { exact: true }).selectOption({ index: 1 });
-  await page.getByRole("button", { name: "Propose decision" }).click();
-  await page.getByRole("button", { name: "Approve" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Approve decision" })
-    .click();
-  await expect(page.getByText(/approved/).first()).toBeVisible();
+  await addAlternative(page, optionName);
+  await approveProduct(page, optionName);
 
   await clickMenuLink(page, "Members");
-  await page.getByLabel("Email address").fill(builderEmail);
-  await page.getByLabel("Role", { exact: true }).selectOption("builder");
-  await page.getByRole("button", { name: "Send invitation" }).click();
-  const linkBox = page.getByTestId("invitation-link");
-  await expect(linkBox).toBeVisible();
-  const linkText = (
-    (await linkBox.locator("p").nth(1).textContent()) ?? ""
-  ).trim();
-  const invitePath = linkText.match(/\/invite\/[^\s]+/)?.[0] ?? "";
-  expect(invitePath).toContain("/invite/");
+  const invitePath = await inviteBuilder(page, builderEmail);
 
   const builderContext = await browser.newContext();
   const builderPage = await builderContext.newPage();
@@ -285,22 +266,11 @@ test("phase 14: URL import UI is not exposed to external builder", async ({
     if (path.includes("/imports/")) builderImportRequests.push(path);
   });
 
-  await builderPage.goto(invitePath);
-  await expect(
-    builderPage.getByRole("heading", { name: "Accept invitation" }),
-  ).toBeVisible();
-  await builderPage.getByLabel("Display name").fill("E2E Import Builder");
-  await builderPage.getByLabel("Password").fill(builderPassword);
-  await builderPage
-    .getByRole("button", { name: "Accept invitation and create account" })
-    .click();
-  await expect(builderPage).toHaveURL(/\/login\/?\?next=/);
-  await builderPage.getByLabel("Email").fill(builderEmail);
-  await builderPage.getByLabel("Password").fill(builderPassword);
-  await builderPage.getByRole("button", { name: "Sign in" }).click();
-  await expect(builderPage).toHaveURL(
-    new RegExp(`/projects/${projectId}/requirements/?$`),
-  );
+  await joinAsBuilder(builderPage, invitePath, {
+    email: builderEmail,
+    password: builderPassword,
+    name: "E2E Import Builder",
+  });
 
   await builderPage.goto(`/projects/${projectId}/requirements/${reqId}`);
   await expect(
@@ -309,20 +279,9 @@ test("phase 14: URL import UI is not exposed to external builder", async ({
   await expect(
     builderPage.getByRole("heading", { name: "Alternatives" }),
   ).toBeVisible();
-  await expect(
-    builderPage.getByRole("heading", { name: "Import from URL" }),
-  ).toHaveCount(0);
-  await expect(
-    builderPage.getByRole("button", { name: "Import from URL" }),
-  ).toHaveCount(0);
-  await expect(
-    builderPage.getByLabel("Product page URL for import"),
-  ).toHaveCount(0);
+  await expect(builderPage.getByText("Fill in from a web page")).toHaveCount(0);
   await expect(
     builderPage.getByRole("button", { name: "Add alternative" }),
-  ).toHaveCount(0);
-  await expect(
-    builderPage.getByRole("button", { name: "Save alternative" }),
   ).toHaveCount(0);
   expect(builderImportRequests).toEqual([]);
   await expectNoAxeViolations(builderPage);

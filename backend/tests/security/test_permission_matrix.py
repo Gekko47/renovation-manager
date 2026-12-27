@@ -69,7 +69,12 @@ from apps.requirements.views import CategoryViewSet, RequirementViewSet, RoomVie
 from apps.suppliers.models import Supplier, SupplierBranch
 from apps.suppliers.views import SupplierBranchViewSet, SupplierViewSet
 from apps.visits.models import SupplierVisit, VisitAction
-from apps.visits.views import SupplierVisitViewSet, VisitActionViewSet
+from apps.visits.views import (
+    SupplierOverviewViewSet,
+    SupplierProductViewSet,
+    SupplierVisitViewSet,
+    VisitActionViewSet,
+)
 
 EXPECTED_TEMPLATES = {
     "/api/v1/projects/",
@@ -130,6 +135,8 @@ EXPECTED_TEMPLATES = {
     "/api/v1/projects/{id}/options/{option_id}/offers/{offer_id}/prices/",
     "/api/v1/projects/{id}/requirements/{id}/comparison/",
     "/api/v1/projects/{id}/room-items/",
+    "/api/v1/projects/{id}/supplier-overviews/",
+    "/api/v1/projects/{id}/suppliers/{supplier_id}/products/",
     "/api/v1/projects/{id}/visits/",
     "/api/v1/projects/{id}/visits/{id}/",
     "/api/v1/projects/{id}/visits/{id}/archive/",
@@ -250,6 +257,8 @@ ROUTE_TEMPLATES: dict[str, str] = {
     "price_create": "/api/v1/projects/{id}/options/{option_id}/offers/{offer_id}/prices/",
     "comparison": "/api/v1/projects/{id}/requirements/{id}/comparison/",
     "room_items": "/api/v1/projects/{id}/room-items/",
+    "supplier_overviews": "/api/v1/projects/{id}/supplier-overviews/",
+    "supplier_products": "/api/v1/projects/{id}/suppliers/{supplier_id}/products/",
     "visits_list": "/api/v1/projects/{id}/visits/",
     "visit_create": "/api/v1/projects/{id}/visits/",
     "visit_detail": "/api/v1/projects/{id}/visits/{id}/",
@@ -378,6 +387,8 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "price_create": (OfferPriceViewSet, "create", 201),
     "comparison": (RequirementComparisonViewSet, "retrieve", 200),
     "room_items": (RoomItemViewSet, "list", 200),
+    "supplier_overviews": (SupplierOverviewViewSet, "list", 200),
+    "supplier_products": (SupplierProductViewSet, "list", 200),
     "visits_list": (SupplierVisitViewSet, "list", 200),
     "visit_create": (SupplierVisitViewSet, "create", 201),
     "visit_detail": (SupplierVisitViewSet, "retrieve", 200),
@@ -1811,6 +1822,34 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
     ),  # Phase 7 visits (ADR 0020): internal.view reads, catalog.write writes;
     # external builder/viewer -> 403 capability-first on every route.
     (
+        "supplier_overviews",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "supplier_products",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
         "visits_list",
         "GET",
         {
@@ -2796,6 +2835,10 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
         return client.get(
             f"/api/v1/projects/{pid}/requirements/{scenario['requirement'].id}/comparison/"
         )
+    if route_key == "supplier_overviews":
+        return client.get(f"/api/v1/projects/{pid}/supplier-overviews/")
+    if route_key == "supplier_products":
+        return client.get(f"/api/v1/projects/{pid}/suppliers/{scenario['supplier'].id}/products/")
     if route_key == "visits_list":
         return client.get(f"/api/v1/projects/{pid}/visits/")
     if route_key == "visit_create":

@@ -9,9 +9,12 @@ interface ConfirmDialogProps {
   title: string;
   description: string;
   confirmLabel: string;
+  cancelLabel?: string;
   onConfirm: () => void;
   onCancel: () => void;
   pending?: boolean;
+  /** "primary" when confirming is not destructive, such as restoring. */
+  tone?: "danger" | "primary";
 }
 
 /** Native <dialog> confirmation: keyboard operable, Esc cancels, focus trapped by the browser. */
@@ -20,9 +23,11 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
+  cancelLabel = "Cancel",
   onConfirm,
   onCancel,
   pending = false,
+  tone = "danger",
 }: ConfirmDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   // Per-instance IDs: several dialogs can be mounted on one page (e.g. members
@@ -61,9 +66,13 @@ export function ConfirmDialog({
       </p>
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <Button variant="secondary" onClick={onCancel} disabled={pending}>
-          Cancel
+          {cancelLabel}
         </Button>
-        <Button variant="destructive" onClick={onConfirm} disabled={pending}>
+        <Button
+          variant={tone === "danger" ? "destructive" : "primary"}
+          onClick={onConfirm}
+          disabled={pending}
+        >
           {pending ? "Working…" : confirmLabel}
         </Button>
       </div>

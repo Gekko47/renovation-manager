@@ -1,6 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
+import { addAlternative, approveProduct } from "./journeys";
+
 import { createProject } from "./navigation";
 
 // Filename sorts first: before auth.spec.ts (which enables MFA on the
@@ -42,31 +44,19 @@ test("phase 11 journey: approve selection -> issue revision -> ready + downloads
   await page.getByRole("button", { name: "Create item" }).click();
   await expect(page.getByRole("link", { name: reqName })).toBeVisible();
   await page.getByRole("link", { name: reqName }).click();
-  await page.getByRole("button", { name: "Add alternative" }).click();
-  await page.getByLabel("Alternative name").fill(optionName);
-  await page.getByRole("button", { name: "Create alternative" }).click();
-  await expect(page.getByRole("link", { name: optionName })).toBeVisible();
-  await page.getByLabel("Option", { exact: true }).selectOption({ index: 1 });
-  await page.getByRole("button", { name: "Propose decision" }).click();
-  await expect(page.getByText(/proposed/).first()).toBeVisible();
-  await page.getByRole("button", { name: "Approve" }).click();
-  const approveDialog = page.getByRole("dialog");
-  await approveDialog.getByRole("button", { name: "Approve decision" }).click();
-  await expect(page.getByText(/approved/).first()).toBeVisible();
+  await addAlternative(page, optionName);
+  await approveProduct(page, optionName);
 
-  // Schedules: issue revision 1 through the confirmation dialog.
+  // Schedules: create the first one.
   await page.goto(`/projects/${projectId}/schedules`);
-  await expect(
-    page.getByRole("heading", { name: "Schedule revisions" }),
-  ).toBeVisible();
-  await page.getByLabel("Title").fill(revisionTitle);
-  await page.getByRole("button", { name: "Issue revision" }).click();
-  const issueDialog = page.getByRole("dialog");
-  await expect(issueDialog).toBeVisible();
-  await issueDialog.getByRole("button", { name: "Issue revision" }).click();
-  await expect(
-    page.getByText(new RegExp(`Revision 1: ${revisionTitle}`)),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Schedules" })).toBeVisible();
+  await page.getByRole("button", { name: "New schedule" }).click();
+  const sheet = page.getByRole("dialog", { name: "New schedule" });
+  await sheet.getByLabel("Title").fill(revisionTitle);
+  await expectNoAxeViolations(page);
+  await sheet.getByRole("button", { name: "Create schedule" }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.getByText(`1. ${revisionTitle}`)).toBeVisible();
   await expect(page.getByRole("link", { name: "Download PDF" })).toHaveCount(0);
   await expect(
     page.getByRole("link", { name: "Download CSV" }).first(),
@@ -74,12 +64,10 @@ test("phase 11 journey: approve selection -> issue revision -> ready + downloads
   await expectNoAxeViolations(page);
 
   // Detail page + download actually returns a CSV.
-  await page
-    .getByRole("link", { name: new RegExp(`Revision 1: ${revisionTitle}`) })
-    .click();
+  await page.getByRole("link", { name: `1. ${revisionTitle}` }).click();
   await expect(
     page.getByRole("heading", {
-      name: new RegExp(`Revision 1: ${revisionTitle}`),
+      name: `1. ${revisionTitle}`,
     }),
   ).toBeVisible();
   const csvHref = await page
@@ -94,8 +82,6 @@ test("phase 11 journey: approve selection -> issue revision -> ready + downloads
   // 360px viewport: list still usable, no axe violations.
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto(`/projects/${projectId}/schedules`);
-  await expect(
-    page.getByText(new RegExp(`Revision 1: ${revisionTitle}`)),
-  ).toBeVisible();
+  await expect(page.getByText(`1. ${revisionTitle}`)).toBeVisible();
   await expectNoAxeViolations(page);
 });

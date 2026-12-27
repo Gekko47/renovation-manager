@@ -12,6 +12,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { LoadingState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
+import { PhotoField } from "@/features/media";
 import {
   BarcodeField,
   captureSchema,
@@ -38,7 +39,6 @@ import {
   sendCapture,
   type Capture,
 } from "../send";
-import { PhotoField } from "./photo-field";
 
 const SERVER_FIELDS: Record<string, keyof CaptureValues> = {
   name: "name",
