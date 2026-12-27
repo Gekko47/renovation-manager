@@ -13,7 +13,7 @@ Scope: `docs/plans/completion-plan.md` (ADR 0064). Everything under "Phases" and
 | R4 Phone store flow and offline queue | Done | 2026-12-26 | Stores home, three-step visit start, one product form, offline queue, replay-safe writes (ADR 0066). Six taps for a known store, measured in e2e. Not yet tried on a real phone |
 | R5 Remaining screens | Done | 2026-12-27 | Every screen on the new layout; old styles and the `check-ui-tokens` allowlist are gone. Room progress no longer counts an item once per alternative |
 | R6 Accounts and data safety | Done | 2026-12-27 | Lockout, password rules, required two-factor, edit conflicts, project export, archive closes guest access (ADR 0067). Three additive migrations |
-| R7 Read text from photos | Done, switched off | 2026-12-27 | Local Tesseract, suggestions only, S46–S49 (ADR 0068). Tried on computer-drawn labels only; accuracy on real photos is not measured (`docs/ux/OCR_EVAL.md`) |
+| R7 Read text from photos | Done, switched off | 2026-12-27 | Local Tesseract, suggestions only, S46–S49 (ADR 0068). Tried on computer-drawn labels only; accuracy on real photos is not measured (`docs/ux/OCR_EVAL.md`). The owner accepted 23 unfixed findings in the Tesseract packages until 2027-01-15 (`docs/security-allowlist.md`) |
 | R8 Quality and `v1.0.0` | Next | | |
 
 ## Tool versions (preflight, 2026-12-13)
