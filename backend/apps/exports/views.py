@@ -15,15 +15,16 @@ from rest_framework.response import Response
 from apps.accounts.models import User
 from apps.core.idempotency import execute_idempotent
 from apps.core.throttling import TrustedScopedRateThrottle
+from apps.exports import project_export, selectors, services
 from apps.exports import reports as report_rows
-from apps.exports import selectors, services
 from apps.exports.csv_writer import render_csv
-from apps.exports.models import ScheduleRevision
+from apps.exports.models import ProjectExport, ScheduleRevision
 from apps.exports.serializers import (
+    ProjectExportSerializer,
     ScheduleRevisionCreateSerializer,
     ScheduleRevisionSerializer,
 )
-from apps.exports.workflow import RevisionStatus
+from apps.exports.workflow import ExportStatus, RevisionStatus
 from apps.media.storage import get_media_storage
 from apps.projects.scoping import ProjectScopedViewSet
 from apps.projects.services import Conflict
@@ -251,3 +252,55 @@ class ReportViewSet(_NoUnmappedMethodMixin, ProjectScopedViewSet):
             raise NotFound("Requirement not found.")
         rows = report_rows.comparison_rows(self.member, self.project, requirement)
         return self._report(request, "comparison", report_rows.COMPARISON_HEADER, rows)
+
+
+class ProjectExportViewSet(_NoUnmappedMethodMixin, ProjectScopedViewSet):
+    """Everything in a project as one zip file, for owners only (ADR 0067)."""
+
+    serializer_class = ProjectExportSerializer
+    capability_map = {
+        "list": "project.manage",
+        "create": "project.manage",
+        "download": "project.manage",
+    }
+    allowed_when_archived = frozenset({"create"})
+    http_method_names = ["get", "post", "head", "options"]
+
+    def get_throttles(self) -> list[Any]:
+        if getattr(self, "action", None) in ("create", "download"):
+            self.throttle_scope = "exports"
+            return [TrustedScopedRateThrottle()]
+        return super().get_throttles()
+
+    def get_queryset(self) -> Any:
+        if getattr(self, "swagger_fake_view", False):
+            return ProjectExport.objects.none()
+        return selectors.project_exports(self.member)
+
+    @extend_schema(request=None, responses={202: ProjectExportSerializer})
+    def create(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        export = project_export.request_export(_user(request), self.project, _request_id(request))
+        return Response(self.get_serializer(export).data, status=status.HTTP_202_ACCEPTED)
+
+    @extend_schema(exclude=True)
+    @action(detail=True, methods=["get"])
+    def download(self, request: Request, pk: Any = None, **kwargs: Any) -> Any:
+        export = self.get_object()
+        if export.status == ExportStatus.GENERATING:
+            raise Conflict("The export is not ready yet.")
+        storage = get_media_storage()
+        if export.status != ExportStatus.READY or not storage.exists(export.storage_key):
+            raise NotFound("This export is no longer available. Make a new one.")
+        services.record_export(
+            _user(request),
+            self.project,
+            fmt="zip",
+            report="project",
+            request_id=_request_id(request),
+        )
+        filename = (
+            f"{services.slugify_name(str(self.project.name))}-{export.created_at:%Y-%m-%d}.zip"
+        )
+        return _file_download(
+            request, storage.open(export.storage_key, "rb"), "application/zip", filename
+        )

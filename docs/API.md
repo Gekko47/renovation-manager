@@ -93,7 +93,7 @@ All under `/api/v1/`. Public: `GET auth/csrf/` (204, sets the CSRF cookie),
 `POST auth/sessions/revoke-all/`, `POST auth/mfa/totp/setup/`,
 `POST auth/mfa/totp/confirm/`, `POST auth/mfa/totp/disable/`,
 `POST auth/mfa/totp/recovery-codes/regenerate/`. Login returns either the me
-payload (`id,email,display_name,can_create_projects,mfa_enabled,features{}`)
+payload (see `Me` in `backend/openapi.yaml`)
 or `{"mfa_required": true}`. Errors use the envelope above; throttled
 responses are 429 `throttled` with `Retry-After`.
 
@@ -260,3 +260,19 @@ the existing option create/PATCH.
   codes or response shapes. Canonical health paths remain `GET /api/v1/health/live`,
   `GET /api/v1/health/ready` and the `GET /healthz` liveness alias (no
   `/health/ready`); egress isolation is operator/network-level (`docs/NETWORKING.md`).
+
+## Accounts and data safety (ADR 0067)
+
+- **Edit conflicts:** reading or changing one item (`requirements/{id}/`) or alternative
+  (`options/{id}/`) returns an `ETag`, the record's `updated_at` in quotes. Send it back as
+  `If-Match` on `PATCH`; 412 `edit_conflict` means it changed since. Without the header, or with
+  `*`, the last write wins.
+- **Export:** `GET|POST projects/{project_id}/exports/` and `GET …/exports/{id}/download/` need
+  `project.manage` and also work on archived projects. `POST` answers 202 with status `generating`
+  and 409 while another one is being made. Then `ready`, `failed` (with `error_code`) or `expired`.
+- **403 `mfa_setup_required`:** on a project whose owner requires two-factor authentication
+  (`require_mfa` on the member), or everywhere when `me.mfa_setup_required` is true.
+- `me.low_storage` is `{"free_bytes": n}` when space runs low, for people who can create projects;
+  otherwise null.
+- **Archived projects** answer 404 to builders and viewers.
+- **429** on sign-in also covers the per-address lock; `Retry-After` says how long.

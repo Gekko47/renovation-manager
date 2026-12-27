@@ -523,7 +523,9 @@ def _validate_secret_source(source: Path) -> None:
         raise BackupError("secret key source is empty")
 
 
-def _create_safe_tar(source: Path, destination: Path, label: str) -> None:
+def _create_safe_tar(
+    source: Path, destination: Path, label: str, skip_dirs: frozenset[str] = frozenset()
+) -> None:
     if destination.is_symlink():
         raise BackupError(f"refusing symlink destination: {destination.name}")
     if not source.is_dir():
@@ -533,9 +535,11 @@ def _create_safe_tar(source: Path, destination: Path, label: str) -> None:
         with os.fdopen(fd, "wb") as raw:
             with tarfile.open(fileobj=raw, mode="w") as archive:
                 for dirpath, dirnames, filenames in os.walk(source, followlinks=False):
+                    current = Path(dirpath)
+                    if current == source:
+                        dirnames[:] = [name for name in dirnames if name not in skip_dirs]
                     dirnames.sort()
                     filenames.sort()
-                    current = Path(dirpath)
                     for name in dirnames + filenames:
                         entry = current / name
                         relative = entry.relative_to(source).as_posix()
@@ -1016,7 +1020,10 @@ def create_backup_bundle(
         if not media_root_raw:
             raise BackupError("MEDIA_ROOT is not configured for media backup")
         media_root = Path(media_root_raw).expanduser()
-        _create_safe_tar(media_root, paths["media_archive"], "media directory")
+        # Project exports are copies of what is in this backup already.
+        _create_safe_tar(
+            media_root, paths["media_archive"], "media directory", frozenset({"exports"})
+        )
         entries["media_archive"] = paths["media_archive"]
 
     secret_included = False

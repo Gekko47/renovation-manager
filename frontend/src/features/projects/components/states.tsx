@@ -25,10 +25,25 @@ export function ForbiddenState({
   );
 }
 
+/** The owner asks for two-factor authentication and it is not set up yet. */
+export function MfaNeededState() {
+  return (
+    <Blocked title="Set up two-factor authentication first">
+      <p>The owner of this project asks everyone with your access to use it.</p>
+      <Link
+        className="inline-flex min-h-11 items-center underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blueprint"
+        href="/account"
+      >
+        Set it up in your account
+      </Link>
+    </Blocked>
+  );
+}
+
 export function NotFoundState() {
   return (
     <Blocked title="Project not found">
-      <p>It may have been removed, or you are no longer a member.</p>
+      <p>The owner may have archived it, or you are no longer a member.</p>
       <Link
         className="inline-flex min-h-11 items-center underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blueprint"
         href="/projects"

@@ -1,4 +1,4 @@
-import { api, unwrap } from "@/lib/api/client";
+import { api, ifMatch, unwrap } from "@/lib/api/client";
 import type { components } from "@/lib/api/schema";
 
 import { apiErrorMessage, hasCapability, type Paginated } from "../projects/api";
@@ -57,7 +57,10 @@ export interface OfferListParams {
   offset?: number;
 }
 
-export async function listOptions(projectId: string, params: OptionListParams = {}): Promise<Paginated<ProductOption>> {
+export async function listOptions(
+  projectId: string,
+  params: OptionListParams = {},
+): Promise<Paginated<ProductOption>> {
   return unwrap<Paginated<ProductOption>>(
     api.GET("/api/v1/projects/{project_id}/options/", {
       params: { path: { project_id: projectId }, query: params },
@@ -67,7 +70,9 @@ export async function listOptions(projectId: string, params: OptionListParams = 
 
 export async function getOption(projectId: string, id: string): Promise<ProductOption> {
   return unwrap<ProductOption>(
-    api.GET("/api/v1/projects/{project_id}/options/{id}/", { params: { path: { project_id: projectId, id } } }),
+    api.GET("/api/v1/projects/{project_id}/options/{id}/", {
+      params: { path: { project_id: projectId, id } },
+    }),
   );
 }
 
@@ -97,10 +102,16 @@ export async function createOption(
   );
 }
 
-export async function updateOption(projectId: string, id: string, body: PatchedProductOption): Promise<ProductOption> {
+export async function updateOption(
+  projectId: string,
+  id: string,
+  body: PatchedProductOption,
+  /** `updated_at` of the version that was edited; the save fails if it changed since. */
+  version?: string,
+): Promise<ProductOption> {
   return unwrap<ProductOption>(
     api.PATCH("/api/v1/projects/{project_id}/options/{id}/", {
-      params: { path: { project_id: projectId, id } },
+      params: { path: { project_id: projectId, id }, header: ifMatch(version) },
       body,
     }),
   );
@@ -136,17 +147,25 @@ export async function changeOptionStatus(
 
 export async function archiveOption(projectId: string, id: string): Promise<ProductOption> {
   return unwrap<ProductOption>(
-    api.POST("/api/v1/projects/{project_id}/options/{id}/archive/", { params: { path: { project_id: projectId, id } } }),
+    api.POST("/api/v1/projects/{project_id}/options/{id}/archive/", {
+      params: { path: { project_id: projectId, id } },
+    }),
   );
 }
 
 export async function restoreOption(projectId: string, id: string): Promise<ProductOption> {
   return unwrap<ProductOption>(
-    api.POST("/api/v1/projects/{project_id}/options/{id}/restore/", { params: { path: { project_id: projectId, id } } }),
+    api.POST("/api/v1/projects/{project_id}/options/{id}/restore/", {
+      params: { path: { project_id: projectId, id } },
+    }),
   );
 }
 
-export async function setPreferredOffer(projectId: string, id: string, body: PreferredOfferBody): Promise<ProductOption> {
+export async function setPreferredOffer(
+  projectId: string,
+  id: string,
+  body: PreferredOfferBody,
+): Promise<ProductOption> {
   return unwrap<ProductOption>(
     api.POST("/api/v1/projects/{project_id}/options/{id}/preferred-offer/", {
       params: { path: { project_id: projectId, id } },
@@ -227,7 +246,9 @@ export async function listOfferPrices(
 ): Promise<Paginated<OfferPrice>> {
   return unwrap<Paginated<OfferPrice>>(
     api.GET("/api/v1/projects/{project_id}/options/{option_id}/offers/{offer_id}/prices/", {
-      params: { path: { project_id: projectId, option_id: optionId, offer_id: offerId } },
+      params: {
+        path: { project_id: projectId, option_id: optionId, offer_id: offerId },
+      },
     }),
   );
 }
@@ -241,7 +262,9 @@ export async function createOfferPrice(
 ): Promise<OfferPrice> {
   return unwrap<OfferPrice>(
     api.POST("/api/v1/projects/{project_id}/options/{option_id}/offers/{offer_id}/prices/", {
-      params: { path: { project_id: projectId, option_id: optionId, offer_id: offerId } },
+      params: {
+        path: { project_id: projectId, option_id: optionId, offer_id: offerId },
+      },
       // The generated request type also lists the read-only fields.
       body: body as OfferPrice,
       headers: keyHeader(idempotencyKey),

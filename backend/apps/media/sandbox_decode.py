@@ -19,6 +19,9 @@ from typing import Any
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+# Longest side of the stored original (decision D10, ADR 0067): sharp enough to
+# read a price tag, about a tenth of the size of a phone photo.
+ORIGINAL_MAX = 2048
 DISPLAY_MAX = 1600
 THUMB_MAX = 400
 
@@ -53,6 +56,11 @@ def _save_image(img: Image.Image, fmt: str) -> bytes:
 
 
 def _resize(img: Image.Image, max_side: int) -> Image.Image:
+    if max(img.size) <= max_side:
+        return img
+    if img.mode not in ("RGB", "RGBA", "L", "LA", "CMYK"):
+        # Palette, 1-bit and 16-bit images do not scale smoothly as they are.
+        img = img.convert("RGBA" if _has_alpha(img) else "RGB")
     resized = img.copy()
     resized.thumbnail((max_side, max_side))
     return resized
@@ -112,14 +120,16 @@ def decode_to_outputs(raw: bytes, *, max_pixels: int) -> tuple[dict[str, Any], b
             width, height = oriented.size
             if width * height > max_pixels:
                 raise ValueError("pixel_limit")
+            oriented = _resize(oriented, ORIGINAL_MAX)
+            width, height = oriented.size
             if _has_alpha(oriented):
                 original_img = oriented.convert("RGBA")
                 original_bytes = _save_image(original_img, "PNG")
                 ext = "png"
                 content_type = "image/png"
-                base_for_variants = _flatten_for_jpeg(oriented.copy())
+                base_for_variants = _flatten_for_jpeg(oriented)
             else:
-                base_for_variants = _flatten_for_jpeg(oriented.copy())
+                base_for_variants = _flatten_for_jpeg(oriented)
                 original_bytes = _save_image(base_for_variants, "JPEG")
                 ext = "jpg"
                 content_type = "image/jpeg"

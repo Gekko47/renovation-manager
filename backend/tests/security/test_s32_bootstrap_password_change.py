@@ -75,7 +75,8 @@ def test_s32_bootstrap_creates_unique_admin_and_credentials_file(
     assert set(data) >= {"email", "display_name", "password", "created_at", "notice"}
     assert data["email"] == admin.email
     assert admin.check_password(data["password"])
-    assert len(data["password"]) >= 32
+    # 22 random bytes; 30 characters is also the longest password allowed (ADR 0067).
+    assert len(data["password"]) == 30
     assert data["password"] not in out.out
     assert data["password"] not in out.err
     event = SecurityEvent.objects.get(event_type="bootstrap_admin_created")
@@ -96,7 +97,7 @@ def test_s32_generated_credentials_are_unique_across_deployments() -> None:
     assert len(emails) == 5
     passwords = {_generate_valid_password() for _ in range(5)}
     assert len(passwords) == 5
-    assert all(len(password) >= 32 for password in passwords)
+    assert all(len(password) == 30 for password in passwords)
 
 
 def test_s32_bootstrap_operator_overrides_and_password_file(

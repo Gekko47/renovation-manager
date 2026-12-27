@@ -196,10 +196,11 @@ export function MembersList({
               ) : undefined
             }
           >
-            {extraAccess(member) || member.expires_at ? (
+            {extraAccess(member) || member.expires_at || member.require_mfa ? (
               <p className="mt-0.5 text-secondary text-slate">
                 {[
                   extraAccess(member),
+                  member.require_mfa ? "Must use two-factor authentication" : null,
                   member.expires_at ? `Access ends ${formatDay(member.expires_at)}` : null,
                 ]
                   .filter(Boolean)
@@ -259,9 +260,7 @@ export function InvitationsList({ projectId }: { projectId: string }) {
   const [actionError, setActionError] = useState<string | null>(null);
 
   if (error)
-    return (
-      <ErrorState message={apiErrorMessage(error, "Could not load the invitations.")} />
-    );
+    return <ErrorState message={apiErrorMessage(error, "Could not load the invitations.")} />;
   const pending = (data?.results ?? []).filter(
     (invitation) => !invitation.accepted_at && !invitation.revoked_at,
   );

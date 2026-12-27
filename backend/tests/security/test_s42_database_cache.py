@@ -422,7 +422,7 @@ def test_s42_account_login_email_throttle_concurrency_exact(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     cache.clear()
-    accounts_services.clear_throttle("login_email", "s42-login-email@example.invalid")
+    accounts_services.clear_login_lock("s42-login-email@example.invalid")
     accounts_services.clear_throttle("login_ip", "203.0.113.70")
     user = User.objects.create_user(
         email="s42-login-email@example.invalid",
@@ -447,11 +447,12 @@ def test_s42_account_login_email_throttle_concurrency_exact(
     try:
         results = _run_concurrent(attempts, attempt)
     finally:
-        accounts_services.clear_throttle("login_email", "s42-login-email@example.invalid")
+        accounts_services.clear_login_lock("s42-login-email@example.invalid")
         accounts_services.clear_throttle("login_ip", "203.0.113.70")
         user.delete()
-    assert results.count("allowed") == 10
-    assert results.count("throttled") == attempts - 10
+    # Four free attempts plus the one that took the lock (ADR 0067).
+    assert results.count("allowed") == 5
+    assert results.count("throttled") == attempts - 5
 
 
 def test_s42_account_login_ip_throttle_concurrency_exact(
@@ -463,7 +464,7 @@ def test_s42_account_login_ip_throttle_concurrency_exact(
     monkeypatch.setattr(accounts_services, "record_event", lambda *a, **k: None)
     emails = [f"s42-login-ip-{i}@example.invalid" for i in range(attempts)]
     for email in emails:
-        accounts_services.clear_throttle("login_email", email)
+        accounts_services.clear_login_lock(email)
 
     def attempt(index: int) -> str:
         request = SimpleNamespace(client_ip="203.0.113.71", META={}, request_id="")
@@ -480,7 +481,7 @@ def test_s42_account_login_ip_throttle_concurrency_exact(
     finally:
         accounts_services.clear_throttle("login_ip", "203.0.113.71")
         for email in emails:
-            accounts_services.clear_throttle("login_email", email)
+            accounts_services.clear_login_lock(email)
     assert results.count("allowed") == 30
     assert results.count("throttled") == attempts - 30
 

@@ -13,10 +13,14 @@ import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { defaultProjectLanding } from "@/features/navigation";
 import { ApiError } from "@/lib/api/client";
+import { PASSWORD_HINT } from "@/lib/password";
 
 import { apiErrorMessage, type InvitationPreview } from "../api";
 import { useAcceptInvitation } from "../hooks";
-import { acceptNewAccountSchema, type AcceptNewAccountValues } from "../schemas";
+import {
+  acceptNewAccountSchema,
+  type AcceptNewAccountValues,
+} from "../schemas";
 
 /** What the invited person will be able to do, in one sentence. */
 const ROLE_HELP: Record<string, string> = {
@@ -24,7 +28,8 @@ const ROLE_HELP: Record<string, string> = {
   editor: "As an editor you can add and change rooms, items and stores.",
   builder:
     "As a builder you see the approved selections and what is shared with you, and you can comment.",
-  viewer: "As a viewer you see the approved selections and what is shared with you.",
+  viewer:
+    "As a viewer you see the approved selections and what is shared with you.",
 };
 
 interface AcceptInvitationFormProps {
@@ -34,7 +39,11 @@ interface AcceptInvitationFormProps {
   signedInEmail?: string | null;
 }
 
-export function AcceptInvitationForm({ token, preview, signedInEmail = null }: AcceptInvitationFormProps) {
+export function AcceptInvitationForm({
+  token,
+  preview,
+  signedInEmail = null,
+}: AcceptInvitationFormProps) {
   const router = useRouter();
   const acceptInvitation = useAcceptInvitation(token);
   const [formError, setFormError] = useState<string | null>(null);
@@ -45,7 +54,9 @@ export function AcceptInvitationForm({ token, preview, signedInEmail = null }: A
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<AcceptNewAccountValues>({ resolver: zodResolver(acceptNewAccountSchema) });
+  } = useForm<AcceptNewAccountValues>({
+    resolver: zodResolver(acceptNewAccountSchema),
+  });
 
   async function accept(body: { display_name: string; password: string }) {
     setFormError(null);
@@ -107,6 +118,12 @@ export function AcceptInvitationForm({ token, preview, signedInEmail = null }: A
             .
           </p>
         ) : null}
+        {preview?.require_mfa ? (
+          <p className="text-secondary text-ink">
+            This project needs two-factor authentication. After you sign in, you
+            set it up with an authenticator app on your phone.
+          </p>
+        ) : null}
         {isSignedIn ? (
           <form
             noValidate
@@ -145,7 +162,7 @@ export function AcceptInvitationForm({ token, preview, signedInEmail = null }: A
             <Field
               id="accept-password"
               label="Password"
-              hint="At least 12 characters. You sign in with it next."
+              hint={`${PASSWORD_HINT} You sign in with it next.`}
               error={errors.password?.message}
             >
               <PasswordInput

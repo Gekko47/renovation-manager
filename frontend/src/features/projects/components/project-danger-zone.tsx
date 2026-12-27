@@ -39,8 +39,8 @@ export function ProjectDangerZone({ project }: { project: ProjectDetail }) {
         </h2>
         <p className="mt-1 max-w-[68ch] text-secondary text-slate">
           {isArchived
-            ? "This project is archived and cannot be changed. Restore it to continue."
-            : "Finished? An archived project stays readable but cannot be changed. Nothing is deleted, and you can restore it."}
+            ? "This project is archived and cannot be changed. Builders and viewers cannot open it. Restore it to continue, and they get their access back."
+            : "Finished? Owners and editors can still read an archived project, but nobody can change it. Builders and viewers lose access. Nothing is deleted, and you can restore it."}
         </p>
         {actionError ? (
           <p role="alert" className="mt-3 text-secondary text-danger">
@@ -66,10 +66,7 @@ export function ProjectDangerZone({ project }: { project: ProjectDetail }) {
               Restore project
             </Button>
           ) : (
-            <Button
-              variant="secondary"
-              onClick={() => setConfirmArchive(true)}
-            >
+            <Button variant="secondary" onClick={() => setConfirmArchive(true)}>
               Archive project
             </Button>
           )}
@@ -79,7 +76,7 @@ export function ProjectDangerZone({ project }: { project: ProjectDetail }) {
       <ConfirmDialog
         open={confirmArchive}
         title="Archive this project?"
-        description="Nobody can change it until you restore it. Nothing is deleted."
+        description="Nobody can change it, and builders and viewers cannot open it, until you restore it. Nothing is deleted."
         confirmLabel="Archive project"
         pending={archive.isPending}
         onCancel={() => setConfirmArchive(false)}

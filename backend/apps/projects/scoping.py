@@ -10,13 +10,15 @@ from rest_framework.exceptions import NotFound, PermissionDenied
 from apps.projects import capabilities as caps_module
 from apps.projects import selectors
 from apps.projects.models import Project
-from apps.projects.services import Conflict
+from apps.projects.services import Conflict, ensure_mfa_requirement_met
 
 VIEWSET_REGISTRY: list[type[Any]] = []
 
 
 class ProjectScopedViewSet(viewsets.ModelViewSet):  # type: ignore[type-arg]
     capability_map: dict[str, str] = {}
+    # Actions that change no project record and so may run on an archived project.
+    allowed_when_archived: frozenset[str] = frozenset({"restore"})
     project: Project
     member: Any
 
@@ -34,6 +36,7 @@ class ProjectScopedViewSet(viewsets.ModelViewSet):  # type: ignore[type-arg]
         member = selectors.active_membership(request.user, project.id)
         if member is None:
             raise NotFound("Project not found.")
+        ensure_mfa_requirement_met(request.user, member)
         self.project = project
         self.member = member
         action = getattr(self, "action", None)
@@ -51,7 +54,7 @@ class ProjectScopedViewSet(viewsets.ModelViewSet):  # type: ignore[type-arg]
         if (
             project.is_archived
             and request.method not in ("GET", "HEAD", "OPTIONS")
-            and action != "restore"
+            and action not in self.allowed_when_archived
         ):
             raise Conflict("Project is archived and read-only.")
 

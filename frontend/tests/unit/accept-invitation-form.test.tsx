@@ -42,6 +42,7 @@ function wrapper({ children }: { children: ReactNode }) {
 const preview = {
   project_name: "Kitchen renovation",
   role: "builder",
+  require_mfa: false,
   masked_email: "b***@example.com",
   expires_at: "2026-12-31T00:00:00Z",
 };
@@ -72,7 +73,7 @@ describe("AcceptInvitationForm", () => {
     );
     expect(await screen.findByText("Enter your display name.")).toBeTruthy();
     expect(
-      screen.getByText("Use at least 12 characters for your password."),
+      screen.getByText("Use at least 12 characters."),
     ).toBeTruthy();
     expect(postMock).not.toHaveBeenCalled();
   });

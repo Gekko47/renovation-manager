@@ -21,7 +21,7 @@ from apps.exports.models import ScheduleRevision
 from apps.exports.services import generate_revision_files
 from apps.media import sandbox, scan
 from apps.media.models import MediaAsset
-from apps.media.sandbox_decode import apply_limits
+from apps.media.sandbox_decode import apply_limits, decode_to_outputs
 from apps.media.scan import (
     EICAR,
     EicarStubScanner,
@@ -403,3 +403,30 @@ def test_s31_compose_ships_no_bundled_clamav_service_and_ci_job_is_optional() ->
     ci = (root / ".github" / "workflows" / "ci.yml").read_text()
     assert "clamav-integration:" in ci
     assert "clamav/clamav:1.4.7" in ci
+
+
+@pytest.mark.parametrize(
+    ("mode", "size", "expected"),
+    [
+        ("RGB", (4000, 3000), (2048, 1536)),
+        ("RGB", (3000, 4000), (1536, 2048)),
+        ("RGB", (2048, 100), (2048, 100)),
+        ("RGB", (640, 480), (640, 480)),
+        ("RGBA", (4000, 1000), (2048, 512)),
+        ("P", (4000, 1000), (2048, 512)),
+        ("I;16", (4000, 1000), (2048, 512)),
+    ],
+)
+def test_stored_original_is_at_most_2048_pixels(
+    mode: str, size: tuple[int, int], expected: tuple[int, int]
+) -> None:
+    """Decision D10, ADR 0067: big photos are scaled down, small ones are not."""
+    raw = io.BytesIO()
+    Image.new(mode, size).save(raw, format="PNG")
+    meta, original, display, thumb = decode_to_outputs(raw.getvalue(), max_pixels=50_000_000)
+    assert (meta["width"], meta["height"]) == expected
+    with Image.open(io.BytesIO(original)) as stored:
+        assert stored.size == expected
+    for data, longest in ((display, 1600), (thumb, 400)):
+        with Image.open(io.BytesIO(data)) as variant:
+            assert max(variant.size) == min(max(size), longest)

@@ -9,7 +9,7 @@ from django.db.models import Q, QuerySet
 
 from apps.core.money import line_total as money_line_total
 from apps.decisions.models import Decision
-from apps.exports.models import ScheduleRevision
+from apps.exports.models import ProjectExport, ScheduleRevision
 from apps.media.models import AssetLink
 from apps.products import selectors as product_selectors
 from apps.projects import capabilities as caps_module
@@ -26,6 +26,17 @@ def visible_to(member: Any) -> QuerySet[Any]:
         if not caps_module.has_capability(member, "prices.view"):
             qs = qs.filter(include_prices=False)
     return qs.order_by("-number")
+
+
+def project_exports(member: Any) -> QuerySet[Any]:
+    """Owners only; nobody else ever gets a row."""
+    if not caps_module.has_capability(member, "project.manage"):
+        return ProjectExport.objects.none()
+    return (
+        ProjectExport.objects.filter(project_id=member.project_id)
+        .select_related("requested_by")
+        .order_by("-created_at")
+    )
 
 
 def _cover_photo_ids(

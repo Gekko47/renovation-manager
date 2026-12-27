@@ -67,6 +67,40 @@ def send_email(context: Any, token_id: str) -> bool:
 
 
 @task(
+    name="apps.accounts.tasks.send_lockout_notice",
+    queue="default",
+    pass_context=True,
+    retry=RetryStrategy(max_attempts=_MAX_EMAIL_RETRIES, exponential_wait=2),
+)
+def send_lockout_notice(context: Any, user_id: str) -> bool:
+    """Tell the account holder about repeated failed sign-ins (ADR 0067)."""
+    from apps.accounts.models import User
+
+    user = User.objects.filter(id=user_id, is_active=True, anonymised_at__isnull=True).first()
+    if user is None:
+        return False
+    public_url = str(getattr(settings, "PUBLIC_APP_URL", "http://localhost:3000")).rstrip("/")
+    subject = "Failed sign-ins to your Renovation Manager account"
+    body = (
+        "Someone entered a wrong password for your account several times in a row, "
+        "so signing in is paused for up to 15 minutes.\n\n"
+        "If this was you, wait a little and try again, or choose a new password:\n"
+        f"{public_url}/reset-password\n\n"
+        "If it was not you, your password was not guessed and you don't need to do anything.\n"
+    )
+    from_email = str(getattr(settings, "DEFAULT_FROM_EMAIL", "") or "webmaster@localhost")
+    try:
+        send_mail(subject, body, from_email, [user.email], fail_silently=False)
+    except Exception:
+        logger.warning("send_lockout_notice failed")
+        attempts = int(getattr(getattr(context, "job", None), "attempts", 0) or 0)
+        if attempts >= _MAX_EMAIL_RETRIES:
+            return False
+        raise
+    return True
+
+
+@task(
     name="apps.accounts.tasks.purge_security_events",
     queue="default",
     retry=RetryStrategy(max_attempts=3, exponential_wait=2),

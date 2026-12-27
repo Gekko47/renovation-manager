@@ -117,15 +117,15 @@ export function useCreateOption(projectId: string) {
 export function useUpdateOption(projectId: string) {
   const invalidate = useInvalidate(projectId);
   return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: PatchedProductOption }) => updateOption(projectId, id, body),
+    mutationFn: ({ id, body, version }: { id: string; body: PatchedProductOption; version?: string }) =>
+      updateOption(projectId, id, body, version),
     onSuccess: invalidate,
   });
 }
 export function useCompleteOption(projectId: string) {
   const invalidate = useInvalidate(projectId);
   return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: CompleteOptionBody }) =>
-      completeOption(projectId, id, body),
+    mutationFn: ({ id, body }: { id: string; body: CompleteOptionBody }) => completeOption(projectId, id, body),
     onSuccess: invalidate,
   });
 }
@@ -138,11 +138,17 @@ export function useChangeOptionStatus(projectId: string) {
 }
 export function useArchiveOption(projectId: string) {
   const invalidate = useInvalidate(projectId);
-  return useMutation({ mutationFn: (id: string) => archiveOption(projectId, id), onSuccess: invalidate });
+  return useMutation({
+    mutationFn: (id: string) => archiveOption(projectId, id),
+    onSuccess: invalidate,
+  });
 }
 export function useRestoreOption(projectId: string) {
   const invalidate = useInvalidate(projectId);
-  return useMutation({ mutationFn: (id: string) => restoreOption(projectId, id), onSuccess: invalidate });
+  return useMutation({
+    mutationFn: (id: string) => restoreOption(projectId, id),
+    onSuccess: invalidate,
+  });
 }
 export function useSetPreferredOffer(projectId: string) {
   const invalidate = useInvalidate(projectId);

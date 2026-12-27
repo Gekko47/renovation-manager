@@ -8,18 +8,12 @@ import { useMe } from "@/components/auth-guard";
 import { useSignOutGuard } from "@/features/capture/components/sign-out-guard";
 import { CaptureQueueProvider } from "@/features/capture/queue";
 import { api, unwrap } from "@/lib/api/client";
-import {
-  getMyMembership,
-  isExternalRole,
-} from "@/lib/project-access";
+import { getMyMembership, isExternalRole } from "@/lib/project-access";
 
 import { fetchProjectDetail, navigationProjectKeys } from "../api";
 import { projectIdFromPathname } from "../hooks";
 import { tabForProjectPath } from "../landing";
-import {
-  buildNavGroups,
-  type NavMembership,
-} from "../nav.config";
+import { buildNavGroups, type NavMembership } from "../nav.config";
 import {
   readPreferences,
   writePreferences,
@@ -27,6 +21,7 @@ import {
 } from "../storage";
 import { AppHeader } from "./app-header";
 import { BottomTabs } from "./bottom-tabs";
+import { LowStorageNotice } from "./low-storage-notice";
 import { SideMenu } from "./side-menu";
 
 /** Persistent app shell; also uploads products still waiting on this device. */
@@ -130,6 +125,7 @@ function Shell({ children }: { children: ReactNode }) {
           className="min-w-0 flex-1 focus:outline-none"
         >
           <div className="mx-auto w-full max-w-wide px-page py-6 pb-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom)+1.5rem)] md:px-page-md md:pb-6">
+            <LowStorageNotice />
             {children}
           </div>
         </main>

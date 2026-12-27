@@ -33,7 +33,7 @@ from procrastinate import RetryStrategy
 from procrastinate.contrib.django import app as procrastinate_app
 
 from apps.accounts.models import PasswordResetToken, User
-from apps.accounts.tasks import purge_security_events, send_email
+from apps.accounts.tasks import purge_security_events, send_email, send_lockout_notice
 from apps.core import tokens
 from apps.core.management.commands.worker import Command as WorkerCommand
 from apps.core.models import WorkerHeartbeat
@@ -48,7 +48,11 @@ from apps.core.tasks import (
     verify_latest_backup,
 )
 from apps.core.worker_heartbeat import LoopLiveness, heartbeat_loop, record_heartbeat
-from apps.exports.tasks import generate_revision_files
+from apps.exports.tasks import (
+    generate_project_export,
+    generate_revision_files,
+    purge_project_exports,
+)
 from apps.imports.tasks import apply_import_job_retention, process_import_job
 from apps.media.tasks import (
     finalize_pending_assets,
@@ -186,6 +190,7 @@ def test_phase5_queue_register_all_tasks_queues_and_retries() -> None:
         "apps.media.tasks.media_audit_report": ("default", 3, False),
         "apps.media.tasks.storage_check_report": ("default", 3, False),
         "apps.accounts.tasks.send_email": ("default", 5, True),
+        "apps.accounts.tasks.send_lockout_notice": ("default", 5, True),
         "apps.accounts.tasks.purge_security_events": ("default", 3, False),
         "apps.core.tasks.health_task": ("default", 0, False),
         "apps.core.tasks.purge_idempotency_keys": ("default", 3, False),
@@ -197,6 +202,8 @@ def test_phase5_queue_register_all_tasks_queues_and_retries() -> None:
         "apps.projects.tasks.send_invitation_email": ("default", 5, True),
         "apps.projects.tasks.note_expired_memberships": ("default", 3, False),
         "apps.exports.tasks.generate_revision_files": ("default", 3, False),
+        "apps.exports.tasks.generate_project_export": ("default", 3, False),
+        "apps.exports.tasks.purge_project_exports": ("default", 3, False),
     }
     tasks = {
         name: wrapped
@@ -211,6 +218,7 @@ def test_phase5_queue_register_all_tasks_queues_and_retries() -> None:
             ("apps.media.tasks.media_audit_report", media_audit_report),
             ("apps.media.tasks.storage_check_report", storage_check_report),
             ("apps.accounts.tasks.send_email", send_email),
+            ("apps.accounts.tasks.send_lockout_notice", send_lockout_notice),
             ("apps.accounts.tasks.purge_security_events", purge_security_events),
             ("apps.core.tasks.health_task", health_task),
             ("apps.core.tasks.purge_idempotency_keys", purge_idempotency_keys),
@@ -222,6 +230,8 @@ def test_phase5_queue_register_all_tasks_queues_and_retries() -> None:
             ("apps.projects.tasks.send_invitation_email", send_invitation_email),
             ("apps.projects.tasks.note_expired_memberships", note_expired_memberships),
             ("apps.exports.tasks.generate_revision_files", generate_revision_files),
+            ("apps.exports.tasks.generate_project_export", generate_project_export),
+            ("apps.exports.tasks.purge_project_exports", purge_project_exports),
         )
     }
     assert set(tasks) == set(expected)
@@ -252,6 +262,7 @@ def test_phase5_queue_register_all_tasks_queues_and_retries() -> None:
         "purge-security-events",
         "note-expired-memberships",
         "purge-deleted-assets",
+        "purge-project-exports",
         "reject-stale-pending-assets",
         "finalize-pending-assets",
         "verify-media-daily",

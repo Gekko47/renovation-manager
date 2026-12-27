@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import {
   LoadingState,
   ProjectDangerZone,
+  ProjectExportCard,
   ProjectSettingsForm,
   getMyMembership,
   hasCapability,
@@ -28,6 +29,7 @@ export default function ProjectSettingsPage() {
         </p>
       )}
       <CategoriesManager projectId={id} />
+      <ProjectExportCard project={project} />
       <ProjectDangerZone project={project} />
     </div>
   );

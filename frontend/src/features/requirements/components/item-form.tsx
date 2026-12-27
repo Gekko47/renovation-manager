@@ -14,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 
 import {
   apiErrorMessage,
+  getRequirement,
   type Category,
   type Requirement,
   type Room,
@@ -30,6 +31,24 @@ import {
   units,
   type RequirementValues,
 } from "../schemas";
+
+function valuesFrom(item?: Requirement, roomId?: string): RequirementValues {
+  return {
+    name: item?.name ?? "",
+    category: item?.category ?? "",
+    room: item ? (item.room ?? "") : (roomId ?? ""),
+    description: item?.description ?? "",
+    quantity: item?.quantity ?? "1",
+    unit: item?.unit ?? "each",
+    priority: item?.priority ?? "normal",
+    estimated_unit_cost: item?.estimated_unit_cost ?? "",
+    needed_by: item?.needed_by ?? "",
+    allow_multiple_selections: Boolean(item?.allow_multiple_selections),
+    installation_notes: item?.installation_notes ?? "",
+    technical_notes: item?.technical_notes ?? "",
+    internal_notes: item?.internal_notes ?? "",
+  };
+}
 
 function ItemForm({
   projectId,
@@ -48,30 +67,28 @@ function ItemForm({
 }) {
   const createItem = useCreateRequirement(projectId);
   const updateItem = useUpdateRequirement(projectId);
-  const { error, submit } = useSubmit("Could not save the item.");
+  // The version these fields came from; the item itself may refresh behind the form.
+  const [version, setVersion] = useState(item?.updated_at);
   const [moreOpen, setMoreOpen] = useState(Boolean(item));
   const {
     register,
     handleSubmit,
+    reset,
     formState: { errors, isSubmitting },
   } = useForm<RequirementValues>({
     resolver: zodResolver(requirementSchema),
-    defaultValues: {
-      name: item?.name ?? "",
-      category: item?.category ?? "",
-      room: item ? (item.room ?? "") : (roomId ?? ""),
-      description: item?.description ?? "",
-      quantity: item?.quantity ?? "1",
-      unit: item?.unit ?? "each",
-      priority: item?.priority ?? "normal",
-      estimated_unit_cost: item?.estimated_unit_cost ?? "",
-      needed_by: item?.needed_by ?? "",
-      allow_multiple_selections: Boolean(item?.allow_multiple_selections),
-      installation_notes: item?.installation_notes ?? "",
-      technical_notes: item?.technical_notes ?? "",
-      internal_notes: item?.internal_notes ?? "",
-    },
+    defaultValues: valuesFrom(item, roomId),
   });
+
+  const { error, submit, conflict } = useSubmit(
+    "Could not save the item.",
+    async () => {
+      if (!item) return;
+      const latest = await getRequirement(projectId, item.id);
+      reset(valuesFrom(latest));
+      setVersion(latest.updated_at);
+    },
+  );
 
   function onSubmit(values: RequirementValues) {
     const body = {
@@ -89,10 +106,14 @@ function ItemForm({
       technical_notes: values.technical_notes?.trim() || "",
       internal_notes: values.internal_notes?.trim() || "",
     };
-    return submit(async () => {
+    return submit(async (overwrite) => {
       onSaved(
         item
-          ? await updateItem.mutateAsync({ id: item.id, body })
+          ? await updateItem.mutateAsync({
+              id: item.id,
+              body,
+              version: overwrite ? undefined : version,
+            })
           : await createItem.mutateAsync(body as Requirement),
       );
     });
@@ -213,6 +234,7 @@ function ItemForm({
       </details>
       <FormFooter
         error={error}
+        conflict={conflict}
         label={item ? "Save item" : "Create item"}
         pending={isSubmitting}
       />
@@ -232,7 +254,9 @@ function ItemFormLoader(props: {
   const error = categories.error ?? rooms.error;
   if (error)
     return (
-      <ErrorState message={apiErrorMessage(error, "Could not load the form.")} />
+      <ErrorState
+        message={apiErrorMessage(error, "Could not load the form.")}
+      />
     );
   if (!categories.data || !rooms.data)
     return <LoadingState label="Loading form…" />;
@@ -270,7 +294,9 @@ export function ItemSheet({
       onCloseAutoFocus={onCloseAutoFocus}
       title={item ? "Edit item" : "Add item"}
       description={
-        item ? undefined : "Something this project needs. Compare products for it later."
+        item
+          ? undefined
+          : "Something this project needs. Compare products for it later."
       }
     >
       <ItemFormLoader

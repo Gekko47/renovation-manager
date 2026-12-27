@@ -1,8 +1,18 @@
 from django.urls import path
 
-from apps.exports.views import ReportViewSet, ScheduleRevisionViewSet
+from apps.exports.views import ProjectExportViewSet, ReportViewSet, ScheduleRevisionViewSet
 
 urlpatterns = [
+    path(
+        "projects/<uuid:project_id>/exports/",
+        ProjectExportViewSet.as_view({"get": "list", "post": "create"}),
+        name="project-exports",
+    ),
+    path(
+        "projects/<uuid:project_id>/exports/<uuid:pk>/download/",
+        ProjectExportViewSet.as_view({"get": "download"}),
+        name="project-export-download",
+    ),
     path(
         "projects/<uuid:project_id>/schedule-revisions/",
         ScheduleRevisionViewSet.as_view({"get": "list", "post": "create"}),

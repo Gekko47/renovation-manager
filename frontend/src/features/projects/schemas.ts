@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { passwordRule } from "@/lib/password";
+
 export const roleSchema = z.enum(["owner", "editor", "builder", "viewer"]);
 
 const decimalString = z
@@ -69,6 +71,7 @@ export const inviteSchema = z
     can_view_prices: z.boolean().optional(),
     can_view_budget: z.boolean().optional(),
     can_view_orders: z.boolean().optional(),
+    require_mfa: z.boolean().optional(),
   })
   .superRefine(flagRules);
 export type InviteValues = z.infer<typeof inviteSchema>;
@@ -80,6 +83,7 @@ export const changeMemberSchema = z
     can_view_prices: z.boolean().optional(),
     can_view_budget: z.boolean().optional(),
     can_view_orders: z.boolean().optional(),
+    require_mfa: z.boolean().optional(),
   })
   .superRefine(flagRules);
 export type ChangeMemberValues = z.infer<typeof changeMemberSchema>;
@@ -118,6 +122,6 @@ export type AcceptInvitationValues = z.infer<typeof acceptInvitationSchema>;
 /** Schema used when the visitor is creating a new account via the invitation. */
 export const acceptNewAccountSchema = z.object({
   display_name: z.string().trim().min(1, "Enter your display name."),
-  password: z.string().min(12, "Use at least 12 characters for your password."),
+  password: passwordRule,
 });
 export type AcceptNewAccountValues = z.infer<typeof acceptNewAccountSchema>;

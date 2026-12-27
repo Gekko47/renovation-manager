@@ -12,7 +12,11 @@ import { Field } from "@/components/ui/field";
 import { PasswordInput } from "@/components/ui/password-input";
 import { api, queryClient, unwrap } from "@/lib/api/client";
 import { validateNext } from "@/lib/auth";
-import { newPasswordShape, passwordsMatch } from "@/lib/password";
+import {
+  PASSWORD_HINT,
+  newPasswordShape,
+  passwordsMatch,
+} from "@/lib/password";
 
 const schema = z
   .object({
@@ -68,7 +72,7 @@ export function PasswordFields({
       <Field
         id="new_password"
         label="New password"
-        hint="At least 12 characters."
+        hint={PASSWORD_HINT}
         error={errors.new_password?.message}
       >
         <PasswordInput

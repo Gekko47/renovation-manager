@@ -3,7 +3,7 @@
 from django.conf import settings
 from django.db import models
 
-from apps.exports.workflow import RevisionStatus
+from apps.exports.workflow import ExportStatus, RevisionStatus
 from apps.projects.models import ProjectOwnedModel
 
 
@@ -61,3 +61,40 @@ class ScheduleRevision(ProjectOwnedModel):
 
     def __str__(self) -> str:
         return f"schedule-rev{self.number}:{self.pk}"
+
+
+class ProjectExport(ProjectOwnedModel):
+    """One zip file with everything in a project (ADR 0067).
+
+    The file is a copy that can always be made again, so it is removed after a
+    few days; the row stays as a record of who asked for it.
+    """
+
+    project = models.ForeignKey(
+        "projects.Project", on_delete=models.CASCADE, related_name="exports"
+    )
+    status = models.CharField(
+        max_length=16, choices=ExportStatus.choices, default=ExportStatus.GENERATING
+    )
+    error_code = models.CharField(max_length=32, blank=True, default="")
+    storage_key = models.CharField(max_length=512, blank=True, default="")
+    size_bytes = models.PositiveBigIntegerField(default=0)
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="project_exports"
+    )
+    ready_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        app_label = "exports"
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["project"],
+                condition=models.Q(status="generating"),
+                name="uniq_running_export_per_project",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"project-export:{self.pk}"

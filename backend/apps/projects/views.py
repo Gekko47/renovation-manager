@@ -3,7 +3,6 @@
 from typing import Any, cast
 
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db.models import Q
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
@@ -72,6 +71,7 @@ class ProjectViewSet(viewsets.ModelViewSet):  # type: ignore[type-arg]
         member = selectors.active_membership(request.user, project.id)
         if member is None:
             raise NotFound("Project not found.")
+        services.ensure_mfa_requirement_met(request.user, member)
         self.project_obj = project
         self.member = member
         if action_name in ("partial_update", "update", "archive", "restore"):
@@ -103,23 +103,9 @@ class ProjectViewSet(viewsets.ModelViewSet):  # type: ignore[type-arg]
 
     def list(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         queryset = self.filter_queryset(self.get_queryset())
-        now = timezone.now()
-        memberships = (
-            Membership.objects.filter(user=_user(request), revoked_at__isnull=True)
-            .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
-            .only(
-                "id",
-                "project_id",
-                "role",
-                "can_approve",
-                "can_view_prices",
-                "can_view_budget",
-                "can_view_orders",
-                "expires_at",
-                "revoked_at",
-            )
-        )
-        self._membership_map: dict[Any, Any] = {m.project_id: m for m in memberships}
+        self._membership_map: dict[Any, Any] = {
+            m.project_id: m for m in selectors.active_memberships(_user(request))
+        }
         page = self.paginate_queryset(queryset)
         if page is not None:
             serializer = self.get_serializer(page, many=True)
@@ -266,6 +252,7 @@ def invitation_preview_view(request: Request, token: str) -> Response:
     data = {
         "project_name": invitation.project.name,
         "role": invitation.role,
+        "require_mfa": invitation.require_mfa,
         "masked_email": services.mask_email(invitation.email),
         "expires_at": invitation.expires_at,
     }

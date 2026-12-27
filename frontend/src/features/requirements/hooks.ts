@@ -122,7 +122,10 @@ function useInvalidate(projectId: string) {
 
 export function useCreateCategory(projectId: string) {
   const invalidate = useInvalidate(projectId);
-  return useMutation({ mutationFn: (body: Category) => createCategory(projectId, body), onSuccess: invalidate });
+  return useMutation({
+    mutationFn: (body: Category) => createCategory(projectId, body),
+    onSuccess: invalidate,
+  });
 }
 export function useUpdateCategory(projectId: string) {
   const invalidate = useInvalidate(projectId);
@@ -133,15 +136,24 @@ export function useUpdateCategory(projectId: string) {
 }
 export function useArchiveCategory(projectId: string) {
   const invalidate = useInvalidate(projectId);
-  return useMutation({ mutationFn: (id: string) => archiveCategory(projectId, id), onSuccess: invalidate });
+  return useMutation({
+    mutationFn: (id: string) => archiveCategory(projectId, id),
+    onSuccess: invalidate,
+  });
 }
 export function useRestoreCategory(projectId: string) {
   const invalidate = useInvalidate(projectId);
-  return useMutation({ mutationFn: (id: string) => restoreCategory(projectId, id), onSuccess: invalidate });
+  return useMutation({
+    mutationFn: (id: string) => restoreCategory(projectId, id),
+    onSuccess: invalidate,
+  });
 }
 export function useCreateRoom(projectId: string) {
   const invalidate = useInvalidate(projectId);
-  return useMutation({ mutationFn: (body: Room) => createRoom(projectId, body), onSuccess: invalidate });
+  return useMutation({
+    mutationFn: (body: Room) => createRoom(projectId, body),
+    onSuccess: invalidate,
+  });
 }
 /**
  * Several rooms at once. Lists refresh only after the last one: `/rooms` leaves
@@ -159,7 +171,11 @@ export function useCreateRooms(projectId: string) {
     },
     onSuccess: invalidate,
     // Keep the page and its error, but let the next screen load fresh lists.
-    onError: () => queryClient.invalidateQueries({ queryKey: ["projects", projectId], refetchType: "none" }),
+    onError: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["projects", projectId],
+        refetchType: "none",
+      }),
   });
 }
 export function useUpdateRoom(projectId: string) {
@@ -171,30 +187,46 @@ export function useUpdateRoom(projectId: string) {
 }
 export function useArchiveRoom(projectId: string) {
   const invalidate = useInvalidate(projectId);
-  return useMutation({ mutationFn: (id: string) => archiveRoom(projectId, id), onSuccess: invalidate });
+  return useMutation({
+    mutationFn: (id: string) => archiveRoom(projectId, id),
+    onSuccess: invalidate,
+  });
 }
 export function useRestoreRoom(projectId: string) {
   const invalidate = useInvalidate(projectId);
-  return useMutation({ mutationFn: (id: string) => restoreRoom(projectId, id), onSuccess: invalidate });
+  return useMutation({
+    mutationFn: (id: string) => restoreRoom(projectId, id),
+    onSuccess: invalidate,
+  });
 }
 export function useCreateRequirement(projectId: string) {
   const invalidate = useInvalidate(projectId);
-  return useMutation({ mutationFn: (body: Requirement) => createRequirement(projectId, body), onSuccess: invalidate });
+  return useMutation({
+    mutationFn: (body: Requirement) => createRequirement(projectId, body),
+    onSuccess: invalidate,
+  });
 }
 export function useUpdateRequirement(projectId: string) {
   const invalidate = useInvalidate(projectId);
   return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: PatchedRequirement }) => updateRequirement(projectId, id, body),
+    mutationFn: ({ id, body, version }: { id: string; body: PatchedRequirement; version?: string }) =>
+      updateRequirement(projectId, id, body, version),
     onSuccess: invalidate,
   });
 }
 export function useArchiveRequirement(projectId: string) {
   const invalidate = useInvalidate(projectId);
-  return useMutation({ mutationFn: (id: string) => archiveRequirement(projectId, id), onSuccess: invalidate });
+  return useMutation({
+    mutationFn: (id: string) => archiveRequirement(projectId, id),
+    onSuccess: invalidate,
+  });
 }
 export function useRestoreRequirement(projectId: string) {
   const invalidate = useInvalidate(projectId);
-  return useMutation({ mutationFn: (id: string) => restoreRequirement(projectId, id), onSuccess: invalidate });
+  return useMutation({
+    mutationFn: (id: string) => restoreRequirement(projectId, id),
+    onSuccess: invalidate,
+  });
 }
 export function useTransitionRequirement(projectId: string) {
   const invalidate = useInvalidate(projectId);

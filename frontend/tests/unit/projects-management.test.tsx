@@ -198,6 +198,7 @@ describe("inviting someone", () => {
       can_view_budget: false,
       can_view_orders: false,
       membership_expires_at: null,
+      require_mfa: false,
     });
 
     const link = `${window.location.origin}/invite/tok-123`;
@@ -304,6 +305,7 @@ describe("members", () => {
       can_view_budget: true,
       can_view_orders: true,
       expires_at: "2026-06-01T10:00:00Z",
+      require_mfa: false,
     });
   });
 

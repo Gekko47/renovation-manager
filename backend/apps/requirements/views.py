@@ -10,6 +10,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 
 from apps.accounts.models import User
+from apps.core.edit_version import IF_MATCH_PARAMETER, etag_for
 from apps.projects.scoping import ProjectScopedViewSet
 from apps.requirements import selectors, services
 from apps.requirements.models import Category, Requirement, Room
@@ -226,6 +227,11 @@ class RequirementViewSet(ProjectScopedViewSet):
         )
         return Response(self.get_serializer(obj).data, status=status.HTTP_201_CREATED)
 
+    def retrieve(self, request: Request, *args: Any, **kwargs: Any) -> Response:
+        obj = self.get_object()
+        return Response(self.get_serializer(obj).data, headers={"ETag": etag_for(obj.updated_at)})
+
+    @extend_schema(parameters=[IF_MATCH_PARAMETER])
     def partial_update(self, request: Request, *args: Any, **kwargs: Any) -> Response:
         target = self.get_object()
         serializer = self.get_serializer(target, data=request.data, partial=True)
@@ -236,8 +242,9 @@ class RequirementViewSet(ProjectScopedViewSet):
             target,
             dict(serializer.validated_data),
             _request_id(request),
+            request.headers.get("If-Match"),
         )
-        return Response(self.get_serializer(obj).data)
+        return Response(self.get_serializer(obj).data, headers={"ETag": etag_for(obj.updated_at)})
 
     @extend_schema(request=None, responses={200: RequirementSerializer})
     @action(detail=True, methods=["post"])

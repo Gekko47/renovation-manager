@@ -146,6 +146,13 @@ docker compose exec app python manage.py report_legacy_pdfs   # read-only legacy
   retention delay and skips assets referenced by issued schedule revisions. Soft-deleted
   rows remain; there is no hard-delete UI.
 
+### Project exports
+
+An owner's "Download everything" writes `<MEDIA_ROOT>/exports/<id>.zip`, about as large as the
+project's photos. It is removed after 7 days or when a newer one is ready; an hourly task does this.
+Exports are left out of backups. `not_enough_space` means the disk could not hold the file and keep
+`MEDIA_MIN_FREE_MB` free.
+
 ### Stuck upload / scan investigation
 
 1. Confirm the configured `SCAN_BACKEND` (ADR 0042): `none` is the accepted production
@@ -256,7 +263,8 @@ errors instead of treating the count as zero:
 Account/MFA/login/reset/invitation endpoints also have dedicated throttles; repeated 429s
 should be investigated as possible abuse or a misbehaving client rather than disabled.
 Other defaults: `UPLOAD_MAX_BYTES` 25 MiB, `UPLOAD_MAX_PIXELS`, `PROJECT_UPLOAD_QUOTA_BYTES`
-5 GiB, `SESSION_IDLE_SECONDS` 12 h, `SESSION_ABSOLUTE_SECONDS` 30 days,
+5 GiB, `SESSION_IDLE_SECONDS` 12 h, `SESSION_ABSOLUTE_SECONDS` 30 days
+(14 days for guests, `SESSION_EXTERNAL_ABSOLUTE_SECONDS`),
 `ASSET_PURGE_DELAY_DAYS` 30, `MEDIA_MIN_FREE_MB` 1024. Request bodies larger than
 `MAX_REQUEST_BODY_BYTES` (`UPLOAD_MAX_BYTES` + 1 MiB) are rejected with `413`
 `payload_too_large` before parsing; gunicorn runs `gthread` (2 workers × 4 threads,
@@ -385,6 +393,18 @@ development/test only.
 
   Users can also use “Sign out everywhere” / `POST /api/v1/auth/sessions/revoke-all/`.
   Session expiry/revocation takes effect on the next request.
+
+### Unlock a sign-in
+
+Wrong passwords lock an address for 1 minute from the fifth failure, 5 minutes from the eighth and
+15 minutes from the tenth (ADR 0067). Waiting, a password reset or this command ends the lock:
+
+```sh
+docker compose exec app python manage.py unlock_account user@example.invalid
+```
+
+Many `login_locked` security events for one address mean someone is guessing, or keeping that
+person out. People who are already signed in are not affected.
 
 ### Deactivate/anonymise a user (never delete)
 

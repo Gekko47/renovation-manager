@@ -28,8 +28,9 @@ from apps.decisions.views import (
     DecisionViewSet,
     RequirementTimelineViewSet,
 )
+from apps.exports import project_export
 from apps.exports.models import ScheduleRevision
-from apps.exports.views import ReportViewSet, ScheduleRevisionViewSet
+from apps.exports.views import ProjectExportViewSet, ReportViewSet, ScheduleRevisionViewSet
 from apps.imports.models import ImportJob
 from apps.imports.views import ImportJobViewSet
 from apps.media.models import AssetLink, MediaAsset
@@ -166,6 +167,8 @@ EXPECTED_TEMPLATES = {
     "/api/v1/projects/{id}/schedule-revisions/{id}/",
     "/api/v1/projects/{id}/schedule-revisions/{id}/pdf/",
     "/api/v1/projects/{id}/schedule-revisions/{id}/csv/",
+    "/api/v1/projects/{id}/exports/",
+    "/api/v1/projects/{id}/exports/{id}/download/",
     "/api/v1/projects/{id}/reports/budget-summary.csv/",
     "/api/v1/projects/{id}/reports/requirements.csv/",
     "/api/v1/projects/{id}/reports/comparison.csv/",
@@ -300,6 +303,9 @@ ROUTE_TEMPLATES: dict[str, str] = {
     "revision_detail": "/api/v1/projects/{id}/schedule-revisions/{id}/",
     "revision_pdf": "/api/v1/projects/{id}/schedule-revisions/{id}/pdf/",
     "revision_csv": "/api/v1/projects/{id}/schedule-revisions/{id}/csv/",
+    "exports_list": "/api/v1/projects/{id}/exports/",
+    "export_create": "/api/v1/projects/{id}/exports/",
+    "export_download": "/api/v1/projects/{id}/exports/{id}/download/",
     "report_budget_summary": "/api/v1/projects/{id}/reports/budget-summary.csv/",
     "report_requirements": "/api/v1/projects/{id}/reports/requirements.csv/",
     "report_comparison": "/api/v1/projects/{id}/reports/comparison.csv/",
@@ -430,6 +436,9 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "revision_detail": (ScheduleRevisionViewSet, "retrieve", 200),
     "revision_pdf": (ScheduleRevisionViewSet, "pdf", 200),
     "revision_csv": (ScheduleRevisionViewSet, "csv", 200),
+    "exports_list": (ProjectExportViewSet, "list", 200),
+    "export_create": (ProjectExportViewSet, "create", 202),
+    "export_download": (ProjectExportViewSet, "download", 200),
     "report_budget_summary": (ReportViewSet, "budget_summary", 200),
     "report_requirements": (ReportViewSet, "requirements", 200),
     "report_comparison": (ReportViewSet, "comparison", 200),
@@ -911,8 +920,9 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
         {
             "owner": 200,
             "editor": 403,
-            "builder": 403,
-            "viewer": 403,
+            # An archived project does not exist for guests (ADR 0067).
+            "builder": 404,
+            "viewer": 404,
             "anonymous": 401,
             "nonmember": 404,
             "revoked": 404,
@@ -2424,6 +2434,48 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
         },
     ),
     (
+        "exports_list",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "export_create",
+        "POST",
+        {
+            "owner": 202,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "export_download",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 403,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
         "report_budget_summary",
         "GET",
         {
@@ -3074,6 +3126,13 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
         return client.get(
             f"/api/v1/projects/{pid}/schedule-revisions/{scenario['schedule_revision'].id}/csv/"
         )
+    if route_key == "exports_list":
+        return client.get(f"/api/v1/projects/{pid}/exports/")
+    if route_key == "export_create":
+        return post(client, f"/api/v1/projects/{pid}/exports/", {})
+    if route_key == "export_download":
+        export = project_export.request_export(scenario["owner"], scenario["project"])
+        return client.get(f"/api/v1/projects/{pid}/exports/{export.id}/download/")
     if route_key == "report_budget_summary":
         return client.get(f"/api/v1/projects/{pid}/reports/budget-summary.csv")
     if route_key == "report_requirements":
@@ -3304,6 +3363,9 @@ def test_s04_expected_codes_match_capability_map() -> None:
                 can_view_orders=False,
             )
             derived = success if caps_module.has_capability(member, capability) else 403
+            if route_key == "project_restore" and role in ("builder", "viewer"):
+                # An archived project does not exist for guests (ADR 0067).
+                derived = 404
             assert expected[role] == derived, (
                 f"{route_key} ({cls.__name__}.{action}={capability}) as {role}: "
                 f"expected {expected[role]} != derived {derived}"

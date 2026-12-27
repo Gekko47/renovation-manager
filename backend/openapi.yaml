@@ -1616,6 +1616,73 @@ paths:
               schema:
                 $ref: '#/components/schemas/Delivery'
           description: ''
+  /api/v1/projects/{project_id}/exports/:
+    get:
+      operationId: projects_exports_list
+      description: Everything in a project as one zip file, for owners only (ADR 0067).
+      parameters:
+      - name: limit
+        required: false
+        in: query
+        description: Number of results to return per page.
+        schema:
+          type: integer
+      - name: offset
+        required: false
+        in: query
+        description: The initial index from which to return the results.
+        schema:
+          type: integer
+      - name: ordering
+        required: false
+        in: query
+        description: Which field to use when ordering the results.
+        schema:
+          type: string
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - name: search
+        required: false
+        in: query
+        description: A search term.
+        schema:
+          type: string
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedProjectExportList'
+          description: ''
+    post:
+      operationId: projects_exports_create
+      description: Everything in a project as one zip file, for owners only (ADR 0067).
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectExport'
+          description: ''
   /api/v1/projects/{project_id}/imports/:
     post:
       operationId: projects_imports_create
@@ -2463,6 +2530,12 @@ paths:
     patch:
       operationId: projects_options_partial_update
       parameters:
+      - in: header
+        name: If-Match
+        schema:
+          type: string
+        description: The record's `updated_at` in double quotes, as last read. When
+          the record changed since then, nothing is saved and the answer is 412 `edit_conflict`.
       - in: path
         name: id
         schema:
@@ -3195,6 +3268,12 @@ paths:
     patch:
       operationId: projects_requirements_partial_update
       parameters:
+      - in: header
+        name: If-Match
+        schema:
+          type: string
+        description: The record's `updated_at` in double quotes, as last read. When
+          the record changed since then, nothing is saved and the answer is 412 `edit_conflict`.
       - in: path
         name: id
         schema:
@@ -5939,6 +6018,8 @@ components:
           type: boolean
         can_view_orders:
           type: boolean
+        require_mfa:
+          type: boolean
         membership_expires_at:
           type: string
           format: date-time
@@ -6000,6 +6081,8 @@ components:
           type: boolean
         can_view_orders:
           type: boolean
+        require_mfa:
+          type: boolean
         membership_expires_at:
           type: string
           format: date-time
@@ -6050,6 +6133,9 @@ components:
         role:
           type: string
           readOnly: true
+        require_mfa:
+          type: boolean
+          readOnly: true
         masked_email:
           type: string
           readOnly: true
@@ -6061,6 +6147,7 @@ components:
       - expires_at
       - masked_email
       - project_name
+      - require_mfa
       - role
     LineInput:
       type: object
@@ -6112,6 +6199,14 @@ components:
       required:
       - email
       - password
+    LowStorage:
+      type: object
+      properties:
+        free_bytes:
+          type: integer
+          readOnly: true
+      required:
+      - free_bytes
     Me:
       type: object
       properties:
@@ -6130,6 +6225,14 @@ components:
         must_change_password:
           type: boolean
           readOnly: true
+        mfa_setup_required:
+          type: boolean
+          readOnly: true
+        low_storage:
+          allOf:
+          - $ref: '#/components/schemas/LowStorage'
+          readOnly: true
+          nullable: true
         features:
           type: object
           additionalProperties:
@@ -6140,7 +6243,9 @@ components:
       - email
       - features
       - id
+      - low_storage
       - mfa_enabled
+      - mfa_setup_required
       - must_change_password
     MediaAsset:
       type: object
@@ -6298,6 +6403,8 @@ components:
         can_view_budget:
           type: boolean
         can_view_orders:
+          type: boolean
+        require_mfa:
           type: boolean
         expires_at:
           type: string
@@ -6866,6 +6973,29 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ProductOption'
+    PaginatedProjectExportList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=400&limit=100
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?offset=200&limit=100
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectExport'
     PaginatedProjectList:
       type: object
       required:
@@ -7396,6 +7526,8 @@ components:
         can_view_budget:
           type: boolean
         can_view_orders:
+          type: boolean
+        require_mfa:
           type: boolean
         expires_at:
           type: string
@@ -8345,6 +8477,61 @@ components:
       - name
       - status
       - updated_at
+    ProjectExport:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/ProjectExportStatusEnum'
+          readOnly: true
+        error_code:
+          type: string
+          readOnly: true
+        size_bytes:
+          type: integer
+          readOnly: true
+        requested_by_name:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        ready_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        expires_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - created_at
+      - error_code
+      - expires_at
+      - id
+      - ready_at
+      - requested_by_name
+      - size_bytes
+      - status
+    ProjectExportStatusEnum:
+      enum:
+      - generating
+      - ready
+      - failed
+      - expired
+      type: string
+      description: |-
+        * `generating` - Generating
+        * `ready` - Ready
+        * `failed` - Failed
+        * `expired` - Expired
     PurchaseOrder:
       type: object
       properties:

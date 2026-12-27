@@ -18,6 +18,7 @@ from rest_framework.exceptions import (
 )
 
 from apps.accounts.models import User, normalize_email
+from apps.accounts.services import has_confirmed_mfa
 from apps.audit import events as audit_events
 from apps.audit import services as audit_services
 from apps.core.tokens import (
@@ -259,6 +260,28 @@ def restore_project(actor: User, project: Project, request_id: str = "") -> Proj
     return project
 
 
+class MfaSetupRequired(APIException):
+    status_code = 403
+    default_code = "mfa_setup_required"
+
+    def __init__(self) -> None:
+        super().__init__(
+            detail={
+                "code": "mfa_setup_required",
+                "message": (
+                    "This project needs two-factor authentication. Set it up in your account."
+                ),
+                "details": {},
+            }
+        )
+
+
+def ensure_mfa_requirement_met(user: Any, member: Membership) -> None:
+    """Keep a project closed until a member who must use MFA has set it up."""
+    if member.require_mfa and not has_confirmed_mfa(user):
+        raise MfaSetupRequired()
+
+
 @transaction.atomic
 def change_member(
     actor: User,
@@ -311,6 +334,9 @@ def change_member(
     target.role = new_role
     for key, value in cleaned.items():
         setattr(target, key, value)
+    mfa_changed = "require_mfa" in data and bool(data["require_mfa"]) != target.require_mfa
+    if mfa_changed:
+        target.require_mfa = bool(data["require_mfa"])
     if "expires_at" in data:
         target.expires_at = data["expires_at"]
         # ADR 0025: active again -> clear the noted marker so a later
@@ -328,14 +354,14 @@ def change_member(
             {"role": new_role},
             request_id,
         )
-    if flags_changed or expiry_changed:
+    if flags_changed or expiry_changed or mfa_changed:
         audit_services.record(
             project.id,
             actor,
             audit_events.MEMBERSHIP_FLAGS_CHANGED,
             "membership",
             target.id,
-            {},
+            {"require_mfa": target.require_mfa} if mfa_changed else {},
             request_id,
         )
     return target
@@ -411,6 +437,7 @@ def create_invitation(
         can_view_prices=cleaned["can_view_prices"],
         can_view_budget=cleaned["can_view_budget"],
         can_view_orders=cleaned["can_view_orders"],
+        require_mfa=bool(data.get("require_mfa", False)),
         membership_expires_at=data.get("membership_expires_at"),
         token_nonce=nonce,
         token_hash=hash_token(plain),
@@ -579,6 +606,7 @@ def accept_invitation(
         can_view_prices=invitation.can_view_prices,
         can_view_budget=invitation.can_view_budget,
         can_view_orders=invitation.can_view_orders,
+        require_mfa=invitation.require_mfa,
         expires_at=invitation.membership_expires_at,
         created_by=invitation.invited_by,
     )
