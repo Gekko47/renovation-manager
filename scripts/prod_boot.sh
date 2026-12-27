@@ -600,10 +600,13 @@ if [ "$(uname -m)" = "x86_64" ]; then
     compose logs --tail=80 app >&2 || true
     exit 1
   fi
-  compose logs app 2>/dev/null | grep -q 'pre-migration backup verified and pinned' || {
+  # Read the backup itself: `logs | grep -q` can fail under pipefail.
+  if ! compose exec -T app sh -c \
+    'grep -Eq "\"pre_migration\": ?true" /data/backups/manifest-*.json'; then
     echo "prod-boot: ERROR: the upgrade did not back up before migrating" >&2
+    compose logs --tail=80 app >&2 || true
     exit 1
-  }
+  fi
   wait_for_url "$ORIGIN/api/v1/health/ready"
   log "upgraded from $UPGRADE_FROM with a verified backup before the migrations"
 else
