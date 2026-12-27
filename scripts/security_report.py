@@ -32,6 +32,8 @@ HIGH_LEVELS = {"high", "critical"}
 ALLOWLIST_COLUMNS = ["tool", "finding id", "severity", "reason", "added", "expires"]
 FINDING_ID_RE = re.compile(r"^[A-Za-z0-9_.:@/\-]+$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+EXPIRY_WARNING_DAYS = 21
+NO_FIX = "(fixed: no fix listed)"
 PLACEHOLDER_REASONS = {"todo", "tbd", "n/a", "na", "none", "placeholder", "fixme"}
 STEP_SEVERITY_MAP = {
     "CRITICAL": "critical",
@@ -650,6 +652,14 @@ def main() -> int:
                     f"{entry['severity']} cannot allow {finding['severity']} finding"
                 )
                 entry = None
+            if entry is not None and any(
+                "(fixed: " in detail and NO_FIX not in detail for detail in finding["details"]
+            ):
+                errors.append(
+                    f"allowlist entry {entry['tool']}:{entry['id']}: a fixed version exists; "
+                    "install it instead of keeping the exception"
+                )
+                entry = None
             if entry is not None:
                 finding["allowlisted"] = True
                 finding["allowlist"] = {
@@ -693,6 +703,12 @@ def main() -> int:
             item["id"],
         ),
     )
+    expiring = sorted(
+        f"{entry['tool']}:{entry['id']} ({entry['expires']})"
+        for entry in allowlist_entries
+        if entry["expires"]
+        and dt.date.fromisoformat(entry["expires"]) <= today + dt.timedelta(EXPIRY_WARNING_DAYS)
+    )
     result = "pass" if not errors and not violations else "fail"
     summary = {
         "schema_version": 1,
@@ -704,6 +720,7 @@ def main() -> int:
             "entries": len(allowlist_entries),
             "matched": sorted(matched_entries),
             "unused": unused_entries,
+            "expiring": expiring,
             "errors": allowlist_errors,
         },
         "violations": violations,
@@ -739,6 +756,9 @@ def main() -> int:
         f"{len(allowlist_entries)} matched={len(matched_entries)} "
         f"unused={len(unused_entries)} errors={len(allowlist_errors)}"
     )
+    if expiring:
+        prefix = "::warning title=Security exceptions expire soon::" if is_ci else "security: WARNING: "
+        print(f"{prefix}{len(expiring)} within {EXPIRY_WARNING_DAYS} days: {', '.join(expiring)}")
     print(f"security: reports written to {report_dir}")
     return 0 if result == "pass" else 1
 
