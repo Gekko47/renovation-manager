@@ -316,6 +316,15 @@ def _option_fields(data: dict[str, Any], current: ProductOption | None) -> dict[
 
 
 # --- ProductOption ---
+def _default_option_name(requirement: Requirement) -> str:
+    """The name of the item, numbered in the order the alternatives were added."""
+    taken = {name.lower() for name in requirement.product_options.values_list("name", flat=True)}
+    number = len(taken) + 1
+    while (name := f"{requirement.name[:190]} {number}").lower() in taken:
+        number += 1
+    return name
+
+
 @transaction.atomic
 def create_option(
     actor: User, project: Project, data: dict[str, Any], request_id: str = ""
@@ -326,6 +335,8 @@ def create_option(
     if requirement is None and not is_draft:
         raise ValidationError({"requirement": ["Requirement is required unless is_draft."]})
     _verify_requirement(project, requirement)
+    if requirement is not None and not str(data.get("name") or "").strip():
+        data = {**data, "name": _default_option_name(requirement)}
     fields = _option_fields(data, None)
     fields.pop("is_draft", None)  # passed explicitly below
     option = ProductOption.objects.create(

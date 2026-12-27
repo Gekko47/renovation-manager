@@ -5,7 +5,7 @@ from rest_framework import serializers
 
 from apps.products.models import DimensionUnit, ProductOption
 from apps.projects.scoping import ProjectScopedPrimaryKeyRelatedField
-from apps.requirements.models import Requirement
+from apps.requirements.models import Category, CategoryKind, Requirement, Room
 from apps.sorting.models import SortPhoto
 from apps.suppliers.models import Supplier
 
@@ -20,17 +20,21 @@ class SortPhotoSerializer(serializers.ModelSerializer[Any]):
     requirement = ProjectScopedPrimaryKeyRelatedField(
         queryset=Requirement.objects.all(), required=False, allow_null=True
     )
+    room = ProjectScopedPrimaryKeyRelatedField(
+        queryset=Room.objects.all(), required=False, allow_null=True
+    )
     taken_at = serializers.DateTimeField(required=False)
 
     class Meta:
         model = SortPhoto
-        fields = ["id", "asset", "supplier", "requirement", "taken_at", "status"]
+        fields = ["id", "asset", "room", "supplier", "requirement", "taken_at", "status"]
         read_only_fields = ["id", "status"]
 
     def to_representation(self, instance: SortPhoto) -> dict[str, Any]:
         return {
             "id": str(instance.id),
             "asset": str(instance.asset_id),
+            "room": str(instance.room_id) if instance.room_id else None,
             "supplier": str(instance.supplier_id) if instance.supplier_id else None,
             "requirement": str(instance.requirement_id) if instance.requirement_id else None,
             "taken_at": instance.taken_at.isoformat(),
@@ -67,6 +71,10 @@ class SortGroupSerializer(serializers.Serializer[Any]):
     names = serializers.ListField(child=serializers.CharField())
     prices = serializers.ListField(child=serializers.CharField())
     kind = serializers.CharField(allow_blank=True)
+    # What a new item for this product would be; empty when the label does not say.
+    category_kind = serializers.ChoiceField(choices=CategoryKind.choices, allow_blank=True)
+    # Chosen while adding; places are then only in this room.
+    room = serializers.UUIDField(allow_null=True)
     supplier = serializers.UUIDField(allow_null=True)
     places = SortPlaceSerializer(many=True)
 
@@ -83,7 +91,7 @@ class PlacedPhotoSerializer(serializers.Serializer[Any]):
 
 
 class PlacementSerializer(serializers.Serializer[Any]):
-    """An existing alternative, or a new one with or without an item."""
+    """An existing alternative, a new one of an item, or a new one of a new item."""
 
     photos = PlacedPhotoSerializer(many=True, allow_empty=False, max_length=MAX_PLACEMENTS)  # type: ignore[call-arg]
     option = ProjectScopedPrimaryKeyRelatedField(
@@ -91,6 +99,13 @@ class PlacementSerializer(serializers.Serializer[Any]):
     )
     requirement = ProjectScopedPrimaryKeyRelatedField(
         queryset=Requirement.objects.all(), required=False, allow_null=True
+    )
+    # Together: a new item of this type in this room.
+    room = ProjectScopedPrimaryKeyRelatedField(
+        queryset=Room.objects.all(), required=False, allow_null=True
+    )
+    category = ProjectScopedPrimaryKeyRelatedField(
+        queryset=Category.objects.all(), required=False, allow_null=True
     )
     supplier = ProjectScopedPrimaryKeyRelatedField(
         queryset=Supplier.objects.all(), required=False, allow_null=True

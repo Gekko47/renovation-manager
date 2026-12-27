@@ -21,6 +21,7 @@ class RequirementsConfig(AppConfig):
             "requirements",
             "Room",
             visible_hook=lambda member, obj: getattr(obj, "archived_at", None) is None,
+            room_hook=lambda room: room.id,
         )
         register_target(
             "requirement",
@@ -37,4 +38,5 @@ class RequirementsConfig(AppConfig):
                     )
                 )
             ),
+            room_hook=lambda item: item.room_id,
         )

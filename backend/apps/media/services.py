@@ -20,7 +20,7 @@ from apps.audit import events as audit_events
 from apps.audit import services as audit_services
 from apps.media import detection, sandbox
 from apps.media import targets as targets_module
-from apps.media.models import AssetLink, MediaAsset
+from apps.media.models import AssetLink, AssetTargetType, MediaAsset
 from apps.media.scan import SCAN_BACKENDS, ScanOutcome, configured_backend, get_scanner
 from apps.media.storage import delete_quietly, ensure_parent_dir, get_media_storage
 from apps.projects.models import Project
@@ -127,6 +127,32 @@ def _verify_link_target(project: Project, target_type: str, target_id: Any) -> A
     return target
 
 
+def _leave_other_places(asset: MediaAsset, target_type: str, target: Any, share_room: bool) -> None:
+    """A photo has one place, so a new one replaces the old one (ADR 0071).
+
+    ``share_room`` is for a photo of several products: it may serve several
+    alternatives, but only in one room.
+    """
+    if target_type not in targets_module.place_types():
+        return
+    others = AssetLink.objects.filter(asset=asset, target_type__in=targets_module.place_types())
+    if share_room:
+        room = targets_module.room_of(target_type, target)
+        others = others.exclude(target_type=AssetTargetType.PRODUCT_OPTION)
+        kept = targets_module.resolve_targets(
+            asset.project_id,
+            [
+                (link.target_type, link.target_id)
+                for link in asset.links.filter(target_type=AssetTargetType.PRODUCT_OPTION)
+            ],
+        )
+        if any(targets_module.room_of(kind, other) != room for (kind, _), other in kept.items()):
+            raise ValidationError(
+                {"link_id": ["This photo already belongs to another room. Choose that room."]}
+            )
+    others.delete()
+
+
 def _create_link(
     project: Project,
     asset: MediaAsset,
@@ -134,8 +160,13 @@ def _create_link(
     target_id: Any,
     sort_order: int = 0,
     is_cover: bool = False,
+    needs_place: bool = False,
+    share_room: bool = False,
 ) -> AssetLink:
-    _verify_link_target(project, target_type, target_id)
+    target = _verify_link_target(project, target_type, target_id)
+    if needs_place and target_type != AssetTargetType.ROOM:
+        raise ValidationError({"needs_place": ["Only a room can be given without a type."]})
+    _leave_other_places(asset, target_type, target, share_room)
     if is_cover:
         AssetLink.objects.filter(
             project=project, target_type=target_type, target_id=target_id, is_cover=True
@@ -147,6 +178,7 @@ def _create_link(
         target_id=target_id,
         sort_order=int(sort_order or 0),
         is_cover=bool(is_cover),
+        needs_place=needs_place,
     )
 
 
@@ -167,6 +199,7 @@ def upload_asset(
     if visibility not in ("internal", "shared"):
         raise ValidationError({"visibility": ["Invalid visibility."]})
     link_type = str(data.get("link_type") or "")
+    needs_place = bool(data.get("needs_place"))
     link_id = data.get("link_id")
     if bool(link_type) != bool(link_id):
         raise ValidationError({"link_id": ["link_type and link_id must be given together."]})
@@ -243,7 +276,7 @@ def upload_asset(
             uploaded_by=actor,
         )
         if link_type:
-            _create_link(locked, asset, link_type, link_id)
+            _create_link(locked, asset, link_type, link_id, needs_place=needs_place)
         metadata: dict[str, Any] = {
             "kind": kind,
             "visibility": visibility,
@@ -351,6 +384,7 @@ def create_asset_link(
     asset: MediaAsset,
     data: dict[str, Any],
     request_id: str = "",
+    share_room: bool = False,
 ) -> AssetLink:
     _ensure_project_not_archived(project)
     if asset.project_id != project.id:
@@ -359,19 +393,26 @@ def create_asset_link(
         raise Conflict("Asset is deleted.")
     target_type = str(data["target_type"])
     target_id = data["target_id"]
-    if AssetLink.objects.filter(asset=asset, target_type=target_type, target_id=target_id).exists():
-        raise Conflict("Asset is already linked to that target.")
-    try:
-        return _create_link(
-            project,
-            asset,
-            target_type,
-            target_id,
-            int(data.get("sort_order", 0) or 0),
-            bool(data.get("is_cover", False)),
-        )
-    except Exception:
-        raise
+    needs_place = bool(data.get("needs_place", False))
+    # Two moves of the same photo at once must not leave it in two places.
+    MediaAsset.objects.select_for_update().get(id=asset.id)
+    existing = AssetLink.objects.filter(
+        asset=asset, target_type=target_type, target_id=target_id
+    ).first()
+    if existing:
+        if existing.needs_place == needs_place:
+            raise Conflict("Asset is already linked to that target.")
+        existing.delete()  # The room itself is the place after all, or no longer.
+    return _create_link(
+        project,
+        asset,
+        target_type,
+        target_id,
+        int(data.get("sort_order", 0) or 0),
+        bool(data.get("is_cover", False)),
+        needs_place,
+        share_room,
+    )
 
 
 @transaction.atomic

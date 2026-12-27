@@ -23,7 +23,10 @@ class SortPhoto(ProjectOwnedModel):
     added_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="sort_photos"
     )
-    # Chosen while adding: the store, and the item that was being looked for.
+    # Chosen while adding: the room, the store, and the item that was being looked for.
+    room = models.ForeignKey(
+        "requirements.Room", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
     supplier = models.ForeignKey(
         "suppliers.Supplier", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )

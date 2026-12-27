@@ -32,6 +32,7 @@ class CategorySerializer(serializers.ModelSerializer[Any]):
             "id",
             "project",
             "name",
+            "kind",
             "sort_order",
             "archived_at",
             "archived_by",
@@ -86,6 +87,8 @@ class RequirementSerializer(_ExternalRedactionMixin, serializers.ModelSerializer
         queryset=Room.objects.all(), required=False, allow_null=True
     )
     category = ProjectScopedPrimaryKeyRelatedField(queryset=Category.objects.all())
+    # Left out when adding: the name of the type (ADR 0071).
+    name = serializers.CharField(max_length=200, required=False)
     allowed_transitions = serializers.SerializerMethodField()
     option_counts = serializers.SerializerMethodField()
 

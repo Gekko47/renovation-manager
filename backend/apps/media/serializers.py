@@ -21,6 +21,7 @@ class AssetLinkSerializer(serializers.ModelSerializer[Any]):
             "target_id",
             "sort_order",
             "is_cover",
+            "needs_place",
             "created_at",
             "updated_at",
         ]
@@ -88,6 +89,7 @@ class AssetUploadSerializer(serializers.Serializer[Any]):
         choices=AssetTargetType.choices, required=False, allow_blank=True, default=""
     )
     link_id = serializers.UUIDField(required=False, allow_null=True)
+    needs_place = serializers.BooleanField(required=False, default=False)
 
 
 class AssetLinkCreateSerializer(serializers.Serializer[Any]):
@@ -95,3 +97,4 @@ class AssetLinkCreateSerializer(serializers.Serializer[Any]):
     target_id = serializers.UUIDField()
     sort_order = serializers.IntegerField(required=False, default=0)
     is_cover = serializers.BooleanField(required=False, default=False)
+    needs_place = serializers.BooleanField(required=False, default=False)

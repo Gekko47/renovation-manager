@@ -6,7 +6,8 @@ from typing import Any
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from apps.products import services, workflow
+from apps.media.models import AssetStatus
+from apps.products import selectors, services, workflow
 from apps.products.models import (
     Availability,
     DimensionUnit,
@@ -18,7 +19,7 @@ from apps.products.models import (
 )
 from apps.projects.models import PriceBasis
 from apps.projects.scoping import ProjectScopedPrimaryKeyRelatedField
-from apps.requirements.models import Requirement, RequirementStatus, Unit
+from apps.requirements.models import CategoryKind, Requirement, RequirementStatus, Unit
 from apps.requirements.workflow import STATUS_GROUPS
 from apps.suppliers.models import Supplier, SupplierBranch
 
@@ -46,6 +47,8 @@ class ProductOptionSerializer(_ExternalRedactionMixin, serializers.ModelSerializ
         queryset=Requirement.objects.all(), required=False, allow_null=True
     )
     preferred_offer = ProjectScopedPrimaryKeyRelatedField(read_only=True, allow_null=True)
+    # Left out when adding: the name of the item and a number (ADR 0071).
+    name = serializers.CharField(max_length=200, required=False)
     allowed_transitions = serializers.SerializerMethodField()
     specifications = serializers.JSONField(required=False, default=list)
 
@@ -393,7 +396,14 @@ class RoomItemSerializer(serializers.Serializer[Any]):
     id = serializers.UUIDField(read_only=True, source="requirement.id")
     name = serializers.CharField(read_only=True, source="requirement.name")
     room = serializers.UUIDField(read_only=True, allow_null=True, source="requirement.room_id")
+    room_name = serializers.CharField(
+        read_only=True, allow_null=True, source="requirement.room.name", default=None
+    )
+    category = serializers.UUIDField(read_only=True, source="requirement.category_id")
     category_name = serializers.CharField(read_only=True, source="requirement.category.name")
+    category_kind = serializers.ChoiceField(
+        choices=CategoryKind.choices, read_only=True, source="requirement.category.kind"
+    )
     quantity = serializers.DecimalField(
         max_digits=12, decimal_places=3, read_only=True, source="requirement.quantity"
     )
@@ -405,6 +415,45 @@ class RoomItemSerializer(serializers.Serializer[Any]):
     alternatives = serializers.IntegerField(read_only=True)
     chosen = RoomItemProductSerializer(many=True, read_only=True)
     cover_asset_id = serializers.UUIDField(read_only=True, allow_null=True)
+
+
+class PhotoPlaceSerializer(serializers.Serializer[Any]):
+    link = serializers.UUIDField(read_only=True)
+    room = serializers.UUIDField(read_only=True, allow_null=True)
+    room_name = serializers.CharField(read_only=True)
+    item = serializers.UUIDField(read_only=True, allow_null=True)
+    item_name = serializers.CharField(read_only=True)
+    category_kind = serializers.ChoiceField(
+        choices=CategoryKind.choices, read_only=True, allow_null=True
+    )
+    option = serializers.UUIDField(read_only=True, allow_null=True)
+    option_name = serializers.CharField(read_only=True)
+
+
+class PhotoSerializer(serializers.Serializer[Any]):
+    asset = serializers.UUIDField(read_only=True)
+    label = serializers.CharField(read_only=True)  # type: ignore[assignment]
+    status = serializers.ChoiceField(choices=AssetStatus.choices, read_only=True)
+    created_at = serializers.DateTimeField(read_only=True)
+    state = serializers.ChoiceField(choices=selectors.PHOTO_STATES, read_only=True)
+    # Chosen while adding, with the type left for later.
+    taken_for = serializers.UUIDField(read_only=True, allow_null=True)
+    # A product that was saved without an item.
+    draft = serializers.UUIDField(read_only=True, allow_null=True)
+    draft_name = serializers.CharField(read_only=True)
+    places = PhotoPlaceSerializer(many=True, read_only=True)
+
+
+class RoomPhotoCountSerializer(serializers.Serializer[Any]):
+    room = serializers.UUIDField(read_only=True, allow_null=True)
+    placed = serializers.IntegerField(read_only=True)
+    unplaced = serializers.IntegerField(read_only=True)
+
+
+class PhotoSummarySerializer(serializers.Serializer[Any]):
+    unplaced = serializers.IntegerField(read_only=True)
+    several_rooms = serializers.IntegerField(read_only=True)
+    rooms = RoomPhotoCountSerializer(many=True, read_only=True)
 
 
 # Re-exported for schema generation convenience.

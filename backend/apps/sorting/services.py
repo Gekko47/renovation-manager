@@ -14,6 +14,7 @@ from apps.core.tasking import is_eager
 from apps.media import services as media_services
 from apps.media.models import AssetKind, AssetLink, AssetStatus, AssetTargetType, MediaAsset
 from apps.media.storage import get_media_storage
+from apps.media.targets import place_types
 from apps.ocr import labels, mapper, sandbox
 from apps.ocr.services import feature_enabled
 from apps.products import services as product_services
@@ -21,6 +22,8 @@ from apps.products.models import Offer, ProductOption
 from apps.projects.models import Project
 from apps.projects.selectors import may_still
 from apps.projects.services import Conflict
+from apps.requirements import services as requirement_services
+from apps.requirements.models import Requirement
 from apps.sorting.models import SortPhoto, SortStatus
 from apps.sorting.selectors import products_of
 from apps.suppliers.models import Supplier
@@ -52,12 +55,23 @@ def add_photo(actor: Any, project: Project, data: dict[str, Any]) -> SortPhoto:
     waiting = SortPhoto.objects.filter(project=project).exclude(status=SortStatus.DONE)
     if waiting.count() >= MAX_PHOTOS:
         raise Conflict(f"Sort some photos first: at most {MAX_PHOTOS} can wait at a time.")
+    item = data.get("requirement")
+    room = item.room if item and item.room_id else data.get("room")
+    if room and not asset.links.filter(target_type__in=place_types()).exists():
+        # Until it is sorted, it shows on the Photos page as taken for this room.
+        media_services.create_asset_link(
+            actor,
+            project,
+            asset,
+            {"target_type": AssetTargetType.ROOM, "target_id": room.id, "needs_place": True},
+        )
     photo = SortPhoto.objects.create(
         project=project,
         asset=asset,
         added_by=actor,
+        room=room,
         supplier=data.get("supplier"),
-        requirement=data.get("requirement"),
+        requirement=item,
         # A device clock can be wrong, but nothing was photographed tomorrow.
         taken_at=min(data.get("taken_at") or timezone.now(), timezone.now()),
     )
@@ -212,8 +226,26 @@ def _locked(project: Project, ids: set[str]) -> dict[str, SortPhoto]:
     return photos
 
 
+# Items added while saving one list, so that two floors become one item with two alternatives.
+NewItems = dict[tuple[Any, Any], Requirement]
+
+
+def _new_item(
+    actor: Any, project: Project, data: dict[str, Any], new_items: NewItems, request_id: str
+) -> Requirement | None:
+    room, category = data.get("room"), data.get("category")
+    if room is None or category is None:
+        return None
+    key = (room.id, category.id)
+    if key not in new_items:
+        new_items[key] = requirement_services.create_requirement(
+            actor, project, {"room": room, "category": category, "quantity": 1}, request_id
+        )
+    return new_items[key]
+
+
 def _target(
-    actor: Any, project: Project, data: dict[str, Any], request_id: str
+    actor: Any, project: Project, data: dict[str, Any], new_items: NewItems, request_id: str
 ) -> tuple[ProductOption, bool]:
     if option := data.get("option"):
         return option, False
@@ -231,7 +263,7 @@ def _target(
         )
         if data.get(key) not in (None, "")
     }
-    item = data.get("requirement")
+    item = data.get("requirement") or _new_item(actor, project, data, new_items, request_id)
     return (
         product_services.create_option(
             actor, project, {**fields, "requirement": item, "is_draft": item is None}, request_id
@@ -276,9 +308,10 @@ def _place_one(
     project: Project,
     data: dict[str, Any],
     photos: dict[str, SortPhoto],
+    new_items: NewItems,
     request_id: str,
 ) -> ProductOption:
-    option, is_new = _target(actor, project, data, request_id)
+    option, is_new = _target(actor, project, data, new_items, request_id)
     chosen = [(photos[str(row["photo"])], row["index"]) for row in data["photos"]]
     for number, (photo, index) in enumerate(chosen):
         if index >= len(products_of(photo)) or index in photo.placed:
@@ -300,6 +333,8 @@ def _place_one(
                     "is_cover": is_new and number == 0,
                 },
                 request_id,
+                # Several products on one photo: several alternatives, in one room.
+                share_room=len(products_of(photo)) > 1,
             )
         photo.placed = [*photo.placed, index]
         if len(photo.placed) == len(products_of(photo)):
@@ -317,7 +352,8 @@ def place(
     """Saves everything that was confirmed, or nothing."""
     ids = {str(row["photo"]) for data in placements for row in data["photos"]}
     photos = _locked(project, ids)
-    return [_place_one(actor, project, data, photos, request_id) for data in placements]
+    new_items: NewItems = {}
+    return [_place_one(actor, project, data, photos, new_items, request_id) for data in placements]
 
 
 @transaction.atomic

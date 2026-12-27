@@ -16,33 +16,17 @@ from apps.projects.services import Conflict
 from apps.requirements import workflow
 from apps.requirements.models import (
     Category,
+    CategoryKind,
     Requirement,
     RequirementStatusEvent,
     Room,
 )
 
-DEFAULT_CATEGORIES = [
-    "Flooring",
-    "Lighting",
-    "Electrical",
-    "Plumbing",
-    "Heating and ventilation",
-    "Kitchen",
-    "Bathroom",
-    "Tiling",
-    "Doors and ironmongery",
-    "Windows",
-    "Paint and finishes",
-    "Joinery and storage",
-    "Appliances",
-    "Fixtures and fittings",
-    "External and landscaping",
-    "Other",
-]
+DEFAULT_CATEGORIES = [str(label) for label in CategoryKind.labels]
 
 
 def seed_default_categories(project: Project, actor: Any = None) -> None:
-    """Project-created hook: bulk-create Appendix B categories, idempotent."""
+    """Project-created hook: one type of every kind, idempotent (ADR 0071)."""
     existing = {
         name.lower()
         for name in Category.objects.filter(project=project, archived_at__isnull=True).values_list(
@@ -50,8 +34,8 @@ def seed_default_categories(project: Project, actor: Any = None) -> None:
         )
     }
     to_create = [
-        Category(project=project, name=name, sort_order=index)
-        for index, name in enumerate(DEFAULT_CATEGORIES)
+        Category(project=project, name=name, kind=kind, sort_order=index)
+        for index, (kind, name) in enumerate(CategoryKind.choices)
         if name.lower() not in existing
     ]
     if to_create:
@@ -93,7 +77,10 @@ def create_category(
     try:
         with transaction.atomic():
             category = Category.objects.create(
-                project=project, name=name, sort_order=int(data.get("sort_order", 0) or 0)
+                project=project,
+                name=name,
+                kind=data.get("kind") or CategoryKind.OTHER,
+                sort_order=int(data.get("sort_order", 0) or 0),
             )
     except IntegrityError:
         raise Conflict("A category with this name already exists.") from None
@@ -117,6 +104,8 @@ def update_category(
         if _category_name_taken(project, name, exclude_id=target.id):
             raise ValidationError({"name": ["A category with this name already exists."]})
         target.name = name
+    if data.get("kind"):
+        target.kind = data["kind"]
     if "sort_order" in data and data["sort_order"] is not None:
         target.sort_order = int(data["sort_order"])
     try:
@@ -270,6 +259,21 @@ def _validate_requirement_parents(
         raise ValidationError({"estimated_unit_cost": ["Must be zero or greater."]})
 
 
+def _default_item_name(project: Project, category: Category, room: Room | None) -> str:
+    """The name of the type, numbered when the room already has one."""
+    taken = {
+        name.lower()
+        for name in Requirement.objects.filter(
+            project=project, room=room, archived_at__isnull=True
+        ).values_list("name", flat=True)
+    }
+    name, number = category.name, 1
+    while name.lower() in taken:
+        number += 1
+        name = f"{category.name} {number}"
+    return name
+
+
 @transaction.atomic
 def create_requirement(
     actor: User, project: Project, data: dict[str, Any], request_id: str = ""
@@ -280,7 +284,8 @@ def create_requirement(
         project=project,
         room=data.get("room"),
         category=data["category"],
-        name=str(data["name"]).strip(),
+        name=str(data.get("name") or "").strip()
+        or _default_item_name(project, data["category"], data.get("room")),
         description=data.get("description") or "",
         quantity=data["quantity"],
         unit=data.get("unit") or "each",

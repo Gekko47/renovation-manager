@@ -66,11 +66,40 @@ class Unit(models.TextChoices):
     OTHER = "other", "Other"
 
 
+class CategoryKind(models.TextChoices):
+    """What a type is, whatever it is called. Gives it an icon (ADR 0071)."""
+
+    FLOORING = "flooring", "Flooring"
+    TILES = "tiles", "Tiles"
+    PAINT = "paint", "Paint"
+    WALLPAPER = "wallpaper", "Wallpaper"
+    LIGHTING = "lighting", "Lighting"
+    SOCKETS = "sockets", "Sockets and switches"
+    HEATING = "heating", "Heating"
+    DOORS = "doors", "Doors"
+    WINDOWS = "windows", "Windows"
+    CURTAINS = "curtains", "Curtains and blinds"
+    UNITS = "units", "Kitchen units"
+    WORKTOP = "worktop", "Worktop"
+    SINK = "sink", "Sink and tap"
+    APPLIANCE = "appliance", "Appliances"
+    BATH = "bath", "Bath"
+    SHOWER = "shower", "Shower"
+    TOILET = "toilet", "Toilet"
+    BASIN = "basin", "Basin and tap"
+    BED = "bed", "Bed"
+    SOFA = "sofa", "Sofa and chairs"
+    STORAGE = "storage", "Storage"
+    GARDEN = "garden", "Garden"
+    OTHER = "other", "Other"
+
+
 class Category(ProjectOwnedModel, ArchivableModel):
     project = models.ForeignKey(
         "projects.Project", on_delete=models.CASCADE, related_name="categories"
     )
     name = models.CharField(max_length=150)
+    kind = models.CharField(max_length=16, choices=CategoryKind.choices, default=CategoryKind.OTHER)
     sort_order = models.IntegerField(default=0)
 
     class Meta:

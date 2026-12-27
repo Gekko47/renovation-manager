@@ -3,6 +3,7 @@ from django.urls import path
 from apps.products.views import (
     OfferPriceViewSet,
     OfferViewSet,
+    PhotoViewSet,
     ProductOptionViewSet,
     RequirementComparisonViewSet,
     RoomItemViewSet,
@@ -78,5 +79,15 @@ urlpatterns = [
         "projects/<uuid:project_id>/room-items/",
         RoomItemViewSet.as_view({"get": "list"}),
         name="project-room-items",
+    ),
+    path(
+        "projects/<uuid:project_id>/photos/",
+        PhotoViewSet.as_view({"get": "list"}),
+        name="project-photos",
+    ),
+    path(
+        "projects/<uuid:project_id>/photos/summary/",
+        PhotoViewSet.as_view({"get": "summary"}),
+        name="project-photo-summary",
     ),
 ]

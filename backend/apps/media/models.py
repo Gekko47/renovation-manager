@@ -110,6 +110,8 @@ class AssetLink(ProjectOwnedModel):
     target_id = models.UUIDField()
     sort_order = models.IntegerField(default=0)
     is_cover = models.BooleanField(default=False)
+    # Only for a room: the type was left for later, so this is not a place yet.
+    needs_place = models.BooleanField(default=False)
 
     class Meta:
         app_label = "media"

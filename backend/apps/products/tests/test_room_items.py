@@ -79,11 +79,14 @@ def test_room_items_show_chosen_product_and_put_the_next_action_first() -> None:
 
 
 @pytest.mark.django_db
-def test_room_items_need_exactly_one_visible_room() -> None:
+def test_room_items_of_all_rooms_or_of_one_visible_room() -> None:
     owner, project, client = _setup()
     room = make_room(project)
     foreign = make_room(make_project(owner, name="Other"), "Foreign")
-    assert _get(client, project).status_code == 400
+    make_requirement(project, name="Here", room=room)
+    make_requirement(project, name="Loose")
+    rows = _get(client, project).json()["results"]
+    assert [(r["name"], r["room_name"]) for r in rows] == [("Here", room.name), ("Loose", None)]
     assert _get(client, project, room=room.id, unassigned="true").status_code == 400
     for bad in (foreign.id, uuid.uuid4(), "not-a-uuid"):
         assert _get(client, project, room=bad).status_code == 404, bad
@@ -105,6 +108,8 @@ def test_room_items_cover_prefers_the_chosen_product_then_the_marked_cover() -> 
     first = _photo(project, owner, "requirement", item.id)
     assert cover() == str(first.id)
     marked = _photo(project, owner, "requirement", item.id, is_cover=True, sort_order=5)
+    assert cover() == str(marked.id)
+    _photo(project, owner, "product_option", make_option(project, item, name="Other").id)
     assert cover() == str(marked.id)
     option, _offer, _price = approved_option_with_offer(project, owner, item)
     product = _photo(project, owner, "product_option", option.id)
@@ -185,3 +190,14 @@ def test_comparison_groups_offers_by_store() -> None:
         5,
     )
     assert stores[1]["offers"][1]["unpriced"] is True
+
+
+@pytest.mark.django_db
+def test_room_items_show_an_alternative_until_one_is_chosen() -> None:
+    owner, project, client = _setup()
+    item = make_requirement(project, room=make_room(project))
+    rejected = make_option(project, item, name="No", status="rejected")
+    _photo(project, owner, "product_option", rejected.id)
+    assert _get(client, project).json()["results"][0]["cover_asset_id"] is None
+    photo = _photo(project, owner, "product_option", make_option(project, item).id)
+    assert _get(client, project).json()["results"][0]["cover_asset_id"] == str(photo.id)
