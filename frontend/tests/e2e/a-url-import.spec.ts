@@ -2,12 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { clickMenuLink, createProject } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
-import {
-  addAlternative,
-  approveProduct,
-  inviteBuilder,
-  joinAsBuilder,
-} from "./journeys";
+import { addAlternative, addItem, chooseAlternative, inviteBuilder, joinAsBuilder } from "./journeys";
 
 // Filename sorts before auth.spec.ts (which enables MFA on the seeded user).
 const EMAIL = process.env.E2E_EMAIL ?? "e2e@example.com";
@@ -39,39 +34,32 @@ test("phase 14 journey: URL import suggestions, per-field Use this, no auto-save
   await expect(page).toHaveURL(/\/projects/);
   const projectId = await createProject(page, projectName);
 
-  await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByRole("button", { name: "Add item" }).click();
-  await page.getByLabel("Renovation item").fill(reqName);
-  await page.locator("#req-category").selectOption({ index: 1 });
-  await page.getByLabel("Quantity").fill("1");
-  await page.getByRole("button", { name: "Create item" }).click();
-  await expect(page.getByRole("link", { name: reqName })).toBeVisible();
-  await page.getByRole("link", { name: reqName }).click();
-  await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
+  await addItem(page, projectId, reqName);
 
-  await page.getByRole("button", { name: "Add alternative" }).click();
-  const sheet = page.getByRole("dialog");
-  await sheet.getByLabel("Product name").fill(optionName);
-  await sheet.getByLabel("Manufacturer").fill("Original Maker");
-  await sheet.getByText("Codes, colour and material").click();
-  await sheet.getByLabel("Product code (SKU)").fill("ORIG-1");
-  await sheet.getByRole("button", { name: "Add alternative" }).click();
-  await expect(sheet).toBeHidden();
-  await expect(page.getByRole("link", { name: optionName })).toBeVisible();
+  await addAlternative(page, optionName);
   await page.getByRole("link", { name: optionName }).click();
   await expect(page.getByRole("heading", { name: optionName })).toBeVisible();
+  await expect(page).toHaveURL(/\/options\//);
   const optId = page.url().match(/\/options\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(optId).toHaveLength(36);
 
+  const sheet = page.getByRole("dialog");
+  await page.getByRole("button", { name: "Alternative options" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  await sheet.getByLabel("Manufacturer").fill("Original Maker");
+  await sheet.getByText("Codes, colour and material").click();
+  await sheet.getByLabel("Article code (SKU)").fill("ORIG-1");
+  await sheet.getByRole("button", { name: "Save changes" }).click();
+  await expect(sheet).toBeHidden();
   await page.getByRole("button", { name: "Alternative options" }).click();
   await page.getByRole("menuitem", { name: "Edit" }).click();
   await sheet.getByText("Fill in from a web page").click();
   await sheet.getByText("Codes, colour and material").click();
-  const optionNameInput = sheet.getByRole("textbox", { name: "Product name" });
+  const optionNameInput = sheet.getByRole("textbox", { name: "Name", exact: true });
   const manufacturerInput = sheet.getByLabel("Manufacturer", { exact: true });
-  const skuInput = sheet.getByLabel("Product code (SKU)", { exact: true });
+  const skuInput = sheet.getByLabel("Article code (SKU)", { exact: true });
   const barcodeInput = sheet.getByLabel("Barcode", { exact: true });
-  const importUrlInput = sheet.getByLabel("Address of the product page");
+  const importUrlInput = sheet.getByLabel("Address of the web page");
 
   const optionWrites: string[] = [];
   page.on("request", (request) => {
@@ -240,20 +228,12 @@ test("phase 14: URL import UI is not exposed to external builder", async ({
   await expect(page).toHaveURL(/\/projects/);
   const projectId = await createProject(page, projectName);
 
-  await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByRole("button", { name: "Add item" }).click();
-  await page.getByLabel("Renovation item").fill(reqName);
-  await page.locator("#req-category").selectOption({ index: 1 });
-  await page.getByLabel("Quantity").fill("1");
-  await page.getByRole("button", { name: "Create item" }).click();
-  await expect(page.getByRole("link", { name: reqName })).toBeVisible();
-  await page.getByRole("link", { name: reqName }).click();
-  await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
+  await addItem(page, projectId, reqName);
   const reqId = page.url().match(/\/requirements\/([0-9a-f-]{36})/)?.[1] ?? "";
   expect(reqId).toHaveLength(36);
 
   await addAlternative(page, optionName);
-  await approveProduct(page, optionName);
+  await chooseAlternative(page, optionName);
 
   await clickMenuLink(page, "Members");
   const invitePath = await inviteBuilder(page, builderEmail);

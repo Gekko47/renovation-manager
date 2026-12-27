@@ -143,20 +143,17 @@ export function RoomSheet({
   open,
   onOpenChange,
   onSaved,
-  onCloseAutoFocus,
 }: {
   projectId: string;
   room?: Room;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved?: (room: Room) => void;
-  onCloseAutoFocus?: (event: Event) => void;
 }) {
   return (
     <Sheet
       open={open}
       onOpenChange={onOpenChange}
-      onCloseAutoFocus={onCloseAutoFocus}
       title={room ? "Edit room" : "Add room"}
     >
       <RoomForm

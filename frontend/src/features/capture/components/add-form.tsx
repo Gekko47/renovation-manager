@@ -36,7 +36,7 @@ import {
   type Category,
   type Room,
 } from "@/features/requirements";
-import { useSuppliers } from "@/features/suppliers";
+import { StoreSheet, useSuppliers } from "@/features/suppliers";
 import { ApiError } from "@/lib/api/client";
 import { todayIso } from "@/lib/dates";
 
@@ -135,6 +135,8 @@ function AddFields({
   const [itemChoice, setItemChoice] = useState<string | null>(start.itemId ?? null);
   const [showAll, setShowAll] = useState(false);
   const [typesOpen, setTypesOpen] = useState(false);
+  const [storesOpen, setStoresOpen] = useState(false);
+  const [addingStore, setAddingStore] = useState(false);
   const [details, setDetails] = useState<Details>({
     name: draft?.name ?? "",
     itemName: "",
@@ -463,236 +465,254 @@ function AddFields({
   const nextNumber = (item?.alternatives ?? 0) + 1;
   const showDetails = Boolean(typeId) && !forRoom && !different;
   return (
-    <form
-      className="space-y-5"
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (placeKnown && !saving) void (different ? saveDifferent() : savePlace());
-      }}
-    >
-      {placing?.assetId ? (
-        // eslint-disable-next-line @next/next/no-img-element -- served by the app itself
-        <img
-          src={contentUrl(projectId, placing.assetId, "display")}
-          alt="The photo to place"
-          className="max-h-56 w-full rounded-field bg-plaster object-contain"
-        />
-      ) : placing ? null : canUpload ? (
-        <PhotoPicker photos={photos} onChange={setPhotos} />
-      ) : (
-        <p className="text-secondary text-slate">Your role cannot upload photos.</p>
-      )}
-      {photos.length > 1 ? (
-        <ChipGroup
-          label="These photos show"
-          options={[
-            { value: "one", label: "One product" },
-            { value: DIFFERENT, label: "Different products" },
-          ]}
-          value={show}
-          onChange={setShow}
-        />
-      ) : null}
-      <Combobox
-        id={`${uid}-room`}
-        label="Room"
-        options={roomOptions(rooms, hasLooseItems)}
-        value={roomId}
-        onValueChange={chooseRoom}
-        placeholder="Choose a room"
-        searchPlaceholder="Search rooms"
-      />
-      {different ? (
-        <p className="text-secondary text-slate">
-          {canRead
-            ? "The app reads the labels and suggests a type for each photo. You confirm them under Photos."
-            : "The photos wait under Photos, where you choose a type for each of them."}
-        </p>
-      ) : (
-        <Combobox
-          id={`${uid}-type`}
-          label="Type"
-          options={types}
-          value={typeId}
-          onValueChange={(next) => {
-            setTypeId(next);
-            setItemChoice(null);
-          }}
-          open={typesOpen}
-          onOpenChange={setTypesOpen}
-          disabled={!roomId}
-          placeholder={roomId ? "Choose a type" : "Choose a room first"}
-          searchPlaceholder="Search types"
-          more={
-            hidden > 0
-              ? { label: "Show all types", onSelect: () => setShowAll(true) }
-              : undefined
-          }
-        />
-      )}
-      {showDetails && sameType.length > 0 ? (
-        <ChipGroup
-          label="Add it as"
-          options={[
-            ...sameType.map((entry) => ({
-              value: entry.id,
-              label:
-                sameType.length > 1 || entry.name !== entry.category_name
-                  ? `${entry.name}: alternative ${entry.alternatives + 1}`
-                  : `Alternative ${entry.alternatives + 1}`,
-            })),
-            ...(room ? [{ value: "", label: "Separate item" }] : []),
-          ]}
-          value={item?.id ?? ""}
-          onChange={setItemChoice}
-        />
-      ) : null}
-      {showDetails && isNewItem && sameType.length > 0 ? (
-        <Field
-          id={`${uid}-item-name`}
-          label="Name of the item (optional)"
-          hint="To tell them apart, such as Ceiling."
-        >
-          <Input
-            maxLength={200}
-            autoComplete="off"
-            value={details.itemName}
-            onChange={(event) => change({ itemName: event.target.value })}
+    <>
+      <form
+        className="space-y-5"
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (placeKnown && !saving) void (different ? saveDifferent() : savePlace());
+        }}
+      >
+        {placing?.assetId ? (
+          // eslint-disable-next-line @next/next/no-img-element -- served by the app itself
+          <img
+            src={contentUrl(projectId, placing.assetId, "display")}
+            alt="The photo to place"
+            className="max-h-56 w-full rounded-field bg-plaster object-contain"
           />
-        </Field>
-      ) : null}
-      {showDetails ? (
-        <>
-          {photos.length > 0 ? (
-            <PhotoReader
-              projectId={projectId}
-              photo={photos[photos.length - 1].blob}
-              target="product"
-              kinds={canViewStores ? ["name", "price", "barcode"] : ["name", "barcode"]}
-              onUse={applySuggestion}
-            />
-          ) : null}
-          {canViewStores && !draft ? (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Field
-                id={`${uid}-price`}
-                label="Price (optional)"
-                hint={`${details.currency.toUpperCase()} for one unit, ${basis}.`}
-                error={errors.amount}
-              >
-                <Input
-                  inputMode="decimal"
-                  autoComplete="off"
-                  value={details.amount}
-                  onChange={(event) => change({ amount: event.target.value })}
-                />
-              </Field>
-              {start.visitId ? null : (
-                <Combobox
-                  id={`${uid}-store`}
-                  label="Store (optional)"
-                  options={[
-                    { value: "", label: "No store" },
-                    ...(stores?.results ?? []).map((store) => ({
-                      value: store.id,
-                      label: store.name,
-                    })),
-                  ]}
-                  value={details.supplierId}
-                  onValueChange={(supplierId) => change({ supplierId })}
-                  searchPlaceholder="Search stores"
-                  error={errors.supplierId}
-                />
-              )}
-            </div>
-          ) : null}
-          <Field id={`${uid}-name`} label="Name (optional)" error={errors.name}>
+        ) : placing ? null : canUpload ? (
+          <PhotoPicker photos={photos} onChange={setPhotos} />
+        ) : (
+          <p className="text-secondary text-slate">Your role cannot upload photos.</p>
+        )}
+        {photos.length > 1 ? (
+          <ChipGroup
+            label="These photos show"
+            options={[
+              { value: "one", label: "One product" },
+              { value: DIFFERENT, label: "Different products" },
+            ]}
+            value={show}
+            onChange={setShow}
+          />
+        ) : null}
+        <Combobox
+          id={`${uid}-room`}
+          label="Room"
+          options={roomOptions(rooms, hasLooseItems)}
+          value={roomId}
+          onValueChange={chooseRoom}
+          placeholder="Choose a room"
+          searchPlaceholder="Search rooms"
+        />
+        {different ? (
+          <p className="text-secondary text-slate">
+            {canRead
+              ? "The app reads the labels and suggests a type for each photo. You confirm them under Photos."
+              : "The photos wait under Photos, where you choose a type for each of them."}
+          </p>
+        ) : (
+          <Combobox
+            id={`${uid}-type`}
+            label="Type"
+            options={types}
+            value={typeId}
+            onValueChange={(next) => {
+              setTypeId(next);
+              setItemChoice(null);
+            }}
+            open={typesOpen}
+            onOpenChange={setTypesOpen}
+            disabled={!roomId}
+            placeholder={roomId ? "Choose a type" : "Choose a room first"}
+            searchPlaceholder="Search types"
+            more={
+              hidden > 0
+                ? { label: "Show all types", onSelect: () => setShowAll(true) }
+                : undefined
+            }
+          />
+        )}
+        {showDetails && sameType.length > 0 ? (
+          <ChipGroup
+            label="Add it as"
+            options={[
+              ...sameType.map((entry) => ({
+                value: entry.id,
+                label:
+                  sameType.length > 1 || entry.name !== entry.category_name
+                    ? `${entry.name}: alternative ${entry.alternatives + 1}`
+                    : `Alternative ${entry.alternatives + 1}`,
+              })),
+              ...(room ? [{ value: "", label: "Separate item" }] : []),
+            ]}
+            value={item?.id ?? ""}
+            onChange={setItemChoice}
+          />
+        ) : null}
+        {showDetails && isNewItem && sameType.length > 0 ? (
+          <Field
+            id={`${uid}-item-name`}
+            label="Name of the item (optional)"
+            hint="To tell them apart, such as Ceiling."
+          >
             <Input
               maxLength={200}
               autoComplete="off"
-              placeholder={`${item?.name ?? (details.itemName.trim() || typeName)} ${nextNumber}`}
-              value={details.name}
-              onChange={(event) => change({ name: event.target.value })}
+              value={details.itemName}
+              onChange={(event) => change({ itemName: event.target.value })}
             />
           </Field>
-          <details
-            open={
-              Boolean(errors.barcode || errors.currency || details.barcode) || undefined
-            }
-          >
-            <summary className="flex min-h-11 cursor-pointer items-center text-secondary font-medium text-blueprint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blueprint">
-              Barcode, currency and notes
-            </summary>
-            <div className="space-y-4 pt-2">
-              <BarcodeField
-                id={`${uid}-barcode`}
-                value={details.barcode}
-                onChange={(barcode) => change({ barcode })}
-                error={errors.barcode}
+        ) : null}
+        {showDetails ? (
+          <>
+            {photos.length > 0 ? (
+              <PhotoReader
+                projectId={projectId}
+                photo={photos[photos.length - 1].blob}
+                target="product"
+                kinds={canViewStores ? ["name", "price", "barcode"] : ["name", "barcode"]}
+                onUse={applySuggestion}
               />
-              {canViewStores && !draft ? (
-                <Field id={`${uid}-currency`} label="Currency" error={errors.currency}>
+            ) : null}
+            {canViewStores && !draft ? (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field
+                  id={`${uid}-price`}
+                  label="Price (optional)"
+                  hint={`${details.currency.toUpperCase()} for one unit, ${basis}.`}
+                  error={errors.amount}
+                >
                   <Input
-                    maxLength={3}
-                    autoCapitalize="characters"
-                    className="uppercase"
-                    value={details.currency}
-                    onChange={(event) => change({ currency: event.target.value })}
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={details.amount}
+                    onChange={(event) => change({ amount: event.target.value })}
                   />
                 </Field>
-              ) : null}
-              <Field
-                id={`${uid}-notes`}
-                label="Notes (optional)"
-                error={errors.description}
-              >
-                <Textarea
-                  rows={2}
-                  value={details.description}
-                  onChange={(event) => change({ description: event.target.value })}
+                {start.visitId ? null : (
+                  <Combobox
+                    id={`${uid}-store`}
+                    label="Store (optional)"
+                    options={[
+                      { value: "", label: "No store" },
+                      ...(stores?.results ?? []).map((store) => ({
+                        value: store.id,
+                        label: store.name,
+                      })),
+                    ]}
+                    value={details.supplierId}
+                    onValueChange={(supplierId) => change({ supplierId })}
+                    open={storesOpen}
+                    onOpenChange={setStoresOpen}
+                    searchPlaceholder="Search stores"
+                    more={{
+                      label: "Add a store",
+                      onSelect: () => {
+                        setStoresOpen(false);
+                        setAddingStore(true);
+                      },
+                    }}
+                    error={errors.supplierId}
+                  />
+                )}
+              </div>
+            ) : null}
+            <Field id={`${uid}-name`} label="Name (optional)" error={errors.name}>
+              <Input
+                maxLength={200}
+                autoComplete="off"
+                placeholder={`${item?.name ?? (details.itemName.trim() || typeName)} ${nextNumber}`}
+                value={details.name}
+                onChange={(event) => change({ name: event.target.value })}
+              />
+            </Field>
+            <details
+              open={
+                Boolean(errors.barcode || errors.currency || details.barcode) || undefined
+              }
+            >
+              <summary className="flex min-h-11 cursor-pointer items-center text-secondary font-medium text-blueprint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blueprint">
+                Barcode, currency and notes
+              </summary>
+              <div className="space-y-4 pt-2">
+                <BarcodeField
+                  id={`${uid}-barcode`}
+                  value={details.barcode}
+                  onChange={(barcode) => change({ barcode })}
+                  error={errors.barcode}
                 />
-              </Field>
-            </div>
-          </details>
-        </>
-      ) : null}
-      {/* In a sheet the actions stay in reach while the fields scroll. */}
-      <div className="space-y-2 border-t border-line pt-3 [[role=dialog]_&]:sticky [[role=dialog]_&]:-bottom-5 [[role=dialog]_&]:-mx-5 [[role=dialog]_&]:bg-surface [[role=dialog]_&]:px-5 [[role=dialog]_&]:pb-3">
-        {formError ? (
-          <p role="alert" className="text-secondary font-medium text-danger">
-            {formError}
+                {canViewStores && !draft ? (
+                  <Field id={`${uid}-currency`} label="Currency" error={errors.currency}>
+                    <Input
+                      maxLength={3}
+                      autoCapitalize="characters"
+                      className="uppercase"
+                      value={details.currency}
+                      onChange={(event) => change({ currency: event.target.value })}
+                    />
+                  </Field>
+                ) : null}
+                <Field
+                  id={`${uid}-notes`}
+                  label="Notes (optional)"
+                  error={errors.description}
+                >
+                  <Textarea
+                    rows={2}
+                    value={details.description}
+                    onChange={(event) => change({ description: event.target.value })}
+                  />
+                </Field>
+              </div>
+            </details>
+          </>
+        ) : null}
+        {/* In a sheet the actions stay in reach while the fields scroll. */}
+        <div className="space-y-2 border-t border-line pt-3 [[role=dialog]_&]:sticky [[role=dialog]_&]:-bottom-5 [[role=dialog]_&]:-mx-5 [[role=dialog]_&]:bg-surface [[role=dialog]_&]:px-5 [[role=dialog]_&]:pb-3">
+          {formError ? (
+            <p role="alert" className="text-secondary font-medium text-danger">
+              {formError}
+            </p>
+          ) : null}
+          <p role="status" className="sr-only">
+            {saving ?? ""}
           </p>
-        ) : null}
-        <p role="status" className="sr-only">
-          {saving ?? ""}
-        </p>
-        <Button
-          type="submit"
-          disabled={!placeKnown || saving !== null}
-          className="h-auto min-h-12 w-full py-2"
-        >
-          <span className="break-words">
-            {saving ??
-              (!placeKnown
-                ? "Save"
-                : different
-                  ? `Save ${photos.length} photos to ${roomName}`
-                  : `Save to ${placeName}`)}
-          </span>
-        </Button>
-        {photos.length > 0 && !typeId && !different ? (
           <Button
-            variant="ghost"
-            className="w-full text-blueprint"
-            disabled={saving !== null}
-            onClick={() => void saveForLater()}
+            type="submit"
+            disabled={!placeKnown || saving !== null}
+            className="h-auto min-h-12 w-full py-2"
           >
-            Choose the place later
+            <span className="break-words">
+              {saving ??
+                (!placeKnown
+                  ? "Save"
+                  : different
+                    ? `Save ${photos.length} photos to ${roomName}`
+                    : `Save to ${placeName}`)}
+            </span>
           </Button>
-        ) : null}
-      </div>
-    </form>
+          {photos.length > 0 && !typeId && !different ? (
+            <Button
+              variant="ghost"
+              className="w-full text-blueprint"
+              disabled={saving !== null}
+              onClick={() => void saveForLater()}
+            >
+              Choose the place later
+            </Button>
+          ) : null}
+        </div>
+      </form>
+      {/* Outside the form, or saving the store would save this form too. */}
+      <StoreSheet
+        projectId={projectId}
+        open={addingStore}
+        onOpenChange={setAddingStore}
+        onSaved={(store) => change({ supplierId: store.id })}
+      />
+    </>
   );
 }
 

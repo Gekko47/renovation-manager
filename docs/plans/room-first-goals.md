@@ -15,7 +15,7 @@ app, on a phone (390 px wide) and on a desktop (1440 px wide).
 | P3 | A photo can be saved without a room or item, and nothing says so | Saving asks for room and type. "Choose the place later" is the only way out, and only with a photo | e2e: Save stays off until room and type are chosen |
 | P4 | Unassigned photos are behind a filter in Files | Photos without a place are counted on the Photos tab, on their room, and listed first on Photos | e2e: choose later, see the count, place the photo, count is gone |
 | P5 | Photos are one long list | Photos are grouped by room, with a room filter and the type icon on each | e2e |
-| P6 | Photos already in two rooms are not visible as a problem | They are listed under "In more than one room" for a person to decide. Nothing is moved automatically | Backend test and e2e |
+| P6 | Photos already in two rooms are not visible as a problem | They are listed under "In more than one room" for a person to decide. Nothing is moved automatically | Backend test, and unit test of the screen. The app can no longer create such a photo, so an e2e cannot either |
 
 ## Adding
 

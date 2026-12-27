@@ -541,6 +541,23 @@ describe("adding", () => {
     });
   });
 
+  it("can add the store of a price on the way, and saves only the store then", async () => {
+    showPage();
+    await pickType();
+    fireEvent.click(await screen.findByRole("button", { name: "Store (optional)" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add a store" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Add store" }));
+    fireEvent.change(sheet.getByLabelText("Store name"), { target: { value: "Tile Depot" } });
+    postMock.mockResolvedValueOnce(ok({ id: "sup-1", name: "Acme Supplies" }));
+    fireEvent.click(sheet.getByRole("button", { name: "Add store" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Store (optional)" }).textContent,
+      ).toContain("Acme Supplies"),
+    );
+    expect(steps()).toEqual(["suppliers"]);
+  });
+
   it("rejects a wrong barcode and a price without a store before sending anything", async () => {
     showPage();
     await pickType();

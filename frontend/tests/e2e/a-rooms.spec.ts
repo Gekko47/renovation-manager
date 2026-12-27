@@ -81,18 +81,62 @@ for (const viewport of [
     ).toBeVisible();
     await expectUsable(page, "empty room");
 
-    // Add the first item where it belongs.
-    await page.getByRole("button", { name: "Add item" }).click();
-    const sheet = page.getByRole("dialog", { name: "Add item" });
-    await sheet.getByLabel("Renovation item").fill("Worktop");
-    await sheet.getByLabel("Renovation type").selectOption({ index: 1 });
-    await expect(sheet.getByLabel("Room")).toHaveValue(/.+/);
-    await expectUsable(page, "add item sheet");
-    await sheet.getByRole("button", { name: "Create item" }).click();
-    const items = page.getByRole("list", { name: "Items", exact: true });
+    // One sheet from the Add button, the room and the item (goals A1 and A4).
+    const sheet = page.getByRole("dialog", { name: "Add", exact: true });
+    const inBar = page
+      .getByRole(viewport.width < 768 ? "navigation" : "banner", {
+        name: viewport.width < 768 ? "Bottom navigation" : undefined,
+      })
+      .getByRole("button", { name: "Add", exact: true });
+    await inBar.click();
+    await expect(sheet.getByRole("button", { name: "Room" })).toContainText("Kitchen");
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await page.getByRole("button", { name: "Add to Kitchen" }).click();
+    await expect(sheet.getByRole("button", { name: "Room" })).toContainText("Kitchen");
+    const save = sheet.getByRole("button", { name: /^Save/ });
+    await expect(save).toBeDisabled();
+
+    // Only what people choose for a kitchen; the rest is one step away (goal A3).
+    await sheet.getByRole("button", { name: "Type" }).click();
+    const types = page.getByRole("listbox");
+    await expect(types.getByRole("option", { name: "Kitchen units" })).toBeVisible();
+    await expect(types.getByRole("option", { name: "Toilet" })).toHaveCount(0);
+    await expectUsable(page, "types of the room");
+    await page.getByRole("button", { name: "Show all types" }).click();
+    await expect(types.getByRole("option", { name: "Toilet" })).toHaveCount(1);
+    await types.getByRole("option", { name: "Worktop" }).click();
+    await expectUsable(page, "add sheet");
+
+    // One save makes the item and its first alternative (goal A5), without a name.
+    // A price belongs to a store, which can be added on the way.
+    const storeName = `Tile Depot ${stamp}`;
+    await sheet.getByLabel("Price (optional)").fill("39");
+    await sheet.getByRole("button", { name: "Store (optional)" }).click();
+    await page.getByRole("button", { name: "Add a store" }).click();
+    const storeSheet = page.getByRole("dialog", { name: "Add store" });
+    await storeSheet.getByLabel("Store name").fill(storeName);
+    await expectUsable(page, "add a store on the way");
+    await storeSheet.getByRole("button", { name: "Add store" }).click();
+    await expect(storeSheet).toBeHidden();
+    await expect(sheet.getByRole("button", { name: "Store (optional)" })).toContainText(
+      storeName,
+    );
+    await sheet.getByRole("button", { name: "Save to Kitchen, Worktop" }).click();
+    await expect(sheet).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Worktop", level: 1 })).toBeVisible();
+    const first = page.getByRole("listitem").filter({ hasText: "Worktop 1" }).first();
+    await expect(first).toContainText(storeName);
+    await expect(first).toContainText("39.00");
+    await page.getByRole("button", { name: "Add alternative" }).click();
+    await expect(sheet.getByRole("button", { name: "Type" })).toContainText("Worktop");
+    await expect(sheet.getByRole("radio", { name: "Alternative 2" })).toBeChecked();
+    await page.keyboard.press("Escape");
+    await page.goto(`${base}/rooms`);
+    const items = page.getByRole("region", { name: /^(To choose|Chosen) / });
     await expect(items.getByRole("link", { name: "Worktop" })).toBeVisible();
 
-    // Decide on a product sold by one store (API: those screens have own specs).
+    // Choose an alternative sold by one store (API: those screens have own specs).
     const { results: rooms } = await send<{ results: { id: string; name: string }[] }>(
       page, "GET", `${api}/rooms/`,
     );
@@ -101,10 +145,9 @@ for (const viewport of [
       page, "GET", `${api}/requirements/`,
     );
     const worktop = found[0];
-    const storeName = `Tile Depot ${stamp}`;
-    const store = await send<{ id: string }>(page, "POST", `${api}/suppliers/`, {
-      name: storeName,
-    });
+    const {
+      results: [store],
+    } = await send<{ results: { id: string }[] }>(page, "GET", `${api}/suppliers/`);
     const option = await send<{ id: string }>(page, "POST", `${api}/options/`, {
       name: "Oak 40mm",
       requirement: worktop.id,
@@ -122,11 +165,12 @@ for (const viewport of [
     await send(page, "POST", `${api}/options/${option.id}/preferred-offer/`, {
       offer: offer.id,
     });
-    const decision = await send<{ id: string }>(
-      page, "POST", `${api}/requirements/${worktop.id}/decisions/`,
-      { option: option.id, quantity: "1" },
-    );
-    await send(page, "POST", `${api}/decisions/${decision.id}/approve/`, {});
+    // Goal F4: the item opens with its alternatives, and choosing is one press.
+    await items.getByRole("link", { name: "Worktop" }).click();
+    await page.getByRole("button", { name: "Choose this one: Oak 40mm" }).click();
+    await expect(
+      page.getByRole("button", { name: "Undo the choice of Oak 40mm" }),
+    ).toBeVisible();
     await send(page, "POST", `${api}/requirements/`, {
       name: "Door handles",
       category: worktop.category,
@@ -134,23 +178,34 @@ for (const viewport of [
       unit: "each",
     });
 
-    // The room shows the choice, price, store and progress. Filters narrow it.
-    await page.reload();
-    const row = items.getByRole("listitem").filter({ hasText: "Worktop" });
-    await expect(row).toContainText(`Oak 40mm, ${storeName}`);
-    await expect(row).toContainText(`42.00 ${currency}`);
-    await expect(page.getByText("1 of 1 decided").first()).toBeVisible();
+    // Goal F1: what is chosen stands apart, with its price and progress.
+    await page.goto(`${base}/rooms/${kitchen.id}`);
+    const chosen = page.getByRole("region", { name: "Chosen 1" });
+    const tile = chosen.getByRole("listitem").filter({ hasText: "Worktop" });
+    await expect(tile).toContainText("Oak 40mm");
+    await expect(tile).toContainText(`42.00 ${currency}`);
+    await expect(page.getByRole("region", { name: "To choose 0" })).toBeVisible();
+    await expect(page.getByText("1 of 1 chosen").first()).toBeVisible();
     await expectUsable(page, "room with items");
-    await page.getByRole("radio", { name: /Needs decision/ }).check({ force: true });
-    await expect(page.getByText("Nothing here right now.")).toBeVisible();
-    await page.getByRole("radio", { name: /To buy/ }).check({ force: true });
-    await expect(row).toBeVisible();
+
+    // Goal F2: all items by room, type or status, and one room or type at a time.
+    await page.goto(`${base}/requirements`);
+    await expect(page.getByRole("region", { name: "Kitchen 1" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "No room 1" })).toBeVisible();
+    await page.getByRole("button", { name: "By status" }).click();
+    await expect(page.getByRole("region", { name: "To buy 1" })).toBeVisible();
+    await page.getByRole("button", { name: "By type" }).click();
+    await expect(page.getByRole("region", { name: "Worktop 2" })).toBeVisible();
+    await page.getByLabel("Room", { exact: true }).selectOption({ label: "Kitchen" });
+    await expect(page.getByRole("region", { name: "Worktop 1" })).toBeVisible();
+    await expectUsable(page, "all items");
+    await page.goto(`${base}/rooms/${kitchen.id}`);
 
     // Give the loose item a room.
     const switcher = page.getByRole("navigation", { name: "Choose a room" });
     await switcher.getByRole("link", { name: /No room/ }).click();
     await expect(page).toHaveURL(/\/rooms\/?\?unassigned=1$/);
-    await page.getByRole("button", { name: "Assign room to Door handles" }).click();
+    await page.getByRole("button", { name: "Choose a room for Door handles" }).click();
     await page.getByRole("menuitem", { name: "Bathroom" }).click();
     await expect(page.getByText("Every item has a room.")).toBeVisible();
     await expectUsable(page, "no loose items");
@@ -177,20 +232,12 @@ for (const viewport of [
     await page.reload();
     await expect(items.getByRole("link", { name: "Worktop" })).toBeVisible();
 
-    // The Add menu adds in place and returns focus when dismissed.
-    const add = page.getByRole("button", { name: "Add", exact: true });
-    await add.click();
-    await page
-      .getByRole(viewport.width < 768 ? "button" : "menuitem", {
-        name: "Room",
-        exact: true,
-      })
-      .click();
-    const roomSheet = page.getByRole("dialog", { name: "Add room" });
-    await roomSheet.getByLabel("Room name").click();
+    // A dismissed sheet returns the focus to its button.
+    await inBar.click();
+    await expect(sheet.getByRole("button", { name: "Room" })).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(roomSheet).toBeHidden();
-    await expect(add).toBeFocused();
+    await expect(sheet).toBeHidden();
+    await expect(inBar).toBeFocused();
     await switcher.getByRole("link", { name: /Bathroom/ }).click();
     await expect(items.getByRole("link", { name: "Door handles" })).toBeVisible();
 
@@ -215,11 +262,11 @@ for (const viewport of [
     const body = await (await response).text();
     expect(body).not.toContain("42.0");
     expect(body).not.toContain("internal_notes");
-    const shared = builder.getByRole("list", { name: "Items", exact: true });
+    const shared = builder.getByRole("region", { name: "Chosen 1" });
     await expect(shared).toContainText("Oak 40mm");
     await expect(shared).not.toContainText(currency);
     await expect(
-      builder.getByRole("button", { name: /Add item|Add room|Room options/ }),
+      builder.getByRole("button", { name: /^Add|Room options/ }),
     ).toHaveCount(0);
     await expectUsable(builder, "builder room");
     await builderContext.close();

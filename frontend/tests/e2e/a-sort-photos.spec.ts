@@ -42,29 +42,50 @@ test("photos of several products are sorted, and saved only when confirmed", asy
       name: string;
       requirement: string | null;
     }[];
-  const category = (await (await page.request.get(`${api}/categories/`)).json())
-    .results[0];
+  const types = (await (await page.request.get(`${api}/categories/`)).json()).results as {
+    id: string;
+    kind: string;
+  }[];
   const room = await create("rooms", { name: "Kitchen" });
   const items: Record<string, string> = {};
-  for (const name of ["Wall tiles", "Floor"])
+  for (const [name, kind] of [
+    ["Wall tiles", "tiles"],
+    ["Floor", "flooring"],
+  ])
     items[name] = (
       await create("requirements", {
         name,
         room: room.id,
-        category: category.id,
+        category: types.find((type) => type.kind === kind)?.id,
         quantity: "1",
       })
     ).id;
   await addStore(page, projectId, "Tile Depot");
 
-  await page.goto(`/projects/${projectId}/capture?photos=1`);
-  await page.getByLabel("Store (optional)").click();
-  await page.getByRole("option", { name: "Tile Depot" }).click();
-  await page.getByLabel("Choose photos").setInputFiles([ONE_PRODUCT, TWO_PRODUCTS]);
-  await expect(page.getByText("New in Wall tiles, Kitchen")).toBeVisible({
+  // Another room, whose items must not be suggested for photos taken for the kitchen.
+  const bathroom = await create("rooms", { name: "Bathroom", room_type: "bathroom" });
+  await create("requirements", {
+    name: "Bathroom wall tiles",
+    room: bathroom.id,
+    category: types.find((type) => type.kind === "tiles")?.id,
+    quantity: "1",
+  });
+
+  // Goal A7: several photos of different things, and the room comes first.
+  await page.goto(`/projects/${projectId}/rooms/${room.id}`);
+  await page.getByRole("button", { name: "Add to Kitchen" }).click();
+  const add = page.getByRole("dialog", { name: "Add", exact: true });
+  await add.getByLabel("Choose photos").setInputFiles([ONE_PRODUCT, TWO_PRODUCTS]);
+  await add.getByRole("radio", { name: "Different products" }).check({ force: true });
+  await expect(add.getByRole("button", { name: "Type" })).toHaveCount(0);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await add.getByRole("button", { name: "Save 2 photos to Kitchen" }).click();
+  await expect(add).toBeHidden();
+  await page.goto(`/projects/${projectId}/files`);
+  await expect(page.getByText("New for Wall tiles, Kitchen")).toBeVisible({
     timeout: 120_000,
   });
-  await expect(page.getByText(/One of 2 products in this photo/)).toHaveCount(2, {
+  await expect(page.getByText(/One of 2 things in this photo/)).toHaveCount(2, {
     timeout: 120_000,
   });
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -74,18 +95,19 @@ test("photos of several products are sorted, and saved only when confirmed", asy
         document.documentElement.scrollWidth <= document.documentElement.clientWidth,
     ),
   ).toBe(true);
+  await expect(page.getByText(/Bathroom wall tiles/)).toHaveCount(0);
   // Only suggestions so far.
   expect(await options()).toEqual([]);
 
-  await page.getByRole("button", { name: "Save 1 product" }).click();
-  await expect(page.getByText("Saved 1 product.")).toBeVisible();
-  await expect(page.getByText("New in Wall tiles, Kitchen")).toHaveCount(0);
+  await page.getByRole("button", { name: "Save 1 alternative" }).click();
+  await expect(page.getByText("Saved 1 alternative.")).toBeVisible();
+  await expect(page.getByText("New for Wall tiles, Kitchen")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Choose Harbour Oak Floor" }).click();
   const sheet = page.getByRole("dialog");
   await expect(sheet.getByLabel("Price (optional)")).toHaveValue("23.99");
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  await sheet.getByRole("button", { name: "Save product" }).click();
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved Harbour Oak Floor.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Choose Dune Ash Floor" })).toBeVisible();
 

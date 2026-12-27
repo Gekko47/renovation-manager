@@ -18,7 +18,9 @@ export function usePhotos(projectId: string) {
     enabled: Boolean(projectId),
     // A new photo is checked by the server before it can be shown.
     refetchInterval: ({ state }) =>
-      state.data?.some((photo) => photo.status === "pending_scan") ? PROCESSING_MS : false,
+      state.data?.some((photo) => photo.status === "pending_scan")
+        ? PROCESSING_MS
+        : false,
   });
 }
 

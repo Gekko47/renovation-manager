@@ -97,7 +97,7 @@ test("U2 shell: desktop sidebar, breadcrumbs, aria-current, menus, skip link and
 
   // Create a project: desktop owner lands on Rooms.
   const projectName = `E2E Shell Project ${Date.now()}`;
-  const projectId = await createProject(page, projectName);
+  await createProject(page, projectName);
   await expect(
     page.getByRole("heading", { name: "Rooms", exact: true }),
   ).toBeVisible();
@@ -114,42 +114,19 @@ test("U2 shell: desktop sidebar, breadcrumbs, aria-current, menus, skip link and
   await expectNoHorizontalOverflow(page, "/rooms desktop");
   await expectNoAxeViolations(page, "/rooms desktop");
 
-  // Add menu is capability-filtered and axe-clean with the menu open. The
-  // menu is modal (Radix aria-hides the rest of the app), so axe analyses the
-  // active menu surface after its entrance animation settles.
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  const addMenu = page.getByRole("menu");
-  await expect(addMenu).toBeVisible();
-  for (const label of [
-    "Store visit",
-    "Product",
-    "Renovation item",
-    "Room",
-    "Store",
-  ]) {
-    await expect(
-      addMenu.getByRole("menuitem", { name: label, exact: true }),
-    ).toBeVisible();
-  }
+  // One Add button, and it opens the sheet at once. Without rooms it starts there.
+  const add = page
+    .getByRole("banner")
+    .getByRole("button", { name: "Add", exact: true });
+  await expect(add).toHaveCount(1);
+  await add.click();
+  const addSheet = page.getByRole("dialog", { name: "Add", exact: true });
+  await expect(addSheet.getByText("Add your rooms first", { exact: false })).toBeVisible();
   await page.waitForTimeout(250);
-  await expectNoAxeViolations(page, "add menu open", '[role="menu"]');
+  await expectNoAxeViolations(page, "add sheet open");
   await page.keyboard.press("Escape");
-  await expect(addMenu).toBeHidden();
-
-  // Add → Store visit opens the store list with the start sheet ready.
-  await page.getByRole("button", { name: "Add", exact: true }).click();
-  await page
-    .getByRole("menu")
-    .getByRole("menuitem", { name: "Store visit", exact: true })
-    .click();
-  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}/visits/?\\?start=1$`));
-  await expect(
-    page.getByRole("dialog", { name: "Start a store visit" }),
-  ).toBeVisible();
-  await page.goto(`/projects/${projectId}/rooms`);
-  await expect(
-    page.getByRole("heading", { name: "Rooms", exact: true }),
-  ).toBeVisible();
+  await expect(addSheet).toBeHidden();
+  await expect(add).toBeFocused();
 
   // Account and project switcher menus.
   await openAccountMenu(page);
@@ -235,7 +212,7 @@ test("U2 shell: phone drawer keyboard/focus, bottom tabs, default landing, remem
       bottom.getByRole("link", { name: "Rooms", exact: true }),
     ).toBeVisible();
     await expect(
-      bottom.getByRole("link", { name: "Home", exact: true }),
+      bottom.getByRole("link", { name: /^Photos/ }),
     ).toBeVisible();
 
     // 360px: no horizontal overflow; skip link is first Tab target after reload.
@@ -317,7 +294,7 @@ test("U2 shell: phone drawer keyboard/focus, bottom tabs, default landing, remem
     const sheet = page.getByRole("dialog", { name: "Add" });
     await expect(sheet).toBeVisible();
     await expect(
-      sheet.getByRole("button", { name: "Room", exact: true }),
+      sheet.getByRole("checkbox", { name: "Kitchen" }),
     ).toBeVisible();
     await expectNoHorizontalOverflow(page, "add sheet 360");
     await page.waitForTimeout(250);

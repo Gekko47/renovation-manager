@@ -2,7 +2,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { clickMenuLink, createProject } from "./navigation";
 import { expect, test, type Page } from "@playwright/test";
 
-import { inviteBuilder, joinAsBuilder } from "./journeys";
+import { addItem, inviteBuilder, joinAsBuilder, pick } from "./journeys";
 
 // Journey 7 (plan §13 / §10.3): mobile draft capture, resume, complete, builder
 // denial. Filename sorts before auth.spec.ts (which enables MFA) for throttle
@@ -23,7 +23,7 @@ async function expectNoAxeViolations(page: Page) {
   expect(results.violations).toEqual([]);
 }
 
-test("phase 13 journey 7: add product -> choose item later; builder denied; axe desktop+390px; 360px no h-overflow", async ({
+test("phase 13 journey 7: a photo without a place is counted, found and placed; builder denied; axe desktop+390px; 360px no h-overflow", async ({
   page,
   browser,
 }) => {
@@ -39,52 +39,60 @@ test("phase 13 journey 7: add product -> choose item later; builder denied; axe 
   await expect(page).toHaveURL(/\/projects/);
   const projectId = await createProject(page, projectName, { currency: "EUR" });
 
-  // Requirement to complete the captured option onto.
-  await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByRole("button", { name: "Add item" }).click();
-  await page.getByLabel("Renovation item").fill(reqName);
-  await page.locator("#req-category").selectOption({ index: 1 });
-  await page.getByLabel("Quantity").fill("1");
-  await page.getByRole("button", { name: "Create item" }).click();
-  await expect(page.getByRole("link", { name: reqName })).toBeVisible();
-  await page.getByRole("link", { name: reqName }).click();
-  await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
-  const reqId = page.url().match(/\/requirements\/([0-9a-f-]{36})/)?.[1] ?? "";
-  expect(reqId).toHaveLength(36);
+  await addItem(page, projectId, reqName);
 
-  // Add a product at 390px without an item, with photo, barcode and notes.
+  // Goal P3: a room and a type are needed. Without a photo there is no way round it.
   await page.goto(`/projects/${projectId}/capture`);
+  await expect(page.getByRole("heading", { name: "Add", exact: true })).toBeVisible();
+  await pick(page, "Room", "Kitchen");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page.keyboard.press("Escape");
+  const save = page.getByRole("main").getByRole("button", { name: /^Save/ });
+  await expect(save).toBeDisabled();
+  await expect(page.getByLabel("Name (optional)", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Choose the place later" })).toHaveCount(0);
+
+  // With a photo it can wait, and the app says where it waits (goal P4).
+  await page.getByLabel("Choose photos").setInputFiles(FIXTURE_PHOTO);
+  await expect(page.getByAltText("Photo 1")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await expectNoAxeViolations(page);
+  await page.getByRole("button", { name: "Choose the place later" }).click();
   await expect(
-    page.getByRole("heading", { name: "Add product" }),
+    page.getByText("Photo saved under Photos, without a place."),
   ).toBeVisible();
-  await page.getByLabel("Product name").fill(label);
-  await page.getByText("Barcode and notes").click();
-  await page
-    .getByLabel("Notes (optional)")
-    .fill("Captured on the showroom floor");
-  await page.getByLabel("Barcode (optional)").fill("5901234123457");
-  await page.getByLabel("Choose photo").setInputFiles(FIXTURE_PHOTO);
-  await expect(page.getByAltText("Selected photo")).toBeVisible();
+  const photosTab = page
+    .getByRole("navigation", { name: "Bottom navigation" })
+    .getByRole("link", { name: /Photos$/ });
+  await expect(photosTab).toContainText("1");
+  await page.goto(`/projects/${projectId}/rooms`);
+  await page.getByRole("link", { name: "1 photo without a place" }).click();
+  await expect(page.getByRole("heading", { name: "Without a place 1" })).toBeVisible();
   await expectNoAxeViolations(page);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText(`Saved ${label}.`)).toBeVisible();
 
-  // Choose the item afterwards.
-  await page.getByRole("button", { name: `Choose item for ${label}` }).click();
-  const finish = page.getByRole("dialog", { name: label });
-  await finish.getByRole("button", { name: "For which item?" }).click();
-  await page.getByRole("option", { name: reqName }).click();
+  // Give it its place, with a name, a barcode and notes.
+  const choose = page.getByRole("button", { name: "Choose a place for photo 1" });
+  await expect(choose).toBeEnabled({ timeout: 30_000 });
+  await choose.click();
+  const place = page.getByRole("dialog", { name: "Choose a place" });
+  await expect(place.getByRole("button", { name: "Room" })).toContainText("Kitchen");
+  await pick(place, "Type", "Flooring");
+  await place.getByLabel("Name (optional)", { exact: true }).fill(label);
+  await place.getByText("Barcode, currency and notes").click();
+  await place.getByLabel("Notes (optional)").fill("Captured on the showroom floor");
+  await place.getByLabel("Barcode (optional)").fill("5901234123457");
   await expectNoAxeViolations(page);
-  await finish.getByRole("button", { name: "Save", exact: true }).click();
-  // The page behind an open sheet is hidden from roles, so wait for it to close.
-  await expect(finish).toBeHidden();
+  await place.getByRole("button", { name: `Save to Kitchen, ${reqName}` }).click();
+  await expect(place).toBeHidden();
+  await expect(page.getByRole("heading", { name: /^Without a place/ })).toHaveCount(0);
+  await expect(photosTab).not.toContainText("1");
   await expect(
-    page.getByRole("heading", { name: "Products without an item" }),
-  ).toBeHidden();
+    page.getByRole("region", { name: /^Kitchen/ }).getByRole("button", { name: label }),
+  ).toBeVisible();
 
-  // The product is visible on the item.
-  await page.goto(`/projects/${projectId}/requirements/${reqId}`);
-  await expect(page.getByRole("heading", { name: reqName })).toBeVisible();
+  // The alternative is on the item, with its photo.
+  await page.goto(`/projects/${projectId}/rooms`);
+  await page.getByRole("link", { name: reqName }).click();
   await expect(page.getByRole("link", { name: label })).toBeVisible();
   await expectNoAxeViolations(page);
 
@@ -92,7 +100,7 @@ test("phase 13 journey 7: add product -> choose item later; builder denied; axe 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/projects/${projectId}/capture`);
   await expect(
-    page.getByRole("heading", { name: "Add product" }),
+    page.getByRole("heading", { name: "Add", exact: true }),
   ).toBeVisible();
   await expectNoAxeViolations(page);
 
@@ -100,7 +108,7 @@ test("phase 13 journey 7: add product -> choose item later; builder denied; axe 
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto(`/projects/${projectId}/capture`);
   await expect(
-    page.getByRole("heading", { name: "Add product" }),
+    page.getByRole("heading", { name: "Add", exact: true }),
   ).toBeVisible();
   const hasHorizontalOverflow = await page.evaluate(
     () =>
@@ -123,7 +131,7 @@ test("phase 13 journey 7: add product -> choose item later; builder denied; axe 
   });
 
   const builderNav = builderPage.getByRole("navigation", { name: "Project" });
-  await expect(builderNav.getByRole("link", { name: "Product" })).toHaveCount(
+  await expect(builderNav.getByRole("link", { name: "Stores" })).toHaveCount(
     0,
   );
   await expect(
@@ -134,7 +142,7 @@ test("phase 13 journey 7: add product -> choose item later; builder denied; axe 
   await builderPage.goto(`/projects/${projectId}/capture`);
   await expect(builderPage.getByText("You cannot see this")).toBeVisible();
   await expect(
-    builderPage.getByText("Your role cannot add products."),
+    builderPage.getByText("Your role cannot add anything."),
   ).toBeVisible();
   await builderContext.close();
 });

@@ -42,7 +42,7 @@ test.describe("U1 design gallery", () => {
       await expect(
         page.getByRole("heading", { name: "Typography" }),
       ).toBeVisible();
-      await expect(page.getByText("Awaiting decision").first()).toBeVisible();
+      await expect(page.getByText("Waiting for a decision").first()).toBeVisible();
 
       const overflow = await page.evaluate(() => ({
         scrollWidth: Math.max(

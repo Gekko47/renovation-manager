@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { inviteBuilder, joinAsBuilder } from "./journeys";
+import { addItem, inviteBuilder, joinAsBuilder } from "./journeys";
 import { clickMenuLink, createProject } from "./navigation";
 
 // Phase R6 (ADR 0067): edit conflicts, sign-in lockout, export and archiving.
@@ -29,7 +29,7 @@ async function openEdit(page: Page) {
   await page.getByRole("button", { name: "Item options" }).click();
   await page.getByRole("menuitem", { name: "Edit item" }).click();
   const sheet = page.getByRole("dialog");
-  await expect(sheet.getByLabel("Renovation item")).toBeVisible();
+  await expect(sheet.getByLabel("Name", { exact: true })).toBeVisible();
   return sheet;
 }
 
@@ -40,13 +40,7 @@ test("two people edit the same item and neither loses work unnoticed", async ({
   const stamp = Date.now();
   await signIn(page);
   const projectId = await createProject(page, `E2E Conflict ${stamp}`);
-  await page.goto(`/projects/${projectId}/requirements`);
-  await page.getByRole("button", { name: "Add item" }).click();
-  await page.getByLabel("Renovation item").fill("Wall tiles");
-  await page.locator("#req-category").selectOption({ index: 1 });
-  await page.getByRole("button", { name: "Create item" }).click();
-  await page.getByRole("link", { name: "Wall tiles" }).click();
-  await expect(page.getByRole("heading", { name: "Wall tiles" })).toBeVisible();
+  await addItem(page, projectId, "Wall tiles");
 
   const context = await browser.newContext({
     storageState: await page.context().storageState(),
@@ -57,20 +51,20 @@ test("two people edit the same item and neither loses work unnoticed", async ({
 
   const mine = await openEdit(page);
   const theirs = await openEdit(other);
-  await theirs.getByLabel("Renovation item").fill("Wall tiles, white");
+  await theirs.getByLabel("Name", { exact: true }).fill("Wall tiles, white");
   await theirs.getByRole("button", { name: "Save item" }).click();
   await expect(theirs).toBeHidden();
 
-  await mine.getByLabel("Renovation item").fill("Wall tiles, green");
+  await mine.getByLabel("Name", { exact: true }).fill("Wall tiles, green");
   await mine.getByRole("button", { name: "Save item" }).click();
   await expect(mine.getByText("Nothing was saved yet.")).toBeVisible();
   await expectNoAxeViolations(page);
 
   await mine.getByRole("button", { name: "Show their version" }).click();
-  await expect(mine.getByLabel("Renovation item")).toHaveValue(
+  await expect(mine.getByLabel("Name", { exact: true })).toHaveValue(
     "Wall tiles, white",
   );
-  await mine.getByLabel("Renovation item").fill("Wall tiles, blue");
+  await mine.getByLabel("Name", { exact: true }).fill("Wall tiles, blue");
   await mine.getByRole("button", { name: "Save item" }).click();
   await expect(mine).toBeHidden();
   await expect(

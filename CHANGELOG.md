@@ -2,17 +2,25 @@
 
 ## [Unreleased]
 
+- Changed: **adding works the same everywhere.** One Add button asks for a photo, the room and the type. Name, price and store are optional, and one save makes the item and its first alternative. After choosing a room, only its types and items are offered.
+- Changed: **a photo has one place.** Giving it another place moves it. Photos already in more than one room are listed under Photos for you to decide; nothing is moved by itself.
+- Added: a Photos page, grouped by room. Photos without a place are counted on the Photos tab and on their room, and come first.
+- Added: an icon for every type, and more ready-made types such as Tiles, Bed, and Sofa and chairs. Your own types and names stay as they are.
+- Changed: a room shows pictures in two parts, "To choose" and "Chosen". An item opens with its alternatives as large pictures and "Choose this one" on each.
+- Changed: all items can be grouped by room, type or status, and filtered by room and type.
+- Changed: the app uses six words: room, item, type, alternative, photo and store. On a phone it opens on Rooms.
+- Fixed: closing a sheet returns the keyboard to the button that opened it.
 - Security: Perl is no longer part of the image except Debian's minimal base package. Backups call the PostgreSQL programs directly.
 - Security: the 20 accepted scanner findings without a published fix were reviewed and renewed until 2027-02-28. The scan now fails when a fix for one of them appears.
 - Fixed: upgrading an existing installation to `v1.0.0-rc3` stopped at the start with `bootstrap: failed: ProgrammingError`. The automatic backup before the upgrade counted rows in tables that the upgrade had yet to create. No data was changed by the failed starts.
-- Added, with `FEATURE_OCR_IMPORT=true`: take or choose many photos at once under Add product, "Many photos". The app reads them in the background, puts photos of the same product together, and suggests the item each one belongs to. You save everything that fits with one button and are asked about the rest, likeliest place first. A photo that shows several products is offered product by product.
+- Added, with `FEATURE_OCR_IMPORT=true`: take or choose many photos at once, choose "Different products" and the room. The app reads them in the background, puts photos of the same product together, and suggests what each one is, within that room. You save everything that fits with one button and are asked about the rest, likeliest place first. A photo that shows several products is offered one by one.
 - Changed: up to 300 photos an hour can be uploaded per person, instead of 60.
 - Fixed: "Out of stock" notices are no longer suggested as a product name.
 - Added: Renovation Manager can be put on a phone's home screen and then opens like an app.
 - Added: pages print without menus and buttons.
 - Added: a link to the source code on the sign-in and account pages, as the AGPL asks.
 - Added: examples for Caddy, nginx, Tailscale and Cloudflare Tunnel beside the one for Traefik.
-- API: `sort-photos/` on projects, with `place/` and `dismiss/`. One additive migration.
+- API: `sort-photos/` and `photos/` (with `summary/`) on projects; `kind` on categories; `name` is optional when creating items and alternatives; optional `Idempotency-Key` when creating items. Additive migrations only.
 
 ## [1.0.0-rc3] - 2026-12-27
 

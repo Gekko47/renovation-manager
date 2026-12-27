@@ -39,7 +39,7 @@ def _setup() -> tuple[Any, Any, Any]:
     return owner, project, client_for(owner)
 
 
-def _category(project: Any, name: str = "Kitchen units") -> Category:
+def _category(project: Any, name: str = "Built-in units") -> Category:
     return Category.objects.create(project=project, name=name)
 
 

@@ -15,12 +15,17 @@ Your data stays with you. The app sends nothing to third parties.
 
 ## What it does
 
-- **Rooms:** every item in a room on one screen, with its status, chosen product, store and
-  unit price. Filter by what needs a decision, what to buy, what is on the way and what is done.
-- **Products and prices:** compare alternatives side by side, keep the price history, and see
+- **Rooms:** pick a room and see everything planned there as pictures: what you still have to
+  choose, and what is chosen with its store and unit price.
+- **One Add button:** take a photo, pick the room and the type (flooring, tiles, sofa and so on),
+  and save. A name, price and store are optional.
+- **Photos:** each photo belongs to one place and is listed by room. Photos you want to place later
+  are counted until you do.
+- **Alternatives and prices:** compare them side by side, keep the price history, and see
   which store sells what.
-- **Stores and visits:** log a visit on your phone, with product photos and barcodes.
-- **Decisions:** propose and approve a product. Each item has one approved choice at a time.
+- **Stores and visits:** log a visit on your phone, with photos, prices and barcodes. What
+  you add without signal is sent when the connection returns.
+- **Decisions:** choose one of the alternatives, or propose it to someone who may decide. Each item has one approved choice at a time.
 - **Orders and deliveries:** order what was approved and tick off what arrives.
 - **Budget:** planned, approved, ordered and actual costs. Prices in another currency are
   shown but left out of the totals.
@@ -30,7 +35,7 @@ Your data stays with you. The app sends nothing to third parties.
 | Role | Can |
 |---|---|
 | Owner | Do everything, including members, settings and the audit log |
-| Editor | Edit rooms, items, products, visits and orders. Approving is optional |
+| Editor | Edit rooms, items, alternatives, visits and orders. Approving is optional |
 | Builder | See what is shared and comment. Prices, budget and orders are optional |
 | Viewer | See what is shared. Prices, budget and orders are optional |
 
@@ -212,9 +217,9 @@ docker compose exec app cat /data/secrets/bootstrap/admin-credentials.txt
 ## First steps
 
 1. Create a project and tick the rooms you are renovating.
-2. Open a room and choose **Add item**, for example "Wall tiles".
-3. Open the item and add alternatives with a store and a price.
-4. Compare them, then propose and approve one. The room now shows it under **To buy**.
+2. Open a room and press **Add**. Take a photo or skip it, choose a type such as Tiles, and save.
+3. Open the item and press **Add alternative** for each other one you like, with a store and a price.
+4. Press **Choose this one**. The room now shows the item under **Chosen**.
 5. Under **Members**, invite your partner or builder. The app gives you a link to send them,
    and they choose their own password.
 6. When you are finished, download everything as one zip file and archive the project under
@@ -324,15 +329,14 @@ the key signs everyone out and cancels open invitation and password-reset links.
 
 ### Read text from photos
 
-`FEATURE_OCR_IMPORT=true` lets the app suggest product and store details from photos. It runs on
+`FEATURE_OCR_IMPORT=true` lets the app suggest names, prices and store details from photos. It runs on
 your server only and needs about 400 MB of memory while reading. In a trial on 39 shop photos,
 22 of 24 prices and 20 of 29 names were right first time, so check every suggestion before you
 save.
 
-**Many photos at once:** open Add product and choose "Many photos". Take photos in the shop, or choose
-them later from your gallery or computer. The app reads them in the background, puts photos of the
-same product together and suggests the item and room. You save what fits with one button and choose the
-place for the rest.
+**Many photos at once:** press **Add**, take or choose all photos, and answer "Different products" and
+the room. The app reads them in the background, puts photos of the same product together and suggests
+what each one is. Under **Photos** you save what fits with one button and choose the type of the rest.
 
 ## Troubleshooting
 

@@ -32,6 +32,11 @@ words for the same thing.
 7. **Photos are read through one new endpoint,** `photos/`, in the products app, because the place of
    a photo needs rooms, items and alternatives. It returns only what the member may see.
 
+8. **Phones start on Rooms.** Stores was the first screen on a phone (ADR 0055). The remembered tab still wins.
+9. **One Add sheet replaces the other forms for adding.** Creating an item accepts an `Idempotency-Key`, like
+   alternatives already did (ADR 0066), because one save can now create both. The visit wizard no longer
+   creates items. "Fill in from a web page" and the detailed fields are under Edit on the alternative.
+
 ## Alternatives
 
 - **Refusing a second place** instead of moving the photo: the person would first have to find and

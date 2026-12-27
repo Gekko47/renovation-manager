@@ -494,7 +494,7 @@ function projectRoutes(fixtures: Fixtures): RouteCase[] {
       path: `/projects/${pid}/capture`,
       ready: async (page) => {
         await expect(
-          page.getByRole("heading", { name: "Add product" }),
+          page.getByRole("heading", { name: "Add", exact: true }),
         ).toBeVisible();
       },
     },
@@ -503,7 +503,7 @@ function projectRoutes(fixtures: Fixtures): RouteCase[] {
       path: `/projects/${pid}/files`,
       ready: async (page) => {
         await expect(
-          page.getByRole("heading", { name: "Files", exact: true }),
+          page.getByRole("heading", { name: "Photos", exact: true }),
         ).toBeVisible();
       },
     },
@@ -550,7 +550,7 @@ function projectRoutes(fixtures: Fixtures): RouteCase[] {
       path: `/projects/${pid}/requirements`,
       ready: async (page) => {
         await expect(
-          page.getByRole("heading", { name: "Renovation items", exact: true }),
+          page.getByRole("heading", { name: "All items", exact: true }),
         ).toBeVisible();
       },
     },
@@ -733,12 +733,16 @@ test("phase 15 axe sweep: all authenticated project routes desktop + 360px", asy
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu")).toBeHidden();
 
-    await page.getByRole("button", { name: "Add", exact: true }).click();
-    await expect(page.getByRole("menu")).toBeVisible();
+    await page
+      .getByRole("banner")
+      .getByRole("button", { name: "Add", exact: true })
+      .click();
+    const addSheet = page.getByRole("dialog", { name: "Add", exact: true });
+    await expect(addSheet.getByRole("button", { name: "Room" })).toBeVisible();
     await page.waitForTimeout(250);
-    await expectNoAxeViolations(page, "add menu 1280px", '[role="menu"]');
+    await expectNoAxeViolations(page, "add sheet 1280px");
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("menu")).toBeHidden();
+    await expect(addSheet).toBeHidden();
 
     await page.getByRole("button", { name: /project switcher/i }).click();
     await expect(page.getByRole("menu")).toBeVisible();

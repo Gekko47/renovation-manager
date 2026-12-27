@@ -21,6 +21,7 @@ import {
 } from "../api";
 import { useCategories, useRooms, useUpdateRequirement } from "../hooks";
 import { priorities, requirementSchema, units, type RequirementValues } from "../schemas";
+import { plainQuantity } from "@/lib/quantity";
 
 function valuesFrom(item: Requirement): RequirementValues {
   return {
@@ -28,7 +29,7 @@ function valuesFrom(item: Requirement): RequirementValues {
     category: item.category ?? "",
     room: item.room ?? "",
     description: item.description ?? "",
-    quantity: item.quantity ?? "1",
+    quantity: plainQuantity(item.quantity ?? "1"),
     unit: item.unit ?? "each",
     priority: item.priority ?? "normal",
     estimated_unit_cost: item.estimated_unit_cost ?? "",
