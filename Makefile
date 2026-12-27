@@ -166,7 +166,7 @@ e2e-deps:
 	fi
 
 build-images:
-	docker build --build-arg APP_VERSION="$${APP_VERSION:-v1.0.0-rc3}" -t renovation-app:ci .
+	docker build --build-arg APP_VERSION="$${APP_VERSION:-v1.0.0-rc4}" -t renovation-app:ci .
 
 # Integer limits in the schema follow the configured database, so both targets
 # ignore the caller's and always use the settings default, as CI does.

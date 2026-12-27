@@ -16,7 +16,7 @@ export PATH="$ROOT/.tools/security/bin:$ROOT/.tools/node/bin:$ROOT/.tools/bin:$P
 
 PORT="${PROD_BOOT_PORT:-18080}"
 ORIGIN="http://127.0.0.1:${PORT}"
-VERSION="v1.0.0-rc3-prodboot"
+VERSION="v1.0.0-rc4-prodboot"
 REGISTRY="local-prodboot"
 WORKDIR="$(mktemp -d "$ROOT/.prod-boot-XXXXXX")"
 ENV_FILE="$WORKDIR/prod-boot.env"
@@ -588,13 +588,56 @@ log "README example starts healthy on folders with the documented ownership"
 
 # --- Upgrade from a published release -----------------------------------------
 # A real older database: the backup before the migrations must work on it.
-UPGRADE_FROM="${PROD_BOOT_UPGRADE_FROM:-v1.0.0-rc2}"
+UPGRADE_FROM="${PROD_BOOT_UPGRADE_FROM:-v1.0.0-rc3}"
 if [ "$(uname -m)" = "x86_64" ]; then
   docker compose -p "$COMPOSE_PROJECT_NAME" --env-file "$ENV_FILE" -f "$WORKDIR/compose.yaml" \
     down -v >/dev/null 2>&1
   sed -i '/^DATA_LOCATION=/d; /^DB_DATA_LOCATION=/d' "$ENV_FILE"
   APP_IMAGE=ghcr.io/gekko47/renovation-app APP_VERSION="$UPGRADE_FROM" \
     compose up -d --wait --wait-timeout 180 >/dev/null
+  # Rows from the older release: a renamed type, a type of one's own, and a photo in two rooms.
+  FILL="$(cat <<'PY'
+import time
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+
+from apps.accounts.models import User
+from apps.media.models import AssetLink
+from apps.media.services import upload_asset
+from apps.products.models import ProductOption
+from apps.projects.services import create_project
+from apps.requirements.models import Category, Requirement, Room
+
+owner = User.objects.get()
+project = create_project(owner, {"name": "Upgrade", "currency": "EUR"})
+types = Category.objects.filter(project=project)
+floor = types.get(name="Flooring")
+floor.name = "Our floors"
+floor.save()
+own = Category.objects.create(project=project, name="Fireplace")
+kitchen = Room.objects.create(project=project, name="Kitchen", room_type="kitchen")
+bath = Room.objects.create(project=project, name="Bathroom", room_type="bathroom")
+items = [
+    Requirement.objects.create(project=project, room=room, category=kind, name=name, quantity=1)
+    for room, kind, name in [(kitchen, floor, "Kitchen floor"), (bath, own, "Stove")]
+]
+oak = ProductOption.objects.create(project=project, requirement=items[0], name="Oak")
+with open("/tmp/upgrade.png", "rb") as handle:
+    upload = SimpleUploadedFile("both.png", handle.read(), content_type="image/png")
+photo = upload_asset(owner, project, upload, {"kind": "photo", "label": "Both"})
+for _ in range(60):
+    photo.refresh_from_db()
+    if photo.status == "ready":
+        break
+    time.sleep(1)
+assert photo.status == "ready", photo.status
+for target, row in [("room", bath), ("product_option", oak)]:
+    AssetLink.objects.create(project=project, asset=photo, target_type=target, target_id=row.id)
+PY
+)"
+  compose exec -T app sh -c 'cat > /tmp/upgrade.png' \
+    < frontend/tests/e2e/fixtures/capture-photo.png
+  compose exec -T app python manage.py shell -c "$FILL" >/dev/null
   if ! compose up -d --no-build --wait --wait-timeout 180 >/dev/null; then
     echo "prod-boot: ERROR: upgrade from $UPGRADE_FROM did not start" >&2
     compose logs --tail=80 app >&2 || true
@@ -608,6 +651,35 @@ if [ "$(uname -m)" = "x86_64" ]; then
     exit 1
   fi
   wait_for_url "$ORIGIN/api/v1/health/ready"
+  CHECK="$(cat <<'PY'
+from apps.media.models import AssetLink
+from apps.products.models import ProductOption
+from apps.projects.models import Membership, Project
+from apps.products.selectors import photo_summary, photos
+from apps.requirements.models import Category, Requirement, Room
+
+project = Project.objects.get(name="Upgrade")
+names = lambda model: sorted(model.objects.filter(project=project).values_list("name", flat=True))
+kinds = dict(Category.objects.filter(project=project).values_list("name", "kind"))
+assert names(Room) == ["Bathroom", "Kitchen"], names(Room)
+assert names(Requirement) == ["Kitchen floor", "Stove"], names(Requirement)
+assert names(ProductOption) == ["Oak"], names(ProductOption)
+assert "Our floors" in kinds and "Fireplace" in kinds, kinds
+assert kinds["Fireplace"] == "other" and kinds["Tiling"] == "tiles", kinds
+assert Requirement.objects.get(name="Kitchen floor").category.name == "Our floors"
+# Nothing is moved: the photo keeps both places and is listed for a person to decide.
+assert AssetLink.objects.filter(project=project).count() == 2
+summary = photo_summary(photos(Membership.objects.get(project=project)))
+assert summary["several_rooms"] == 1, summary
+print("upgrade-data-ok")
+PY
+)"
+  UPGRADED="$(compose exec -T app python manage.py shell -c "$CHECK")" || true
+  case "$UPGRADED" in
+    *upgrade-data-ok*) ;;
+    *) echo "prod-boot: ERROR: data changed while upgrading from $UPGRADE_FROM" >&2; exit 1 ;;
+  esac
+  log "names, types, photos and places from $UPGRADE_FROM are unchanged"
   log "upgraded from $UPGRADE_FROM with a verified backup before the migrations"
 else
   log "upgrade check skipped: $UPGRADE_FROM was published for amd64 only"

@@ -35,7 +35,7 @@ x-app-hardening: &app-hardening
 
 x-backend-env: &backend-env
   APP_ENV: ${APP_ENV:-production}
-  APP_VERSION: ${APP_VERSION:-v1.0.0-rc3}
+  APP_VERSION: ${APP_VERSION:-v1.0.0-rc4}
   DJANGO_SETTINGS_MODULE: config.settings.production
   # ADR 0044: env wins; else validated DJANGO_SECRET_KEY_FILE; else the
   # entrypoint preflight generates /data/secrets/secret_key (0600).
@@ -134,7 +134,7 @@ services:
 
   app:
     <<: *app-hardening
-    image: ${APP_IMAGE:-ghcr.io/gekko47/renovation-app}:${APP_VERSION:-v1.0.0-rc3}
+    image: ${APP_IMAGE:-ghcr.io/gekko47/renovation-app}:${APP_VERSION:-v1.0.0-rc4}
     user: "10001:10001"
     # Combined web + Procrastinate `default` worker runner (ADR 0050, S39).
     # 1g covers gunicorn + the measured worker RSS + sandboxed decode headroom;
@@ -178,7 +178,7 @@ services:
 
   importer:
     <<: *app-hardening
-    image: ${APP_IMAGE:-ghcr.io/gekko47/renovation-app}:${APP_VERSION:-v1.0.0-rc3}
+    image: ${APP_IMAGE:-ghcr.io/gekko47/renovation-app}:${APP_VERSION:-v1.0.0-rc4}
     user: "10001:10001"
     # Phase 14 (ADR 0027) + Phase 3A rename + Phase 7 (ADR 0050, S40):
     # optional URL import; own imports queue, egress network, least privilege
