@@ -18,6 +18,7 @@ Scope: `docs/plans/completion-plan.md` (ADR 0064). Everything under "Phases" and
 | R7B Sort many photos | Done, switched off | 2026-12-27 | Requested by the owner for a later rc4. Photos are read in the background, put together per product and matched to items; a person confirms (ADR 0070) |
 | R7C Room first | Done | 2026-12-27 | Requested and approved by the owner after trying rc3 (ADR 0071). One Add sheet, one place per photo, icon per type, picture tiles, six plain words. Goals and checks: `docs/plans/room-first-goals.md` |
 | Release `v1.0.0-rc4` | Published | 2026-12-27 | R7B, R7C, the R8 work so far and the security review. prod-boot upgrades a filled `v1.0.0-rc3` database |
+| Release `v1.0.0-rc5` | Prepared | 2026-12-27 | Requested by the owner after running rc4 on an Intel N5095: idle load, reachability during bulk reading, and the 500 on opening a photo (ADR 0072) |
 | R8 Quality and `v1.0.0` | In progress | | Done: home-screen icon, printing, source link (AGPL), proxy examples, threat table. The rc3 upgrade failure is fixed and prod-boot now upgrades a filled rc3 database. Open: arm64, ZAP result, restore drill and review by the owner |
 
 ## Tool versions (preflight, 2026-12-13)

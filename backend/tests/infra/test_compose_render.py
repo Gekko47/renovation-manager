@@ -270,13 +270,11 @@ def _assert_full_s22_posture(services: dict[str, Any]) -> None:
         if name == "app":
             # Combined web readiness + default queue worker heartbeat (ADR 0050).
             assert "api/v1/health/ready" in command
-            assert "worker_heartbeat" in command
-            assert "--queue default" in command
+            assert "healthcheck.py default 900 " in command
         elif name == "db":
             assert "pg_isready" in command
         elif name == "importer":
-            assert "worker_heartbeat" in command
-            assert "--queue imports" in command
+            assert command.endswith("healthcheck.py imports 900")
 
         depends_on = service.get("depends_on") or {}
         assert set(depends_on) == EXPECTED_DEPENDENCIES[name], name
@@ -413,6 +411,7 @@ README_OMITTED_ENV = {
     "GUNICORN_THREADS",
     "GUNICORN_WORKERS",
     "IMPORT_JOB_RETENTION_DAYS",
+    "OCR_TIMEOUT_SECONDS",
     "SCAN_BACKEND",
     "TRUSTED_ORIGINS",
     "UPLOAD_DECODE_CONCURRENCY",
@@ -606,7 +605,7 @@ def test_s27_env_examples_allow_compose_healthcheck_and_proxy_hosts() -> None:
     services = compose["services"]
     app_health = " ".join(str(part) for part in services["app"]["healthcheck"]["test"])
     assert "http://localhost:8000/api/v1/health/ready" in app_health
-    assert "worker_heartbeat" in app_health
+    assert "healthcheck.py default" in app_health
     compose_source = (ROOT / "compose.yaml").read_text()
     assert "BACKEND_INTERNAL_URL" not in compose_source
     assert "frontend" not in services
@@ -643,7 +642,7 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
     for name, image in EXPECTED_IMAGES.items():
         assert base["services"][name]["image"] == image, name
     for name in APP_SERVICES:
-        assert ":${APP_VERSION:-v1.0.0-rc4}" in base["services"][name]["image"], name
+        assert ":${APP_VERSION:-v1.0.0-rc5}" in base["services"][name]["image"], name
         assert "ghcr.io/gekko47/renovation-app" in base["services"][name]["image"], name
     assert base["services"]["app"]["volumes"] == ["${DATA_LOCATION:-app-data}:/data"]
     assert base["services"]["db"]["volumes"] == [

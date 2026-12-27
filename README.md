@@ -48,7 +48,7 @@ WebP, not HEIC or PDF.
 You need an amd64 machine with [Docker Engine](https://docs.docker.com/engine/install/) and
 the Compose plugin. The two containers may use up to 1.5 GB of memory together.
 
-This example uses release `v1.0.0-rc4`. If it is not on the
+This example uses release `v1.0.0-rc5`. If it is not on the
 [releases page](https://github.com/Gekko47/renovation-manager/releases) yet,
 [build from source](#build-from-source) instead.
 
@@ -60,7 +60,7 @@ values go in `.env` in the next step.
 ```yaml
 services:
   app:
-    image: ${APP_IMAGE:-ghcr.io/gekko47/renovation-app}:${APP_VERSION:-v1.0.0-rc4}
+    image: ${APP_IMAGE:-ghcr.io/gekko47/renovation-app}:${APP_VERSION:-v1.0.0-rc5}
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }
@@ -296,7 +296,7 @@ These settings go in `.env`. Run `docker compose up -d` after a change.
 |---|---|---|
 | `PUBLIC_APP_URL` | required | The address people open |
 | `POSTGRES_PASSWORD` | required | The database password |
-| `APP_VERSION` | `v1.0.0-rc4` | The release to run |
+| `APP_VERSION` | `v1.0.0-rc5` | The release to run |
 | `APP_PORT` | `8080` | The port on this computer |
 | `APP_BIND` | `127.0.0.1` | Who can reach the port. `0.0.0.0` means every device on the network and also needs `ALLOW_DIRECT_EXPOSURE=true` |
 | `ALLOW_INSECURE_HTTP` | `false` | Allows an `http://` address |
@@ -333,6 +333,9 @@ the key signs everyone out and cancels open invitation and password-reset links.
 your server only and needs about 400 MB of memory while reading. In a trial on 39 shop photos,
 22 of 24 prices and 20 of 29 names were right first time, so check every suggestion before you
 save.
+
+Reading takes 5 to 8 seconds a photo on a fast processor and 30 to 45 on a small one, such as an Intel
+N5095. You can keep using the app meanwhile.
 
 **Many photos at once:** press **Add**, take or choose all photos, and answer "Different products" and
 the room. The app reads them in the background, puts photos of the same product together and suggests

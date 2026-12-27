@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from django.db import transaction
 from django.utils import timezone
+from procrastinate.contrib.django.models import ProcrastinateJob
 from procrastinate.exceptions import AlreadyEnqueued
 from rest_framework.exceptions import NotFound, ValidationError
 
@@ -24,8 +25,9 @@ from apps.projects.selectors import may_still
 from apps.projects.services import Conflict
 from apps.requirements import services as requirement_services
 from apps.requirements.models import Requirement
+from apps.sorting.grouping import is_settled
 from apps.sorting.models import SortPhoto, SortStatus
-from apps.sorting.selectors import products_of
+from apps.sorting.selectors import EMPTY, products_of, seen_on
 from apps.suppliers.models import Supplier
 
 logger = logging.getLogger(__name__)
@@ -35,6 +37,7 @@ MAX_PHOTOS = 100
 # The new photo is compared with the photos taken just before it.
 COMPARE_WITH = 3
 KEEP_TEXT = timedelta(days=7)
+READER_LOCK = "sorting-read"
 # A photo is normally ready to read within seconds of its upload.
 PATIENCE = timedelta(minutes=15)
 
@@ -86,6 +89,9 @@ def add_photo(actor: Any, project: Project, data: dict[str, Any]) -> SortPhoto:
 def _queue_reader(seconds: int = 0) -> None:
     from apps.sorting.tasks import read_next as task
 
+    # Asking first keeps an error out of the database log for every photo added.
+    if ProcrastinateJob.objects.filter(queueing_lock=READER_LOCK, status="todo").exists():
+        return
     try:
         task.configure(schedule_in={"seconds": seconds}).defer()
     except AlreadyEnqueued:
@@ -119,6 +125,7 @@ def _matches(photo: SortPhoto, products: list[dict[str, Any]]) -> dict[str, Any]
     """Which of the photos taken just before show the same thing."""
     if len(products) > 1:
         return {}
+    mine = seen_on(photo, products or [EMPTY])[0]
     earlier = [
         other
         for other in SortPhoto.objects.select_related("asset")
@@ -131,6 +138,7 @@ def _matches(photo: SortPhoto, products: list[dict[str, Any]]) -> dict[str, Any]
         .exclude(id=photo.id)
         .order_by("-taken_at", "-created_at")[:COMPARE_WITH]
         if len(products_of(other)) == 1
+        and not is_settled(mine, seen_on(other, products_of(other))[0])
     ]
     if not earlier:
         return {}

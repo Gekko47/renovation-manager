@@ -150,6 +150,7 @@ def main(argv: list[str]) -> int:
     input_path = Path(argv[1])
     output_dir = Path(argv[2])
     try:
+        os.nice(10)  # After web requests, before reading text.
         apply_limits(
             int(os.environ.get("MEDIA_DECODE_MEMORY_MB", "768")),
             int(os.environ.get("MEDIA_DECODE_CPU_SECONDS", "20")),

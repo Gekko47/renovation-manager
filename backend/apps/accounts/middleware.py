@@ -2,8 +2,8 @@
 change restriction (ADR 0041 decision 8, ADR 0044).
 
 Placed after session + auth middleware. Stores login_at/last_activity/
-session_epoch in the session; idle sliding via last_activity updated per
-authenticated request, absolute via login_at never refreshed.
+session_epoch in the session; idle sliding via last_activity updated at
+most once a minute (ADR 0072), absolute via login_at never refreshed.
 Expiry/epoch mismatch -> flush session + 401 envelope.
 Authenticated-but-markerless session -> flush + 401 envelope (D2): the only
 supported login path is the login service/MFA verify, which always sets the
@@ -60,6 +60,10 @@ _INVITE_PREVIEW_PATH_RE = re.compile(r"^/api/v1/invitations/[^/]+/$")
 _INVITE_ACCEPT_PATH_RE = re.compile(r"^/api/v1/invitations/[^/]+/accept/$")
 
 
+# A session may end up to this much early, never late.
+ACTIVITY_WRITE_SECONDS = 60
+
+
 def _password_change_allowed(method: str, path: str) -> bool:
     if (method, path) in _ALLOWED_PASSWORD_CHANGE_REQUESTS:
         return True
@@ -112,9 +116,9 @@ class SessionTimeoutMiddleware:
                 invalid = True
             elif now - int(last_activity) > idle_limit:
                 invalid = True
-            else:
+            elif now - int(last_activity) >= min(ACTIVITY_WRITE_SECONDS, idle_limit // 2):
+                # Not on every request: a page of photos is dozens of requests.
                 session["last_activity"] = now
-                session.modified = True
 
             if invalid:
                 session.flush()

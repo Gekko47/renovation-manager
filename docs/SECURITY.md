@@ -941,6 +941,8 @@ Limitations and follow-ups recorded honestly:
   audit entries or exports. Builders and viewers get 403.
 - **Sorting many photos** follows the same rules. Suggested products and places are not records: a person
   confirms them, and the normal services save them after checking access again. Pictures are compared in
-  a second child process with the same limits and no network (`apps/ocr/sandbox_match.py`).
+  a second child process with the same limits and no network (`apps/ocr/sandbox_match.py`). The worker
+  keeps the numbers that describe the last 4 pictures in memory, not on disk, and only gives them back to
+  that child process, which loads them as plain numbers (ADR 0072).
 - Tests: `tests/security/test_s46_photo_text.py`, `apps/ocr/tests/test_mapper.py`,
   `apps/sorting/tests/test_sorting_api.py`.

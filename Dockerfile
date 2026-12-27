@@ -19,7 +19,7 @@ ENV NEXT_PUBLIC_DESIGN_GALLERY=${NEXT_PUBLIC_DESIGN_GALLERY}
 RUN npm run build
 
 FROM python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
-ARG APP_VERSION=v1.0.0-rc4
+ARG APP_VERSION=v1.0.0-rc5
 ARG APP_REVISION=unknown
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 WORKDIR /app
@@ -63,6 +63,7 @@ COPY backend/manage.py ./
 COPY backend/entrypoint.sh ./entrypoint.sh
 COPY backend/gunicorn.conf.py ./gunicorn.conf.py
 COPY backend/runner.py ./runner.py
+COPY backend/healthcheck.py ./healthcheck.py
 # Static frontend export: static/ (WhiteNoise), templates/ (nonce
 # substitution), rsc/ (client navigation payloads), routes.json manifest.
 COPY --from=frontend-build /frontend/.dist /app/frontend-dist
@@ -89,11 +90,14 @@ RUN chmod +x ./entrypoint.sh \
     && if command -v node >/dev/null 2>&1 || command -v npm >/dev/null 2>&1; then \
          echo "runtime image must not contain node/npm" >&2; exit 1; \
        fi
+# The file system is read-only at run time, so Python cannot keep what it compiles.
+# Without this, every start compiles the app and the standard library again.
+RUN python -m compileall -q /usr/local/lib/python3.13 /app/apps /app/config /app/*.py
 USER app
 EXPOSE 8000
 # Same check as the `app` service in compose.yaml: web readiness and the worker.
-HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')" && python manage.py worker_heartbeat --queue default --max-age 900
+HEALTHCHECK --interval=30s --timeout=10s --start-period=90s --retries=3 \
+    CMD python healthcheck.py default 900 http://localhost:8000/api/v1/health/ready
 # S23 (ADR 0029) + ADR 0044/0048/0050: production processes fail closed before
 # exec'ing the command; RUN_BOOTSTRAP=true on app runs preflight + bootstrap
 # once before the combined web/worker runner starts both children.

@@ -72,27 +72,29 @@ def products_of(photo: SortPhoto) -> list[dict[str, Any]]:
     return photo.products or [EMPTY]
 
 
+def seen_on(photo: SortPhoto, products: list[dict[str, Any]], place: int = 0) -> list[Seen]:
+    return [
+        Seen(
+            photo=str(photo.id),
+            index=index,
+            place=place,
+            taken_at=photo.taken_at,
+            alone=len(products) == 1,
+            matches=photo.matches,
+            **{key: product[key] for key in EMPTY},
+        )
+        for index, product in enumerate(products)
+    ]
+
+
 def _seen(photos: list[SortPhoto]) -> list[Seen]:
-    found = []
-    for place, photo in enumerate(photos):
-        if photo.status == SortStatus.WAITING:
-            continue
-        products = products_of(photo)
-        for index, product in enumerate(products):
-            if index in photo.placed:
-                continue
-            found.append(
-                Seen(
-                    photo=str(photo.id),
-                    index=index,
-                    place=place,
-                    taken_at=photo.taken_at,
-                    alone=len(products) == 1,
-                    matches=photo.matches,
-                    **{key: product[key] for key in EMPTY},
-                )
-            )
-    return found
+    return [
+        seen
+        for place, photo in enumerate(photos)
+        if photo.status != SortStatus.WAITING
+        for seen in seen_on(photo, products_of(photo), place)
+        if seen.index not in photo.placed
+    ]
 
 
 def _kinds(found: Group) -> tuple[str, ...]:

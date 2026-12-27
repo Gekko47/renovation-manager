@@ -39,6 +39,7 @@ report = {{
     "env": sorted(os.environ),
     "memory": resource.getrlimit(resource.RLIMIT_DATA)[0],
     "cpu": resource.getrlimit(resource.RLIMIT_CPU)[0],
+    "nice": os.nice(0),
     "output": resource.getrlimit(resource.RLIMIT_FSIZE)[0],
     "oom": open("/proc/self/oom_score_adj").read().strip(),
 }}
@@ -106,7 +107,7 @@ def _start(scene: dict[str, Any], **extra: Any) -> Any:
 
 
 def test_s46_child_has_limits_and_no_app_environment(
-    fake_reader: Any, monkeypatch: pytest.MonkeyPatch
+    fake_reader: Any, monkeypatch: pytest.MonkeyPatch, settings: Any
 ) -> None:
     report = fake_reader()
     monkeypatch.setenv("DJANGO_SECRET_KEY", "must-not-leak")
@@ -115,7 +116,9 @@ def test_s46_child_has_limits_and_no_app_environment(
     assert not [name for name in seen["env"] if "DJANGO" in name or "DATABASE" in name]
     assert {"PATH", "OMP_NUM_THREADS"} <= set(seen["env"])
     assert seen["memory"] == 2560 * 1024 * 1024
-    assert seen["cpu"] == 60
+    assert seen["cpu"] == settings.OCR_TIMEOUT_SECONDS == 180
+    # Web requests come first.
+    assert seen["nice"] == 19
     # Out of memory: the reader is stopped, not the web server.
     assert seen["oom"] == "1000"
     assert seen["output"] == 4 * 1024 * 1024
@@ -133,14 +136,12 @@ def test_s46_only_the_reencoded_copy_is_read(
     assert b"TestCamera" not in seen[0]
 
 
-def test_s46_failures_have_safe_codes(
-    fake_reader: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_s46_failures_have_safe_codes(fake_reader: Any, settings: Any, tmp_path: Path) -> None:
     fake_reader(fail=True)
     with pytest.raises(sandbox.OcrError, match="^failed$"):
         sandbox.read_text(b"image")
     (tmp_path / "reader.py").write_text("import time; time.sleep(5)", encoding="utf-8")
-    monkeypatch.setattr(sandbox, "WALL_TIMEOUT_SECONDS", 0.5)
+    settings.OCR_TIMEOUT_SECONDS = 0.5
     with pytest.raises(sandbox.OcrError, match="^timeout$"):
         sandbox.read_text(b"image")
 
@@ -413,9 +414,21 @@ def test_s46_matching_child_finds_a_close_up_within_the_limits(
         image.save(buffer, "JPEG")
         images.append(buffer.getvalue())
     whole, near, other = images
+    sandbox._points.clear()
     (points, zoom), (unrelated, _) = sandbox.compare(near, [whole, other])
     assert points >= 25 and 1.8 < zoom < 2.2
     assert unrelated < 25
+    # The same answer when the points of these photos are already known: this child
+    # cannot find any itself.
+    assert len(sandbox._points) == 3
+    source = sandbox._MATCH_SCRIPT.read_text(encoding="utf-8")
+    (tmp_path / "known.py").write_text(source.replace("SIFT_create", "gone"), encoding="utf-8")
+    (tmp_path / "sandbox_ocr.py").write_text(REAL_CHILD.read_text(encoding="utf-8"))
+    with monkeypatch.context() as patch:
+        patch.setattr(sandbox, "_MATCH_SCRIPT", tmp_path / "known.py")
+        assert sandbox.compare(near, [whole, other])[0] == (points, zoom)
+    sandbox.compare(whole, [_drawn("One"), _drawn("Two")])
+    assert len(sandbox._points) == 4
     # Same limits and the same closed network as the reading child.
     source = sandbox._MATCH_SCRIPT.read_text(encoding="utf-8")
     main = source[source.index("def main(") :]

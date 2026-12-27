@@ -3,7 +3,7 @@
 from typing import Any, cast
 
 import django_filters  # type: ignore[import-untyped]
-from django.http import FileResponse
+from django.http import FileResponse, HttpResponseNotModified
 from django.utils.http import content_disposition_header
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
@@ -224,7 +224,7 @@ class MediaAssetViewSet(ProjectScopedViewSet):
             "ETag": etag,
         }
         if request.headers.get("If-None-Match") == etag:
-            response = Response(status=status.HTTP_304_NOT_MODIFIED)
+            response = HttpResponseNotModified()
             for header, value in headers.items():
                 response[header] = value
             return response

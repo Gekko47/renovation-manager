@@ -19,14 +19,28 @@ REACH = 12
 
 
 def _points(path: str) -> tuple[Any, Any]:
+    """Places and descriptions of the points on a photo, kept beside it for next time."""
     import cv2
     import numpy
     from PIL import Image
 
+    kept = Path(path).with_suffix(".npz")
+    if kept.exists():
+        with numpy.load(kept, allow_pickle=False) as found:
+            return found["places"], found["looks"].astype("float32")
+
     with Image.open(path) as opened:
         image = opened.convert("L")
     image.thumbnail((SIDE, SIDE))
-    return cv2.SIFT_create(FEATURES).detectAndCompute(numpy.asarray(image), None)  # type: ignore[attr-defined,no-any-return]
+    marks, looks = cv2.SIFT_create(FEATURES).detectAndCompute(  # type: ignore[attr-defined]
+        numpy.asarray(image), None
+    )
+    if looks is None:
+        looks = numpy.zeros((0, 128), "float32")
+    places = numpy.array([mark.pt for mark in marks], "float32").reshape(-1, 2)
+    # The descriptions are whole numbers up to 255, so nothing is lost.
+    numpy.savez(kept, places=places, looks=looks.astype("uint8"))
+    return places, looks
 
 
 def _fits(one: Any, other: Any) -> set[tuple[int, int]]:
@@ -45,15 +59,15 @@ def _compare(new: tuple[Any, Any], old: tuple[Any, Any]) -> tuple[int, float]:
     import cv2
     import numpy
 
-    if new[1] is None or old[1] is None:
+    if not len(new[1]) or not len(old[1]):
         return 0, 1.0
     back = _fits(old[1], new[1])
     both = [(a, b) for a, b in _fits(new[1], old[1]) if (b, a) in back]
     if len(both) < 10:
         return 0, 1.0
-    here = numpy.float32([new[0][a].pt for a, _ in both])  # type: ignore[arg-type]
-    there = numpy.float32([old[0][b].pt for _, b in both])  # type: ignore[arg-type]
-    move, agree = cv2.estimateAffinePartial2D(  # type: ignore[call-overload]
+    here = numpy.array([new[0][a] for a, _ in both], "float32")
+    there = numpy.array([old[0][b] for _, b in both], "float32")
+    move, agree = cv2.estimateAffinePartial2D(
         there, here, method=cv2.RANSAC, ransacReprojThreshold=REACH
     )
     if move is None:

@@ -7,7 +7,10 @@ from typing import Any
 
 import pytest
 from django.core.cache import cache
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
+from procrastinate.contrib.django.models import ProcrastinateJob
 
 from apps.accounts.tests.helpers import csrf_token
 from apps.media.models import AssetLink, MediaAsset
@@ -384,3 +387,34 @@ def test_a_photo_placed_by_hand_leaves_the_list(scene: dict[str, Any]) -> None:
         target_id=scene["floor"].id,
     )
     assert _groups(scene) == []
+
+
+@pytest.mark.django_db
+def test_pictures_with_two_clear_labels_are_not_compared(
+    scene: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    compared: list[int] = []
+
+    def compare(new: bytes, earlier: list[bytes]) -> list[tuple[int, float]]:
+        compared.append(len(earlier))
+        return [(0, 1.0) for _ in earlier]
+
+    monkeypatch.setattr(sandbox, "compare", compare)
+    _add(scene, LABEL)
+    _add(scene, LABEL, seconds=20)
+    assert compared == []
+    _add(scene, seconds=40)
+    assert compared == [2]
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_waiting_reader_is_not_queued_again() -> None:
+    # A second one would be refused by the database, with an error in its log.
+    services._queue_reader(seconds=600)
+    with CaptureQueriesContext(connection) as queries:
+        services._queue_reader(seconds=600)
+    assert len(queries) == 1
+    waiting = ProcrastinateJob.objects.filter(queueing_lock=services.READER_LOCK)
+    assert waiting.count() == 1
+    with connection.cursor() as cursor:
+        cursor.execute("DELETE FROM procrastinate_jobs WHERE queueing_lock = 'sorting-read'")

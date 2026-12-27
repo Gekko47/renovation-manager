@@ -2,7 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { dismissPhotos, listPhotosToSort, placePhotos, type Placement } from "./api";
 
-const POLL_MS = 3_000;
+// Each answer groups all photos again, and a photo takes 5 to 40 seconds to read.
+const POLL_MS = 10_000;
 
 export const sortKey = (projectId: string) =>
   ["projects", projectId, "sort-photos"] as const;

@@ -67,18 +67,34 @@ def differ(one: Seen, other: Seen) -> bool:
     return all(prices) and prices[0] != prices[1]
 
 
-def _same_label(one: Seen, other: Seen) -> bool:
+def _same_codes(one: Seen, other: Seen) -> bool:
     mine, theirs = _codes(one), _codes(other)
-    if any(mine[key] == theirs[key] for key in mine.keys() & theirs.keys()):
-        return True
+    return any(mine[key] == theirs[key] for key in mine.keys() & theirs.keys())
+
+
+def _same_name(one: Seen, other: Seen) -> bool:
     names = one.values.get("name", ""), other.values.get("name", "")
-    if not all(names) or alike(*names) < 0.9:
-        return False
-    # A name alone is often a brand, so it only counts for photos close by.
-    same_price = bool(one.values.get("amount")) and one.values["amount"] == other.values.get(
-        "amount"
+    return all(names) and alike(*names) >= 0.9
+
+
+def _same_name_and_price(one: Seen, other: Seen) -> bool:
+    price = one.values.get("amount")
+    return bool(price) and price == other.values.get("amount") and _same_name(one, other)
+
+
+def _same_label(one: Seen, other: Seen) -> bool:
+    return (
+        _same_codes(one, other)
+        or _same_name_and_price(one, other)
+        # A name alone is often a brand, so it only counts for photos close by.
+        or (abs(one.place - other.place) <= CLOSE_BY and _same_name(one, other))
     )
-    return same_price or abs(one.place - other.place) <= CLOSE_BY
+
+
+def is_settled(one: Seen, other: Seen) -> bool:
+    """The labels alone decide, wherever the photos end up in the list, so comparing
+    the pictures cannot change anything."""
+    return differ(one, other) or _same_codes(one, other) or _same_name_and_price(one, other)
 
 
 def _same_picture(one: Seen, other: Seen) -> bool:

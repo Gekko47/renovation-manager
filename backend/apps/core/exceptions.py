@@ -1,11 +1,16 @@
 """Error envelope (plan 6): {"error": {"code","message","details","request_id"}}."""
 
+import logging
+from pathlib import Path
+from traceback import extract_tb
 from typing import Any
 
 from django.core.exceptions import RequestDataTooBig
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import exception_handler as drf_exception_handler
+
+logger = logging.getLogger(__name__)
 
 CODE_BY_STATUS = {
     status.HTTP_400_BAD_REQUEST: "validation_error",
@@ -42,6 +47,13 @@ def exception_handler(exc: Exception, context: dict[str, Any]) -> Response:
         )
     response = drf_exception_handler(exc, context)
     if response is None:
+        # Where and what kind only: messages can carry personal data.
+        frames = extract_tb(exc.__traceback__)
+        logger.error(
+            "unexpected %s at %s",
+            type(exc).__name__,
+            f"{Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else "unknown",
+        )
         return Response(
             {
                 "error": {

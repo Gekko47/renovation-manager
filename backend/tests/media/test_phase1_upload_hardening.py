@@ -275,6 +275,14 @@ def test_s30_media_and_exports_serving_headers_and_304(tmp_path: Any) -> None:
         assert cached["X-Content-Type-Options"] == "nosniff"
         assert cached["Content-Security-Policy"] == "sandbox; default-src 'none'"
         assert "Content-Disposition" in cached
+        # A browser tab that already has the picture asks like this (was a 500).
+        in_a_tab = client.get(
+            asset_url(project.id, asset_id) + "content/",
+            HTTP_IF_NONE_MATCH=f'"{asset.sha256}-original"',
+            HTTP_ACCEPT="text/html,application/xhtml+xml,image/webp,*/*;q=0.8",
+        )
+        assert (in_a_tab.status_code, in_a_tab.content) == (304, b"")
+        assert in_a_tab["ETag"] == f'"{asset.sha256}-original"'
 
         # Never serve HTML/SVG stored content types (legacy rows included).
         for bad_type, key in (

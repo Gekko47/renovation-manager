@@ -3,7 +3,7 @@
 import io
 from typing import Any, cast
 
-from django.http import FileResponse
+from django.http import FileResponse, HttpResponseNotModified
 from django.utils.http import content_disposition_header
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers, status
@@ -51,7 +51,7 @@ def _apply_download_headers(response: Any, filename: str, etag: str | None = Non
 
 def _not_modified(request: Request, filename: str, etag: str | None) -> Any | None:
     if etag and request.headers.get("If-None-Match") == etag:
-        response = Response(status=status.HTTP_304_NOT_MODIFIED)
+        response = HttpResponseNotModified()
         _apply_download_headers(response, filename, etag)
         return response
     return None

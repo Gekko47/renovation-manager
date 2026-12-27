@@ -152,8 +152,7 @@ def test_s40_importer_profile_off_render_and_isolation() -> None:
     assert importer.get("init") is True
     assert importer.get("stop_grace_period") == "60s"
     health = " ".join(str(part) for part in importer["healthcheck"]["test"])
-    assert "worker_heartbeat" in health
-    assert "--queue imports" in health
+    assert "healthcheck.py imports" in health
     env = importer["environment"]
     assert env["APP_SERVICE_ROLE"] == "importer"
     assert env["FEATURE_URL_IMPORT"] == "${FEATURE_URL_IMPORT:-false}"
