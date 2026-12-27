@@ -48,7 +48,7 @@ WebP, not HEIC or PDF.
 You need an amd64 machine with [Docker Engine](https://docs.docker.com/engine/install/) and
 the Compose plugin. The two containers may use up to 1.5 GB of memory together.
 
-This example uses release `v1.0.0-rc3`. If it is not on the
+This example uses release `v1.0.0-rc4`. If it is not on the
 [releases page](https://github.com/Gekko47/renovation-manager/releases) yet,
 [build from source](#build-from-source) instead.
 
@@ -60,7 +60,7 @@ values go in `.env` in the next step.
 ```yaml
 services:
   app:
-    image: ${APP_IMAGE:-ghcr.io/gekko47/renovation-app}:${APP_VERSION:-v1.0.0-rc3}
+    image: ${APP_IMAGE:-ghcr.io/gekko47/renovation-app}:${APP_VERSION:-v1.0.0-rc4}
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }
@@ -296,7 +296,7 @@ These settings go in `.env`. Run `docker compose up -d` after a change.
 |---|---|---|
 | `PUBLIC_APP_URL` | required | The address people open |
 | `POSTGRES_PASSWORD` | required | The database password |
-| `APP_VERSION` | `v1.0.0-rc3` | The release to run |
+| `APP_VERSION` | `v1.0.0-rc4` | The release to run |
 | `APP_PORT` | `8080` | The port on this computer |
 | `APP_BIND` | `127.0.0.1` | Who can reach the port. `0.0.0.0` means every device on the network and also needs `ALLOW_DIRECT_EXPOSURE=true` |
 | `ALLOW_INSECURE_HTTP` | `false` | Allows an `http://` address |

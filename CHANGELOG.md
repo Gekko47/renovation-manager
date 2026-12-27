@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.0.0-rc4] - 2026-12-27
+
 - Changed: **adding works the same everywhere.** One Add button asks for a photo, the room and the type. Name, price and store are optional, and one save makes the item and its first alternative. After choosing a room, only its types and items are offered.
 - Changed: **a photo has one place.** Giving it another place moves it. Photos already in more than one room are listed under Photos for you to decide; nothing is moved by itself.
 - Added: a Photos page, grouped by room. Photos without a place are counted on the Photos tab and on their room, and come first.

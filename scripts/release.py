@@ -4,7 +4,7 @@
 Deterministic, stdlib-only helpers used by ``scripts/release.sh`` and the
 release workflow tests:
 - refuse legacy published tags (``phase-15`` and ``v1.0.0-rc1``) and accept
-  semver-like release tags (next revision: ``v1.0.0-rc3``);
+  semver-like release tags (next revision: ``v1.0.0-rc4``);
 - render release artifacts with the release version baked into compose;
 - verify digest-bound keyless signatures, pinning the expected GitHub Actions
   certificate identity/issuer in release mode. Local mode may skip cleanly
@@ -25,7 +25,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
 EXCLUDED_LEGACY_TAGS = frozenset({"phase-15", "v1.0.0-rc1"})
-DEFAULT_VERSION = "v1.0.0-rc3"
+DEFAULT_VERSION = "v1.0.0-rc4"
 DEFAULT_OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 SKIP_VERIFY_ENV = "RELEASE_SKIP_SIGNATURE_VERIFY"
 IDENTITY_ENV = "RELEASE_COSIGN_CERTIFICATE_IDENTITY"
@@ -63,7 +63,7 @@ def render_compose(version: str) -> Path:
     """Copy compose.yaml into release-artifacts with APP_VERSION baked in."""
     validate_tag(version)
     compose_text = (ROOT / "compose.yaml").read_text(encoding="utf-8")
-    rendered = compose_text.replace("v1.0.0-rc3", version)
+    rendered = compose_text.replace("v1.0.0-rc4", version)
     out_dir = ROOT / "release-artifacts"
     out_dir.mkdir(parents=True, exist_ok=True)
     compose_path = out_dir / "compose.yaml"
