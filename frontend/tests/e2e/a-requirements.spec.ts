@@ -55,7 +55,7 @@ test("phase 3 journey: seeded categories, room, requirement, transition, history
   await expect(page.getByRole("heading", { name: "All items" })).toBeVisible();
   await page.getByRole("banner").getByRole("button", { name: "Add", exact: true }).click();
   const add = page.getByRole("dialog", { name: "Add", exact: true });
-  await expect(add.getByRole("button", { name: "Room" })).toContainText(roomName);
+  await expect(add.getByRole("button", { name: "Room", exact: true })).toContainText(roomName);
   await pick(add, "Type", reqName);
   await expectNoAxeViolations(page);
   await add.getByRole("button", { name: `Save to ${roomName}, ${reqName}` }).click();

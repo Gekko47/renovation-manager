@@ -77,7 +77,7 @@ test("photos of several products are sorted, and saved only when confirmed", asy
   const add = page.getByRole("dialog", { name: "Add", exact: true });
   await add.getByLabel("Choose photos").setInputFiles([ONE_PRODUCT, TWO_PRODUCTS]);
   await add.getByRole("radio", { name: "Different products" }).check({ force: true });
-  await expect(add.getByRole("button", { name: "Type" })).toHaveCount(0);
+  await expect(add.getByRole("button", { name: "Type", exact: true })).toHaveCount(0);
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await add.getByRole("button", { name: "Save 2 photos to Kitchen" }).click();
   await expect(add).toBeHidden();

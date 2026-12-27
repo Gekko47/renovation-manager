@@ -75,7 +75,7 @@ test("phase 13 journey 7: a photo without a place is counted, found and placed; 
   await expect(choose).toBeEnabled({ timeout: 30_000 });
   await choose.click();
   const place = page.getByRole("dialog", { name: "Choose a place" });
-  await expect(place.getByRole("button", { name: "Room" })).toContainText("Kitchen");
+  await expect(place.getByRole("button", { name: "Room", exact: true })).toContainText("Kitchen");
   await pick(place, "Type", "Flooring");
   await place.getByLabel("Name (optional)", { exact: true }).fill(label);
   await place.getByText("Barcode, currency and notes").click();
