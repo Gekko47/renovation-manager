@@ -31,12 +31,22 @@ def _summary_models() -> list[Any]:
     return models
 
 
-def _current_counts() -> dict[str, int]:
+def _current_counts() -> tuple[dict[str, int], list[str]]:
+    """Row counts, and the models whose table this database does not have.
+
+    Before an upgrade the new code already knows tables that only the pending
+    migrations will create.
+    """
+    tables = set(connection.introspection.table_names())
     counts: dict[str, int] = {}
+    missing: list[str] = []
     for model in _summary_models():
         key = f"{model._meta.app_label}.{model.__name__}"
-        counts[key] = int(model._default_manager.count())
-    return {key: counts[key] for key in sorted(counts)}
+        if model._meta.db_table in tables:
+            counts[key] = int(model._default_manager.count())
+        else:
+            missing.append(key)
+    return {key: counts[key] for key in sorted(counts)}, sorted(missing)
 
 
 def _pending_migrations() -> list[str]:
@@ -198,7 +208,9 @@ class Command(BaseCommand):
                 "--write-summary cannot be combined with --summary, --manifest or --media-dir."
             )
         if write_summary:
-            counts = _current_counts()
+            counts, missing = _current_counts()
+            if missing and not _pending_migrations():
+                raise CommandError(f"tables missing from database: {', '.join(missing)}")
             payload = {
                 "schema_version": 1,
                 "generated_at": _utc_now_iso(),
@@ -229,7 +241,8 @@ class Command(BaseCommand):
 
         summary_data = _load_json(Path(str(summary_file)), "summary")
         expected_counts = _validate_summary(summary_data)
-        current_counts = _current_counts()
+        current_counts, missing = _current_counts()
+        failures.extend(f"table missing from database: {key}" for key in missing)
         expected_keys = set(expected_counts)
         current_keys = set(current_counts)
         for key in sorted(expected_keys - current_keys):

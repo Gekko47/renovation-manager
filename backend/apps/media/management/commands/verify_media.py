@@ -70,7 +70,12 @@ class Command(BaseCommand):
         storage = get_media_storage()
         failures: list[str] = []
         manifest: list[dict[str, Any]] = []
-        ready = MediaAsset.objects.filter(status="ready", deleted_at__isnull=True).order_by("id")
+        # Only these columns: the backup before an upgrade runs on the old schema.
+        ready = (
+            MediaAsset.objects.filter(status="ready", deleted_at__isnull=True)
+            .only("id", "storage_key", "size_bytes", "sha256")
+            .order_by("id")
+        )
         asset_count = 0
         for asset in ready:
             asset_count += 1

@@ -39,7 +39,7 @@ from typing import Any
 from django.conf import settings
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import connection
+from django.db import DatabaseError, connection
 from django.db.migrations.executor import MigrationExecutor
 from django.utils import timezone
 
@@ -990,7 +990,7 @@ def create_backup_bundle(
             str(paths["media_manifest"]),
             verbosity=0,
         )
-    except (CommandError, SystemExit) as exc:
+    except (CommandError, DatabaseError, SystemExit) as exc:
         raise BackupError("verify_media failed while writing the media manifest") from exc
     if not paths["media_manifest"].is_file() or paths["media_manifest"].stat().st_size == 0:
         raise BackupError("verify_media did not write a media manifest")
@@ -1003,7 +1003,7 @@ def create_backup_bundle(
             str(paths["row_counts"]),
             verbosity=0,
         )
-    except (CommandError, SystemExit) as exc:
+    except (CommandError, DatabaseError, SystemExit) as exc:
         raise BackupError("verify_restore failed while writing row counts") from exc
     if not paths["row_counts"].is_file() or paths["row_counts"].stat().st_size == 0:
         raise BackupError("verify_restore did not write a row-count summary")

@@ -342,6 +342,7 @@ Start with `docker compose ps` and `docker compose logs app`.
 |---|---|
 | `set PUBLIC_APP_URL` or `set POSTGRES_PASSWORD` | The value is missing in `.env`, or `.env` is in another folder |
 | `app` keeps restarting | The log names the setting that failed the safety check, often an `http://` address without `ALLOW_INSECURE_HTTP=true` |
+| After updating to `v1.0.0-rc3` the log says `bootstrap: failed: ProgrammingError` | Your data is unchanged. Follow [updating to rc3](docs/OPERATIONS.md#updating-an-existing-installation-to-v100-rc3) |
 | The page opens on the server but not on other devices | Use one of the two setups in [step 2](#2-create-env) |
 | Permission errors with your own folders | Run the `chown` commands [above](#use-folders-instead-of-volumes) |
 | A network address clash on start | Set `PRIVATE_NETWORK_SUBNET` or `EDGE_NETWORK_SUBNET` in `.env` to a free range |
