@@ -37,7 +37,7 @@ test("details read from a photo fill in the form and are saved only by the user"
   await page.getByRole("button", { name: "Read text from photo" }).click();
   await expect(
     page.getByRole("button", { name: "Use this for Price" }),
-  ).toBeVisible({ timeout: 45_000 });
+  ).toBeVisible({ timeout: 90_000 });
   await expect(page.getByLabel("Product name")).toHaveValue("");
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   expect(

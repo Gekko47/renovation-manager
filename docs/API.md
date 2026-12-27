@@ -276,7 +276,7 @@ the existing option create/PATCH.
 - **Archived projects** answer 404 to builders and viewers.
 - **429** on sign-in also covers the per-address lock; `Retry-After` says how long.
 
-## Reading text from photos (optional, off by default; ADR 0068)
+## Reading text from photos (optional, off by default; ADR 0068, ADR 0069)
 
 - `me.features.ocr_import` says whether it is on. When it is off, both routes answer 404 to people
   who may otherwise use them.
@@ -285,8 +285,8 @@ the existing option create/PATCH.
   answers 202 with the job.
 - `GET projects/{project_id}/ocr-jobs/{id}/` returns `status` (`pending`, `running`, `succeeded`,
   `failed`), `error_code` and `suggestions`. Each has a `kind`, `values` by form field,
-  `source_text` and `confidence` (0 to 100). All of it is untrusted plain text.
-- `error_code`: `not_available`, `timeout`, `failed`, `photo_removed`, `forbidden` or
+  `source_text` and `confidence` (0 to 100). `name` and `price` can occur up to three times, best first. All of it is untrusted plain text.
+- `error_code`: `timeout`, `failed`, `photo_removed`, `forbidden` or
   `feature_disabled`.
 - A result answers 404 once its photo is deleted, and after 7 days. Nothing else in the project is
   changed by reading.

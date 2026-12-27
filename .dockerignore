@@ -18,6 +18,7 @@ release-artifacts
 backups
 data
 postgres
+.photos
 .prod-boot-*
 # Backend host artifacts
 backend/.venv

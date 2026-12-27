@@ -141,10 +141,35 @@ describe("reading text from a photo", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Use all" }));
     expect(valueOf("Product name")).toBe("Oak worktop");
-    expect(screen.getByText("Filled in: price, name. Not saved yet.")).toBeTruthy();
+    expect(screen.getByText("Filled in: name, price. Not saved yet.")).toBeTruthy();
     expect(uploadMock.mock.calls[0][2]).toMatchObject({ visibility: "internal" });
     expect(deleteMock).toHaveBeenCalledTimes(1);
     expect(postMock.mock.calls.map(([route]) => route)).toEqual([JOBS]);
+  });
+
+  it("offers several names or prices and fills in only one of them", async () => {
+    job.suggestions = [
+      ...LABEL,
+      {
+        kind: "price",
+        values: { amount: "29.95", currency: "GBP" },
+        source_text: "£29.95",
+        confidence: 95,
+      },
+    ];
+    show(<CaptureForm projectId="project-1" />);
+    await pick();
+    await read();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Use this for Price: GBP 29.95" }),
+    );
+    expect(valueOf("Price (optional)")).toBe("29.95");
+    fireEvent.click(screen.getByRole("button", { name: "Use the first of each" }));
+    expect(valueOf("Price (optional)")).toBe("24.95");
+    expect(valueOf("Product name")).toBe("Oak worktop");
+    expect(
+      screen.getAllByRole("button", { name: /for Price/ }).map((b) => b.textContent),
+    ).toEqual(["Used", "Use this"]);
   });
 
   it("explains a failure, still deletes the copy, and keeps what was typed", async () => {

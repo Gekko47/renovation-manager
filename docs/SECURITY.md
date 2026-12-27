@@ -919,14 +919,16 @@ Limitations and follow-ups recorded honestly:
   (`apps/projects/scoping.py`), so they cover every project route. Tests:
   `apps/projects/tests/test_access_rules.py`.
 
-## Reading text from photos (ADR 0068, S46-S49)
+## Reading text from photos (ADR 0068, ADR 0069, S46-S49)
 
 - **Off by default.** Checked when a job is created, before it is read and before the result is kept.
-- **Input:** only the re-encoded display copy. Tesseract runs in a child process without app settings
-  and with limits on memory, processor time, total time and output (`apps/ocr/sandbox.py`).
+- **Input:** only the re-encoded display copy. The reader runs in a child process without app settings
+  and with limits on memory, processor time, total time and output (`apps/ocr/sandbox_ocr.py`). It is
+  the first process stopped when the container runs out of memory.
 - **Output is untrusted.** It is stripped of control characters, capped at 200 characters a line and
   shown as plain text. A person chooses each value, and the normal form validation still applies.
-- **No network:** no address or language can be supplied, and Tesseract makes no connections.
+- **No network:** no address or language can be supplied. The models are part of the image, and the child
+  process refuses every connection before any library is loaded.
 - **Kept briefly:** suggestions are cleared with the photo and after 7 days. They are not in logs,
   audit entries or exports. Builders and viewers get 403.
 - Tests: `tests/security/test_s46_photo_text.py`, `apps/ocr/tests/test_mapper.py`.

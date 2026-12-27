@@ -554,8 +554,12 @@ docker compose exec app python manage.py ocr_try /tmp/label-photos --target stor
 docker compose exec app rm -r /tmp/label-photos
 ```
 
-"We couldn't read this photo" on every photo: `docker compose exec app tesseract --version` must
-answer. Results are cleared with their photo and after 7 days (task `redact-ocr-results`).
+Add `--store "Name on the label"` so that the shop's logo is not taken for a product. In the app, the
+stores of the project are used for that.
+
+Reading needs about 400 MB of memory for a few seconds. Keep `mem_limit: 1g` or more on `app`. "We
+couldn't read this photo" on every photo usually means too little memory: look for a stopped process
+with `docker stats` and in the host log. Results are cleared with their photo and after 7 days (task `redact-ocr-results`).
 
 ## Consolidation Phase 3 operations notes
 
