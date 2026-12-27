@@ -102,6 +102,7 @@ INSTALLED_APPS = [
     "apps.media",
     "apps.suppliers",
     "apps.imports",
+    "apps.ocr",
     "apps.requirements",
     "apps.products",
     "apps.visits",
@@ -353,11 +354,14 @@ REST_FRAMEWORK = {
         "uploads": "60/hour",
         "exports": "30/hour",
         "imports": "20/hour",
+        "ocr": "60/hour",
     },
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
 
 SPECTACULAR_SETTINGS = {
+    # Import jobs and photo-reading jobs share these states; keep the first name.
+    "ENUM_NAME_OVERRIDES": {"ImportJobStatusEnum": "apps.imports.models.ImportStatus.choices"},
     "TITLE": "Renovation Manager API",
     "DESCRIPTION": (
         "Renovation Manager API v1 (release candidate 1.0.0-rc2): health, "
@@ -425,6 +429,8 @@ LOGGING = {
 FEATURE_URL_IMPORT = env_bool("FEATURE_URL_IMPORT", False)
 URL_IMPORT_MAX_BYTES = env_int("URL_IMPORT_MAX_BYTES", 2097152)
 URL_IMPORT_TIMEOUT_SECONDS = env_int("URL_IMPORT_TIMEOUT_SECONDS", 10)
+# Read text from photos with the bundled Tesseract (ADR 0068). Off until tried.
+FEATURE_OCR_IMPORT = env_bool("FEATURE_OCR_IMPORT", False)
 ENABLE_HSTS = env_bool("ENABLE_HSTS", False)
 # Phase 6B (ADR 0048): gthread workers/timeouts are defined in gunicorn.conf.py;
 # these defaults mirror that file and remain environment-overridable.

@@ -408,6 +408,7 @@ README_OMITTED_ENV = {
     "DJANGO_SECRET_KEY",
     "DJANGO_SECRET_KEY_FILE",
     "ENABLE_HSTS",
+    "FEATURE_OCR_IMPORT",
     "FEATURE_URL_IMPORT",
     "FRONTEND_DIST_DIR",
     "GUNICORN_THREADS",
@@ -491,6 +492,7 @@ def test_s22_compose_url_import_env_defaults_and_dev_override() -> None:
     for name in APP_SERVICES:
         env = services[name]["environment"]
         assert env.get("FEATURE_URL_IMPORT") == "${FEATURE_URL_IMPORT:-false}", name
+        assert env.get("FEATURE_OCR_IMPORT") == "${FEATURE_OCR_IMPORT:-false}", name
         assert env.get("URL_IMPORT_MAX_BYTES") == "${URL_IMPORT_MAX_BYTES:-2097152}", name
         assert env.get("URL_IMPORT_TIMEOUT_SECONDS") == "${URL_IMPORT_TIMEOUT_SECONDS:-10}", name
         assert env.get("APP_SERVICE_ROLE") == name, name
@@ -540,6 +542,7 @@ def test_s22_compose_url_import_env_defaults_and_dev_override() -> None:
     for example in (".env.example", "deploy/examples/env.production.example"):
         text = (ROOT / example).read_text()
         assert "FEATURE_URL_IMPORT=false" in text, example
+        assert "FEATURE_OCR_IMPORT=false" in text, example
         assert "APP_BIND=127.0.0.1" in text, example
         assert "APP_PORT=8080" in text, example
         assert "ALLOW_DIRECT_EXPOSURE=false" in text, example
@@ -786,6 +789,7 @@ def test_s22_compose_config_when_docker_available() -> None:
         assert env["SCAN_BACKEND"] == "none", name
         assert env["CLAMAV_HOST"] == "", name
         assert env["FEATURE_URL_IMPORT"] == "false", name
+        assert env["FEATURE_OCR_IMPORT"] == "false", name
         assert env["URL_IMPORT_MAX_BYTES"] == "2097152", name
         assert env["URL_IMPORT_TIMEOUT_SECONDS"] == "10", name
         assert env["APP_BIND"] == "127.0.0.1", name

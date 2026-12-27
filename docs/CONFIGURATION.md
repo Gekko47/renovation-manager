@@ -40,6 +40,7 @@ to `.env`. Never commit `.env`, real secrets, real hostnames or real personal da
 | `ENABLE_HSTS` | `false` | Set `true` only after HTTPS and redirects are verified |
 | `GUNICORN_WORKERS` / `GUNICORN_THREADS` | `2` / `4` | Gunicorn `gthread` worker/thread counts (validated 1–64); keep within container limits |
 | `FRONTEND_DIST_DIR` | `/app/frontend-dist` | Exported static frontend directory served by Django (local default `frontend/.dist`) |
+| `FEATURE_OCR_IMPORT` | `false` | Read product details and business cards from photos, on this server only. Not yet evaluated on real photos |
 | `FEATURE_URL_IMPORT` | `false` | Optional URL import, off by default |
 | `URL_IMPORT_MAX_BYTES` / `URL_IMPORT_TIMEOUT_SECONDS` | `2097152` / `10` | Explicit fetch limits when URL import is enabled |
 | `CSRF_TRUSTED_ORIGINS` | `https://app.example.com` | Derived from `PUBLIC_APP_URL` by default; override only for another trusted HTTPS origin |

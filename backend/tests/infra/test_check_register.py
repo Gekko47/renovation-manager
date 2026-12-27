@@ -174,7 +174,7 @@ def test_check_register_canonical_source_is_consolidation_plan() -> None:
     assert checker.PLAN_PATH == ROOT / "docs" / "CONSOLIDATION_IMPLEMENTATION_PLAN.md"
     assert checker.SECURITY_PATH == ROOT / "docs" / "SECURITY.md"
     assert checker.REGISTER_HEADING == "## 11.2 Security test register"
-    expected = tuple(f"S{number:02d}" for number in range(1, 46))
+    expected = tuple(f"S{number:02d}" for number in range(1, 50))
     assert checker.EXPECTED_IDS == expected
     assert "S27" in checker.EXPECTED_IDS
     assert "S32" in checker.EXPECTED_IDS and "S36" in checker.EXPECTED_IDS
@@ -184,15 +184,16 @@ def test_check_register_canonical_source_is_consolidation_plan() -> None:
     assert "S42" in checker.EXPECTED_IDS
     assert "S43" in checker.EXPECTED_IDS and "S45" in checker.EXPECTED_IDS
     assert "CONSOLIDATION_IMPLEMENTATION_PLAN.md" in (checker.__doc__ or "")
-    assert "S01-S45" in (checker.__doc__ or "")
+    assert "S01-S49" in (checker.__doc__ or "")
     assert "S41" in (checker.__doc__ or "")
     assert "S42" in (checker.__doc__ or "")
+    assert "S46-S49" in (checker.__doc__ or "")
     assert "S43-S45" in (checker.__doc__ or "")
     assert "S28-S31" in (checker.__doc__ or "")
     assert "S32-S36" in (checker.__doc__ or "")
     assert "S37-S38" in (checker.__doc__ or "")
     assert "S39-S40" in (checker.__doc__ or "")
-    for reserved in ("S46",):
+    for reserved in ("S50",):
         assert reserved not in checker.EXPECTED_IDS
 
     plan_ids = checker._parse_register_ids(
@@ -224,13 +225,13 @@ def test_check_register_validate_ids_rejects_missing_duplicate_and_unexpected(
     assert checker._validate_ids(valid, source) is None
     assert checker._validate_ids([sid for sid in valid if sid != "S07"], source) is not None
     assert checker._validate_ids(valid + ["S01"], source) is not None
-    assert checker._validate_ids(valid + ["S46"], source) is not None
-    assert checker._validate_ids(valid + ["S47"], source) is not None
+    assert checker._validate_ids(valid + ["S50"], source) is not None
+    assert checker._validate_ids(valid + ["S51"], source) is not None
     output = capsys.readouterr().out
     assert "missing ids: S07" in output
     assert "duplicate ids: S01" in output
-    assert "unexpected ids: S46" in output
-    assert "unexpected ids: S47" in output
+    assert "unexpected ids: S50" in output
+    assert "unexpected ids: S51" in output
 
 
 def test_check_register_main_accepts_new_plan_path_and_named_tests(
@@ -342,15 +343,15 @@ def test_check_register_main_rejects_next_unallocated_id(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     checker = _load_checker()
-    root = tmp_path / "repo-s46"
+    root = tmp_path / "repo-s50"
     plan_ids = list(checker.EXPECTED_IDS)
-    plan, security = _write_register_fixture(root, plan_ids + ["S46"], plan_ids + ["S46"])
+    plan, security = _write_register_fixture(root, plan_ids + ["S50"], plan_ids + ["S50"])
     monkeypatch.setattr(checker, "ROOT", root)
     monkeypatch.setattr(checker, "PLAN_PATH", plan)
     monkeypatch.setattr(checker, "SECURITY_PATH", security)
     assert checker.main() == 2
     output = capsys.readouterr().out
-    assert "unexpected ids: S46" in output
+    assert "unexpected ids: S50" in output
     assert "docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md register parse error" in output
 
 

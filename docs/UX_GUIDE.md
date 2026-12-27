@@ -308,7 +308,7 @@ the same change. U7 OCR feature state comes from `/auth/me/`
 | Project creation | Current `User.can_create_projects` control; hide UI when false; no new role | ADR 0055 |
 | Locale/timezone | Browser `Intl` locale/timezone defaults + static locale→currency mapping + server fallback; no external IP geolocation/third-party lookup | Owner decision 6; ADR 0055 |
 | Schedule sharing (A3) | Keep current editor `schedules.issue` / `shared_with_external` capability; do not restrict to owner-only; no capability/S04/S05 matrix change | Owner decision 5; ADR 0055; §7 |
-| OCR | Approved per plan; feature-off default/owner/operator enablement after evaluation; local Tesseract default, sandboxed in existing `app` worker/`default` queue concurrency 1, retention redaction, S46–S49 lockstep in U7 implementation | Owner decision 2; ADR 0056 |
+| OCR | Built in R7, off by default until evaluated on real photos; local Tesseract only, one photo at a time in the existing `app` worker, S46–S49 | Owner decision 2; ADR 0056, 0068 |
 | HEIC | Keep JPEG/PNG/WebP; HEIC rejected; iPhone JPEG conversion flow documented; HEIC requires separate ADR/S28 change/spike | Owner decision 3; ADR 0057 |
 | Durable queued uploads (E7) | Required; phase U5B; bounded IndexedDB queue, foreground/online/manual retry, idempotent capture writes, no service worker/full offline, privacy rules | Owner decision 4; ADR 0058; §5 |
 | Auth policy (C1/C2/C4/offline breach) | Policy approved; implement in pre-launch W1 (not UX code): optional MFA default with admin/invite requirement option, progressive throttle/lockout, min 12/max 30 + common-password + local offline breach dataset; no external lookup | Owner decision 8; ADR 0059 |
@@ -319,15 +319,15 @@ the same change. U7 OCR feature state comes from `/auth/me/`
 - Only show camera/scan OCR controls when `features.ocr_import` is true and the
   user has upload/write capability; when off, controls are hidden and no OCR
   requests fire.
-- Capture permission is requested only on explicit tap; fallback is file input
-  with `capture`; HTTPS caveat documented. Downscale to about 1,600 px long edge
-  before upload.
-- Suggestions are chips with source text/confidence: `Use this` fills one field;
-  `Use all` lists changed fields; nothing saves until the user saves the sheet.
+- The photo comes from `PhotoField` (camera app or files, reduced to 1,600 px).
+  `PhotoReader` adds "Read text from photo" below it; `FillFromPhoto` is for forms
+  that keep no photo (alternatives, stores).
+- Suggestions are rows with the value, the line on the photo and "Hard to read"
+  below 70%: `Use this` fills one field; `Use all` fills them all and lists them;
+  nothing saves until the user saves the form.
   Failure copy: “We couldn't read this photo. Try again closer to the label, or
   type the details.” Manual entry is always available.
-- OCR never runs from a queued item automatically; after upload the user can
-  request it.
+- OCR never runs from a queued item automatically.
 
 ### 6.2 HEIC / iPhone conversion flow
 
@@ -390,5 +390,5 @@ permissions ADR and test change, not a UX restyle.
 - `frontend/src/app/fonts/Archivo-OFL.txt` — third-party Archivo font licence
   (not a repository `LICENSE`).
 - `docs/SECURITY.md` and `docs/CONSOLIDATION_IMPLEMENTATION_PLAN.md` §11.2 — the
-  canonical S01–S45 register; S46–S49 are added only in the U7 implementation
-  commit with lockstep checker/self-tests.
+  canonical S01–S49 register; S46–S49 were added in R7 (ADR 0068),
+  together with the checker and its self-tests.

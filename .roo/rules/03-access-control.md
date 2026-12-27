@@ -4,7 +4,7 @@ Consolidation override (ADR 0041): source of truth during consolidation is
 `docs/IMPLEMENTATION_PLAN.md` retained with a supersession marker). Public-set
 and error-policy rules remain in force. The canonical security register is the
 consolidation plan's `## 11.2 Security test register` mirrored in
-`docs/SECURITY.md` (final Phase 8 register **S01–S45**; S37/S38/S42 are present
+`docs/SECURITY.md` (register **S01–S49**, the last four from R7; S37/S38/S42 are present
 because the Phase 5/6 spikes recorded GO, and S41 was added in Phase 8; any
 S12/S20/S22/S23 wording or named-test change lands only with the checker and
 both register tables updated in the same commit).

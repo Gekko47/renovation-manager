@@ -332,7 +332,7 @@ make e2e                   # Compose test stack + Playwright + axe sweep (needs 
 make security-tools
 CI=1 make security         # requires built images for trivy image scans/SBOMs
 make test-s24              # S24 suite; live PostgreSQL restore test needs PG env
-make check-register        # final S01–S45 named-test mapping
+make check-register        # final S01–S49 named-test mapping
 make check-production      # production-tagged checks + check --deploy
 make migrations-check
 make schema-check

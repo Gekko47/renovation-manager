@@ -2014,6 +2014,66 @@ paths:
               schema:
                 $ref: '#/components/schemas/Membership'
           description: ''
+  /api/v1/projects/{project_id}/ocr-jobs/:
+    post:
+      operationId: projects_ocr_jobs_create
+      parameters:
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OcrJobCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/OcrJobCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OcrJobCreate'
+        required: true
+      security:
+      - sessionAuth: []
+      responses:
+        '202':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OcrJob'
+          description: ''
+  /api/v1/projects/{project_id}/ocr-jobs/{id}/:
+    get:
+      operationId: projects_ocr_jobs_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: path
+        name: project_id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      tags:
+      - projects
+      security:
+      - sessionAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OcrJob'
+          description: ''
   /api/v1/projects/{project_id}/options/:
     get:
       operationId: projects_options_list
@@ -6491,6 +6551,96 @@ components:
     NullEnum:
       enum:
       - null
+    OcrJob:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        asset:
+          type: string
+          format: uuid
+          readOnly: true
+        target:
+          allOf:
+          - $ref: '#/components/schemas/TargetEnum'
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/ImportJobStatusEnum'
+          readOnly: true
+        suggestions:
+          type: array
+          items:
+            $ref: '#/components/schemas/OcrSuggestion'
+          readOnly: true
+        error_code:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - asset
+      - created_at
+      - error_code
+      - id
+      - status
+      - suggestions
+      - target
+    OcrJobCreate:
+      type: object
+      properties:
+        asset:
+          type: string
+          format: uuid
+        target:
+          $ref: '#/components/schemas/TargetEnum'
+      required:
+      - asset
+      - target
+    OcrSuggestion:
+      type: object
+      properties:
+        kind:
+          $ref: '#/components/schemas/OcrSuggestionKindEnum'
+        values:
+          type: object
+          additionalProperties:
+            type: string
+        source_text:
+          type: string
+        confidence:
+          type: integer
+      required:
+      - confidence
+      - kind
+      - source_text
+      - values
+    OcrSuggestionKindEnum:
+      enum:
+      - name
+      - price
+      - model_number
+      - sku
+      - barcode
+      - size
+      - phone
+      - email
+      - website
+      type: string
+      description: |-
+        * `name` - name
+        * `price` - price
+        * `model_number` - model_number
+        * `sku` - sku
+        * `barcode` - barcode
+        * `size` - size
+        * `phone` - phone
+        * `email` - email
+        * `website` - website
     Offer:
       type: object
       properties:
@@ -9682,6 +9832,14 @@ components:
       - updated_at
       - visited_by
       - visited_on
+    TargetEnum:
+      enum:
+      - product
+      - store
+      type: string
+      description: |-
+        * `product` - Product label or price tag
+        * `store` - Business card or store sign
     TargetTypeEnum:
       enum:
       - room

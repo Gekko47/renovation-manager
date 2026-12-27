@@ -37,6 +37,8 @@ from apps.media.models import AssetLink, MediaAsset
 from apps.media.storage import get_media_storage
 from apps.media.tests.helpers import make_png_bytes
 from apps.media.views import MediaAssetViewSet
+from apps.ocr.models import OcrResult
+from apps.ocr.views import OcrJobViewSet
 from apps.products.models import Offer, OfferPrice, ProductOption
 from apps.products.views import (
     OfferPriceViewSet,
@@ -174,6 +176,8 @@ EXPECTED_TEMPLATES = {
     "/api/v1/projects/{id}/reports/comparison.csv/",
     "/api/v1/projects/{id}/imports/",
     "/api/v1/projects/{id}/imports/{id}/",
+    "/api/v1/projects/{id}/ocr-jobs/",
+    "/api/v1/projects/{id}/ocr-jobs/{id}/",
 }
 
 PUBLIC_TEMPLATES = {
@@ -311,6 +315,8 @@ ROUTE_TEMPLATES: dict[str, str] = {
     "report_comparison": "/api/v1/projects/{id}/reports/comparison.csv/",
     "import_create": "/api/v1/projects/{id}/imports/",
     "import_detail": "/api/v1/projects/{id}/imports/{id}/",
+    "ocr_create": "/api/v1/projects/{id}/ocr-jobs/",
+    "ocr_detail": "/api/v1/projects/{id}/ocr-jobs/{id}/",
 }
 
 # route_key -> (viewset class, action, success status) for capability linkage.
@@ -444,6 +450,8 @@ ROUTE_CAPABILITY: dict[str, tuple[Any, str, int]] = {
     "report_comparison": (ReportViewSet, "comparison", 200),
     "import_create": (ImportJobViewSet, "create", 202),
     "import_detail": (ImportJobViewSet, "retrieve", 200),
+    "ocr_create": (OcrJobViewSet, "create", 202),
+    "ocr_detail": (OcrJobViewSet, "retrieve", 200),
 }
 
 
@@ -679,6 +687,9 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
         issued_by=owner,
         issued_at=timezone.now(),
     )
+    ocr_job = OcrResult.objects.create(
+        project=project, asset=asset, requested_by=owner, target="product", status="succeeded"
+    )
     import_job = ImportJob.objects.create(
         project=project,
         requested_by=owner,
@@ -734,6 +745,7 @@ def _scenario(actor_kind: str) -> dict[str, Any]:
         "budget_allocation": budget_allocation,
         "schedule_revision": schedule_revision,
         "import_job": import_job,
+        "ocr_job": ocr_job,
     }
 
 
@@ -2545,6 +2557,34 @@ CASES: list[tuple[str, str, dict[str, int]]] = [
             "expired": 404,
         },
     ),
+    (
+        "ocr_create",
+        "POST",
+        {
+            "owner": 202,
+            "editor": 202,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
+    (
+        "ocr_detail",
+        "GET",
+        {
+            "owner": 200,
+            "editor": 200,
+            "builder": 403,
+            "viewer": 403,
+            "anonymous": 401,
+            "nonmember": 404,
+            "revoked": 404,
+            "expired": 404,
+        },
+    ),
 ]
 
 ACTORS = ["owner", "editor", "builder", "viewer", "anonymous", "nonmember", "revoked", "expired"]
@@ -3149,6 +3189,14 @@ def _call(scenario: dict[str, Any], route_key: str, method: str, client: Any) ->
         )
     if route_key == "import_detail":
         return client.get(f"/api/v1/projects/{pid}/imports/{scenario['import_job'].id}/")
+    if route_key == "ocr_create":
+        return post(
+            client,
+            f"/api/v1/projects/{pid}/ocr-jobs/",
+            {"asset": str(scenario["asset"].id), "target": "product"},
+        )
+    if route_key == "ocr_detail":
+        return client.get(f"/api/v1/projects/{pid}/ocr-jobs/{scenario['ocr_job'].id}/")
     raise AssertionError(route_key)
 
 
@@ -3322,6 +3370,8 @@ def test_s04_permission_matrix(
         # Matrix exercises the routes with the optional feature enabled; the
         # feature-off fail-closed policy is pinned separately (S26).
         settings.FEATURE_URL_IMPORT = True
+    if route_key in ("ocr_create", "ocr_detail"):
+        settings.FEATURE_OCR_IMPORT = True
     scenario = _scenario(f"{route_key}-{actor}")
     client = _client_for(scenario, actor)
     resp = _call(scenario, route_key, method, client)

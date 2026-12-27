@@ -182,7 +182,7 @@ def test_login_success_me_payload_exact(user: User) -> None:
     assert body["can_create_projects"] is True
     assert body["mfa_enabled"] is False
     assert body["must_change_password"] is False
-    assert body["features"] == {}
+    assert body["features"] == {"ocr_import": False}
     assert "session_epoch" not in body and "is_superuser" not in body
     me = client.get("/api/v1/auth/me/")
     assert me.status_code == 200

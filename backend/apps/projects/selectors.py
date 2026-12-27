@@ -6,6 +6,7 @@ from uuid import UUID
 from django.db.models import Q, QuerySet
 from django.utils import timezone
 
+from apps.projects.capabilities import has_capability
 from apps.projects.models import (
     EXTERNAL_ROLES,
     INTERNAL_ROLES,
@@ -46,6 +47,14 @@ def active_memberships(user: Any) -> QuerySet[Membership]:
         .filter(Q(expires_at__isnull=True) | Q(expires_at__gt=now))
         .filter(_open_to_member())
     )
+
+
+def may_still(user: Any, project: Project, capability: str) -> bool:
+    """For workers: may the person who asked still do this, now?"""
+    if project.is_archived or not user.is_active or user.anonymised_at is not None:
+        return False
+    member = active_membership(user, project.id)
+    return member is not None and has_capability(member, capability)
 
 
 def projects_for_user(user: Any) -> QuerySet[Project]:

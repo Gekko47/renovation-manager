@@ -16,7 +16,6 @@ from apps.audit import services as audit_services
 from apps.imports import extraction, safe_http
 from apps.imports.models import TERMINAL_STATUSES, ImportJob, ImportStatus
 from apps.imports.safe_http import FetchError
-from apps.projects import capabilities as caps_module
 from apps.projects import selectors as project_selectors
 from apps.projects.services import _ensure_not_archived
 
@@ -29,16 +28,7 @@ def _feature_enabled() -> bool:
 
 
 def _membership_allows(job: ImportJob) -> bool:
-    """Recheck active membership + catalog.write + unarchived project (worker)."""
-    if job.project.is_archived:
-        return False
-    user = job.requested_by
-    if not getattr(user, "is_active", False) or getattr(user, "anonymised_at", None) is not None:
-        return False
-    member = project_selectors.active_membership(user, job.project.id)
-    if member is None:
-        return False
-    return bool(caps_module.has_capability(member, "catalog.write"))
+    return project_selectors.may_still(job.requested_by, job.project, "catalog.write")
 
 
 def _mark_failed(job: ImportJob, code: str) -> None:

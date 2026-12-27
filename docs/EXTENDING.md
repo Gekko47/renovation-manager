@@ -217,7 +217,7 @@ These tests are part of the definition of done for any endpoint or field change:
   response-level redaction and price gating.
 - `scripts/check_register.py` / `make check-register` — parses the canonical §11.2 register
   (and cross-checks `docs/SECURITY.md`) and fails if any registered S-id in the final
-  S01–S45 set lacks a named test (`test_sNN_*` in backend test functions or `sNN` token in
+  S01–S49 set lacks a named test (`test_sNN_*` in backend test functions or `sNN` token in
   frontend test titles). Add named tests for new security controls; S25/S26 are required.
   Extending the register requires both register tables, `EXPECTED_IDS`, docstrings/errors
   and `test_check_register.py` self-tests in the same commit (ADR 0041 decision 6/ADR 0051).
@@ -283,7 +283,7 @@ make test-phase6            # Phase 6 SPA/CSP/S20/S37/S38 single-origin tests
 make schema                 # regenerate backend/openapi.yaml + frontend types
 make schema-check           # fail on generated schema drift
 make migrations-check       # makemigrations --check --dry-run
-make check-register         # final S01–S45 named-test register check
+make check-register         # final S01–S49 named-test register check
 make check-production       # production-tagged check + check --deploy
 make security-tools         # provision pinned scanner binaries (SHA-256 verified)
 make security               # gitleaks/semgrep/pip-audit/npm audit/trivy/SBOM + allowlist

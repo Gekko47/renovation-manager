@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { LoadingState } from "@/components/ui/states";
 import { Textarea } from "@/components/ui/textarea";
 import { PhotoField } from "@/features/media";
+import { PhotoReader, type OcrSuggestion } from "@/features/ocr";
 import {
   BarcodeField,
   captureSchema,
@@ -111,6 +112,7 @@ function CaptureFields({
     handleSubmit,
     reset,
     setError,
+    setValue,
     formState: { errors },
   } = useForm<CaptureValues>({
     resolver: zodResolver(captureSchema),
@@ -241,6 +243,16 @@ function CaptureFields({
     onSaved?.({ name, uploaded, another });
   }
 
+  function applySuggestion({ values }: OcrSuggestion) {
+    const fill = (field: keyof CaptureValues, value?: string) => {
+      if (value) setValue(field, value, { shouldDirty: true, shouldValidate: true });
+    };
+    fill("name", values.name);
+    fill("barcode", values.barcode);
+    fill("price_amount", values.amount);
+    fill("price_currency", values.currency);
+  }
+
   const submit = (another: boolean) => handleSubmit((values) => save(values, another));
   const roomNames = new Map(rooms?.results.map((room) => [room.id, room.name]));
   const itemOptions = [
@@ -263,7 +275,16 @@ function CaptureFields({
       onSubmit={(event) => void submit(false)(event)}
     >
       {canUpload ? (
-        <PhotoField value={photo} onChange={setPhoto} />
+        <>
+          <PhotoField value={photo} onChange={setPhoto} />
+          <PhotoReader
+            projectId={projectId}
+            photo={photo}
+            target="product"
+            kinds={canViewStores ? ["name", "price", "barcode"] : ["name", "barcode"]}
+            onUse={applySuggestion}
+          />
+        </>
       ) : (
         <p className="text-secondary text-slate">Your role cannot upload photos.</p>
       )}

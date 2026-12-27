@@ -257,6 +257,7 @@ errors instead of treating the count as zero:
 - authenticated: 600/min per user;
 - uploads: 60/hour per user;
 - exports/reports/downloads: 30/hour per user;
+- reading text from photos, POST: 60/hour per user;
 - URL import POST: 20/hour per user (GET detail unthrottled; when the feature is disabled
   the view returns 404 before throttle evaluation).
 
@@ -536,6 +537,25 @@ To enable (operator decision after reviewing egress isolation):
 4. To disable: set `FEATURE_URL_IMPORT=false`, stop/remove the `importer` service and
    restart `app`; pending jobs fail closed (`feature_disabled`), API returns
    404, and no fetches occur. See [`API.md`](API.md), ADR 0027 and [`HANDOVER.md`](HANDOVER.md).
+
+## 12. Reading text from photos (off by default)
+
+Set `FEATURE_OCR_IMPORT=true` and recreate the `app` container. The existing worker reads the
+photos, so there is no extra service. To switch it off, set `false` and recreate the container;
+waiting jobs end without reading.
+
+Try it on your own photos first, in a folder called `label-photos`. This prints the suggestions, saves nothing in the project and works
+while the switch is off:
+
+```bash
+tar -cf - label-photos | docker compose exec -T app tar -xf - -C /tmp
+docker compose exec app python manage.py ocr_try /tmp/label-photos
+docker compose exec app python manage.py ocr_try /tmp/label-photos --target store
+docker compose exec app rm -r /tmp/label-photos
+```
+
+"We couldn't read this photo" on every photo: `docker compose exec app tesseract --version` must
+answer. Results are cleared with their photo and after 7 days (task `redact-ocr-results`).
 
 ## Consolidation Phase 3 operations notes
 

@@ -261,7 +261,7 @@ def me_payload(user: User) -> dict[str, Any]:
         "must_change_password": bool(user.must_change_password),
         "mfa_setup_required": admin_mfa_missing(user),
         "low_storage": storage_warning() if user.can_create_projects else None,
-        "features": {},
+        "features": {"ocr_import": bool(settings.FEATURE_OCR_IMPORT)},
     }
 
 
