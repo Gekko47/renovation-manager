@@ -597,8 +597,13 @@ if [ "$(uname -m)" = "x86_64" ]; then
     compose up -d --wait --wait-timeout 180 >/dev/null
   # Rows from the older release: a renamed type, a type of one's own, and a photo in two rooms.
   FILL="$(cat <<'PY'
+import time
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+
 from apps.accounts.models import User
-from apps.media.models import AssetLink, MediaAsset
+from apps.media.models import AssetLink
+from apps.media.services import upload_asset
 from apps.products.models import ProductOption
 from apps.projects.services import create_project
 from apps.requirements.models import Category, Requirement, Room
@@ -617,13 +622,21 @@ items = [
     for room, kind, name in [(kitchen, floor, "Kitchen floor"), (bath, own, "Stove")]
 ]
 oak = ProductOption.objects.create(project=project, requirement=items[0], name="Oak")
-photo = MediaAsset.objects.create(
-    project=project, kind="photo", label="Both", status="ready", uploaded_by=owner
-)
+with open("/tmp/upgrade.png", "rb") as handle:
+    upload = SimpleUploadedFile("both.png", handle.read(), content_type="image/png")
+photo = upload_asset(owner, project, upload, {"kind": "photo", "label": "Both"})
+for _ in range(60):
+    photo.refresh_from_db()
+    if photo.status == "ready":
+        break
+    time.sleep(1)
+assert photo.status == "ready", photo.status
 for target, row in [("room", bath), ("product_option", oak)]:
     AssetLink.objects.create(project=project, asset=photo, target_type=target, target_id=row.id)
 PY
 )"
+  compose exec -T app sh -c 'cat > /tmp/upgrade.png' \
+    < frontend/tests/e2e/fixtures/capture-photo.png
   compose exec -T app python manage.py shell -c "$FILL" >/dev/null
   if ! compose up -d --no-build --wait --wait-timeout 180 >/dev/null; then
     echo "prod-boot: ERROR: upgrade from $UPGRADE_FROM did not start" >&2
