@@ -16,7 +16,7 @@ Scope: `docs/plans/completion-plan.md` (ADR 0064). Everything under "Phases" and
 | R7 Read text from photos | Done, switched off | 2026-12-27 | Suggestions only, S46–S49 (ADR 0068). A trial on 39 real photos led to a reader made for photos instead of Tesseract (ADR 0069): 22 of 24 prices and 20 of 29 names right first time (`docs/ux/OCR_EVAL.md`) |
 | Release `v1.0.0-rc3` | Published | 2026-12-27 | R3–R7, for the owner to try |
 | R7B Sort many photos | Done, switched off | 2026-12-27 | Requested by the owner for a later rc4. Photos are read in the background, put together per product and matched to items; a person confirms (ADR 0070) |
-| R8 Quality and `v1.0.0` | Next | | Licence chosen: AGPL-3.0-only. Still open for it: a link to the source code in the app |
+| R8 Quality and `v1.0.0` | In progress | | Done: home-screen icon, printing, source link (AGPL), proxy examples, threat table. Open: arm64, ZAP result, renewing or ending the security exceptions before 2027-01-15, restore drill and review by the owner |
 
 ## Tool versions (preflight, 2026-12-13)
 - git 2.56.1; GNU Make 4.4.1; curl 8.23.0

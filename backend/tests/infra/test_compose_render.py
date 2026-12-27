@@ -716,6 +716,17 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
         if name != "app":
             assert "proxy" not in (service.get("networks") or []), name
 
+    other = _load("deploy/examples/compose.proxy.example.yaml")
+    _assert_no_dangerous_container_settings(other["services"])
+    assert set(other["services"]) == {"app"}
+    assert other["services"]["app"]["ports"] == []
+    assert set(other["services"]["app"]["networks"]) == {"private", "proxy"}
+    assert other["networks"]["proxy"]["external"] is True
+    # The proxy configurations use the name that this file gives to app.
+    (alias,) = other["services"]["app"]["networks"]["proxy"]["aliases"]
+    for name in ("Caddyfile.example", "nginx.example.conf"):
+        assert f"{alias}:8000" in (ROOT / "deploy/examples" / name).read_text()
+
     media = _load("deploy/examples/compose.media-bind.example.yaml")
     _assert_no_dangerous_container_settings(media["services"])
     assert set(media["services"]) == {"app"}
@@ -737,6 +748,7 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
         "compose.e2e.yaml",
         "compose.traefik.yaml",
         "deploy/examples/compose.traefik.example.yaml",
+        "deploy/examples/compose.proxy.example.yaml",
         "deploy/examples/compose.media-bind.example.yaml",
     ):
         data = _load(relative)

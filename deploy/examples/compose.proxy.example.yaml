@@ -1,0 +1,22 @@
+# EXAMPLE ONLY — for a reverse proxy that runs in Docker, such as Caddy, nginx
+# or cloudflared. For Traefik use compose.traefik.example.yaml.
+# It clears the published port and joins only app to the proxy's network, where
+# the proxy reaches it at http://renovation-manager:8000. Needs Compose 2.24.
+#
+#   docker network create --subnet 172.29.0.0/24 proxy    # once, if you have none
+#   docker compose -f compose.yaml -f compose.proxy.yaml up -d
+services:
+  app:
+    ports: !reset []
+    networks: !override
+      private: {}
+      proxy:
+        aliases: [renovation-manager]
+    environment:
+      # The proxy's own network, so that sign-in limits count each visitor.
+      TRUSTED_PROXY_CIDRS: ${PROXY_NETWORK_SUBNET:-172.29.0.0/24}
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-proxy}

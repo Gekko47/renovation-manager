@@ -174,8 +174,8 @@ ALLOW_DIRECT_EXPOSURE=true
 </td></tr>
 <tr><td>
 
-Point your reverse proxy at `127.0.0.1:8080`. For Traefik, start from
-[this example](deploy/examples/compose.traefik.example.yaml).
+Point your reverse proxy at `127.0.0.1:8080`. There are examples for
+[Traefik, Caddy, nginx, Tailscale and Cloudflare](docs/NETWORKING.md#proxy-examples).
 
 </td><td>
 

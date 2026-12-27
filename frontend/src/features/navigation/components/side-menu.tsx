@@ -131,7 +131,7 @@ export function SideMenu({
       <aside
         aria-label="Side menu"
         className={cn(
-          "sticky top-14 hidden h-[calc(100vh-3.5rem)] shrink-0 flex-col gap-3 overflow-y-auto border-r border-line bg-surface p-3 lg:flex",
+          "sticky top-14 hidden h-[calc(100vh-3.5rem)] shrink-0 flex-col gap-3 overflow-y-auto border-r border-line bg-surface p-3 lg:flex print:hidden",
           collapsed ? "w-16" : "w-60",
         )}
       >

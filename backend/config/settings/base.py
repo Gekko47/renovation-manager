@@ -253,6 +253,7 @@ WHITENOISE_ROOT = FRONTEND_STATIC_ROOT
 WHITENOISE_AUTOREFRESH = False
 WHITENOISE_INDEX_FILE = False
 WHITENOISE_MAX_AGE = 60
+WHITENOISE_MIMETYPES = {".webmanifest": "application/manifest+json"}
 WHITENOISE_IMMUTABLE_FILE_TEST = frontend_immutable_file_test
 STORAGES = {
     "default": {

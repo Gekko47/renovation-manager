@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import { useMe } from "@/components/auth-guard";
 import { PasswordFields } from "@/components/change-password-form";
+import { SourceLink } from "@/components/source-link";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
@@ -140,6 +141,7 @@ export function AccountSettings() {
           <Preferences userId={me.id} />
         </TabsContent>
       </Tabs>
+      <SourceLink />
     </div>
   );
 }

@@ -1,0 +1,10 @@
+# EXAMPLE ONLY — Caddy gets and renews the HTTPS certificate by itself.
+# Caddy in Docker: use this with compose.proxy.example.yaml.
+# Caddy on the host: use 127.0.0.1:8080 instead of renovation-manager:8000.
+app.example.com {
+	# A little above the app's own limit of 26 MB.
+	request_body {
+		max_size 30MB
+	}
+	reverse_proxy renovation-manager:8000
+}
