@@ -26,6 +26,12 @@ firewall/egress isolation, penetration testing and incident response are in
 | CSRF | Django CSRF, explicit enforcement on unauthenticated POSTs, `SameSite=Lax` |
 | XSS | React escaping, no raw HTML, CSP, safe link handling |
 | Malicious upload | Image-only magic-byte allowlist (JPEG/PNG/WebP), declared/detected MIME check, animated/JPEG-trailing/truncated rejection, size/pixel limits, sandboxed decode/re-encode with memory/CPU/wall limits and EXIF/GPS stripping, optional fail-closed ClamAV or explicit recorded `none`, quarantine, random keys, `nosniff`, sandbox CSP, CORP |
+| Hostile text or images given to the photo reader | Off by default; only the re-encoded copy is read, in child processes with resource limits and no network; output is capped plain text that a person confirms (S46–S49) |
+| Wrong product or price saved from a misread photo | Suggestions are never records; every value is shown beside its photo and confirmed by a person (S47, ADR 0070) |
+| Spoofed visitor address behind a proxy | Forwarded headers are dropped unless the sender is in a pinned network (S27); proxy examples replace what a visitor sent |
+| Two people overwrite each other's edits | `ETag`/`If-Match` on items and alternatives (412 `edit_conflict`) |
+| Lost or shared phone | Unsent photos on the device belong to one user, are limited in number and age, and are removed at sign-out; sign out everywhere |
+| Known flaws in system packages | Every image is scanned; exceptions need a reason and an end date (`security-allowlist.md`) |
 | Path traversal and file guessing | Random server-side keys, authorisation on every download |
 | SSRF (Phase 14) | Public-IP-only, connect-time validation, redirect revalidation, size and time caps, feature off by default |
 | Spreadsheet formula injection | `csv_safe` |

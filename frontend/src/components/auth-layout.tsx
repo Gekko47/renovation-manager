@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { SourceLink } from "@/components/source-link";
 import { Card } from "@/components/ui/card";
 
 /** Shell-free layout for sign-in, MFA, reset, invitation and change password. */
@@ -14,6 +15,7 @@ export function AuthLayout({ children }: { children: ReactNode }) {
         Renovation Manager
       </p>
       <div className="w-full max-w-md">{children}</div>
+      <SourceLink />
     </main>
   );
 }

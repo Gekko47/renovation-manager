@@ -98,6 +98,50 @@ is present in Compose and the env examples.
   network is recreated. Never add public ranges or wildcard CIDRs. IPv4 and
   IPv6 CIDRs are both supported; IPv4-mapped IPv6 peers are normalised.
 
+## Proxy examples
+
+Set `PUBLIC_APP_URL` to the `https://` address first. Copy the example next to `compose.yaml`.
+
+| Proxy | Start from | Certificate |
+|---|---|---|
+| Traefik in Docker | [compose.traefik.example.yaml](../deploy/examples/compose.traefik.example.yaml) | Traefik |
+| Caddy | [Caddyfile.example](../deploy/examples/Caddyfile.example) | Caddy, by itself |
+| nginx | [nginx.example.conf](../deploy/examples/nginx.example.conf) | You supply it |
+| Tailscale, for your own devices only | The command below | Tailscale |
+| Cloudflare Tunnel | The steps below | Cloudflare |
+
+**Proxy in Docker** (Caddy, nginx, cloudflared): save
+[compose.proxy.example.yaml](../deploy/examples/compose.proxy.example.yaml) as `compose.proxy.yaml`. It closes
+the published port and puts `app` on the proxy's network as `renovation-manager:8000`.
+
+```bash
+docker network create --subnet 172.29.0.0/24 proxy   # only if you have no proxy network yet
+docker compose -f compose.yaml -f compose.proxy.yaml up -d
+```
+
+If your proxy network has another range, set `PROXY_NETWORK_SUBNET` in `.env`. Find it with
+`docker network inspect proxy --format '{{(index .IPAM.Config 0).Subnet}}'`.
+
+**Proxy on the host itself:** keep `compose.yaml` as it is and use `127.0.0.1:8080` as the target. The app works
+without further settings, but counts all visitors as one address for its sign-in limits. To count them
+separately, set `APP_TRUSTED_PROXY_CIDRS` to the address the app sees the proxy at. That is normally the first
+address of the `edge` network, `172.28.0.1/32`.
+
+**Tailscale:** the app is then reachable for devices in your tailnet, not from the internet. Set
+`PUBLIC_APP_URL` to the address that the second command prints, and recreate the container.
+
+```bash
+tailscale serve --bg 8080
+tailscale serve status
+```
+
+**Cloudflare Tunnel:** run `cloudflared` on the proxy network and give its public hostname the service
+`http://renovation-manager:8000`. Cloudflare then decrypts all traffic, photos included, on its own servers. Add an
+access rule there if only your household should reach the sign-in page.
+
+Caddy and nginx were run against the release image on 2026-12-27: redirect to HTTPS, sign-in and the upload
+limit all worked. The Tailscale and Cloudflare steps have not been tried with this app.
+
 ## Verification
 
 - `make test-infra` (Compose env/defaults and no base published port).

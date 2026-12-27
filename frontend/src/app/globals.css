@@ -181,3 +181,32 @@ h4 {
     scroll-behavior: auto !important;
   }
 }
+
+/* Paper: the content without controls. Rows and cards stay in one piece. */
+@media print {
+  @page {
+    margin: 15mm;
+  }
+  body,
+  body * {
+    background-color: transparent;
+    box-shadow: none !important;
+  }
+  button,
+  [role="tablist"],
+  [role="menu"],
+  details:not([open]),
+  [aria-live="polite"]:empty {
+    display: none !important;
+  }
+  li,
+  tr,
+  img {
+    break-inside: avoid;
+  }
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+  }
+}

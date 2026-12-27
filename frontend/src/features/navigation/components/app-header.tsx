@@ -25,7 +25,7 @@ export function AppHeader({
   menuButtonRef?: RefObject<HTMLButtonElement | null>;
 }) {
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-surface px-3 md:px-4">
+    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-line bg-surface px-3 md:px-4 print:hidden">
       <button
         ref={menuButtonRef}
         type="button"

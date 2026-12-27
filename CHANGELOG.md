@@ -5,6 +5,10 @@
 - Added, with `FEATURE_OCR_IMPORT=true`: take or choose many photos at once under Add product, "Many photos". The app reads them in the background, puts photos of the same product together, and suggests the item each one belongs to. You save everything that fits with one button and are asked about the rest, likeliest place first. A photo that shows several products is offered product by product.
 - Changed: up to 300 photos an hour can be uploaded per person, instead of 60.
 - Fixed: "Out of stock" notices are no longer suggested as a product name.
+- Added: Renovation Manager can be put on a phone's home screen and then opens like an app.
+- Added: pages print without menus and buttons.
+- Added: a link to the source code on the sign-in and account pages, as the AGPL asks.
+- Added: examples for Caddy, nginx, Tailscale and Cloudflare Tunnel beside the one for Traefik.
 - API: `sort-photos/` on projects, with `place/` and `dismiss/`. One additive migration.
 
 ## [1.0.0-rc3] - 2026-12-27

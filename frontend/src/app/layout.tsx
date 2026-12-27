@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import type { ReactNode } from "react";
 
@@ -20,7 +20,12 @@ const archivo = localFont({
 export const metadata: Metadata = {
   title: "Renovation Manager",
   description: "Self-hosted renovation planning.",
+  manifest: "/manifest.webmanifest",
+  icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
+  appleWebApp: { title: "Renovation" },
 };
+
+export const viewport: Viewport = { themeColor: "#1f4e79" };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
