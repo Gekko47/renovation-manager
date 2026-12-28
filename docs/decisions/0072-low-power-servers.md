@@ -38,6 +38,23 @@ read. Measured on the published `v1.0.0-rc4` image with its own limits:
 7. **The time of last activity is saved at most once a minute.** An idle session can end up to a minute early,
    never late.
 
+## Measured result
+
+The same 39 real product photos through the real queue, with half a processor core and 1 GB:
+
+| | rc4 | rc5 |
+| --- | --- | --- |
+| Time until all photos were read | 1,142 s | 607 s |
+| Processor time | 573 s | 304 s |
+| Health, checked every 15 s after the first 4 minutes | always unhealthy | always healthy |
+| Readiness request (uses the database), median / 95% | 111 / 237 ms | 50 / 138 ms |
+| Photos that failed | 1 | 0 |
+| Processor time in 2 idle minutes (1 core) | 16.0 s | 0.8 s |
+
+32 of the 33 suggested groups were identical. The other one holds the photo rc4 failed to read. The slowest
+single request took longer on rc5 (1.4 s against 0.8 s).
+The memory of the worker stayed between 98 and 105 MB over 156 photos.
+
 ## Not chosen
 
 - A smaller reading model: ADR 0070 found that faster settings read fewer prices and names correctly.

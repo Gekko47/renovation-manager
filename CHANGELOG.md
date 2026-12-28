@@ -7,7 +7,7 @@
 - Fixed: **the app no longer keeps the processor busy while idle.** Docker's health check started a full copy of the app every 15 seconds. It is now a small script, every 30 seconds: 95% less processor time while idle, measured on the image.
 - Fixed: **a small server stays reachable while many photos are read.** The health check timed out under that load, so Docker called the app unhealthy and a proxy such as Traefik stopped sending visitors to it. Reading photos now also gives way to web requests.
 - Fixed: opening a photo in full sometimes showed "Server Error (500)" the first time.
-- Changed: photos of which the labels already tell whether they show the same product are no longer compared by picture, and a photo's picture is analysed once instead of up to four times. The suggestions stay the same.
+- Changed: photos of which the labels already tell whether they show the same product are no longer compared by picture, and a photo's picture is analysed once instead of up to four times. On 39 real photos with half a processor core the scan took 10 minutes instead of 19, with the same suggestions.
 - Added: `OCR_TIMEOUT_SECONDS`, the longest that reading one photo may take. It was fixed at 60 seconds and is now 180, because small processors came close.
 - Changed: less work in the background: compiled Python is part of the image, the time of last activity is saved once a minute instead of on every request, and the list of photos to sort refreshes every 10 seconds.
 - Changed: unexpected errors are logged with their type and place in the code, without their message. The logs lose two harmless messages that came with every added photo and every page link.
