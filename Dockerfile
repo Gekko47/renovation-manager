@@ -18,7 +18,7 @@ ENV NEXT_PUBLIC_DESIGN_GALLERY=${NEXT_PUBLIC_DESIGN_GALLERY}
 # next build -> generate-routes -> inject nonce placeholders -> prepare .dist
 RUN npm run build
 
-FROM python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
+FROM python:3.15.3-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS base
 ARG APP_VERSION=v1.0.0-rc5
 ARG APP_REVISION=unknown
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
