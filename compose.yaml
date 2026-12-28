@@ -35,7 +35,7 @@ x-app-hardening: &app-hardening
 
 x-backend-env: &backend-env
   APP_ENV: ${APP_ENV:-production}
-  APP_VERSION: ${APP_VERSION:-v1.0.0-rc4}
+  APP_VERSION: ${APP_VERSION:-v1.0.0-rc5}
   DJANGO_SETTINGS_MODULE: config.settings.production
   # ADR 0044: env wins; else validated DJANGO_SECRET_KEY_FILE; else the
   # entrypoint preflight generates /data/secrets/secret_key (0600).
@@ -95,6 +95,7 @@ x-backend-env: &backend-env
   # Phase 14 (ADR 0027): URL import is off by default; limits stay explicit.
   FEATURE_URL_IMPORT: ${FEATURE_URL_IMPORT:-false}
   FEATURE_OCR_IMPORT: ${FEATURE_OCR_IMPORT:-false}
+  OCR_TIMEOUT_SECONDS: ${OCR_TIMEOUT_SECONDS:-180}
   URL_IMPORT_MAX_BYTES: ${URL_IMPORT_MAX_BYTES:-2097152}
   URL_IMPORT_TIMEOUT_SECONDS: ${URL_IMPORT_TIMEOUT_SECONDS:-10}
 
@@ -134,7 +135,7 @@ services:
 
   app:
     <<: *app-hardening
-    image: ${APP_IMAGE:-ghcr.io/gekko47/renovation-app}:${APP_VERSION:-v1.0.0-rc4}
+    image: ${APP_IMAGE:-ghcr.io/gekko47/renovation-app}:${APP_VERSION:-v1.0.0-rc5}
     user: "10001:10001"
     # Combined web + Procrastinate `default` worker runner (ADR 0050, S39).
     # 1g covers gunicorn + the measured worker RSS + sandboxed decode headroom;
@@ -169,16 +170,17 @@ services:
       db: { condition: service_healthy }
     healthcheck:
       # Combined gate: canonical web readiness (DB + migrations + media marker)
-      # AND the durable `default` queue worker heartbeat (ADR 0050).
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')\" && python manage.py worker_heartbeat --queue default --max-age 900"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
+      # AND the durable `default` queue worker heartbeat (ADR 0050). Runs all day,
+      # so it must stay cheap: no Django (ADR 0072).
+      test: ["CMD-SHELL", "python healthcheck.py default 900 http://localhost:8000/api/v1/health/ready"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
 
   importer:
     <<: *app-hardening
-    image: ${APP_IMAGE:-ghcr.io/gekko47/renovation-app}:${APP_VERSION:-v1.0.0-rc4}
+    image: ${APP_IMAGE:-ghcr.io/gekko47/renovation-app}:${APP_VERSION:-v1.0.0-rc5}
     user: "10001:10001"
     # Phase 14 (ADR 0027) + Phase 3A rename + Phase 7 (ADR 0050, S40):
     # optional URL import; own imports queue, egress network, least privilege
@@ -205,7 +207,7 @@ services:
       db: { condition: service_healthy }
       app: { condition: service_healthy }
     healthcheck:
-      test: ["CMD", "python", "manage.py", "worker_heartbeat", "--queue", "imports", "--max-age", "900"]
+      test: ["CMD", "python", "healthcheck.py", "imports", "900"]
       interval: 30s
       timeout: 10s
       retries: 3

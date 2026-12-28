@@ -6,6 +6,7 @@ secrets. Writes what it read as JSON; the parent treats that as untrusted.
 
 import json
 import math
+import os
 import resource
 import sys
 from pathlib import Path
@@ -15,7 +16,7 @@ from typing import Any
 MB = 1024 * 1024
 # Private memory the libraries reserve; about a quarter of it is ever used.
 DATA_BYTES = 2560 * MB
-CPU_SECONDS = 60
+CPU_SECONDS = int(os.environ.get("OCR_CPU_SECONDS", "180"))
 OUTPUT_BYTES = 4 * MB
 
 # Memory grows with the size of what is searched at once, so a photo is read in
@@ -28,6 +29,7 @@ Box = dict[str, Any]
 
 
 def apply_limits() -> None:
+    os.nice(19)  # Web requests come first.
     for limit, value in (
         (resource.RLIMIT_DATA, DATA_BYTES),
         (resource.RLIMIT_CPU, CPU_SECONDS),

@@ -165,6 +165,23 @@ class RequestIdMiddleware:
         return response
 
 
+class HeadMiddleware:
+    """Answers HEAD without a body, as gunicorn logs a warning for each one that has it.
+
+    The frontend asks for the headers of every linked page, so there are many.
+    """
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        response = self.get_response(request)
+        if request.method == "HEAD" and not response.streaming:
+            response.setdefault("Content-Length", str(len(response.content)))
+            response.content = b""
+        return response
+
+
 class SecurityHeadersMiddleware:
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
         self.get_response = get_response

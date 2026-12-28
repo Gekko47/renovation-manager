@@ -17,7 +17,7 @@ from config.env import (
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
-APP_VERSION = env_str("APP_VERSION", "v1.0.0-rc4")
+APP_VERSION = env_str("APP_VERSION", "v1.0.0-rc5")
 APP_ENV = env_str("APP_ENV", "development")
 # Production services declare their role so S23 can require the media marker
 # only for services that mount the media volume. Default backend (fail closed).
@@ -124,6 +124,7 @@ OTP_STATIC_THROTTLE_FACTOR = 0
 
 MIDDLEWARE = [
     "apps.core.trusted_proxy.TrustedProxyMiddleware",
+    "apps.core.middleware.HeadMiddleware",
     # S20 (ADR 0049): wrap every response before short-circuiting middleware
     # (maintenance 503, traversal/body 404/413, WhiteNoise static, 404/405) so
     # nosniff/Referrer-Policy apply everywhere and API no-store is consistent.
@@ -336,6 +337,9 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 REST_FRAMEWORK = {
+    # JSON only. The default also has pages for browsers, whose templates are not
+    # installed: opening an API address in a tab could then fail with a 500.
+    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
     "DEFAULT_AUTHENTICATION_CLASSES": ["apps.core.authentication.SessionAuthentication401"],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_PAGINATION_CLASS": "apps.core.pagination.LimitOffsetPagination",
@@ -367,14 +371,14 @@ SPECTACULAR_SETTINGS = {
     "ENUM_NAME_OVERRIDES": {"ImportJobStatusEnum": "apps.imports.models.ImportStatus.choices"},
     "TITLE": "Renovation Manager API",
     "DESCRIPTION": (
-        "Renovation Manager API v1 (release candidate 1.0.0-rc4): health, "
+        "Renovation Manager API v1 (release candidate 1.0.0-rc5): health, "
         "accounts/authentication, projects/members/invitations/audit, "
         "rooms/categories/requirements/dashboard, media/documents, "
         "suppliers/branches/visits, product options/offers/prices, decisions/"
         "comments, purchasing/deliveries, budgets, schedule revisions/exports "
         "and optional SSRF-safe URL import."
     ),
-    "VERSION": "1.0.0-rc4",
+    "VERSION": "1.0.0-rc5",
     "SERVE_INCLUDE_SCHEMA": False,
 }
 
@@ -434,6 +438,8 @@ URL_IMPORT_MAX_BYTES = env_int("URL_IMPORT_MAX_BYTES", 2097152)
 URL_IMPORT_TIMEOUT_SECONDS = env_int("URL_IMPORT_TIMEOUT_SECONDS", 10)
 # Read text from photos with the bundled reader (ADR 0068, 0069). Off by default.
 FEATURE_OCR_IMPORT = env_bool("FEATURE_OCR_IMPORT", False)
+# A slow processor needs about 40 seconds for one photo (ADR 0072).
+OCR_TIMEOUT_SECONDS = max(10, env_int("OCR_TIMEOUT_SECONDS", 180))
 ENABLE_HSTS = env_bool("ENABLE_HSTS", False)
 # Phase 6B (ADR 0048): gthread workers/timeouts are defined in gunicorn.conf.py;
 # these defaults mirror that file and remain environment-overridable.

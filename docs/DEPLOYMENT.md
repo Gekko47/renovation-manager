@@ -107,6 +107,7 @@ their contracts:
 | `UPLOAD_DECODE_MEMORY_MB` / `UPLOAD_DECODE_CPU_SECONDS` / `UPLOAD_DECODE_WALL_TIMEOUT_SECONDS` / `UPLOAD_DECODE_CONCURRENCY` | `768` / `20` / `30` / `2` |
 | `ENABLE_HSTS` | Keep `false` until HTTPS is verified end-to-end, then set `true` and restart |
 | `FEATURE_OCR_IMPORT` | `false` by default; reads text from photos on this server, see `OPERATIONS.md` §12 |
+| `OCR_TIMEOUT_SECONDS` | `180`; the longest that reading one photo may take. Raise it if photos fail on a slow processor |
 | `FEATURE_URL_IMPORT` | `false` by default; leave off unless you complete the §8/§10 enablement review |
 | `URL_IMPORT_MAX_BYTES`, `URL_IMPORT_TIMEOUT_SECONDS` | Explicit limits when URL import is enabled (defaults `2097152`, `10`) |
 
@@ -404,6 +405,8 @@ Before changing anything:
 Rollback:
 
 - Redeploy the previous release commit/images and recreate services.
+- Use the `compose.yaml` of that release too. Images before `v1.0.0-rc5` do not contain the
+  healthcheck script that newer files call, so Docker would report them as unhealthy (ADR 0072).
 - Database migrations are forward-only unless a migration explicitly supports reverse;
   if the new release applied an incompatible migration, stop application services, restore
   the pre-upgrade backup into a **named, empty** recovery database using

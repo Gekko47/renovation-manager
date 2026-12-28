@@ -18,8 +18,8 @@ Related: [`DEPLOYMENT.md`](DEPLOYMENT.md), [`BACKUP_AND_RECOVERY.md`](BACKUP_AND
 | `GET /api/v1/health/live` (also slash variant) | Django app :8000 | Process liveness |
 | `GET /api/v1/health/ready` (also slash variant) | Django app :8000 (same origin as the SPA/API) | `200 {"status":"ok"}` only when the PostgreSQL database, pending migrations and (for `APP_ENV=production`) the media marker are available; otherwise `503 {"status":"unavailable"}`. No Redis (Phase 5 GO); no configuration details returned |
 | Compose `healthcheck` on `db` | `pg_isready ...` | PostgreSQL accepting connections (also holds Procrastinate queue + `renovation_cache`) |
-| Compose `healthcheck` on `app` | Python urllib fetch of `/api/v1/health/ready` **and** `manage.py worker_heartbeat --queue default --max-age 900` | Gunicorn process up and ready (API + static SPA) **and** durable `core.WorkerHeartbeat` row for the combined `default` queue worker is fresh |
-| Compose `healthcheck` on `importer` | `manage.py worker_heartbeat --queue imports --max-age 900` | Durable heartbeat for queue `imports` is fresh |
+| Compose `healthcheck` on `app` | `healthcheck.py`, every 30 s: fetches `/api/v1/health/ready` **and** checks the age of the file the worker touches with each heartbeat. No Django, so it costs almost nothing (ADR 0072) | Gunicorn process up and ready (API + static SPA) **and** the heartbeat of the combined `default` queue worker is fresh |
+| Compose `healthcheck` on `importer` | `healthcheck.py imports 900` | Heartbeat for queue `imports` is fresh |
 
 Production startup is separate from readiness: `backend/entrypoint.sh` runs
 `manage.py check --tag production --fail-level ERROR` before executing the app
@@ -87,7 +87,7 @@ app's `tasks.py` (see §6/§8); Procrastinate deduplicates them in
 `retry-stalled-jobs` periodically requeues `doing` jobs whose worker heartbeat is stale.
 Worker `healthcheck` rows (`core.WorkerHeartbeat`) are refreshed only while the
 Procrastinate loop/job liveness timestamp is fresh; a hung loop stops refreshing and
-`manage.py worker_heartbeat --queue ... --max-age 900` exits non-zero. Backend
+both `healthcheck.py` and `manage.py worker_heartbeat --queue ... --max-age 900` exit non-zero. Backend
 `/api/v1/health/ready` intentionally does not include worker liveness (ADR 0047
 deviation: the combined app and importer healthchecks are the worker gate).
 
@@ -563,7 +563,9 @@ couldn't read this photo" on every photo usually means too little memory: look f
 with `docker stats` and in the host log. Results are cleared with their photo and after 7 days (task `redact-ocr-results`).
 
 "Many photos" on the Add product page uses the same reader. Photos are read one at a time in the background,
-about 5 to 8 seconds each on one processor core, and other jobs are not held up. A photo that cannot be
+about 5 to 8 seconds each on a fast processor core and 30 to 45 seconds on a small one such as an
+Intel N5095. Other jobs are not held up, and web requests come first. One photo may take at most
+`OCR_TIMEOUT_SECONDS` (default 180). A photo that cannot be
 read stays on the list to be sorted by eye. Text of photos that nobody sorted is cleared after 7 days
 (task `redact-sort-photos`).
 
@@ -574,7 +576,7 @@ read stays on the list to be sorted by eye. Text of photos that nobody sorted is
   migrations and the production media marker; no Redis). The published web origin
   serves `/api/v1/...` on the same origin; the app healthcheck probes
   `/api/v1/health/ready` and `/healthz` is the liveness alias.
-  App/importer healthchecks call `manage.py worker_heartbeat --queue ... --max-age 900`
+  App/importer healthchecks run `healthcheck.py` for their queue
   (the app gate also checks canonical readiness).
 - Bootstrap/secret ordering and `RUN_BOOTSTRAP` (app only), generated
   `/data/secrets/secret_key`, one-time bootstrap credentials
@@ -610,7 +612,7 @@ read stays on the list to be sorted by eye. Text of photos that nobody sorted is
   while the container restarts.
 - **Health:** `docker compose ps` app health is `healthy` only when
   `/api/v1/health/ready` (DB, pending migrations, production media marker) and
-  `worker_heartbeat --queue default --max-age 900` both pass. `docker compose exec -T app
+  the worker heartbeat both pass. `docker compose exec -T app
   python manage.py worker_heartbeat --queue default --max-age 900` checks the heartbeat
   directly. Importer health uses `--queue imports`.
 - **Importer secret:** set a strong separate `IMPORTER_SECRET_KEY` (or a 0600

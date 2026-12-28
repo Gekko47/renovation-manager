@@ -14,10 +14,10 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version to validate/render (dry-run only; e.g. v1.0.0-rc4)"
+        description: "Release version to validate/render (dry-run only; e.g. v1.0.0-rc5)"
         required: true
         type: string
-        default: "v1.0.0-rc4"
+        default: "v1.0.0-rc5"
 permissions:
   contents: write
   packages: write

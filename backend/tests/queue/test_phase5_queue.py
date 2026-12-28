@@ -32,6 +32,7 @@ from django.utils import timezone
 from procrastinate import RetryStrategy
 from procrastinate.contrib.django import app as procrastinate_app
 
+import healthcheck
 from apps.accounts.models import PasswordResetToken, User
 from apps.accounts.tasks import purge_security_events, send_email, send_lockout_notice
 from apps.core import tokens
@@ -439,7 +440,9 @@ def test_phase5_queue_token_design_and_id_only_payloads() -> None:
     )
 
 
-def test_phase5_queue_heartbeat_missing_stale_fresh_and_loop() -> None:
+def test_phase5_queue_heartbeat_missing_stale_fresh_and_loop(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     WorkerHeartbeat.objects.filter(queue="phase5-test").delete()
     with pytest.raises(CommandError, match="missing"):
         call_command("worker_heartbeat", queue="phase5-test", max_age=900)
@@ -456,6 +459,8 @@ def test_phase5_queue_heartbeat_missing_stale_fresh_and_loop() -> None:
 
     # The daemon loop writes a fresh row and stops promptly when signalled.
     WorkerHeartbeat.objects.filter(queue="phase5-loop").delete()
+    monkeypatch.setenv("TMPDIR", str(tmp_path))
+    assert not healthcheck.is_beating("phase5-loop", 900)
     stop_event = threading.Event()
     thread = threading.Thread(
         target=heartbeat_loop,
@@ -473,6 +478,7 @@ def test_phase5_queue_heartbeat_missing_stale_fresh_and_loop() -> None:
     assert not thread.is_alive()
     row = WorkerHeartbeat.objects.get(queue="phase5-loop")
     assert row.worker_name == "loop-worker"
+    assert healthcheck.is_beating("phase5-loop", 900)
     assert (timezone.now() - row.last_seen_at).total_seconds() < 60
 
 

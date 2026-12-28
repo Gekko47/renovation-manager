@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from apps.sorting.grouping import Seen, group
+from apps.sorting.grouping import Seen, group, is_settled
 from apps.sorting.ranking import Alternative, Item, Product, is_sure, rank_places
 
 START = datetime(2026, 1, 5, 12, tzinfo=UTC)
@@ -43,6 +43,16 @@ def test_neighbours_that_look_alike_stay_apart_when_their_labels_differ() -> Non
     one = _seen(0, 0, name="Harbour Oak", sku="HB100", amount="17.99")
     other = _seen(1, 3, name="Dune Oak", sku="HB200", amount="26.99", matches={"p0": [90, 1]})
     assert len(_groups(one, other)) == 2
+
+
+def test_pictures_are_compared_only_while_the_labels_leave_it_open() -> None:
+    label = _seen(1, 3, name="Harbour Oak", sku="HB100", amount="17.99")
+    assert is_settled(label, _seen(0, 0, sku="HB200"))
+    assert is_settled(label, _seen(0, 0, sku="HB100"))
+    assert is_settled(label, _seen(0, 0, name="Harbour Oak", amount="17.99"))
+    # Only a name, or nothing at all: that depends on the list or on the picture.
+    assert not is_settled(label, _seen(0, 0, name="Harbour Oak"))
+    assert not is_settled(label, _seen(0, 0))
 
 
 def test_a_misread_code_is_still_the_same_code() -> None:

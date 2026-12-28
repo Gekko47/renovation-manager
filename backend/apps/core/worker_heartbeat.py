@@ -4,8 +4,8 @@ Phase 5 review (ADR 0047): the heartbeat is no longer refreshed by a decoupled
 daemon thread regardless of worker state. A ``LoopLiveness`` timestamp is
 updated by the Procrastinate worker loop and while a job executes; the
 heartbeat writer refreshes ``WorkerHeartbeat`` rows only while that timestamp
-is fresh, so a deadlocked or wedged loop stops refreshing and the Compose
-``worker_heartbeat`` check turns stale/non-zero.
+is fresh, so a deadlocked or wedged loop stops refreshing and the container
+healthcheck (``healthcheck.py``) and ``manage.py worker_heartbeat`` fail.
 """
 
 from __future__ import annotations
@@ -14,12 +14,14 @@ import logging
 import threading
 import time
 from collections.abc import Iterable
+from pathlib import Path
 
 from django.conf import settings
 from django.db import close_old_connections, connections
 from django.utils import timezone
 
 from apps.core.models import WorkerHeartbeat
+from healthcheck import heartbeat_file
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +81,8 @@ def heartbeat_loop(
                     try:
                         close_old_connections()
                         record_heartbeat(queue, worker_name)
+                        # For the container healthcheck, which does not use the database.
+                        Path(heartbeat_file(queue)).touch()
                     except Exception:
                         # Never log connection URLs or crash the worker loop.
                         logger.warning("worker heartbeat update failed")

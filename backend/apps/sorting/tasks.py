@@ -7,7 +7,10 @@ from apps.sorting import services
 
 
 @task(
-    name="apps.sorting.tasks.read_next", queue="default", lock="ocr", queueing_lock="sorting-read"
+    name="apps.sorting.tasks.read_next",
+    queue="default",
+    lock="ocr",
+    queueing_lock=services.READER_LOCK,
 )
 def read_next() -> None:
     """Shares its lock with other photo reading: one photo at a time. At most one

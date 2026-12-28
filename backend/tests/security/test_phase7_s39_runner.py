@@ -105,8 +105,7 @@ def test_s39_runner_defaults_and_image_compose_posture() -> None:
     assert app["ports"] == ["${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8000"]
     health = " ".join(str(part) for part in app["healthcheck"]["test"])
     assert "api/v1/health/ready" in health
-    assert "worker_heartbeat" in health
-    assert "--queue default" in health
+    assert "healthcheck.py default" in health
     assert "worker" not in compose["services"]
     for name, service in compose["services"].items():
         if name != "app":

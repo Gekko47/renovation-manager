@@ -6,8 +6,9 @@ type OcrJob = components["schemas"]["OcrJob"];
 export type OcrTarget = components["schemas"]["OcrJobCreate"]["target"];
 export type OcrSuggestion = components["schemas"]["OcrSuggestion"];
 
-const POLL_MS = 1_000;
-const PATIENCE_MS = 90_000;
+const POLL_MS = 2_000;
+// A slow server needs 40 seconds a photo, and may be busy with another one first.
+const PATIENCE_MS = 240_000;
 
 async function waitFor<T>(
   ask: () => Promise<T>,
