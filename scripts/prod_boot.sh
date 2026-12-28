@@ -593,8 +593,15 @@ if [ "$(uname -m)" = "x86_64" ]; then
   docker compose -p "$COMPOSE_PROJECT_NAME" --env-file "$ENV_FILE" -f "$WORKDIR/compose.yaml" \
     down -v >/dev/null 2>&1
   sed -i '/^DATA_LOCATION=/d; /^DB_DATA_LOCATION=/d' "$ENV_FILE"
+  # Images before rc5 have no healthcheck.py (ADR 0072), so give them the check they came with.
+  cat > "$WORKDIR/old-healthcheck.yaml" <<'YAML'
+services:
+  app:
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/health/ready')\" && python manage.py worker_heartbeat --queue default --max-age 900"]
+YAML
   APP_IMAGE=ghcr.io/gekko47/renovation-app APP_VERSION="$UPGRADE_FROM" \
-    compose up -d --wait --wait-timeout 180 >/dev/null
+    compose -f "$WORKDIR/old-healthcheck.yaml" up -d --wait --wait-timeout 180 >/dev/null
   # Rows from the older release: a renamed type, a type of one's own, and a photo in two rooms.
   FILL="$(cat <<'PY'
 import time

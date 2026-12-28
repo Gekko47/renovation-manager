@@ -68,3 +68,5 @@ The memory of the worker stayed between 98 and 105 MB over 156 photos.
 - Docker notices a dead web server after about 90 s, as before. If a process of the app stops, the
   container still restarts at once (ADR 0050).
 - The image is slightly larger.
+- Going back to an image before rc5 needs the `compose.yaml` of that release: older images lack the
+  healthcheck script. An older compose file with a newer image keeps working.

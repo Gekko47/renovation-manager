@@ -405,6 +405,8 @@ Before changing anything:
 Rollback:
 
 - Redeploy the previous release commit/images and recreate services.
+- Use the `compose.yaml` of that release too. Images before `v1.0.0-rc5` do not contain the
+  healthcheck script that newer files call, so Docker would report them as unhealthy (ADR 0072).
 - Database migrations are forward-only unless a migration explicitly supports reverse;
   if the new release applied an incompatible migration, stop application services, restore
   the pre-upgrade backup into a **named, empty** recovery database using
