@@ -336,7 +336,7 @@ def _pending_user(request: Any) -> tuple[User, dict[str, Any]]:
         raise AuthenticationFailed(GENERIC_LOGIN_ERROR)
     try:
         user = User.objects.get(id=str(pending.get("user_id") or ""))
-    except (User.DoesNotExist, ValueError, TypeError):
+    except User.DoesNotExist, ValueError, TypeError:
         request.session.pop(MFA_PENDING_KEY, None)
         raise AuthenticationFailed(GENERIC_LOGIN_ERROR) from None
     if not user.is_active or user.anonymised_at is not None:
@@ -445,7 +445,7 @@ def consume_bootstrap_credentials(user_email: str) -> bool:
         return False
     try:
         data = json.loads(text)
-    except (ValueError, TypeError):
+    except ValueError, TypeError:
         # Malformed file: leave it for the operator, never unlink blindly.
         return False
     if not isinstance(data, dict):

@@ -1,7 +1,7 @@
 .PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up check-ui-tokens coverage-backend coverage-backend-paths frontend-build e2e e2e-deps schema schema-check security security-tools security-verify check-egress-isolation build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-queue test-s24 test-phase4 test-phase5 test-phase6 test-phase7 test-phase8 backup restore-test install-pg-client-17 backup-bundle backup-verify backup-status backup-prune restore-bundle maintenance-mode apply-import-retention finalize-pending-assets export-audit ci-backup-restore-container ci preflight doctor prod-boot release-validate release-login release-build release-scan release-push release-sign release-verify release-compose release-upload release-dry-run
 
 ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
-# Tool resolution (ADR 0008): PATH first (CI provisions uv + Node 24 via setup
+# Tool resolution (ADR 0008): PATH first (CI provisions uv + Node 26 via setup
 # actions), then the documented gitignored local .tools/ provisioning. If
 # neither provides a tool, resolution is empty and `doctor` fails loudly
 # instead of fabricating a path that only fails later with exit 127.
@@ -11,7 +11,7 @@ ifeq ($(UV),)
   $(error uv not found: install uv (https://docs.astral.sh/uv/getting-started/installation/) or provision into .tools/bin/uv — see docs/decisions/0008-ci-local-parity.md)
 endif
 ifeq ($(NODE_BIN),)
-  $(error node/npm not found: install Node 24 or provision into .tools/node — see docs/decisions/0008-ci-local-parity.md)
+  $(error node/npm not found: install Node 26 or provision into .tools/node — see docs/decisions/0008-ci-local-parity.md)
 endif
 export PATH := $(NODE_BIN):$(dir $(UV)):$(PATH)
 BACKUP_DIR ?= $(ROOT)backups
@@ -37,7 +37,7 @@ doctor:
 
 setup: doctor
 	@test -f .env || { cp .env.dev.example .env; echo 'Copied .env.dev.example to .env (edit secrets locally; never commit)'; }
-	cd backend && $(UV) sync --frozen --python 3.13
+	cd backend && $(UV) sync --frozen --python 3.14
 	cd frontend && npm ci --no-audit --no-fund
 
 frontend-build:
@@ -102,7 +102,7 @@ test-db-up:
 			echo "test-db-up: container $$container already running"; \
 		fi; \
 	else \
-		echo "test-db-up: creating pinned PostgreSQL container $$container (postgres:17.4-alpine)"; \
+		echo "test-db-up: creating pinned PostgreSQL container $$container (postgres:17.12-alpine)"; \
 		docker run -d --name "$$container" \
 			-e POSTGRES_USER="$(TEST_DB_USER)" \
 			-e POSTGRES_PASSWORD="$(TEST_DB_PASSWORD)" \
@@ -110,7 +110,7 @@ test-db-up:
 			-p "127.0.0.1:$(TEST_DB_PORT):5432" \
 			--health-cmd "pg_isready -U $(TEST_DB_USER) -d $(TEST_DB_NAME)" \
 			--health-interval 2s --health-timeout 3s --health-retries 30 \
-			postgres:17.4-alpine >/dev/null; \
+			postgres:17.12-alpine >/dev/null; \
 	fi; \
 	i=0; \
 	while [ "$$i" -lt 60 ]; do \
@@ -301,7 +301,7 @@ restore-test:
 	./scripts/restore_test.sh $(RESTORE_TEST_ARGS)
 
 # Installs PostgreSQL 17 client tools matching the compose/db service image
-# (postgres:17.4-alpine) on Ubuntu runners; used by the CI backup/restore job.
+# (postgres:17.12-alpine) on Ubuntu runners; used by the CI backup/restore job.
 install-pg-client-17:
 	@set -eu; \
 	if command -v pg_dump >/dev/null 2>&1 && pg_dump --version | grep -q ' 17\.'; then \
@@ -464,9 +464,9 @@ security-tools:
 		tar -xzf "$$tmpdir/trivy.tar.gz" -C "$$tmpdir" trivy; \
 		install -m 0755 "$$tmpdir/trivy" "$$bindir/trivy"; \
 	fi; \
-	if [ ! -x "$$bindir/semgrep" ] || [ "$$("$$bindir/semgrep" --version 2>/dev/null | head -n 1 | tr -d '\r')" != "1.189.0" ]; then \
-		echo 'security-tools: installing semgrep 1.189.0 (uv tool)'; \
-		UV_TOOL_DIR="$(ROOT).tools/security/uv-tools" UV_TOOL_BIN_DIR="$$bindir" "$(UV)" tool install --force --python 3.13 'semgrep==1.189.0'; \
+	if [ ! -x "$$bindir/semgrep" ] || [ "$$("$$bindir/semgrep" --version 2>/dev/null | head -n 1 | tr -d '\r')" != "1.190.0" ]; then \
+		echo 'security-tools: installing semgrep 1.190.0 (uv tool)'; \
+		UV_TOOL_DIR="$(ROOT).tools/security/uv-tools" UV_TOOL_BIN_DIR="$$bindir" "$(UV)" tool install --force --python 3.14 'semgrep==1.190.0'; \
 	fi; \
 	echo "security-tools: installed into $$bindir"
 

@@ -107,8 +107,8 @@ def test_s35_release_workflow_pins_checkout_v6_make_wrappers_and_excludes_legacy
     steps = job["steps"]
     uses = [step["uses"] for step in steps if "uses" in step]
     assert "actions/checkout@v7" in uses
-    assert any(step.get("with", {}).get("version") == "0.13.15" for step in steps)
-    assert any(step.get("with", {}).get("node-version") == "24.24.0" for step in steps)
+    assert any(step.get("with", {}).get("version") == "0.14.0" for step in steps)
+    assert any(step.get("with", {}).get("node-version") == "26.15.1" for step in steps)
     # CI calls Makefile wrappers only (no direct docker/cosign/trivy/gh commands).
     for step in steps:
         if "run" in step:
@@ -346,8 +346,8 @@ def test_s35_third_party_images_digest_pinned_and_oci_metadata_steps_conditional
     compose = (ROOT / "compose.yaml").read_text()
     # Phase 5 GO (ADR 0046): Redis is removed; only PostgreSQL remains pinned.
     assert (
-        "postgres:17.4-alpine@sha256:"
-        "7062a2109c4b51f3c792c7ea01e83ed12ef9a980886e3b3d380a7d2e5f6ce3f5" in compose
+        "postgres:17.12-alpine@sha256:"
+        "84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325" in compose
     )
     assert "redis:" not in compose
     dev = (ROOT / "compose.dev.yaml").read_text()
@@ -364,7 +364,7 @@ def test_s35_third_party_images_digest_pinned_and_oci_metadata_steps_conditional
     assert "org.opencontainers.image.title" in dockerfile
     assert "org.opencontainers.image.version" in dockerfile
     assert "org.opencontainers.image.revision" in dockerfile
-    assert "ghcr.io/astral-sh/uv:0.13.15@sha256:" in dockerfile
+    assert "ghcr.io/astral-sh/uv:0.14.0@sha256:" in dockerfile
     # Dependabot covers actions/docker/npm/uv.
     dependabot = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text())
     ecosystems = {entry["package-ecosystem"] for entry in dependabot["updates"]}

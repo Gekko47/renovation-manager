@@ -146,7 +146,7 @@ Host prerequisites for the backup/restore scripts:
 - **`DB_MODE=local`** runs database tools and `manage.py` on the host. It needs host
   Python 3 with the backend Django environment (`backend/.venv` created by `make setup`,
   or `PYTHON_BIN` pointing to a Django-capable Python), PostgreSQL 17 client tools
-  (`pg_dump`/`pg_restore`/`psql`) matching `postgres:17.4-alpine`, and
+  (`pg_dump`/`pg_restore`/`psql`) matching `postgres:17.12-alpine`, and
   `APP_ENV`/`DJANGO_SETTINGS_MODULE` plus the other `manage.py` settings/connection
   variables. `make backup` and `make restore-test` explicitly require `backend/.venv`.
 - **`DB_MODE=compose`** runs `pg_dump`/`psql`/`pg_restore` in `COMPOSE_DB_SERVICE` and
@@ -368,10 +368,10 @@ scripts/fresh_clone_test.sh [--source PATH_OR_URL] [--ref REF] [--workdir DIR] [
 scripts/fresh_clone_test.sh --help
 ```
 
-Host prerequisites: `git`, `make`, `curl`, Docker Engine with Compose v2, `uv`, Node.js 24
+Host prerequisites: `git`, `make`, `curl`, Docker Engine with Compose v2, `uv`, Node.js 26
 with `npm` (or the documented host-provisioned `.tools/` toolchain, never copied into the
 clone), local PostgreSQL via `make test-db-up` for backend tests (consolidated PostgreSQL-only
-target, ADR 0041 decision 4; pinned `postgres:17.4-alpine` container on `127.0.0.1:55432`,
+target, ADR 0041 decision 4; pinned `postgres:17.12-alpine` container on `127.0.0.1:55432`,
 database `renovation_test`), and port 3000 free. The script clones committed HEAD (or `--ref`) into an empty
 temporary directory with no `.tools`/`.env`/caches, runs `make setup`, builds the static
 frontend (`make frontend-build`) and starts the detached dev stack (`compose.yaml` +
@@ -424,7 +424,7 @@ in `docs/PROGRESS.md`.
   review/remove rows before expiry; never widen/blanket the allowlist.
 - **PostgreSQL-only target:** the consolidated target is PostgreSQL-only (ADR 0041 decision 4);
   local backend verification requires PostgreSQL started with `make test-db-up` (pinned
-  `postgres:17.4-alpine` container `renovation-test-db` on `127.0.0.1:55432`, documented URL
+  `postgres:17.12-alpine` container `renovation-test-db` on `127.0.0.1:55432`, documented URL
   `postgres://postgres:postgres@127.0.0.1:55432/renovation_test`). `backend/config/settings/test.py`
   fails closed with that exact `make test-db-up` command/URL message when no PostgreSQL
   connection is configured (SQLite rejected). The ADR 0005 SQLite fallback is superseded for

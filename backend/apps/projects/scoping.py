@@ -31,7 +31,7 @@ class ProjectScopedViewSet(viewsets.ModelViewSet):  # type: ignore[type-arg]
         project_id = kwargs.get("project_id") or kwargs.get("pid")
         try:
             project = Project.objects.get(id=str(project_id))
-        except (Project.DoesNotExist, ValueError, TypeError, DjangoValidationError):
+        except Project.DoesNotExist, ValueError, TypeError, DjangoValidationError:
             raise NotFound("Project not found.") from None
         member = selectors.active_membership(request.user, project.id)
         if member is None:

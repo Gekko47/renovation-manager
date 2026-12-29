@@ -68,7 +68,7 @@ def _lock_option(target: ProductOption) -> ProductOption:
 def _validate_quantity(value: Any) -> Decimal:
     try:
         dec = Decimal(str(value))
-    except (InvalidOperation, ValueError, TypeError):
+    except InvalidOperation, ValueError, TypeError:
         raise ValidationError({"quantity": ["Enter a number."]}) from None
     if dec <= 0:
         raise ValidationError({"quantity": ["Quantity must be greater than zero."]})

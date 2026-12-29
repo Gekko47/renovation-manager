@@ -31,7 +31,7 @@ def send_invitation_email(context: Any, invitation_id: str) -> bool:
 
     try:
         invitation = Invitation.objects.select_related("project").get(id=invitation_id)
-    except (Invitation.DoesNotExist, ValueError, TypeError):
+    except Invitation.DoesNotExist, ValueError, TypeError:
         return False
     if not invitation.is_pending_at(timezone.now()):
         return False

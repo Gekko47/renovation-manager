@@ -50,7 +50,7 @@ def canonical_hash(data: Any) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def _file_digest(upload: "UploadedFile[Any]") -> str:
+def _file_digest(upload: UploadedFile[Any]) -> str:
     digest = hashlib.sha256()
     upload.seek(0)
     for chunk in upload.chunks():

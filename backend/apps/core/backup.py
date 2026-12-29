@@ -492,7 +492,7 @@ def _run_pg_restore(dump: Path, *, force: bool) -> None:
 def _check_min_free_space(root: Path) -> None:
     try:
         min_gb = int(getattr(settings, "BACKUP_MIN_FREE_GB", 5))
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         min_gb = 5
     if min_gb <= 0:
         return

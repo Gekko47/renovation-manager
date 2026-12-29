@@ -90,7 +90,7 @@ def compare(new: bytes, earlier: list[bytes]) -> list[tuple[int, float]]:
     try:
         rows = json.loads(_run(_MATCH_SCRIPT, images, known))
         result = [(int(points), float(zoom)) for points, zoom in rows]
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         raise OcrError("failed") from None
     # The new photo last: it is the one the next photos are compared with.
     for index in sorted(known, reverse=True):

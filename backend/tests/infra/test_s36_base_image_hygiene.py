@@ -36,8 +36,8 @@ def test_s36_dockerfiles_base_images_oci_labels_match_allowlist_policy() -> None
     runtime = dockerfile.split(" AS runtime", 1)[1]
     # Debian 13 (trixie) tags verified available and digest-pinned; apt-get
     # upgrade kept (measured Trivy evidence recorded in docs/SECURITY.md/ADR).
-    assert "python:3.13.18-slim-trixie@sha256:" in dockerfile
-    assert "node:24.24.0-trixie-slim@sha256:" in dockerfile
+    assert "python:3.14.11-slim-trixie@sha256:" in dockerfile
+    assert "node:26.15.1-trixie-slim@sha256:" in dockerfile
     assert "apt-get upgrade -y" in dockerfile
     # Debian upgrades run in the shared base stage inherited by runtime.
     assert "apt-get upgrade -y --no-install-recommends" in dockerfile
@@ -57,7 +57,7 @@ def test_s36_dockerfiles_base_images_oci_labels_match_allowlist_policy() -> None
     assert "COPY --from=frontend-build /frontend/.dist /app/frontend-dist" in runtime
     assert "command -v node" in runtime and "command -v npm" in runtime
     assert "FROM node:" in dockerfile
-    assert "rm -rf /usr/local/lib/python3.13/site-packages/pip" in runtime
+    assert "rm -rf /usr/local/lib/python3.14/site-packages/pip" in runtime
     # No suspicious privileged runtime or root CMD.
     assert "USER root" not in dockerfile
     assert "privileged" not in dockerfile
@@ -103,5 +103,5 @@ def test_s36_no_apt_upgrade_removal_without_measured_evidence_marker() -> None:
     assert "apt-get upgrade -y --no-install-recommends" in dockerfile
     assert "rm -rf /var/lib/apt/lists/*" in dockerfile
     # Base image tags are pinned by tag+digest and OCI labels carry the version.
-    assert re.search(r"FROM python:3\.13\.18-slim-trixie@sha256:[0-9a-f]{64}", dockerfile)
-    assert re.search(r"FROM node:24\.24\.0-trixie-slim@sha256:[0-9a-f]{64}", dockerfile)
+    assert re.search(r"FROM python:3\.14\.11-slim-trixie@sha256:[0-9a-f]{64}", dockerfile)
+    assert re.search(r"FROM node:26\.15\.1-trixie-slim@sha256:[0-9a-f]{64}", dockerfile)

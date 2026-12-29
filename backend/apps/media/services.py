@@ -91,12 +91,12 @@ def _final_prefix(asset_id: uuid.UUID) -> str:
 def _read_prefix(stream: BinaryIO, size: int = 16) -> bytes:
     try:
         stream.seek(0)
-    except (OSError, AttributeError):
+    except OSError, AttributeError:
         pass
     prefix = stream.read(size)
     try:
         stream.seek(0)
-    except (OSError, AttributeError):
+    except OSError, AttributeError:
         pass
     return prefix
 
@@ -493,7 +493,7 @@ def process_asset(asset_id: uuid.UUID | str) -> None:
     """
     try:
         asset = MediaAsset.objects.get(id=asset_id)
-    except (MediaAsset.DoesNotExist, ValueError, TypeError):
+    except MediaAsset.DoesNotExist, ValueError, TypeError:
         return
     if asset.status != "pending_scan":
         return
@@ -644,7 +644,7 @@ def finalize_pending_assets(older_than_seconds: int = 3600) -> dict[str, int]:
     """
     try:
         threshold = max(0, int(older_than_seconds))
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         threshold = 3600
     cutoff = timezone.now() - timedelta(seconds=threshold)
     ids = list(

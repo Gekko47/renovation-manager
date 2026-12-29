@@ -43,7 +43,7 @@ def _ensure_project_not_archived(project: Project) -> None:
 def _dec(value: Any, field: str) -> Decimal:
     try:
         dec = Decimal(str(value))
-    except (InvalidOperation, ValueError, TypeError):
+    except InvalidOperation, ValueError, TypeError:
         raise ValidationError({field: ["Enter a number."]}) from None
     return dec
 

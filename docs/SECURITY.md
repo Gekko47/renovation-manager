@@ -126,16 +126,16 @@ is part of `make ci`, and CI calls the same Makefile targets only.
 | Tool | Pinned version | Scope and configuration |
 |---|---|---|
 | gitleaks | 8.30.1 | Working-tree secret scan of the repository (including untracked, non-excluded source files; not full git history). Config [`scripts/security/gitleaks.toml`](../scripts/security/gitleaks.toml) extends the built-in default rules and excludes only generated/dependency/local-only directories (`.tools`, `.env`, `.venv`, `node_modules`, `.next`, coverage, `security-reports`, `backups`, media). Reports are parsed to rule/file/line metadata only; secret values (`Secret`/`Match`) are never printed or persisted, and raw output is deleted. Finding id format: `<RuleID>@<path>`. |
-| semgrep | 1.189.0 (pinned uv tool) | Static analysis with the committed local ruleset [`scripts/security/semgrep-rules.yml`](../scripts/security/semgrep-rules.yml) (9 rules for dangerous Python/TypeScript constructs: eval/exec, `shell=True`, `os.system`/`os.popen`, pickle, unsafe `yaml.load`, Django `mark_safe`, `verify=False`, `dangerouslySetInnerHTML`, JS `eval`). No registry ruleset is fetched; metrics and version checks are disabled. |
+| semgrep | 1.190.0 (pinned uv tool) | Static analysis with the committed local ruleset [`scripts/security/semgrep-rules.yml`](../scripts/security/semgrep-rules.yml) (9 rules for dangerous Python/TypeScript constructs: eval/exec, `shell=True`, `os.system`/`os.popen`, pickle, unsafe `yaml.load`, Django `mark_safe`, `verify=False`, `dangerouslySetInnerHTML`, JS `eval`). No registry ruleset is fetched; metrics and version checks are disabled. |
 | pip-audit | 2.10.1 (backend pinned uv/frozen environment) | Audits the backend lock/environment via `uv run --frozen pip-audit --format json`. pip-audit emits no severity metadata, so findings are treated as `high` fail-closed. |
-| npm audit | npm 11.6.1 (local Node 24.11.0); npm 11.21.3 with CI Node 24.24.0 | `npm audit --omit=dev --json` in `frontend` for production dependencies only. |
+| npm audit | npm 11.6.1 (local Node 24.11.0); npm 11.21.3 with CI Node 26.15.1 | `npm audit --omit=dev --json` in `frontend` for production dependencies only. |
 | trivy | 0.77.0 | Filesystem scan (`--scanners vuln,misconfig,secret`) over the repository excluding generated/tool/dependency directories; image scan of the built single `renovation-app:ci` app image (exported with `docker save` to a temporary tar and scanned with `trivy image --input`; the tar is removed); CycloneDX JSON SBOM generation for backend/frontend filesystem artifacts and, when built, the app image. |
 | SBOM | Trivy CycloneDX JSON | Written to `security-reports/sbom/backend.cdx.json` and `frontend.cdx.json` (filesystem dependency SBOMs) plus `app-image.cdx.json` when the single app image is built. `security-reports/` is gitignored, uploaded as the CI `security-reports` workflow artifact, and never committed; SBOMs contain no secrets. |
 
 Pinned tool provisioning: `make security-tools` downloads the gitleaks 8.30.1 and
 trivy 0.77.0 standalone Linux x86_64 release tarballs from pinned GitHub release
 URLs after SHA-256 verification into the gitignored `.tools/security/bin`, and
-installs semgrep 1.189.0 into a pinned uv tool environment under
+installs semgrep 1.190.0 into a pinned uv tool environment under
 `.tools/security/`; it needs network access and uses no floating `latest` tags.
 `make security` itself downloads no scanners or rulesets. Scanner processes that
 must fetch vulnerability feeds (`pip-audit`, `npm audit`, Trivy DB) still need

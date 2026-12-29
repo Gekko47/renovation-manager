@@ -20,7 +20,7 @@ def normalize_email(email: str) -> str:
 class UserManager(BaseUserManager["User"]):
     def _create_user(
         self, email: str, display_name: str, password: str | None, **extra: Any
-    ) -> "User":
+    ) -> User:
         if not email or not email.strip():
             raise ValueError("Email is required.")
         if not display_name or not display_name.strip():
@@ -36,7 +36,7 @@ class UserManager(BaseUserManager["User"]):
 
     def create_user(
         self, email: str, display_name: str = "", password: str | None = None, **extra: Any
-    ) -> "User":
+    ) -> User:
         # Operator-created users may create projects; never superusers (ADR 0007).
         extra.setdefault("can_create_projects", True)
         extra["is_superuser"] = False
@@ -44,13 +44,13 @@ class UserManager(BaseUserManager["User"]):
 
     def create_superuser(
         self, email: str, display_name: str = "", password: str | None = None, **extra: Any
-    ) -> "User":
+    ) -> User:
         # Django compatibility only; never used by commands/UI (ADR 0007).
         extra["is_superuser"] = True
         extra.setdefault("can_create_projects", True)
         return self._create_user(email, display_name, password, **extra)
 
-    def get_by_natural_key(self, username: str | None) -> "User":
+    def get_by_natural_key(self, username: str | None) -> User:
         return self.get(email=normalize_email(username or ""))
 
 

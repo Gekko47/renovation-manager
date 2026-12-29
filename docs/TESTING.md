@@ -46,7 +46,7 @@ Standards from plan §13 remain in force: use real PostgreSQL in local tests, CI
 superseded for consolidation); tests use fictional data only (`seed_demo` uses `example.invalid` and
 unusable demo passwords); every service has success/validation/permission tests and
 concurrency coverage where relevant; never lower a coverage gate or weaken a test to pass;
-CI calls `make` targets only with pinned uv 0.13.15 / Node 24.24.0 and frozen installs;
+CI calls `make` targets only with pinned uv 0.14.0 / Node 26.15.1 and frozen installs;
 CI actions use `actions/checkout@v6` (SHA-256 repo, ADR 0013).
 
 ### Coverage gates (ADR 0028)
@@ -114,16 +114,16 @@ logic remains covered by the S27 real-socket tests).
   `make test-db-up` (ADR 0041 decision 4); the ADR 0005 SQLite fallback is superseded and
   `backend/config/settings/test.py` fails closed with the exact `make test-db-up`
   command/URL message when no PostgreSQL connection is configured (SQLite and other schemes
-  are rejected). `make test-db-up` starts/reuses the pinned `postgres:17.4-alpine` container
+  are rejected). `make test-db-up` starts/reuses the pinned `postgres:17.12-alpine` container
   `renovation-test-db` on `127.0.0.1:55432` (database `renovation_test`); the documented URL
   is `postgres://postgres:postgres@127.0.0.1:55432/renovation_test`, and the Make test
   targets default to it unless `DATABASE_URL` is already set. CI's `test-backend` job runs
-  against real PostgreSQL 17.4 (no Redis service since Phase 5 GO, ADR 0046);
+  against real PostgreSQL 17.12 (no Redis service since Phase 5 GO, ADR 0046);
   `make test-integration` runs the `integration`-marked optional ClamAV EICAR test plus
   `-k test_s16_` tests, and `make test-queue` runs the Procrastinate queue and S42
   DatabaseCache/throttle concurrency suites against real PostgreSQL. The default CI
   `integration` job (nightly, manual dispatch, and pushes to `main`) runs against
-  PostgreSQL 17.4 with `SCAN_BACKEND=eicar_stub` and no ClamAV service; the separate optional
+  PostgreSQL 17.12 with `SCAN_BACKEND=eicar_stub` and no ClamAV service; the separate optional
   `clamav-integration` job pins `clamav/clamav:1.4.7` (1.4.2 has no runnable Docker Hub
   tag), uses the image's official `clamdcheck.sh` healthcheck and sets `REQUIRE_CLAMAV=1`.
 - **Optional ClamAV status (updated 2026-12-18, ADR 0042):** ClamAV is optional and not
@@ -326,7 +326,7 @@ scripts/fresh_clone_test.sh [--source PATH_OR_URL] [--ref REF] [--workdir DIR] [
 scripts/fresh_clone_test.sh --help
 ```
 
-Host prerequisites: `git`, `make`, `curl`, Docker Engine with Compose v2, `uv`, Node.js 24
+Host prerequisites: `git`, `make`, `curl`, Docker Engine with Compose v2, `uv`, Node.js 26
 with `npm` (or the documented host-provisioned `.tools/` toolchain, never copied into the
 clone), local PostgreSQL via `make test-db-up` for backend tests (consolidated PostgreSQL-only
 target, ADR 0041 decision 4), and port 3000 free. The script:

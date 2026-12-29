@@ -66,7 +66,7 @@ class ProjectViewSet(viewsets.ModelViewSet):  # type: ignore[type-arg]
         pk = kwargs.get("pk")
         try:
             project = Project.objects.get(id=str(pk))
-        except (Project.DoesNotExist, ValueError, TypeError, DjangoValidationError):
+        except Project.DoesNotExist, ValueError, TypeError, DjangoValidationError:
             raise NotFound("Project not found.") from None
         member = selectors.active_membership(request.user, project.id)
         if member is None:

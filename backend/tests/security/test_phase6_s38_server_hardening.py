@@ -125,11 +125,11 @@ def test_s38_published_client_oversize_request_returns_413_payload_too_large() -
 def test_s38_runtime_image_has_no_node_binary_static_assertions() -> None:
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     stages = [line for line in dockerfile.splitlines() if line.startswith("FROM ")]
-    assert any("node:24.24.0-trixie-slim@sha256:" in stage for stage in stages)
-    assert any("python:3.13.18-slim-trixie@sha256:" in stage for stage in stages)
+    assert any("node:26.15.1-trixie-slim@sha256:" in stage for stage in stages)
+    assert any("python:3.14.11-slim-trixie@sha256:" in stage for stage in stages)
     runtime_stage = next(stage for stage in stages if " AS runtime" in stage)
     assert runtime_stage in {"FROM base AS runtime", "FROM python-builder AS runtime"} or (
-        "python:3.13.18-slim-trixie@sha256:" in runtime_stage
+        "python:3.14.11-slim-trixie@sha256:" in runtime_stage
     )
     runtime_section = dockerfile.split(" AS runtime", 1)[1]
     assert "node_modules" not in runtime_section

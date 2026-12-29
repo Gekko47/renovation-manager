@@ -23,7 +23,7 @@ def is_ready(url: str) -> bool:
     try:
         connection.request("GET", parts.path)
         return connection.getresponse().status == 200
-    except (OSError, http.client.HTTPException):
+    except OSError, http.client.HTTPException:
         return False
     finally:
         connection.close()

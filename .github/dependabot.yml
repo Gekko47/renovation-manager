@@ -10,6 +10,12 @@ updates:
     schedule:
       interval: "weekly"
     labels: ["dependencies", "docker"]
+    ignore:
+      # A new Python or Node line also changes CI, lock files and tests.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "npm"
     directory: "/frontend"
     schedule:
@@ -19,7 +25,7 @@ updates:
       # typescript-eslint and openapi-typescript do not support TypeScript 7 yet.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
-      # Keep Node types on the Node version CI and the images run (24).
+      # Keep Node types on the Node version CI and the images run (26).
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
   - package-ecosystem: "uv"

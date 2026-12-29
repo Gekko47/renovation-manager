@@ -29,6 +29,6 @@ if command -v docker >/dev/null 2>&1; then
 else
   echo "docker: MISSING (Compose written-not-executed locally; CI executes — see docs/BLOCKERS.md)"
 fi
-# Python 3.13 via uv if available
-if [ -x ".tools/bin/uv" ]; then .tools/bin/uv python find 3.13 >/dev/null 2>&1 && echo "python 3.13 (uv): $(.tools/bin/uv python find 3.13)" || echo "python 3.13 (uv): not installed (run: uv python install 3.13)"; fi
+# Python 3.14 via uv if available
+if [ -x ".tools/bin/uv" ]; then .tools/bin/uv python find 3.14 >/dev/null 2>&1 && echo "python 3.14 (uv): $(.tools/bin/uv python find 3.14)" || echo "python 3.14 (uv): not installed (run: uv python install 3.14)"; fi
 exit $fail

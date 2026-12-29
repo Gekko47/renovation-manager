@@ -16,7 +16,7 @@ _SCAN_MAX_RETRIES = 3
 def _mark_processing_failed(asset_id: str) -> None:
     try:
         asset = MediaAsset.objects.get(id=asset_id)
-    except (MediaAsset.DoesNotExist, ValueError, TypeError):
+    except MediaAsset.DoesNotExist, ValueError, TypeError:
         return
     if asset.status == "pending_scan":
         from apps.media.scan import SCAN_BACKENDS, configured_backend
