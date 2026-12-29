@@ -546,8 +546,10 @@ verify the runtime environment before exposing the service:
   `postgresql-client-18` in the image) into a fresh data directory after a verified
   bundle; never re-use the old data directory across majors.
   Moving from PostgreSQL 17 (up to `v1.0.0-rc5`) to 18: run `backup_bundle` on the old
-  version, start 18 on an empty data directory mounted at `/var/lib/postgresql` (not
-  `.../data`), then `restore_bundle`.
+  version and keep the `/data` volume. Start the new version with an empty database
+  directory mounted at `/var/lib/postgresql` (not `.../data`), then run
+  `restore_bundle <bundle> --confirm --force --confirm-force`. The force flags are needed
+  because the app has already created its tables on first start.
 - **Maintenance mode / restore:** `manage.py maintenance_mode --enable|--disable|--status`
   toggles the 0600 `/data/maintenance` flag; API routes return the standard 503
   `maintenance_mode` envelope except health endpoints. `restore_bundle` verifies the
