@@ -66,10 +66,12 @@ def test_s38_gunicorn_worker_env_overrides_are_validated(monkeypatch: pytest.Mon
 def test_s38_body_cap_and_streaming_upload_settings() -> None:
     from django.conf import settings
 
+    from config.settings import base
+
     assert settings.UPLOAD_MAX_BYTES == 26214400
     assert settings.MAX_REQUEST_BODY_BYTES == settings.UPLOAD_MAX_BYTES + 1024 * 1024
     assert settings.DATA_UPLOAD_MAX_MEMORY_SIZE == settings.MAX_REQUEST_BODY_BYTES
-    assert settings.EMAIL_TIMEOUT == 20
+    assert base._email_options["timeout"] == 20
     assert settings.URL_IMPORT_TIMEOUT_SECONDS == 10
     assert "apps.core.middleware.RequestBodyLimitMiddleware" in settings.MIDDLEWARE
     assert "apps.core.middleware.PathSafetyMiddleware" in settings.MIDDLEWARE

@@ -91,7 +91,7 @@ services:
     cpus: "1.0"
 
   db:
-    image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     restart: unless-stopped
     command: ["postgres", "-c", "max_connections=100", "-c", "shared_buffers=128MB"]
     environment:
@@ -99,7 +99,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-app}
     volumes:
-      - ${DB_DATA_LOCATION:-db-data}:/var/lib/postgresql/data
+      - ${DB_DATA_LOCATION:-db-data}:/var/lib/postgresql
     networks: [private]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-app} -d $${POSTGRES_DB:-app}"]

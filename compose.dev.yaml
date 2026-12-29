@@ -12,7 +12,7 @@ services:
     volumes:
       - type: volume
         source: dev-pgdata
-        target: /var/lib/postgresql/data
+        target: /var/lib/postgresql
   app:
     # Combined web + worker runner (ADR 0050) on http://localhost:3000 served
     # by Django (single origin).

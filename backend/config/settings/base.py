@@ -218,7 +218,6 @@ WORKER_LOOP_STALE_SECONDS = env_int("WORKER_LOOP_STALE_SECONDS", 120)
 # Failed/aborted/cancelled queue jobs older than this are purged periodically;
 # successful jobs are deleted on completion.
 TASK_FAILED_JOB_RETENTION_HOURS = env_int("TASK_FAILED_JOB_RETENTION_HOURS", 168)
-EMAIL_TIMEOUT = env_int("EMAIL_TIMEOUT", 20)
 
 LANGUAGE_CODE = "en-gb"
 TIME_ZONE = env_str("DEFAULT_TIME_ZONE", "Europe/London")
@@ -301,23 +300,31 @@ CSRF_COOKIE_SAMESITE = "Lax"
 
 # Email wiring (ADR 0007 #10): SMTP when EMAIL_HOST set, console in
 # development, locmem in test, disabled no-op otherwise (operator fallback).
-EMAIL_HOST = env_str("EMAIL_HOST", "")
-EMAIL_PORT = env_int("EMAIL_PORT", 587)
-EMAIL_HOST_USER = env_str("EMAIL_HOST_USER", "")
-EMAIL_HOST_PASSWORD = env_str("EMAIL_HOST_PASSWORD", "")
-EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", True)
+_email_host = env_str("EMAIL_HOST", "")
+# Django 6.1 MAILERS. The environment variable names are unchanged.
+_email_options = {
+    "host": _email_host,
+    "port": env_int("EMAIL_PORT", 587),
+    "username": env_str("EMAIL_HOST_USER", ""),
+    "password": env_str("EMAIL_HOST_PASSWORD", ""),
+    "use_tls": env_bool("EMAIL_USE_TLS", True),
+    "timeout": env_int("EMAIL_TIMEOUT", 20),
+}
 DEFAULT_FROM_EMAIL = env_str("DEFAULT_FROM_EMAIL", "") or "webmaster@localhost"
-if EMAIL_HOST:
-    EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+_mail_backends = "django.core.mail.backends."
+if _email_host:
+    MAILERS = {
+        "default": {"BACKEND": _mail_backends + "smtp.EmailBackend", "OPTIONS": _email_options}
+    }
     EMAIL_CONFIGURED = True
 elif APP_ENV == "test":
-    EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    MAILERS = {"default": {"BACKEND": _mail_backends + "locmem.EmailBackend"}}
     EMAIL_CONFIGURED = True
 elif APP_ENV == "development":
-    EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+    MAILERS = {"default": {"BACKEND": _mail_backends + "console.EmailBackend"}}
     EMAIL_CONFIGURED = True
 else:
-    EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    MAILERS = {"default": {"BACKEND": _mail_backends + "locmem.EmailBackend"}}
     EMAIL_CONFIGURED = False
 
 PASSWORD_HASHERS = [

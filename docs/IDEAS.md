@@ -65,3 +65,6 @@ Post-v1 ideas live in plan section 17. Nothing here is implemented in Phase 0.
 - **A trained model that recognises products (ADR 0070):** a second opinion for photos without a label, behind
   `rank_places`. SigLIP 2 base named the right kind in its first three for 30 of 39 photos. Try it against
   photos the household already confirmed before adding it. Not built.
+
+- **TypeScript 7 (ADR 0074):** upgrade from 5.9 once `typescript-eslint` supports 7. ESLint is
+  already on 10; the plugin is the blocker. Check its supported TypeScript range.

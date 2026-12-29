@@ -224,8 +224,8 @@ def test_s35_release_targets_scan_before_push_and_sign_by_digest() -> None:
     assert workflow.index("make release-push") < workflow.index("make release-sign")
     assert workflow.index("make release-sign") < workflow.index("make release-verify")
     assert workflow.index("make release-verify") < workflow.index("make release-upload")
-    assert "sigstore/cosign-installer@v3" in workflow
-    assert 'cosign-release: "v2.5.0"' in workflow
+    assert "sigstore/cosign-installer@v4.1.4" in workflow
+    assert 'cosign-release: "v3.1.7"' in workflow
     assert "make security-tools" in workflow
     # Release artifacts are compose + minimal env + README (D-19).
     upload = script[script.index("upload_assets()") : dispatch_idx]
@@ -346,8 +346,8 @@ def test_s35_third_party_images_digest_pinned_and_oci_metadata_steps_conditional
     compose = (ROOT / "compose.yaml").read_text()
     # Phase 5 GO (ADR 0046): Redis is removed; only PostgreSQL remains pinned.
     assert (
-        "postgres:17.12-alpine@sha256:"
-        "84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325" in compose
+        "postgres:18.7-alpine@sha256:"
+        "8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5" in compose
     )
     assert "redis:" not in compose
     dev = (ROOT / "compose.dev.yaml").read_text()

@@ -740,7 +740,7 @@ def test_s23_production_settings_force_production_semantics(
     env = _prod_env(tmp_path, create_marker=True, APP_ENV=app_env, EMAIL_HOST=None)
     code = (
         "import django; django.setup(); from django.conf import settings; "
-        "print(settings.APP_ENV, settings.DEBUG, settings.EMAIL_BACKEND, "
+        "print(settings.APP_ENV, settings.DEBUG, settings.MAILERS['default']['BACKEND'], "
         "settings.EMAIL_CONFIGURED)"
     )
     result = subprocess.run(
@@ -754,6 +754,29 @@ def test_s23_production_settings_force_production_semantics(
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip().splitlines()[-1] == (
         "production False django.core.mail.backends.locmem.EmailBackend False"
+    )
+
+
+def test_s23_production_smtp_settings_build_a_working_mailer(tmp_path: Path) -> None:
+    env = _prod_env(
+        tmp_path, create_marker=True, EMAIL_HOST="smtp.example.invalid", EMAIL_PORT="2525"
+    )
+    code = (
+        "import django; django.setup(); from django.core.mail import mailers; "
+        "m = mailers['default']; "
+        "print(type(m).__module__, m.host, m.port, m.use_tls, m.timeout)"
+    )
+    result = subprocess.run(
+        [sys.executable, "-W", "error::DeprecationWarning", "-c", code],
+        cwd=BACKEND_DIR,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip().splitlines()[-1] == (
+        "django.core.mail.backends.smtp smtp.example.invalid 2525 True 20"
     )
 
 

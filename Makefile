@@ -1,4 +1,4 @@
-.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up check-ui-tokens coverage-backend coverage-backend-paths frontend-build e2e e2e-deps schema schema-check security security-tools security-verify check-egress-isolation build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-queue test-s24 test-phase4 test-phase5 test-phase6 test-phase7 test-phase8 backup restore-test install-pg-client-17 backup-bundle backup-verify backup-status backup-prune restore-bundle maintenance-mode apply-import-retention finalize-pending-assets export-audit ci-backup-restore-container ci preflight doctor prod-boot release-validate release-login release-build release-scan release-push release-sign release-verify release-compose release-upload release-dry-run
+.PHONY: setup up down logs lint format typecheck test-backend test-frontend test-infra test-db-up check-ui-tokens coverage-backend coverage-backend-paths frontend-build e2e e2e-deps schema schema-check security security-tools security-verify check-egress-isolation build-images compose-check layers check-register check-production migrations-check migrate seed-demo test-integration test-queue test-s24 test-phase4 test-phase5 test-phase6 test-phase7 test-phase8 backup restore-test install-pg-client-18 backup-bundle backup-verify backup-status backup-prune restore-bundle maintenance-mode apply-import-retention finalize-pending-assets export-audit ci-backup-restore-container ci preflight doctor prod-boot release-validate release-login release-build release-scan release-push release-sign release-verify release-compose release-upload release-dry-run
 
 ROOT := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 # Tool resolution (ADR 0008): PATH first (CI provisions uv + Node 26 via setup
@@ -102,7 +102,7 @@ test-db-up:
 			echo "test-db-up: container $$container already running"; \
 		fi; \
 	else \
-		echo "test-db-up: creating pinned PostgreSQL container $$container (postgres:17.12-alpine)"; \
+		echo "test-db-up: creating pinned PostgreSQL container $$container (postgres:18.7-alpine)"; \
 		docker run -d --name "$$container" \
 			-e POSTGRES_USER="$(TEST_DB_USER)" \
 			-e POSTGRES_PASSWORD="$(TEST_DB_PASSWORD)" \
@@ -110,7 +110,7 @@ test-db-up:
 			-p "127.0.0.1:$(TEST_DB_PORT):5432" \
 			--health-cmd "pg_isready -U $(TEST_DB_USER) -d $(TEST_DB_NAME)" \
 			--health-interval 2s --health-timeout 3s --health-retries 30 \
-			postgres:17.12-alpine >/dev/null; \
+			postgres:18.7-alpine >/dev/null; \
 	fi; \
 	i=0; \
 	while [ "$$i" -lt 60 ]; do \
@@ -300,19 +300,19 @@ restore-test:
 	export BACKUP_DIR="$(BACKUP_DIR)"; \
 	./scripts/restore_test.sh $(RESTORE_TEST_ARGS)
 
-# Installs PostgreSQL 17 client tools matching the compose/db service image
-# (postgres:17.12-alpine) on Ubuntu runners; used by the CI backup/restore job.
-install-pg-client-17:
+# Installs PostgreSQL 18 client tools matching the compose/db service image
+# (postgres:18.7-alpine) on Ubuntu runners; used by the CI backup/restore job.
+install-pg-client-18:
 	@set -eu; \
-	if command -v pg_dump >/dev/null 2>&1 && pg_dump --version | grep -q ' 17\.'; then \
-		echo 'install-pg-client-17: PostgreSQL 17 client already installed'; exit 0; \
+	if command -v pg_dump >/dev/null 2>&1 && pg_dump --version | grep -q ' 18\.'; then \
+		echo 'install-pg-client-18: PostgreSQL 18 client already installed'; exit 0; \
 	fi; \
 	sudo install -d -m 0755 /usr/share/postgresql-common/pgdg; \
 	sudo curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc; \
 	codename="$$(. /etc/os-release && echo "$$VERSION_CODENAME")"; \
 	echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $$codename-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null; \
 	sudo apt-get update -qq; \
-	sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends postgresql-client-17; \
+	sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends postgresql-client-18; \
 	pg_dump --version; pg_restore --version; psql --version
 
 # ADR 0042: exercise both accepted production scan modes. SCAN_BACKEND=none

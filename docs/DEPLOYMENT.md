@@ -18,7 +18,7 @@ For the human-only checklist see [`HANDOVER.md`](HANDOVER.md); for backup/restor
 | Service | Profile | Role | Network / storage |
 |---|---|---|---|
 | `app` | default | Fail-together non-root runner (`backend/runner.py`): Django 5.2 + gunicorn on :8000 serving the REST API and the exported Next.js static frontend on one origin (`/app/frontend-dist`), plus the Procrastinate `default` worker (concurrency 2, 55 s internal stop grace under Compose's 60 s) + heartbeat; the only published port | `private` (only service eligible for the operator proxy network via the Traefik example); local-disk bind mount at `/data` (media at `/data/media`) |
-| `db` | default | PostgreSQL 17.12 (`postgres:17.12-alpine`); also holds the Procrastinate queue and `renovation_cache` table | `private`; local-disk bind mount at `/var/lib/postgresql/data` |
+| `db` | default | PostgreSQL 18.7 (`postgres:18.7-alpine`); also holds the Procrastinate queue and `renovation_cache` table | `private`; local-disk bind mount at `/var/lib/postgresql` |
 | `importer` | `imports` | Optional Procrastinate worker for URL import queue `imports`; separate `IMPORTER_SECRET_KEY[_FILE]` | `private` + non-internal `egress`; **no `/data` or media mount** |
 
 Redis, Celery beat, the separate Node `frontend` service/image and the separate `worker`
@@ -65,13 +65,13 @@ Operator responsibilities before starting the stack:
 4. Make sure the host firewall and Docker forwarding cannot expose database,
    app, importer or scanner ports. See the network isolation checklist in §9.
 5. Backup/restore host prerequisites depend on the chosen mode:
-   - `DB_MODE=local` runs database tools and `manage.py` on the host; install PostgreSQL 17
-     client tools (`pg_dump`, `pg_restore`, `psql`) matching `postgres:17.12-alpine`, provide
+   - `DB_MODE=local` runs database tools and `manage.py` on the host; install PostgreSQL 18
+     client tools (`pg_dump`, `pg_restore`, `psql`) matching `postgres:18.7-alpine`, provide
      host Python 3 with the backend Django environment (`backend/.venv` from `make setup`,
      or `PYTHON_BIN` pointing at a Django-capable Python), and export
      `APP_ENV`/`DJANGO_SETTINGS_MODULE` plus the other `manage.py` settings. `make backup`
      and `make restore-test` require `backend/.venv`. The CI-only helper
-     `make install-pg-client-17` is not required on a production host.
+     `make install-pg-client-18` is not required on a production host.
    - `DB_MODE=compose` runs `pg_dump`/`psql`/`pg_restore` in `COMPOSE_DB_SERVICE` and
      `manage.py` through `COMPOSE_BACKEND_SERVICE` via `docker compose run --rm --no-deps
      -T` using that service's environment, temporarily bind-mounting host summary/media
@@ -347,7 +347,7 @@ and `docker compose config --format json` rendered invariants. Key postures:
   `mem_limit`/`cpus`, `restart: unless-stopped`, healthchecks and healthy `depends_on`.
   Both use `stop_grace_period: 60s`; `app` runs `backend/runner.py` (no root supervisor)
   and fails together if either child exits.
-- `db`: official `postgres:17.12-alpine`, runs as its image `postgres` account `70:70`
+- `db`: official `postgres:18.7-alpine`, runs as its image `postgres` account `70:70`
   (supported non-root entrypoint path), read-only rootfs with tmpfs `/tmp` and
   `/var/run/postgresql`, `cap_drop: ALL`, no extra capabilities. PostgreSQL stores the
   Procrastinate queue tables and `renovation_cache` table; Redis/beat are removed
@@ -469,7 +469,7 @@ verify the runtime environment before exposing the service:
   `DB_MODE=compose` backup/restore integration and optional external ClamAV verification
   remain operator actions/unobserved.
 - Residual Debian 13 base-image advisories with no fixed trixie package (16 entries,
-  including the krb5 packages pulled by `postgresql-client-17` and the glibc advisory
+  including the krb5 packages pulled by `postgresql-client-18` and the glibc advisory
   reclassified between Trivy DB updates, ADR 0054) are narrowly allowlisted until
   2027-01-15. Review [`security-allowlist.md`](security-allowlist.md) before deployment
   and rebuild images after Debian publishes fixes.
@@ -539,12 +539,15 @@ verify the runtime environment before exposing the service:
   `/api/v1/health/ready`, then confirm the audit append-only triggers and row counts.
   Migrations are forward-only; rollback is restore-from-bundle
   (`restore_bundle ... --confirm`, maintenance mode enforced), not down-migrations.
-- **Database flags and major upgrades:** `compose.yaml` pins PostgreSQL 17.12 by digest and
+- **Database flags and major upgrades:** `compose.yaml` pins PostgreSQL 18.7 by digest and
   runs `postgres -c max_connections=100 -c shared_buffers=128MB` aligned with
   `mem_limit: 512m`. For a PostgreSQL major upgrade, use `pg_dump`/`pg_restore` with
-  matching client tools (`make install-pg-client-17` on hosts, bundled
-  `postgresql-client-17` in the image) into a fresh data directory after a verified
+  matching client tools (`make install-pg-client-18` on hosts, bundled
+  `postgresql-client-18` in the image) into a fresh data directory after a verified
   bundle; never re-use the old data directory across majors.
+  Moving from PostgreSQL 17 (up to `v1.0.0-rc5`) to 18: run `backup_bundle` on the old
+  version, start 18 on an empty data directory mounted at `/var/lib/postgresql` (not
+  `.../data`), then `restore_bundle`.
 - **Maintenance mode / restore:** `manage.py maintenance_mode --enable|--disable|--status`
   toggles the 0600 `/data/maintenance` flag; API routes return the standard 503
   `maintenance_mode` envelope except health endpoints. `restore_bundle` verifies the

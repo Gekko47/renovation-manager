@@ -114,16 +114,16 @@ logic remains covered by the S27 real-socket tests).
   `make test-db-up` (ADR 0041 decision 4); the ADR 0005 SQLite fallback is superseded and
   `backend/config/settings/test.py` fails closed with the exact `make test-db-up`
   command/URL message when no PostgreSQL connection is configured (SQLite and other schemes
-  are rejected). `make test-db-up` starts/reuses the pinned `postgres:17.12-alpine` container
+  are rejected). `make test-db-up` starts/reuses the pinned `postgres:18.7-alpine` container
   `renovation-test-db` on `127.0.0.1:55432` (database `renovation_test`); the documented URL
   is `postgres://postgres:postgres@127.0.0.1:55432/renovation_test`, and the Make test
   targets default to it unless `DATABASE_URL` is already set. CI's `test-backend` job runs
-  against real PostgreSQL 17.12 (no Redis service since Phase 5 GO, ADR 0046);
+  against real PostgreSQL 18.7 (no Redis service since Phase 5 GO, ADR 0046);
   `make test-integration` runs the `integration`-marked optional ClamAV EICAR test plus
   `-k test_s16_` tests, and `make test-queue` runs the Procrastinate queue and S42
   DatabaseCache/throttle concurrency suites against real PostgreSQL. The default CI
   `integration` job (nightly, manual dispatch, and pushes to `main`) runs against
-  PostgreSQL 17.12 with `SCAN_BACKEND=eicar_stub` and no ClamAV service; the separate optional
+  PostgreSQL 18.7 with `SCAN_BACKEND=eicar_stub` and no ClamAV service; the separate optional
   `clamav-integration` job pins `clamav/clamav:1.4.7` (1.4.2 has no runnable Docker Hub
   tag), uses the image's official `clamdcheck.sh` healthcheck and sets `REQUIRE_CLAMAV=1`.
 - **Optional ClamAV status (updated 2026-12-18, ADR 0042):** ClamAV is optional and not

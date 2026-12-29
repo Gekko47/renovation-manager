@@ -41,8 +41,8 @@ def test_s36_dockerfiles_base_images_oci_labels_match_allowlist_policy() -> None
     assert "apt-get upgrade -y" in dockerfile
     # Debian upgrades run in the shared base stage inherited by runtime.
     assert "apt-get upgrade -y --no-install-recommends" in dockerfile
-    # Phase 4A S43: matching PostgreSQL 17 client tools in the runtime image.
-    assert "postgresql-client-17" in runtime
+    # Phase 4A S43: matching PostgreSQL 18 client tools in the runtime image.
+    assert "postgresql-client-18" in runtime
     assert 'org.opencontainers.image.title="renovation-manager-app"' in dockerfile
     assert "org.opencontainers.image.version" in dockerfile
     assert "org.opencontainers.image.revision" in dockerfile

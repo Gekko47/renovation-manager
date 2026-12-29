@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:18.7-alpine
         env: { POSTGRES_PASSWORD: ci }
         ports: ["5432:5432"]
         options: >-
@@ -101,7 +101,7 @@ jobs:
     # DATABASE_URL as test-backend (ADR 0052).
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:18.7-alpine
         env: { POSTGRES_PASSWORD: ci }
         ports: ["5432:5432"]
         options: >-
@@ -182,7 +182,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:18.7-alpine
         env: { POSTGRES_PASSWORD: ci }
         ports: ["5432:5432"]
         options: >-
@@ -218,7 +218,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:18.7-alpine
         env: { POSTGRES_PASSWORD: ci }
         ports: ["5432:5432"]
         options: >-
@@ -248,7 +248,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:18.7-alpine
         env: { POSTGRES_PASSWORD: ci }
         ports: ["5432:5432"]
         options: >-
@@ -286,7 +286,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:17.12-alpine
+        image: postgres:18.7-alpine
         env:
           POSTGRES_PASSWORD: ci
           POSTGRES_DB: renovation_ci
@@ -310,8 +310,8 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: "26.15.1" }
       - run: make setup
-      # Matching PostgreSQL 17 client tools (pg_dump/pg_restore/psql 17) for postgres:17.12.
-      - run: make install-pg-client-17
+      # Matching PostgreSQL 18 client tools (pg_dump/pg_restore/psql 18) for postgres:18.7.
+      - run: make install-pg-client-18
       - run: make migrate
       # Fictional demo data including a media fixture (output under MEDIA_ROOT; gitignored backups).
       - run: make seed-demo

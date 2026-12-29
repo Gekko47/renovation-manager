@@ -145,8 +145,8 @@ Host prerequisites for the backup/restore scripts:
 
 - **`DB_MODE=local`** runs database tools and `manage.py` on the host. It needs host
   Python 3 with the backend Django environment (`backend/.venv` created by `make setup`,
-  or `PYTHON_BIN` pointing to a Django-capable Python), PostgreSQL 17 client tools
-  (`pg_dump`/`pg_restore`/`psql`) matching `postgres:17.12-alpine`, and
+  or `PYTHON_BIN` pointing to a Django-capable Python), PostgreSQL 18 client tools
+  (`pg_dump`/`pg_restore`/`psql`) matching `postgres:18.7-alpine`, and
   `APP_ENV`/`DJANGO_SETTINGS_MODULE` plus the other `manage.py` settings/connection
   variables. `make backup` and `make restore-test` explicitly require `backend/.venv`.
 - **`DB_MODE=compose`** runs `pg_dump`/`psql`/`pg_restore` in `COMPOSE_DB_SERVICE` and
@@ -371,7 +371,7 @@ scripts/fresh_clone_test.sh --help
 Host prerequisites: `git`, `make`, `curl`, Docker Engine with Compose v2, `uv`, Node.js 26
 with `npm` (or the documented host-provisioned `.tools/` toolchain, never copied into the
 clone), local PostgreSQL via `make test-db-up` for backend tests (consolidated PostgreSQL-only
-target, ADR 0041 decision 4; pinned `postgres:17.12-alpine` container on `127.0.0.1:55432`,
+target, ADR 0041 decision 4; pinned `postgres:18.7-alpine` container on `127.0.0.1:55432`,
 database `renovation_test`), and port 3000 free. The script clones committed HEAD (or `--ref`) into an empty
 temporary directory with no `.tools`/`.env`/caches, runs `make setup`, builds the static
 frontend (`make frontend-build`) and starts the detached dev stack (`compose.yaml` +
@@ -411,20 +411,20 @@ in `docs/PROGRESS.md`.
   assertions (host chown privilege: `prod-boot: ERROR: cannot chown .../data to
   10001:10001`), `make release-scan` (exit 2 in the sandbox; release.sh scan exits 1
   before scan evidence because local Trivy cannot use the Docker socket/engine path),
-  `make ci-backup-restore-container` (host lacks PostgreSQL 17 client tools), real
+  `make ci-backup-restore-container` (host lacks PostgreSQL 18 client tools), real
   `DB_MODE=compose` backup/restore integration, production ClamAV verification, host
   firewall/egress probe (`scripts/check-egress-isolation.sh --confirm`), and GitHub
   CI/release (no commit/tag/push). `make release-validate` and `make release-dry-run`
   passed locally for `v1.0.0-rc2`; legacy `phase-15` (`deda1b1`) and `v1.0.0-rc1`
   (`12e0902`) remain untouched.
 - **Residual Debian 13 base-image advisories:** 15 distinct high/critical advisories with no
-  fixed trixie package (including the krb5 packages pulled by `postgresql-client-17`) are
+  fixed trixie package (including the krb5 packages pulled by `postgresql-client-18`) are
   narrowly allowlisted per CVE through 2027-01-15 (plus one path-scoped synthetic gitleaks
   test-fixture entry through 2027-06-16). Rebuild images after Debian publishes fixes and
   review/remove rows before expiry; never widen/blanket the allowlist.
 - **PostgreSQL-only target:** the consolidated target is PostgreSQL-only (ADR 0041 decision 4);
   local backend verification requires PostgreSQL started with `make test-db-up` (pinned
-  `postgres:17.12-alpine` container `renovation-test-db` on `127.0.0.1:55432`, documented URL
+  `postgres:18.7-alpine` container `renovation-test-db` on `127.0.0.1:55432`, documented URL
   `postgres://postgres:postgres@127.0.0.1:55432/renovation_test`). `backend/config/settings/test.py`
   fails closed with that exact `make test-db-up` command/URL message when no PostgreSQL
   connection is configured (SQLite rejected). The ADR 0005 SQLite fallback is superseded for

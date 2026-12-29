@@ -134,7 +134,7 @@ Environment contract (from the script header):
 - `DB_MODE` — `local` (default) or `compose`.
   - `local` runs database tools (`pg_dump`) and `manage.py` on the host. It needs host
     Python 3 with Django dependencies (normally `backend/.venv/bin/python` from
-    `make setup`), PostgreSQL 17 client tools matching `postgres:17.12-alpine`, and
+    `make setup`), PostgreSQL 18 client tools matching `postgres:18.7-alpine`, and
     `APP_ENV` / `DJANGO_SETTINGS_MODULE` plus the other settings required by `manage.py`.
   - `compose` runs `pg_dump`/`psql`/`pg_restore` inside `COMPOSE_DB_SERVICE` and, unless
     `MANAGE_CMD` overrides it, runs management commands through
@@ -344,7 +344,7 @@ make restore-test BACKUP_DIR=/srv/backups RESTORE_TEST_ARGS="--timestamp 2026010
 ```
 
 Local PostgreSQL example (placeholder values only; `make setup` must have created
-`backend/.venv`, or set `PYTHON_BIN` to a Django-capable Python; PostgreSQL 17 client tools
+`backend/.venv`, or set `PYTHON_BIN` to a Django-capable Python; PostgreSQL 18 client tools
 and `APP_ENV`/`DJANGO_SETTINGS_MODULE` are required):
 
 ```sh
@@ -439,7 +439,7 @@ marker, create it with the entrypoint override described in [`DEPLOYMENT.md`](DE
 
 - The consolidated target is PostgreSQL-only (ADR 0041 decision 4; ADR 0005 SQLite fallback
   superseded for consolidation): local S24/backend verification requires PostgreSQL started
-  with `make test-db-up` (pinned `postgres:17.12-alpine` container on `127.0.0.1:55432`, URL
+  with `make test-db-up` (pinned `postgres:18.7-alpine` container on `127.0.0.1:55432`, URL
   `postgres://postgres:postgres@127.0.0.1:55432/renovation_test`); `config.settings.test`
   fails closed with the exact `make test-db-up` command/URL message without PostgreSQL.
   Historical SQLite-fallback observations below remain history only; do not claim live
@@ -449,8 +449,8 @@ marker, create it with the entrypoint override described in [`DEPLOYMENT.md`](DE
   CI `backup-restore` job succeeded in observed runs #21 (head `deda1b1`), #24 and #25
   (head `2d88a58`, all 9 jobs success, ADR 0039).
 - The CI `backup-restore` job (`.github/workflows/ci.yml`) runs against
-  `postgres:17.12-alpine` with matching PostgreSQL 17 client tools
-  (`make install-pg-client-17`), sets `S24_REAL_POSTGRES_RESTORE=1`, migrates, runs
+  `postgres:18.7-alpine` with matching PostgreSQL 18 client tools
+  (`make install-pg-client-18`), sets `S24_REAL_POSTGRES_RESTORE=1`, migrates, runs
   `make seed-demo` (fictional data plus media fixture under `MEDIA_ROOT`), then
   `make backup`, `make restore-test`, and `make test-s24` with an artifact upload of the
   backup bundle. Run #21 (`49938703249`, head `deda1b1`) observed the `backup-restore` job
@@ -536,8 +536,8 @@ secret key and never prune**.
 
 ### In-container commands and flat-layout bundle
 
-The runtime image installs matching PostgreSQL 17 client tools
-(`postgresql-client-17` on Debian 13 trixie) and keeps a non-root runtime.
+The runtime image installs matching PostgreSQL 18 client tools
+(`postgresql-client-18` on Debian 13 trixie) and keeps a non-root runtime.
 `BACKUP_DIR` defaults to `<DATA_DIR>/backups` (`/data/backups` in Compose),
 created mode 0700; bundle files are mode 0600.
 

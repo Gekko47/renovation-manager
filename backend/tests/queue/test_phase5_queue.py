@@ -679,7 +679,6 @@ def test_phase5_queue_token_tasks_fail_closed_on_rotation_tamper_and_nonce() -> 
     )
     try:
         with override_settings(
-            EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
             EMAIL_CONFIGURED=True,
         ):
             mail.outbox.clear()
