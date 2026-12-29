@@ -45,18 +45,24 @@ ENV UV_PYTHON_DOWNLOADS=never
 RUN uv sync --frozen --no-dev --no-install-project
 
 FROM base AS runtime
-# Phase 4A (ADR 0045): matching PostgreSQL 17 client tools for in-container
-# backup_bundle/backup_verify/restore_bundle (Debian 13 trixie ships 17).
-# Installed before USER app; runtime stays non-root.
-RUN apt-get update \
+# Phase 4A (ADR 0045): matching PostgreSQL 18 client tools for in-container
+# backup_bundle/backup_verify/restore_bundle. Debian 13 trixie ships 17, so they
+# come from the PostgreSQL project's apt repository, with its signing key pinned
+# by checksum (ADR 0074). Installed before USER app; runtime stays non-root.
+ADD --checksum=sha256:0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76 --chmod=644 \
+    https://www.postgresql.org/media/keys/ACCC4CF8.asc /usr/share/keyrings/pgdg.asc
+RUN . /etc/os-release \
+    && echo "deb [signed-by=/usr/share/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
     && apt-get install -y --no-install-recommends \
-        postgresql-client-17 \
+        postgresql-client-18 \
     && dpkg --purge --force-depends \
         postgresql-client-common perl perl-modules-5.40 libperl5.40 \
     && rm -rf /var/lib/apt/lists/*
 # Debian's /usr/bin/pg_dump is a Perl wrapper. Use PostgreSQL's own programs, so
 # that the image needs no Perl beyond Debian's minimal perl-base.
-ENV PATH="/usr/lib/postgresql/17/bin:$PATH"
+ENV PATH="/usr/lib/postgresql/18/bin:$PATH"
 RUN pg_dump --version && pg_restore --version && psql --version
 COPY --from=python-builder /app/.venv /app/.venv
 COPY LICENSE ./LICENSE

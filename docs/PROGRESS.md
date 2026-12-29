@@ -20,6 +20,7 @@ Scope: `docs/plans/completion-plan.md` (ADR 0064). Everything under "Phases" and
 | Release `v1.0.0-rc4` | Published | 2026-12-27 | R7B, R7C, the R8 work so far and the security review. prod-boot upgrades a filled `v1.0.0-rc3` database |
 | Release `v1.0.0-rc5` | Published | 2026-12-27 | Requested by the owner after running rc4 on an Intel N5095: idle load, reachability during bulk reading, and the 500 on opening a photo (ADR 0072) |
 | Toolchain upgrade | Done | 2026-12-29 | Requested by the owner: Python 3.14, Node 26, current packages (ADR 0073) |
+| Django 6.1, PostgreSQL 18, cosign 3 | Done | 2026-12-29 | Requested by the owner (ADR 0074). TypeScript 7 waits for `typescript-eslint` |
 | R8 Quality and `v1.0.0` | In progress | | Done: home-screen icon, printing, source link (AGPL), proxy examples, threat table. The rc3 upgrade failure is fixed and prod-boot now upgrades a filled rc3 database. Open: arm64, ZAP result, restore drill and review by the owner |
 
 ## Tool versions (preflight, 2026-12-13)

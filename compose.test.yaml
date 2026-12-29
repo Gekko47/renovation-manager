@@ -9,7 +9,7 @@ services:
     volumes:
       - type: volume
         source: test-pgdata
-        target: /var/lib/postgresql/data
+        target: /var/lib/postgresql
   app:
     environment:
       APP_ENV: test

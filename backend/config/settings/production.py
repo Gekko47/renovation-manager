@@ -1,4 +1,4 @@
-from config.env import env_list, hosts_for_public_url
+from config.env import env_list, env_str, hosts_for_public_url
 from config.settings.base import *  # noqa: F403
 
 # Selecting production settings always enforces production semantics, even if
@@ -17,8 +17,10 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 # Base settings evaluated email wiring with the pre-override APP_ENV. Without
 # SMTP configured production must never keep the development console backend.
-if not EMAIL_HOST:  # noqa: F405
-    EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+if not env_str("EMAIL_HOST", ""):
+    MAILERS = {"default": {"BACKEND": "django.core.mail.backends.locmem.EmailBackend"}}
+    # Running without SMTP is supported: nothing is sent (EMAIL_CONFIGURED).
+    SILENCED_SYSTEM_CHECKS = ["mail.E001"]
     EMAIL_CONFIGURED = False
 if ENABLE_HSTS and not ALLOW_INSECURE_HTTP:  # noqa: F405
     SECURE_HSTS_SECONDS = 31536000

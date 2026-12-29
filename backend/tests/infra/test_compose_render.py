@@ -44,14 +44,14 @@ EXPECTED_NETWORKS = {
 }
 EXPECTED_IMAGES = {
     "db": (
-        "postgres:17.12-alpine@sha256:"
-        "84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
+        "postgres:18.7-alpine@sha256:"
+        "8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"
     ),
 }
 # Service -> (default volume, mount point).
 STORAGE = {
     "app": ("app-data", "/data"),
-    "db": ("db-data", "/var/lib/postgresql/data"),
+    "db": ("db-data", "/var/lib/postgresql"),
 }
 # Deterministic, fictional placeholders for `docker compose config`.
 _COMPOSE_ENV = {
@@ -292,7 +292,7 @@ def _assert_full_s22_posture(services: dict[str, Any]) -> None:
     targets = {name: set(_volume_targets(service)) for name, service in services.items()}
     assert "/data" in targets["app"]
     assert "/data" not in targets["importer"]
-    assert "/var/lib/postgresql/data" in targets["db"]
+    assert "/var/lib/postgresql" in targets["db"]
 
     # app uses the image default CMD (python runner.py: web + default worker).
     assert services["app"].get("command") is None
@@ -645,9 +645,7 @@ def test_s22_compose_overrides_examples_and_dockerignore() -> None:
         assert ":${APP_VERSION:-v1.0.0-rc5}" in base["services"][name]["image"], name
         assert "ghcr.io/gekko47/renovation-app" in base["services"][name]["image"], name
     assert base["services"]["app"]["volumes"] == ["${DATA_LOCATION:-app-data}:/data"]
-    assert base["services"]["db"]["volumes"] == [
-        "${DB_DATA_LOCATION:-db-data}:/var/lib/postgresql/data"
-    ]
+    assert base["services"]["db"]["volumes"] == ["${DB_DATA_LOCATION:-db-data}:/var/lib/postgresql"]
     assert set(base["volumes"]) == {"app-data", "db-data"}
     # .gitignore excludes local data/secret and postgres paths (Phase 3A).
     gitignore = (ROOT / ".gitignore").read_text().splitlines()

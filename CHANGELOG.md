@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- **Breaking:** PostgreSQL 18.7 replaces 17. A 17 data volume does not start on 18: back up first, then restore into an empty volume, and mount it at `/var/lib/postgresql` in your own compose file (ADR 0074).
+- Changed: Django 6.1 (email now configured with `MAILERS`; `EMAIL_*` environment variables are unchanged).
+- Changed: releases are signed with cosign 3; verify them with cosign 3.
 - Changed: the app now runs on Python 3.14, is built with Node 26, and its packages are current (ADR 0073).
 - Changed: `compose.yaml` uses PostgreSQL 17.12. Existing data needs no migration; take the new `db` image line into your own compose file.
 - Developing needs Python 3.14 and Node 26.

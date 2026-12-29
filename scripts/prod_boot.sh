@@ -123,6 +123,11 @@ curl -fsS "$ORIGIN/api/v1/health/ready" | grep -Eq '"status": ?"ok"'
 curl -fsS "$ORIGIN/healthz" | grep -Eq '"status": ?"ok"'
 log "health live/ready and /healthz OK on published origin"
 
+# The image carries its own pg_dump/pg_restore; they must match the db service.
+compose exec -T app python manage.py backup_bundle --timestamp 20000101T000000Z
+compose exec -T app python manage.py backup_verify --timestamp 20000101T000000Z
+log "in-image backup_bundle and backup_verify OK"
+
 # --- Phase 7 runtime hardening + fail-together restart (ADR 0050, S39) ------
 wait_for_app_healthy() {
   local cid="$1" deadline=$((SECONDS + 180)) status

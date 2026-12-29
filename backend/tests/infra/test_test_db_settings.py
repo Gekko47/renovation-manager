@@ -60,7 +60,7 @@ def test_test_settings_accept_postgres_url() -> None:
 def test_makefile_defines_pinned_postgres_test_db_target() -> None:
     makefile = (ROOT_DIR / "Makefile").read_text(encoding="utf-8")
     assert "\ntest-db-up:" in makefile
-    assert "postgres:17.12-alpine" in makefile
+    assert "postgres:18.7-alpine" in makefile
     assert "TEST_DB_PORT ?= 55432" in makefile
     assert "TEST_DB_NAME ?= renovation_test" in makefile
     assert "TEST_DB_USER ?= postgres" in makefile
