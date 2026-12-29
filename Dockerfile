@@ -49,9 +49,12 @@ FROM base AS runtime
 # backup_bundle/backup_verify/restore_bundle. Debian 13 trixie ships 17, so they
 # come from the PostgreSQL project's apt repository, with its signing key pinned
 # by checksum (ADR 0074). Installed before USER app; runtime stays non-root.
-ADD --checksum=sha256:0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76 --chmod=644 \
-    https://www.postgresql.org/media/keys/ACCC4CF8.asc /usr/share/keyrings/pgdg.asc
-RUN . /etc/os-release \
+# No ADD flags: `--checksum` and `--chmod` fail without BuildKit.
+ADD https://www.postgresql.org/media/keys/ACCC4CF8.asc /usr/share/keyrings/pgdg.asc
+RUN echo "0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76  /usr/share/keyrings/pgdg.asc" \
+        | sha256sum -c - \
+    && chmod 644 /usr/share/keyrings/pgdg.asc \
+    && . /etc/os-release \
     && echo "deb [signed-by=/usr/share/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
         > /etc/apt/sources.list.d/pgdg.list \
     && apt-get update \
