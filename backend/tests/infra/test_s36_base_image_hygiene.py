@@ -43,6 +43,10 @@ def test_s36_dockerfiles_base_images_oci_labels_match_allowlist_policy() -> None
     assert "apt-get upgrade -y --no-install-recommends" in dockerfile
     # Phase 4A S43: matching PostgreSQL 18 client tools in the runtime image.
     assert "postgresql-client-18" in runtime
+    # The apt signing key is pinned, without flags the classic builder rejects.
+    assert "0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76" in runtime
+    assert "sha256sum -c" in runtime
+    assert "ADD --" not in runtime
     assert 'org.opencontainers.image.title="renovation-manager-app"' in dockerfile
     assert "org.opencontainers.image.version" in dockerfile
     assert "org.opencontainers.image.revision" in dockerfile
