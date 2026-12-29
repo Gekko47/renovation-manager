@@ -6,7 +6,7 @@ name: Release
 # and create the GitHub release. Manual workflow_dispatch is dry-run only
 # (build + render; no push, sign or upload) and requires an explicit version.
 # CI calls Makefile wrappers only; every job pins actions/checkout@v6,
-# uv 0.13.15 and Node 24.24.0.
+# uv 0.14.0 and Node 26.15.1.
 on:
   push:
     tags:
@@ -45,9 +45,9 @@ jobs:
       # ADR 0013: SHA-256 repository; checkout v6 initialises the right object format.
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-        with: { version: "0.13.15" }
+        with: { version: "0.14.0" }
       - uses: actions/setup-node@v7
-        with: { node-version: "24.24.0" }
+        with: { node-version: "26.15.1" }
       - name: Validate tag and configure buildx
         run: make release-validate
       - name: Setup pinned scanners and keyless signing

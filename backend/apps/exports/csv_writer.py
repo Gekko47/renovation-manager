@@ -51,7 +51,7 @@ def _decimal_cell(value: Any) -> Any:
         return value
     try:
         return Decimal(str(value))
-    except (InvalidOperation, ValueError):
+    except InvalidOperation, ValueError:
         return value
 
 

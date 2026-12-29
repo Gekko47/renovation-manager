@@ -346,7 +346,7 @@ def test_s41_security_verify_wiring_covers_consolidated_checks_and_reports_hones
         )
     )
     # Service container for PostgreSQL (PostgreSQL-only target) and frozen setup.
-    assert job["services"]["postgres"]["image"] == "postgres:17.4-alpine"
+    assert job["services"]["postgres"]["image"] == "postgres:17.12-alpine"
     assert job.get("needs") == ["security"]
     artifact_steps = [step for step in steps if "download-artifact" in str(step.get("uses", ""))]
     assert artifact_steps, "security-verify must verify the security job's reports artifact"

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Changed: the app now runs on Python 3.14, is built with Node 26, and its packages are current (ADR 0073).
+- Changed: `compose.yaml` uses PostgreSQL 17.12. Existing data needs no migration; take the new `db` image line into your own compose file.
+- Developing needs Python 3.14 and Node 26.
+
 ## [1.0.0-rc5] - 2026-12-27
 
 - Fixed: **the app no longer keeps the processor busy while idle.** Docker's health check started a full copy of the app every 15 seconds. It is now a small script, every 30 seconds: 95% less processor time while idle, measured on the image.

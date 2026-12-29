@@ -18,7 +18,7 @@ For the human-only checklist see [`HANDOVER.md`](HANDOVER.md); for backup/restor
 | Service | Profile | Role | Network / storage |
 |---|---|---|---|
 | `app` | default | Fail-together non-root runner (`backend/runner.py`): Django 5.2 + gunicorn on :8000 serving the REST API and the exported Next.js static frontend on one origin (`/app/frontend-dist`), plus the Procrastinate `default` worker (concurrency 2, 55 s internal stop grace under Compose's 60 s) + heartbeat; the only published port | `private` (only service eligible for the operator proxy network via the Traefik example); local-disk bind mount at `/data` (media at `/data/media`) |
-| `db` | default | PostgreSQL 17.4 (`postgres:17.4-alpine`); also holds the Procrastinate queue and `renovation_cache` table | `private`; local-disk bind mount at `/var/lib/postgresql/data` |
+| `db` | default | PostgreSQL 17.12 (`postgres:17.12-alpine`); also holds the Procrastinate queue and `renovation_cache` table | `private`; local-disk bind mount at `/var/lib/postgresql/data` |
 | `importer` | `imports` | Optional Procrastinate worker for URL import queue `imports`; separate `IMPORTER_SECRET_KEY[_FILE]` | `private` + non-internal `egress`; **no `/data` or media mount** |
 
 Redis, Celery beat, the separate Node `frontend` service/image and the separate `worker`
@@ -46,8 +46,8 @@ Security boundary facts:
   pids/memory/CPU limits (`app` 1g, `importer` 512m), `restart: unless-stopped`,
   healthchecks and `depends_on` healthy conditions. `app` has no root supervisor.
 - One root multi-stage `Dockerfile` builds the frontend in a digest-pinned
-  `node:24.24.0-trixie-slim` stage and copies only the static `.dist` into the
-  digest-pinned `python:3.13.18-slim-trixie` runtime; the runtime fails the build if
+  `node:26.15.1-trixie-slim` stage and copies only the static `.dist` into the
+  digest-pinned `python:3.14.11-slim-trixie` runtime; the runtime fails the build if
   `node`/`npm` is present. Debian security upgrades are applied at build time. See
   ADR 0036, ADR 0048/0049 and [`SECURITY.md`](SECURITY.md).
 
@@ -66,7 +66,7 @@ Operator responsibilities before starting the stack:
    app, importer or scanner ports. See the network isolation checklist in §9.
 5. Backup/restore host prerequisites depend on the chosen mode:
    - `DB_MODE=local` runs database tools and `manage.py` on the host; install PostgreSQL 17
-     client tools (`pg_dump`, `pg_restore`, `psql`) matching `postgres:17.4-alpine`, provide
+     client tools (`pg_dump`, `pg_restore`, `psql`) matching `postgres:17.12-alpine`, provide
      host Python 3 with the backend Django environment (`backend/.venv` from `make setup`,
      or `PYTHON_BIN` pointing at a Django-capable Python), and export
      `APP_ENV`/`DJANGO_SETTINGS_MODULE` plus the other `manage.py` settings. `make backup`
@@ -347,7 +347,7 @@ and `docker compose config --format json` rendered invariants. Key postures:
   `mem_limit`/`cpus`, `restart: unless-stopped`, healthchecks and healthy `depends_on`.
   Both use `stop_grace_period: 60s`; `app` runs `backend/runner.py` (no root supervisor)
   and fails together if either child exits.
-- `db`: official `postgres:17.4-alpine`, runs as its image `postgres` account `70:70`
+- `db`: official `postgres:17.12-alpine`, runs as its image `postgres` account `70:70`
   (supported non-root entrypoint path), read-only rootfs with tmpfs `/tmp` and
   `/var/run/postgresql`, `cap_drop: ALL`, no extra capabilities. PostgreSQL stores the
   Procrastinate queue tables and `renovation_cache` table; Redis/beat are removed
@@ -539,7 +539,7 @@ verify the runtime environment before exposing the service:
   `/api/v1/health/ready`, then confirm the audit append-only triggers and row counts.
   Migrations are forward-only; rollback is restore-from-bundle
   (`restore_bundle ... --confirm`, maintenance mode enforced), not down-migrations.
-- **Database flags and major upgrades:** `compose.yaml` pins PostgreSQL 17.4 by digest and
+- **Database flags and major upgrades:** `compose.yaml` pins PostgreSQL 17.12 by digest and
   runs `postgres -c max_connections=100 -c shared_buffers=128MB` aligned with
   `mem_limit: 512m`. For a PostgreSQL major upgrade, use `pg_dump`/`pg_restore` with
   matching client tools (`make install-pg-client-17` on hosts, bundled

@@ -91,14 +91,14 @@ def apply_limits(
         try:
             setrlimit(rlimit_as, (memory_bytes, memory_bytes))
             applied = True
-        except (ValueError, OSError):
+        except ValueError, OSError:
             pass
     if rlimit_cpu is not None and cpu_seconds > 0:
         cpu = int(cpu_seconds)
         try:
             setrlimit(rlimit_cpu, (cpu, cpu))
             applied = True
-        except (ValueError, OSError):
+        except ValueError, OSError:
             pass
     return applied
 

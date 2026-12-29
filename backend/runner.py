@@ -88,7 +88,7 @@ def forward_signal(processes: Sequence[tuple[str, ManagedProcess]], sig: int) ->
             continue
         try:
             process.send_signal(sig)
-        except (ProcessLookupError, OSError):
+        except ProcessLookupError, OSError:
             _log(f"{name} process already exited before signal {sig}")
 
 
@@ -135,12 +135,12 @@ def _terminate(
         _log(f"{name} process did not exit within {grace_seconds:g}s; sending SIGKILL")
         try:
             process.kill()
-        except (ProcessLookupError, OSError):
+        except ProcessLookupError, OSError:
             pass
     for name, process in survivors:
         try:
             process.wait(timeout=5)
-        except (subprocess.TimeoutExpired, OSError, ChildProcessError):
+        except subprocess.TimeoutExpired, OSError, ChildProcessError:
             _log(f"{name} process could not be reaped after SIGKILL")
     return True
 

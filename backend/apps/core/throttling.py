@@ -44,7 +44,7 @@ class AtomicTrustedThrottleMixin:
         self.cache.add(self.key, 0, self.duration)
         try:
             count = int(self.cache.incr(self.key))
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             # Key expired between add and incr (or legacy non-integer value).
             self.cache.set(self.key, 1, self.duration)
             count = 1

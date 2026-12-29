@@ -91,7 +91,7 @@ services:
     cpus: "1.0"
 
   db:
-    image: postgres:17.4-alpine@sha256:7062a2109c4b51f3c792c7ea01e83ed12ef9a980886e3b3d380a7d2e5f6ce3f5
+    image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     restart: unless-stopped
     command: ["postgres", "-c", "max_connections=100", "-c", "shared_buffers=128MB"]
     environment:
@@ -361,8 +361,8 @@ More in the [operations guide](docs/OPERATIONS.md).
 
 ## Development
 
-You need Docker with Compose, Python 3.13 with
-[`uv`](https://docs.astral.sh/uv/getting-started/installation/), Node.js 24 and `make`.
+You need Docker with Compose, Python 3.14 with
+[`uv`](https://docs.astral.sh/uv/getting-started/installation/), Node.js 26 and `make`.
 
 ```bash
 make setup    # check tools, create .env, install dependencies

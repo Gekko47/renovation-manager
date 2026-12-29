@@ -101,7 +101,7 @@ x-backend-env: &backend-env
 
 services:
   db:
-    image: postgres:17.4-alpine@sha256:7062a2109c4b51f3c792c7ea01e83ed12ef9a980886e3b3d380a7d2e5f6ce3f5
+    image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     # Phase 4B (ADR 0045): conservative flags reconciled with mem_limit 512m
     # (shared_buffers 128MB ~= 25% of the container limit; max_connections 100).
     command: ["postgres", "-c", "max_connections=100", "-c", "shared_buffers=128MB"]

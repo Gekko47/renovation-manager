@@ -92,7 +92,7 @@ def _load_routes_cached(path_value: str, mtime_ns: int, size: int) -> tuple[Rout
     del mtime_ns, size
     try:
         data = json.loads(Path(path_value).read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+    except OSError, UnicodeDecodeError, json.JSONDecodeError:
         logger.warning("frontend routes manifest is unreadable; SPA routes disabled")
         return ()
     routes_value = data.get("routes") if isinstance(data, dict) else None

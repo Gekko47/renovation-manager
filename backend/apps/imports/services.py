@@ -91,7 +91,7 @@ def process_import_job(job_id: str, *, allow_retry: bool = False) -> str:
     """
     try:
         job_uuid = uuid.UUID(str(job_id))
-    except (ValueError, TypeError, AttributeError):
+    except ValueError, TypeError, AttributeError:
         return ""
     with transaction.atomic():
         job = (
@@ -178,7 +178,7 @@ def apply_import_job_retention(now: datetime | None = None) -> dict[str, int]:
     """
     try:
         retention_days = int(getattr(settings, "IMPORT_JOB_RETENTION_DAYS", 90))
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         retention_days = 90
     if retention_days <= 0:
         return {"scanned": 0, "redacted": 0}

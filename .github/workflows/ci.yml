@@ -21,9 +21,9 @@ jobs:
       # ADR 0013: SHA-256 repository; checkout v6 initialises the right object format.
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-        with: { version: "0.13.15" }
+        with: { version: "0.14.0" }
       - uses: actions/setup-node@v7
-        with: { node-version: "24.24.0" }
+        with: { node-version: "26.15.1" }
       - run: make setup
       - run: make lint
       - run: make typecheck
@@ -36,7 +36,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:17.4-alpine
+        image: postgres:17.12-alpine
         env: { POSTGRES_PASSWORD: ci }
         ports: ["5432:5432"]
         options: >-
@@ -47,9 +47,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-        with: { version: "0.13.15" }
+        with: { version: "0.14.0" }
       - uses: actions/setup-node@v7
-        with: { node-version: "24.24.0" }
+        with: { node-version: "26.15.1" }
       - run: make setup
       # `make test-backend` runs coverage (overall >=85% and services/selectors/
       # permission paths >=95%, ADR 0028) against real PostgreSQL (Phase 5: DatabaseCache, no Redis).
@@ -68,9 +68,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-        with: { version: "0.13.15" }
+        with: { version: "0.14.0" }
       - uses: actions/setup-node@v7
-        with: { node-version: "24.24.0" }
+        with: { node-version: "26.15.1" }
       - run: make setup
       # `make test-frontend` runs Vitest coverage with the >=70% lines gate (ADR 0028).
       - run: make test-frontend
@@ -86,9 +86,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-        with: { version: "0.13.15" }
+        with: { version: "0.14.0" }
       - uses: actions/setup-node@v7
-        with: { node-version: "24.24.0" }
+        with: { node-version: "26.15.1" }
       - run: make setup
       - run: make schema-check
       - run: make migrations-check
@@ -101,7 +101,7 @@ jobs:
     # DATABASE_URL as test-backend (ADR 0052).
     services:
       postgres:
-        image: postgres:17.4-alpine
+        image: postgres:17.12-alpine
         env: { POSTGRES_PASSWORD: ci }
         ports: ["5432:5432"]
         options: >-
@@ -112,9 +112,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-        with: { version: "0.13.15" }
+        with: { version: "0.14.0" }
       - uses: actions/setup-node@v7
-        with: { node-version: "24.24.0" }
+        with: { node-version: "26.15.1" }
       - run: make setup
       - run: make compose-check
       - run: make test-infra
@@ -126,9 +126,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-        with: { version: "0.13.15" }
+        with: { version: "0.14.0" }
       - uses: actions/setup-node@v7
-        with: { node-version: "24.24.0" }
+        with: { node-version: "26.15.1" }
       - run: make setup
       # Playwright Chromium and OS dependencies for the real Compose e2e stack.
       - run: make e2e-deps
@@ -152,11 +152,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-        with: { version: "0.13.15" }
+        with: { version: "0.14.0" }
       - uses: actions/setup-node@v7
-        with: { node-version: "24.24.0" }
+        with: { node-version: "26.15.1" }
       - run: make setup
-      # Pinned gitleaks 8.30.1, trivy 0.77.0 (SHA-256 verified) + semgrep 1.189.0.
+      # Pinned gitleaks 8.30.1, trivy 0.77.0 (SHA-256 verified) + semgrep 1.190.0.
       - run: make security-tools
       # Builds the single renovation-app:ci image for trivy image scans/SBOMs.
       - run: make build-images
@@ -182,7 +182,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:17.4-alpine
+        image: postgres:17.12-alpine
         env: { POSTGRES_PASSWORD: ci }
         ports: ["5432:5432"]
         options: >-
@@ -198,9 +198,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-        with: { version: "0.13.15" }
+        with: { version: "0.14.0" }
       - uses: actions/setup-node@v7
-        with: { node-version: "24.24.0" }
+        with: { node-version: "26.15.1" }
       - run: make setup
       # upload-artifact stores a single directory's contents at the artifact
       # root, so download it into security-reports/ for the verifier path.
@@ -218,7 +218,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:17.4-alpine
+        image: postgres:17.12-alpine
         env: { POSTGRES_PASSWORD: ci }
         ports: ["5432:5432"]
         options: >-
@@ -230,9 +230,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-        with: { version: "0.13.15" }
+        with: { version: "0.14.0" }
       - uses: actions/setup-node@v7
-        with: { node-version: "24.24.0" }
+        with: { node-version: "26.15.1" }
       - run: make setup
       # Real PostgreSQL integration coverage: PostgreSQL row-lock concurrency
       # (test_s16_*) plus Phase 5 queue/cache isolation (ADR 0046). ClamAV is
@@ -248,7 +248,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:17.4-alpine
+        image: postgres:17.12-alpine
         env: { POSTGRES_PASSWORD: ci }
         ports: ["5432:5432"]
         options: >-
@@ -276,9 +276,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-        with: { version: "0.13.15" }
+        with: { version: "0.14.0" }
       - uses: actions/setup-node@v7
-        with: { node-version: "24.24.0" }
+        with: { node-version: "26.15.1" }
       - run: make setup
       - run: make test-integration
   backup-restore:
@@ -286,7 +286,7 @@ jobs:
     timeout-minutes: 45
     services:
       postgres:
-        image: postgres:17.4-alpine
+        image: postgres:17.12-alpine
         env:
           POSTGRES_PASSWORD: ci
           POSTGRES_DB: renovation_ci
@@ -306,11 +306,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-        with: { version: "0.13.15" }
+        with: { version: "0.14.0" }
       - uses: actions/setup-node@v7
-        with: { node-version: "24.24.0" }
+        with: { node-version: "26.15.1" }
       - run: make setup
-      # Matching PostgreSQL 17 client tools (pg_dump/pg_restore/psql 17) for postgres:17.4.
+      # Matching PostgreSQL 17 client tools (pg_dump/pg_restore/psql 17) for postgres:17.12.
       - run: make install-pg-client-17
       - run: make migrate
       # Fictional demo data including a media fixture (output under MEDIA_ROOT; gitignored backups).
@@ -338,8 +338,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-        with: { version: "0.13.15" }
+        with: { version: "0.14.0" }
       - uses: actions/setup-node@v7
-        with: { node-version: "24.24.0" }
+        with: { node-version: "26.15.1" }
       - run: make setup
       - run: make prod-boot

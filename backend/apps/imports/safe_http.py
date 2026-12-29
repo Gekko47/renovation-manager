@@ -252,7 +252,7 @@ def _validate_hostname(host: str) -> str:
         raise _fail("invalid_url")  # zone ids
     try:
         ascii_host = host.encode("idna").decode("ascii").lower()
-    except (UnicodeError, ValueError):
+    except UnicodeError, ValueError:
         raise _fail("invalid_url") from None
     if not ascii_host or len(ascii_host) > 253:
         raise _fail("invalid_url")
@@ -422,7 +422,7 @@ def _resolve_and_validate(
     for info in infos:
         try:
             family, socktype, proto, _canonname, sockaddr = info
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             raise _fail("dns_failure") from None
         if not isinstance(sockaddr, tuple) or not sockaddr:
             raise _fail("dns_failure")
@@ -690,7 +690,7 @@ class _PinnedConnection(http.client.HTTPConnection):
             raise
         except TimeoutError:
             raise _fail("timeout") from None
-        except (ssl.SSLError, ssl.CertificateError):
+        except ssl.SSLError, ssl.CertificateError:
             raise _fail("tls_failure") from None
         except OSError:
             raise _fail("connect_failure") from None
@@ -709,7 +709,7 @@ class _PinnedConnection(http.client.HTTPConnection):
             except TimeoutError:
                 _close_quietly(raw)
                 raise _fail("timeout") from None
-            except (ssl.SSLError, ssl.CertificateError, ssl.SSLCertVerificationError):
+            except ssl.SSLError, ssl.CertificateError, ssl.SSLCertVerificationError:
                 _close_quietly(raw)
                 raise _fail("tls_failure") from None
             except OSError:
@@ -776,7 +776,7 @@ def _fetch_once(
             raise
         except TimeoutError:
             raise _fail("timeout") from None
-        except (ssl.SSLError, ssl.CertificateError):
+        except ssl.SSLError, ssl.CertificateError:
             raise _fail("tls_failure") from None
         except http.client.HTTPException:
             raise _fail("invalid_response") from None

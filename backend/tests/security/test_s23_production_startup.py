@@ -615,7 +615,7 @@ def test_s23_dockerfile_uses_startup_entrypoint() -> None:
     assert 'ENTRYPOINT ["/app/entrypoint.sh"]' in dockerfile
     assert "COPY backend/runner.py ./runner.py" in dockerfile
     assert 'CMD ["python", "runner.py"]' in dockerfile
-    assert "ghcr.io/astral-sh/uv:0.13.15" in dockerfile
+    assert "ghcr.io/astral-sh/uv:0.14.0" in dockerfile
     assert "gunicorn.conf.py" in dockerfile
     runner = (BACKEND_DIR / "runner.py").read_text()
     assert "--config" in runner

@@ -5,7 +5,7 @@
 # Base image hygiene (Phase 3A/6B, S36): Debian 13 (trixie) tags verified
 # available and digest-pinned; re-measure with Trivy before changing bases or
 # allowlist rows.
-FROM node:24.24.0-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS frontend-build
+FROM node:26.15.1-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS frontend-build
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -18,7 +18,7 @@ ENV NEXT_PUBLIC_DESIGN_GALLERY=${NEXT_PUBLIC_DESIGN_GALLERY}
 # next build -> generate-routes -> inject nonce placeholders -> prepare .dist
 RUN npm run build
 
-FROM python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
+FROM python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS base
 ARG APP_VERSION=v1.0.0-rc5
 ARG APP_REVISION=unknown
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
@@ -36,9 +36,12 @@ RUN apt-get update \
 RUN groupadd -r -g 10001 app && useradd -r -g app -u 10001 app
 
 FROM base AS python-builder
-# Keep the build-tool pin aligned with Makefile/CI (uv 0.13.15, digest-pinned).
-COPY --from=ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 /uv /uvx /bin/
+# Keep the build-tool pin aligned with Makefile/CI (uv 0.14.0, digest-pinned).
+COPY --from=ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f /uv /uvx /bin/
 COPY backend/pyproject.toml backend/uv.lock ./
+# A Python that does not match requires-python stops the build here; a downloaded
+# interpreter would not exist in the runtime stage.
+ENV UV_PYTHON_DOWNLOADS=never
 RUN uv sync --frozen --no-dev --no-install-project
 
 FROM base AS runtime
@@ -83,16 +86,16 @@ RUN chmod +x ./entrypoint.sh \
     && mkdir -p /data/media /data/backups /data/secrets \
     && chmod 700 /data/secrets /data/backups \
     && chown -R app:app /app /data \
-    && rm -rf /usr/local/lib/python3.13/site-packages/pip \
-        /usr/local/lib/python3.13/site-packages/pip-*.dist-info \
-        /usr/local/lib/python3.13/ensurepip \
-        /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.13 \
+    && rm -rf /usr/local/lib/python3.14/site-packages/pip \
+        /usr/local/lib/python3.14/site-packages/pip-*.dist-info \
+        /usr/local/lib/python3.14/ensurepip \
+        /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.14 \
     && if command -v node >/dev/null 2>&1 || command -v npm >/dev/null 2>&1; then \
          echo "runtime image must not contain node/npm" >&2; exit 1; \
        fi
 # The file system is read-only at run time, so Python cannot keep what it compiles.
 # Without this, every start compiles the app and the standard library again.
-RUN python -m compileall -q /usr/local/lib/python3.13 /app/apps /app/config /app/*.py
+RUN python -m compileall -q /usr/local/lib/python3.14 /app/apps /app/config /app/*.py
 USER app
 EXPOSE 8000
 # Same check as the `app` service in compose.yaml: web readiness and the worker.

@@ -58,7 +58,7 @@ class Command(BaseCommand):
             min_free_mb = max(
                 0, int(min_free_raw if min_free_raw is not None else DEFAULT_MIN_FREE_MB)
             )
-        except (TypeError, ValueError):
+        except TypeError, ValueError:
             min_free_mb = DEFAULT_MIN_FREE_MB
         location_raw = str(
             getattr(storage, "location", "") or getattr(settings, "MEDIA_ROOT", "") or ""

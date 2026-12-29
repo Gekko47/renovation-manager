@@ -162,7 +162,7 @@ def _parse_jsonld_product(blocks: list[str]) -> dict[str, Any]:
         try:
             # Keep numeric literals as strings so prices never become floats.
             data = json.loads(block, parse_float=str, parse_int=str)
-        except (json.JSONDecodeError, ValueError, TypeError, RecursionError):
+        except json.JSONDecodeError, ValueError, TypeError, RecursionError:
             continue
         product = _find_first_product(data)
         if product is not None:

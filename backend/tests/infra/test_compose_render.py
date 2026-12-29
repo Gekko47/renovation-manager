@@ -44,8 +44,8 @@ EXPECTED_NETWORKS = {
 }
 EXPECTED_IMAGES = {
     "db": (
-        "postgres:17.4-alpine@sha256:"
-        "7062a2109c4b51f3c792c7ea01e83ed12ef9a980886e3b3d380a7d2e5f6ce3f5"
+        "postgres:17.12-alpine@sha256:"
+        "84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
     ),
 }
 # Service -> (default volume, mount point).

@@ -132,7 +132,7 @@ def validate_dimension(value: Any, field: str) -> Decimal | None:
         return None
     try:
         dec = Decimal(str(value))
-    except (InvalidOperation, ValueError):
+    except InvalidOperation, ValueError:
         raise ValidationError({field: ["Enter a number."]}) from None
     if dec < 0:
         raise ValidationError({field: ["Must be zero or greater."]})
@@ -169,7 +169,7 @@ def validate_currency(value: Any) -> str:
 def validate_amount(value: Any) -> Decimal:
     try:
         dec = Decimal(str(value))
-    except (InvalidOperation, ValueError, TypeError):
+    except InvalidOperation, ValueError, TypeError:
         raise ValidationError({"amount": ["Enter a number."]}) from None
     if dec < 0:
         raise ValidationError({"amount": ["Must be zero or greater."]})
@@ -181,7 +181,7 @@ def validate_tax_rate(value: Any) -> Decimal | None:
         return None
     try:
         dec = Decimal(str(value))
-    except (InvalidOperation, ValueError, TypeError):
+    except InvalidOperation, ValueError, TypeError:
         raise ValidationError({"tax_rate": ["Enter a number."]}) from None
     if dec < 0 or dec > 100:
         raise ValidationError({"tax_rate": ["Must be between 0 and 100."]})
@@ -214,7 +214,7 @@ def validate_lead_time(value: Any) -> int | None:
         return None
     try:
         ivalue = int(value)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         raise ValidationError({"lead_time_days": ["Enter a whole number."]}) from None
     if ivalue < 0:
         raise ValidationError({"lead_time_days": ["Must be zero or greater."]})
@@ -235,7 +235,7 @@ def _coerce_date(value: Any, field: str) -> date:
         return value
     try:
         return date.fromisoformat(str(value))
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         raise ValidationError({field: ["Enter a valid date (YYYY-MM-DD)."]}) from None
 
 

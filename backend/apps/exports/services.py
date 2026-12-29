@@ -42,7 +42,7 @@ def _normalise_scope_filter(project: Any, raw: Any) -> dict[str, Any]:
         for raw_id in ids:
             try:
                 uuid.UUID(raw_id)
-            except (ValueError, TypeError, AttributeError):
+            except ValueError, TypeError, AttributeError:
                 raise ValidationError({key: ["Ids must be valid UUIDs."]}) from None
         if ids:
             found = set(
@@ -218,7 +218,7 @@ def generate_revision_files(revision_id: str) -> None:
     """
     try:
         revision = ScheduleRevision.objects.select_related("project").get(id=revision_id)
-    except (ScheduleRevision.DoesNotExist, ValueError, TypeError):
+    except ScheduleRevision.DoesNotExist, ValueError, TypeError:
         return
     if revision.status != RevisionStatus.GENERATING:
         return

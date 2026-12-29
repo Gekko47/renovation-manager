@@ -67,7 +67,7 @@ def advisory_lock(key: int) -> Iterator[bool]:
 def _int_setting(name: str, default: int) -> int:
     try:
         value = int(getattr(settings, name, default))
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return default
     return max(0, value)
 

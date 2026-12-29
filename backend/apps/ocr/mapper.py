@@ -80,7 +80,7 @@ def read_lines(raw: str) -> list[Line]:
                 float(row[name]) for name in ("score", "x", "y", "w", "h")
             )
             confidence = round(score * 100)
-        except (KeyError, TypeError, ValueError, OverflowError):
+        except KeyError, TypeError, ValueError, OverflowError:
             continue
         if not text.strip() or confidence < MIN_CONFIDENCE or _NOT_LATIN.search(text):
             continue

@@ -68,7 +68,7 @@ Environment:
   TMPDIR                    Parent directory for auto-created work directories
 
 Requirements:
-  git, make, curl, Docker Engine with Compose v2, uv, Node.js 24 with npm on
+  git, make, curl, Docker Engine with Compose v2, uv, Node.js 26 with npm on
   PATH (or documented host-provisioned .tools/ toolchain in the source tree;
   tools are never copied into the clone). Port 3000 must be free. PostgreSQL is
   required (consolidated PostgreSQL-only target; ADR 0041 decision 4): the

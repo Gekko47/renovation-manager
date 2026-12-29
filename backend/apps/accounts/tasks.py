@@ -31,7 +31,7 @@ def send_email(context: Any, token_id: str) -> bool:
 
     try:
         token = PasswordResetToken.objects.select_related("user").get(id=token_id)
-    except (PasswordResetToken.DoesNotExist, ValueError, TypeError):
+    except PasswordResetToken.DoesNotExist, ValueError, TypeError:
         return False
     now = timezone.now()
     if token.used_at is not None or token.expires_at <= now:

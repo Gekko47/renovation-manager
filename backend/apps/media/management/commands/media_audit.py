@@ -36,13 +36,13 @@ class Command(BaseCommand):
         try:
             storage.listdir("assets")
             stack = ["assets"]
-        except (FileNotFoundError, OSError):
+        except FileNotFoundError, OSError:
             self.stdout.write("media_audit: assets/ directory missing; no files to audit")
         while stack:
             current = stack.pop()
             try:
                 subdirs, subfiles = storage.listdir(current)
-            except (FileNotFoundError, OSError):
+            except FileNotFoundError, OSError:
                 continue
             for name in subfiles:
                 key = f"{current}/{name}" if current else name
